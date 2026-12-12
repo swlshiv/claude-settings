@@ -365,10 +365,13 @@ def payload(obj):
     return json.dumps(obj, ensure_ascii=False).encode("utf-8")
 
 
-def capture(cfg, sid, prompt, cwd=None, extra_env=None):
-    """One owner prompt. `cwd` is the payload's folder: the config folder unless a case names a repo."""
-    return run(LT_PATH, payload({"hook_event_name": "UserPromptSubmit", "session_id": sid,
-                                 "prompt": prompt, "cwd": cwd or cfg}), cfg, extra_env=extra_env)
+def capture(cfg, sid, prompt, cwd=None, extra_env=None, transcript=None):
+    """One owner prompt. `cwd` is the payload's folder: the config folder unless a case names a repo. `transcript`
+    is the payload's transcript_path, left out when None."""
+    obj = {"hook_event_name": "UserPromptSubmit", "session_id": sid, "prompt": prompt, "cwd": cwd or cfg}
+    if transcript is not None:
+        obj["transcript_path"] = transcript
+    return run(LT_PATH, payload(obj), cfg, extra_env=extra_env)
 
 
 def capture_counted(cfg, sid, prompt, cwd, env):
@@ -583,6 +586,11 @@ def read_blocks(text):
 
 def captured_texts(cfg, sid):
     return [b["text"] for b in read_blocks(read_or_empty(inbox_of(cfg, sid)))]
+
+
+def mid_keys_of(cfg, sid):
+    """The lines of a session's mid-turn key file (local_time.mid_turn_path), [] when the file is absent."""
+    return [ln for ln in read_or_empty(os.path.join(cfg, "handoffs", sid + ".inbox.mid")).splitlines() if ln.strip()]
 
 
 def guard_json(p):
@@ -4225,6 +4233,47 @@ def case_one_line_messages_never_trigger_the_guard():
                       turn(cfg, sid, "one-line message %d" % n))
 
 
+def case_capture_leaves_a_mid_turn_key_only_for_a_queued_message():
+    """A queued_command own record leaves one key in the mid-turn file. A typed prompt, a notice, a harness record, a
+    prompt with no own record and a capture with no transcript leave none. A missing key file reads as none: the guard
+    passes a lone typed message that has no key."""
+    cfg, sid = new_cfg(), "mid-key-queued"
+    text = "a message typed while the turn ran"
+    write_transcript(cfg, sid, [queued_rec(text)])
+    capture(cfg, sid, text, transcript=transcript_of(cfg, sid))
+    check("mid-turn key: a queued_command prompt leaves one key", len(mid_keys_of(cfg, sid)) == 1,
+          repr(mid_keys_of(cfg, sid)))
+    controls = (
+        ("typed", "a typed turn at the prompt", [owner_rec("a typed turn at the prompt")]),
+        ("notice", "<system-reminder>a queued notice</system-reminder>",
+         [queued_rec("<system-reminder>a queued notice</system-reminder>")]),
+        ("harness", "a timed check-in", [{"type": "user", "isMeta": True, "message": {"content": "a timed check-in"}}]),
+        ("no own record", "a prompt with no record", [owner_rec("some other turn")]),
+    )
+    for label, prompt, records in controls:
+        ctl = "mid-key-" + label.replace(" ", "-")
+        write_transcript(cfg, ctl, records)
+        capture(cfg, ctl, prompt, transcript=transcript_of(cfg, ctl))
+        check("mid-turn key: %s leaves no key" % label, mid_keys_of(cfg, ctl) == [], repr(mid_keys_of(cfg, ctl)))
+    ctl = "mid-key-no-transcript"
+    capture(cfg, ctl, "a typed prompt with no transcript path")
+    check("mid-turn key: a capture with no transcript leaves no key", mid_keys_of(cfg, ctl) == [],
+          repr(mid_keys_of(cfg, ctl)))
+    cfg, ctl = new_cfg(), "mid-key-absent-file"
+    expect_silent("mid-turn key: a missing key file reads as none, so a lone typed message passes",
+                  turn(cfg, ctl, "a lone typed line"))
+
+
+def case_lone_mid_turn_message_needs_an_item():
+    """A message typed while the turn ran is an inbox item like any other: a lone one blocks the Stop until the session
+    files it. A lone typed one- or two-line message does not (case_one_line_messages_never_trigger_the_guard)."""
+    cfg, sid = new_cfg(), "mid-lone"
+    text = "a lone message typed mid-turn"
+    write_transcript(cfg, sid, [queued_rec(text)])
+    capture(cfg, sid, text, transcript=transcript_of(cfg, sid))
+    expect_block("mid-turn: a lone queued message needs an item", guard(cfg, sid), named=(text,))
+
+
 def case_two_messages_in_a_turn_are_a_burst():
     cfg, sid = new_cfg(), "burst-two"
     p = turn(cfg, sid, "first short note", "second short note")
@@ -4321,6 +4370,8 @@ HOLD_HEADERS = ("2026-12-01 11:14 CST (UTC-06:00)", "2026-12-01 11:15 CST (UTC-0
 HOLD_TEXTS = ("the audit hold should not block the inbox", "defer the inbox items while the audit runs")
 HOLD_TU = "hold-audit-1"  # the Audit: spawn's tool_use id
 HOLD_REPLY = "MISSING\n- `#40001` open PR with no line in the handoff\nDONE\n- `#40002` merged\n"
+HOLD_WORDS_TU = "hold-words-1"  # the owner-words Audit: spawn's tool_use id
+HOLD_WORDS_REPLY = "DONE\n- `#40002` merged\n"
 HOLD_READ_SOURCE = r"""import json, sys
 sys.path.insert(0, sys.argv[1])
 import reread_check
@@ -4361,10 +4412,16 @@ def hold_flag_of(cfg, sid):
     return os.path.join(cfg, "state", "handoff", sid + ".audit")
 
 
+def hold_words_spawn_rec():
+    """The session's second Audit: spawn, the owner-words brief, with no result: its first line is `Audit: owner words`."""
+    brief = "%s and handoff history: list what the handoff lost of his words." % shared_names.AUDIT_WORDS_MARKER
+    return used_rec("Agent", {"prompt": brief}, tool_id=HOLD_WORDS_TU, at=HOLD_SPAWN)
+
+
 def hold_transcript(cfg, sid, flag, results=()):
-    """The session's transcript: the running Audit: spawn, then `results`. `flag` is the audit flag's text, or None for
-    no flag file. Returns the transcript's path."""
-    write_transcript(cfg, sid, [hold_spawn_rec()] + list(results))
+    """The session's transcript: the two running Audit: spawns (the handoff audit and the owner-words audit), then
+    `results`. `flag` is the audit flag's text, or None for no flag file. Returns the transcript's path."""
+    write_transcript(cfg, sid, [hold_spawn_rec(), hold_words_spawn_rec()] + list(results))
     if flag is not None:
         write_file(hold_flag_of(cfg, sid), flag)
     return transcript_of(cfg, sid)
@@ -4398,6 +4455,86 @@ def hold_names_each_message(name, sysmsg, cfg, sid):
         heading_time = heading_time_of(block["header"])
         check("%s: names the message at %s" % (name, heading_time),
               names_message(sysmsg, heading_time, block["text"] or ""), sysmsg)
+
+
+def hold_state_fixture(cfg, sid, records):
+    """A session whose audit flag reads sent (AUDIT_SENT), with `records` as its transcript. Returns the transcript path."""
+    write_transcript(cfg, sid, records)
+    write_file(hold_flag_of(cfg, sid), "sent")
+    return transcript_of(cfg, sid)
+
+
+def hold_agent_rec(tu, marker, at):
+    """An Audit: spawn of one kind (`marker` names it), with no result yet, at the transcript time `at`."""
+    brief = "%s compare the handoff with this session's transcript.\nName each MISSING and DONE item." % marker
+    return used_rec("Agent", {"prompt": brief}, tool_id=tu, at=at)
+
+
+def hold_async_launch(tu, agent):
+    """The launch result of a background audit agent: it names the agent id and says the agent is async."""
+    return result_rec(tu, "Async agent launched. agentId: " + agent, tool_use_result={"isAsync": True, "agentId": agent})
+
+
+def hold_notice(agent):
+    """The end notice of a background audit agent, with no reply text."""
+    return owner_rec("<task-notification>\n<task-id>%s</task-id>\n<status>completed</status>\n</task-notification>" % agent)
+
+
+def hold_pair_at(at):
+    """Both audit spawns, one of each kind, at the transcript time `at`, with no results yet."""
+    return [hold_agent_rec(HOLD_TU, shared_names.EXPLORE_AUDIT_MARKER, at),
+            hold_agent_rec(HOLD_WORDS_TU, shared_names.AUDIT_WORDS_MARKER, at)]
+
+
+def case_hold_owed_when_one_kind_is_never_sent():
+    """One audit kind sent and reported, the other never sent: the hold is still owed."""
+    cfg, sid = new_cfg(), "hold-owed"
+    tr = hold_state_fixture(cfg, sid, [hold_agent_rec(HOLD_TU, shared_names.EXPLORE_AUDIT_MARKER, HOLD_SPAWN),
+                                       result_rec(HOLD_TU, HOLD_REPLY)])
+    check("hold: one kind sent and reported, the other never sent, is owed",
+          hold_read(cfg, sid, tr, "held") == "owed", hold_read(cfg, sid, tr, "state"))
+
+
+def case_hold_states_with_both_kinds_sent():
+    """Both kinds running is held. Both reported clears. One killed while the other runs is held; one killed after the
+    other reported clears."""
+    cfg, sid = new_cfg(), "hold-both-running"
+    tr = hold_state_fixture(cfg, sid, hold_pair_at(HOLD_SPAWN))
+    check("hold: both kinds running is running", hold_read(cfg, sid, tr, "state") == "running",
+          hold_read(cfg, sid, tr, "state"))
+    check("hold: both kinds running is held", hold_read(cfg, sid, tr, "held") == "held", hold_read(cfg, sid, tr, "held"))
+    cfg, sid = new_cfg(), "hold-both-reported"
+    tr = hold_state_fixture(cfg, sid, hold_pair_at(HOLD_SPAWN) + [result_rec(HOLD_TU, HOLD_REPLY),
+                                                                   result_rec(HOLD_WORDS_TU, HOLD_WORDS_REPLY)])
+    check("hold: both kinds reported is reported", hold_read(cfg, sid, tr, "state") == "reported",
+          hold_read(cfg, sid, tr, "state"))
+    check("hold: both kinds reported clears the hold", hold_read(cfg, sid, tr, "held") == "",
+          hold_read(cfg, sid, tr, "held"))
+    cfg, sid = new_cfg(), "hold-killed-other-running"
+    tr = hold_state_fixture(cfg, sid, [hold_agent_rec(HOLD_TU, shared_names.EXPLORE_AUDIT_MARKER, HOLD_SPAWN),
+                                       hold_async_launch(HOLD_TU, "a1killed"), hold_notice("a1killed"),
+                                       hold_agent_rec(HOLD_WORDS_TU, shared_names.AUDIT_WORDS_MARKER, HOLD_SPAWN)])
+    check("hold: one kind killed while the other runs is held", hold_read(cfg, sid, tr, "held") == "held",
+          hold_read(cfg, sid, tr, "held"))
+    cfg, sid = new_cfg(), "hold-killed-other-reported"
+    tr = hold_state_fixture(cfg, sid, [hold_agent_rec(HOLD_TU, shared_names.EXPLORE_AUDIT_MARKER, HOLD_SPAWN),
+                                       hold_async_launch(HOLD_TU, "a1killed"), hold_notice("a1killed"),
+                                       hold_agent_rec(HOLD_WORDS_TU, shared_names.AUDIT_WORDS_MARKER, HOLD_SPAWN),
+                                       result_rec(HOLD_WORDS_TU, HOLD_WORDS_REPLY)])
+    check("hold: one kind killed after the other reported clears the hold", hold_read(cfg, sid, tr, "held") == "",
+          hold_read(cfg, sid, tr, "held"))
+
+
+def case_hold_twenty_minute_cap_opens_it():
+    """A running pair older than AUDIT_HOLD_CAP_SECONDS (20 minutes) is cleared. The same pair six minutes old is held."""
+    cfg, sid = new_cfg(), "hold-cap-old"
+    tr = hold_state_fixture(cfg, sid, hold_pair_at("2026-12-01T16:50:00.000Z"))
+    check("hold: a running pair 26 minutes old is past the cap and clears", hold_read(cfg, sid, tr, "held") == "",
+          hold_read(cfg, sid, tr, "held"))
+    cfg, sid = new_cfg(), "hold-cap-young"
+    tr = hold_state_fixture(cfg, sid, hold_pair_at(HOLD_SPAWN))
+    check("hold: the same pair six minutes old is still held", hold_read(cfg, sid, tr, "held") == "held",
+          hold_read(cfg, sid, tr, "held"))
 
 
 def case_held_hold_defers_a_burst_with_no_items():
@@ -4488,7 +4625,8 @@ def case_hold_opened_by_report_blocks_the_burst_again():
     state = turns_state(cfg, sid) or {}
     check("hold report: the turns file keeps both burst messages through the held Stop",
           {0, 1} <= set(state.get("burst", [])), state)
-    write_transcript(cfg, sid, [hold_spawn_rec(), result_rec(tool_id=HOLD_TU, content=HOLD_REPLY)])
+    write_transcript(cfg, sid, [hold_spawn_rec(), hold_words_spawn_rec(), result_rec(tool_id=HOLD_TU, content=HOLD_REPLY),
+                                result_rec(tool_id=HOLD_WORDS_TU, content=HOLD_WORDS_REPLY)])
     reading = hold_read(cfg, sid, transcript, "state")
     check("hold report: the transcript reads as reported", reading == "reported", "audit_state reads %r" % reading)
     p = hold_stop(cfg, sid, transcript)
@@ -7049,6 +7187,8 @@ CASES = (
     case_command_record_is_skipped,
     case_non_string_transcript_path_saves,
     case_one_line_messages_never_trigger_the_guard,
+    case_capture_leaves_a_mid_turn_key_only_for_a_queued_message,
+    case_lone_mid_turn_message_needs_an_item,
     case_two_messages_in_a_turn_are_a_burst,
     case_long_or_bulleted_message_is_a_burst,
     case_burst_jotted_passes,
@@ -7244,6 +7384,9 @@ CASES = (
     case_hold_list_uncut,
     case_hold_opened_by_report_blocks_the_burst_again,
     case_hold_opened_by_cleared_flag_blocks_the_burst_again,
+    case_hold_owed_when_one_kind_is_never_sent,
+    case_hold_states_with_both_kinds_sent,
+    case_hold_twenty_minute_cap_opens_it,
     case_denied_audit_spawn_owes_the_audit_and_blocks,
     case_owed_or_no_audit_flag_still_blocks_the_burst,
     case_held_stop_with_every_message_jotted_prints_nothing,
