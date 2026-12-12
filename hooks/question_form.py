@@ -1166,16 +1166,6 @@ def _line_sentence_miss(context, skip=()) -> str:
     return ""
 
 
-def _adds_midline_sentence(old, new) -> bool:
-    """True when an edit that starts inside a line adds a sentence to it. The guard cannot see the stored text, so only an
-    `old_str` that opens with a lower-case letter, inside a sentence, is known to start mid-line. Any other start may
-    be a whole evidence line, which is not judged."""
-    first_old, first_new = old.split("\n")[0], new.split("\n")[0]
-    if not first_old.lstrip()[:1].islower():
-        return False
-    return _sentences(first_new) > max(1, _sentences(first_old))
-
-
 def _effects_sentence_miss(parts) -> str:
     """The miss for the first (what, text) of `parts` that holds more than one sentence, else "". Callers pass each
     option's how, gain and lose, named by option."""
@@ -1246,7 +1236,8 @@ def _chat_sentence_miss(text, options) -> str:
 def decision_form_hit(op: str, data):
     """(rule, matched) when this write of a waiting-page decision breaks the form. A closed item and a
     record that is not a decision pass. An update is judged for the fields it carries, and only with kind
-    decision: the guard cannot see the stored kind. A kindless update's `why` is still held to one sentence."""
+    decision: the guard cannot see the stored kind. A kindless update that skips the form still holds its `why`
+    and each option's how, gain and lose to one sentence."""
     if not isinstance(data, dict) or data.get("status") == "closed":
         return PASS
     if op == "set":
@@ -1258,8 +1249,8 @@ def decision_form_hit(op: str, data):
         # its context carries the decision form's Goal line; a context with no Goal line is a task's, and passes.
         context = str(data.get("context") or "")
         if WHY_YOURS_LINE.search(context) or not GOAL_LINE.search(context):
-            why = data.get("why")  # `why` is one sentence on every update that carries it, the form or not
-            miss = _sentence_miss("why", why) if isinstance(why, str) else ""
+            # The one-sentence rule reads `why` and the options on every update that carries them, the form or not
+            miss = _page_sentence_miss(op, {k: v for k, v in data.items() if k != "context"})
             return (FORM_RULE, miss) if miss else PASS
     elif data.get("kind") != "decision":
         return PASS
@@ -1388,9 +1379,6 @@ def form_str_replace_hit(entry):
     miss = _line_sentence_miss(new, skip=tuple(line.strip() for line in old.split("\n")))
     if miss:
         return FORM_RULE, "context edit that leaves a line: " + miss
-    if _adds_midline_sentence(old, new):
-        return FORM_RULE, ("context edit that adds a sentence inside a line: each form line is one plain sentence; to "
-                           "edit an evidence line, start old_str and new_str with the newline before it")
     return PASS
 
 
