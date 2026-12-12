@@ -1088,5 +1088,26 @@ class FastPrWiring(unittest.TestCase):
                 self.assertTrue(scope_skips_problems(fast_pr_text(job_if)), f"a named job with if {job_if!r} passes the wiring rule")
 
 
+class QueueDeferredJob(unittest.TestCase):
+    """The queue-deferred marker (checks.yml, the fast-PR form): it runs on a non-draft pull_request whose scope flag pr_full is "false",
+    and only then. Each case reads the real checks.yml."""
+
+    def setUp(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            self.text = f.read()
+
+    # Named failure: the marker runs on a draft pull request, a queued run or a pull request the fast form does not defer, so its check
+    # row reads a run that is not deferred. Every case below is one row of the matrix, each read with its own pr_full value.
+    def test_queue_deferred_runs_only_on_a_ready_pull_request_with_pr_full_false(self):
+        expr = all_jobs(self.text).get(QUEUE_DEFERRED_JOB, {}).get("if")
+        self.assertIsNotNone(expr, f"{QUEUE_DEFERRED_JOB} has no job-level if")
+        matrix = (("pull_request", False, "false", True), ("pull_request", False, "true", False),
+                  ("pull_request", True, "false", False), ("merge_group", False, "false", False), ("push", False, "false", False))
+        for event, draft, flag, want in matrix:
+            with self.subTest(event=event, draft=draft, pr_full=flag):
+                got = eval_with(expr, event, {PR_FULL: flag}, default="false", draft=draft)
+                self.assertEqual(got, want, f"{QUEUE_DEFERRED_JOB} on {event} (draft {draft}, {PR_FULL} {flag}) is {got}, want {want}: {expr}")
+
+
 if __name__ == "__main__":
     unittest.main()
