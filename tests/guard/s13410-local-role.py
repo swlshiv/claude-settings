@@ -469,10 +469,13 @@ hat_case("a cloud batch runner whose tag names batch-runner is refused the role 
          HAT_RUNNER_CMD, HB_FREE, rule=ROLE_RULE, transcript=HAT_RUNNER_TAG)
 hat_case("a cloud batch runner whose tag names batch-runner is refused the role flag with another session's lease (ruling 992a)", "deny",
          HAT_RUNNER_CMD, HB_OTHER, rule=ROLE_RULE, transcript=HAT_RUNNER_TAG)
-# CONTROL, green on the old code and after: a cs-repo tag that names the checkout still proves the confirm (the cs-repo arm stays
-# until part 3b-2, for lanes; ruling 992a's tag removal reaches the lane and cs-repo arms in that part).
-hat_case("a cloud batch runner whose cs-repo tag names the checkout is allowed to confirm with no lease", "allow",
-         HAT_CONFIRM, HB_FREE, transcript=HAT_RUNNER_TAG)
+# RED on the old code, ruling 992a: a cs-repo tag that names the checkout proves no confirm. The tag arm is gone (part 3b-2), so with no lease
+# held on the checkout's origin the confirm is refused. Cause: the confirm's proof reads no tag.
+hat_case("a cloud batch runner whose cs-repo tag names the checkout is refused the confirm with no lease (ruling 992a)", "deny",
+         HAT_CONFIRM, HB_FREE, rule=HAT_CONFIRM_RULE, transcript=HAT_RUNNER_TAG)
+# The same tag, with the batch-runner lease held on the checkout's origin, is allowed: the lease proves the confirm, not the tag.
+hat_case("a cloud batch runner whose cs-repo tag names the checkout is allowed to confirm while it holds lease/batch-runner (ruling 992a)",
+         "allow", HAT_CONFIRM, HB_HELD, transcript=HAT_RUNNER_TAG)
 
 # =========================================================================== the lease read's git starts (decision lease)
 #
@@ -603,10 +606,10 @@ SKIP_ROWS.append((LT_COST_LABEL, lt_cost_check))
 FIXTURELESS_CHECKS.add(lt_cost_check)  # it builds only the clones it reads, through materialize
 
 # The role lease's git starts (decision lease), modelled on lt_cost_check: a cloud holder of lease/batch-runner with no tag starts
-# at most LT_COST_BOUND lease git processes on `--role batch-runner` and on a `--confirm`, and a cs-build or cs-repo tag that
-# proves the call starts none. Each call is allowed, so each count comes from an allowed call.
+# at most LT_COST_BOUND lease git processes on `--role batch-runner` and on a `--confirm`, and a cs-build or cs-repo tag proves nothing, so
+# its call reads the lease too (ruling 992a). Each call is allowed, so each count comes from an allowed call.
 HAT_COST_LABEL = ("hat-lease cost: a cloud holder's `--confirm` starts at most 4 lease git processes for a batch-runner lease and at most "
-                  "13 for a coordinator's (the standing read of four leases), and a cs-repo tag that proves the call starts none")
+                  "13 for a coordinator's (the standing read of four leases), and a cs-repo tag proves nothing, so its call reads the lease too")
 HAT_REFUSAL_COST_LABEL = ("hat-lease cost: a `--role batch-runner` call is refused before any lease read, whatever lease is held "
                           "(ruling 992a: the flag is no proof)")
 HAT_STANDING_BOUND = 13  # the standing read: one ls-remote, then three git starts for each present lease of the four
@@ -621,8 +624,8 @@ def hat_cost_check():
          LT_COST_BOUND, HAT_CONFIRM),
         ("--confirm, coordinator lease held, no cs-repo tag", HS_HELD, LT_CLOUD_HOLDER, LT_EMPTY, HAT_CLOUD_ENV, HAT_NO_RECORD,
          HAT_STANDING_BOUND, HAT_CONFIRM),
-        ("--confirm, cs-repo tag proves it", HB_HELD, LT_CLOUD_HOLDER, LT_EMPTY, HAT_CLOUD_ENV, HAT_RUNNER_TAG, 0,
-         HAT_CONFIRM),
+        ("--confirm, cs-repo tag proves nothing: the lease is read", HB_HELD, LT_CLOUD_HOLDER, LT_EMPTY, HAT_CLOUD_ENV, HAT_RUNNER_TAG,
+         LT_COST_BOUND, HAT_CONFIRM),
     ))
 
 

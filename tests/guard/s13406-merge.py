@@ -1114,6 +1114,9 @@ ROLE_LINES = {
     # A lane whose own step is `own`, in another repo, and with no repo tag: the lane role is not proven by either.
     "lane-step-degen": role_call("g1", ["cs-build:lane", "cs-step:own", "cs-repo:shivinate7/degen"]),
     "lane-step-none": role_call("g1", ["cs-build:lane", "cs-step:own"]),
+    # Ruling own-998-b-lane-branch-proof: a lane is proved by its checkout's branch, not by its record's tags. `lane-untagged` is a
+    # record with no tags at all, so only the checkout can allow it.
+    "lane-untagged": role_call("g1", []),
     "lane-step-title": role_call("g1", LANE_TAGS, title="cs-step:" + ARCHIVE_SLUG),
     "lane-step-foreign": role_call("g1", ARCH_LANE_TAGS, session=ROLE_OTHER),
     "lane-step-then-no-step": role_call("g1", ARCH_LANE_TAGS) + role_call("g2", LANE_TAGS),
@@ -1141,16 +1144,16 @@ def write_role_transcripts():
 lazy_fixture([role_path(name) for name in ROLE_LINES] + [role_path("unreadable")], write_role_transcripts)
 
 
-def role_refuse(name, command, transcript, env=ROLE_ENV, **kw):
-    """A `merge --role` the guard refuses. The reason names its rule, and never the role flag."""
+def role_refuse(name, command, transcript, env=ROLE_ENV, cwd=NOGIT, **kw):
+    """A `merge --role` the guard refuses. The reason names its rule, and never the role flag. `cwd` is the checkout the call runs in."""
     sh("merge-role-proof: " + name, command, "deny", rule=ROLE_RULE, lacks=ROLE_FLAG,
-       transcript=transcript, env=env, cwd=NOGIT, **kw)
+       transcript=transcript, env=env, cwd=cwd, **kw)
 
 
-def role_allow(name, command, transcript, env=ROLE_ENV, **kw):
-    """A `merge --role`, or a command that is not one, that the guard lets through silently."""
+def role_allow(name, command, transcript, env=ROLE_ENV, cwd=NOGIT, **kw):
+    """A `merge --role`, or a command that is not one, that the guard lets through silently. `cwd` is the checkout the call runs in."""
     sh("merge-role-proof: " + name, command, "allow", silent=True, transcript=transcript, env=env,
-       cwd=NOGIT, **kw)
+       cwd=cwd, **kw)
 
 
 # A record's own tier is allowed. Any other tier is refused, both ways round.
@@ -1162,10 +1165,11 @@ role_refuse("a batch runner that records coordinator is refused", MERGE_SHIM + "
           role_path("runner"))
 role_refuse("a coordinator that records batch-runner is refused", MERGE_SHIM + " --role batch-runner",
           role_path("coordinator"))
-# A lane is refused, and the reason steers it to hand off: get_session first, then list_sessions for the runner.
+# A lane is refused, and the reason steers it to hand off: its lane branch first (ruling own-998-b-lane-branch-proof), then list_sessions
+# for the runner. ROLE_REASON no longer steers by get_session, so the pin names only the remedy text that is still there.
 role_refuse("a lane that records batch-runner is refused, and the refusal steers it to hand off",
           MERGE_SHIM + " --role batch-runner", role_path("lane"),
-          carries=("get_session", "list_sessions", "cs-build:batch-runner", "cs-repo", "branch"))
+          carries=("list_sessions", "cs-build:batch-runner", "cs-repo", "branch"))
 # Only the own record's tags count. A title, a foreign record, a list, a near miss and a quote do not.
 role_refuse("a lane whose title holds cs-build:batch-runner is refused", MERGE_SHIM + " --role batch-runner",
           role_path("lane-title"))
@@ -1296,58 +1300,121 @@ standing_refuse("with no session id in the env, no record matches, so a standing
 # Ruling own-lanes-merge-claude-settings-prs (owner, 11:12 CST Nov 15, 2026): a cloud lane records `--role lane --step <slug>`.
 # The step must be a cs-step tag of the lane's own newest record. A title, another session's record, and a triage record never give it.
 LANE_ROLE = MERGE_SHIM + " --role lane --step " + ARCHIVE_SLUG
-role_allow("a lane records its own step: --role lane --step <its cs-step slug> allows", LANE_ROLE, role_path("lane-step"))
+
+# Ruling own-998-b-lane-branch-proof (owner pick 1051 a): a cloud lane proves itself by its checkout. The checkout must be on one of
+# its step's lane branches (lane_head_refs: the bare slug or lane/<slug>), and its origin must be claude-settings. A record's tags
+# prove nothing (ruling 992a, "a tag proves nothing"). Each checkout is built on its head, and read back, by _build_origins.
+LANE_BR_ON = os.path.join(ROOT, "lanebr-on")                 # claude-settings, on the step's branch ARCHIVE_SLUG
+LANE_BR_FORM = os.path.join(ROOT, "lanebr-form")             # claude-settings, on lane/<ARCHIVE_SLUG>, the other head form
+LANE_BR_ICON = os.path.join(ROOT, "lanebr-icon")             # claude-settings, on icon-b, the second step of STEP_OLD_TAGS
+LANE_BR_MAIN = os.path.join(ROOT, "lanebr-main")             # claude-settings, on main
+LANE_BR_DETACHED = os.path.join(ROOT, "lanebr-detached")     # claude-settings, a detached HEAD
+LANE_BR_DEGEN = os.path.join(ROOT, "lanebr-degen")           # shivinate7/q_max, on the branch `own`
+LANE_BR_DEGEN_SLUG = os.path.join(ROOT, "lanebr-degen-slug")  # shivinate7/q_max, on the step's branch ARCHIVE_SLUG: the wrong origin
+LANE_BR_HEADS = {LANE_BR_ON: ARCHIVE_SLUG, LANE_BR_FORM: "lane/" + ARCHIVE_SLUG, LANE_BR_ICON: "icon-b", LANE_BR_MAIN: "main",
+                 LANE_BR_DETACHED: DETACHED_HEAD, LANE_BR_DEGEN: "own", LANE_BR_DEGEN_SLUG: ARCHIVE_SLUG}
+LANE_BR_ORIGINS = {LANE_BR_ON: "https://github.com/" + ARCH_REPO_SETTINGS, LANE_BR_FORM: "https://github.com/" + ARCH_REPO_SETTINGS,
+                   LANE_BR_ICON: "https://github.com/" + ARCH_REPO_SETTINGS, LANE_BR_MAIN: "https://github.com/" + ARCH_REPO_SETTINGS,
+                   LANE_BR_DETACHED: "https://github.com/" + ARCH_REPO_SETTINGS, LANE_BR_DEGEN: "https://github.com/" + ARCH_REPO_QMAX,
+                   LANE_BR_DEGEN_SLUG: "https://github.com/" + ARCH_REPO_QMAX}
+
+
+def _build_lane_branch_checkouts():
+    """The seven checkouts of the lane-branch cases, each on the head LANE_BR_HEADS names (see _build_origins)."""
+    _build_origins(LANE_BR_ORIGINS, LANE_BR_HEADS)
+
+
+lazy_fixture(list(LANE_BR_ORIGINS), _build_lane_branch_checkouts)
+LANE_BR_PREFIX = "cd lanebr-on && "   # the same checkout reached by a cd, run from ROOT: the call's cwd is ROOT
+role_allow("a lane records its own step: --role lane --step <its cs-step slug> allows", LANE_ROLE, role_path("lane-step"),
+           cwd=LANE_BR_ON)
 role_allow("a lane's second cs-step tag allows the step it names: the full-size record", MERGE_SHIM + " --role lane --step icon-b",
-           role_path("lane-step-old"))
+           role_path("lane-step-old"), cwd=LANE_BR_ICON)
 role_allow("the = form of --role and --step allows as the space form does", MERGE_SHIM + " --role=lane --step=" + ARCHIVE_SLUG,
-           role_path("lane-step"))
-role_refuse("a lane with no --step is refused", MERGE_SHIM + " --role lane", role_path("lane-step"))
+           role_path("lane-step"), cwd=LANE_BR_ON)
+role_refuse("a lane with no --step is refused", MERGE_SHIM + " --role lane", role_path("lane-step"), cwd=LANE_BR_ON)
 role_refuse("a lane's --step that its record does not carry is refused", MERGE_SHIM + " --role lane --step other-step",
-            role_path("lane-step"))
+            role_path("lane-step"), cwd=LANE_BR_ON)
 role_refuse("a --step that is a prefix of the lane's cs-step tag is refused", MERGE_SHIM + " --role lane --step lane-closes",
-            role_path("lane-step"))
-role_refuse("a lane with no cs-step tag is refused: the empty state", LANE_ROLE, role_path("lane"))
-role_refuse("a step named only in the lane's title does not allow", LANE_ROLE, role_path("lane-step-title"))
-role_refuse("a step on another session's record does not allow", LANE_ROLE, role_path("lane-step-foreign"))
-role_refuse("the newest own record has no step, so an older lane record's step does not allow", LANE_ROLE,
-            role_path("lane-step-then-no-step"))
+            role_path("lane-step"), cwd=LANE_BR_ON)
+# Ruling 992a and own-998-b-lane-branch-proof: the record decides nothing once the checkout is on the step's branch. These records have no
+# cs-step tag, a step only in the title, another session's step, or a newer record with no step, so each one allows from the step's branch.
+# The empty state is refused from a checkout on main, below.
+role_allow("a lane with no cs-step tag allows from its step's branch: the empty record proves nothing", LANE_ROLE, role_path("lane"),
+           cwd=LANE_BR_ON)
+role_allow("a step named only in the lane's title allows from its step's branch: the title is not read", LANE_ROLE,
+           role_path("lane-step-title"), cwd=LANE_BR_ON)
+role_allow("a step on another session's record allows from its step's branch: the record is not read", LANE_ROLE,
+           role_path("lane-step-foreign"), cwd=LANE_BR_ON)
+role_allow("the newest own record has no step, and the step's branch still allows: the record is not read", LANE_ROLE,
+           role_path("lane-step-then-no-step"), cwd=LANE_BR_ON)
 role_refuse("a batch runner record is refused for the lane role, even with a step tag", LANE_ROLE, role_path("runner"))
 role_refuse("a coordinator record is refused for the lane role", LANE_ROLE, role_path("coordinator"))
 role_refuse("a triage record that carries a step is refused for the lane role", LANE_ROLE, role_path("triage-step"))
 role_refuse("a step in quotes is one argument, not the --step flag", MERGE_SHIM + ' --role lane "--step ' + ARCHIVE_SLUG + '"',
-            role_path("lane-step"))
-role_refuse("a lane's --role lane with its step is refused outside a cloud session", LANE_ROLE, role_path("lane-step"), env=None)
+            role_path("lane-step"), cwd=LANE_BR_ON)
+role_refuse("a lane's --role lane with its step is refused outside a cloud session", LANE_ROLE, role_path("lane-step"), env=None,
+            cwd=LANE_BR_ON)
+# Ruling own-998-b-lane-branch-proof: the checkout proves the lane. Its record's tags do not. Each case below names one refusal or allow.
+# A lane whose checkout is not its step's branch is refused, and a lane whose checkout is its step's branch is allowed, whatever its tags say.
+role_allow("a lane with no tags on its record allows from its step's branch: the checkout proves the lane", LANE_ROLE,
+           role_path("lane-untagged"), cwd=LANE_BR_ON)
+role_refuse("a lane whose record names its step is refused from a checkout on main: its branch is not the step's", LANE_ROLE,
+            role_path("lane-step"), cwd=LANE_BR_MAIN)
+role_refuse("a lane whose record names its step is refused on a detached HEAD", LANE_ROLE, role_path("lane-step"),
+            cwd=LANE_BR_DETACHED)
+role_refuse("a lane whose record names its step is refused from another step's branch", LANE_ROLE, role_path("lane-step"),
+            cwd=LANE_BR_ICON)
+role_refuse("a lane whose record names its step is refused from its step's branch in another repo's origin", LANE_ROLE,
+            role_path("lane-step"), cwd=LANE_BR_DEGEN_SLUG)
+role_allow("a lane on lane/<its step>, the other head form, allows", LANE_ROLE, role_path("lane-step"), cwd=LANE_BR_FORM)
+role_refuse("a lane's own step from its step's branch in shivinate7/q_max is refused: the origin must be claude-settings",
+            MERGE_SHIM + " --role lane --step own", role_path("lane-step-degen"), cwd=LANE_BR_DEGEN)
 # The scanner respects strings and comments for the lane's call too, as it does for the batch runner's above.
 role_allow("a comment opener inside a string does not hide a lane's --role lane --step call", 'echo "# note" && ' + LANE_ROLE,
-           role_path("lane-step"))
+           role_path("lane-step"), cwd=LANE_BR_ON)
 role_allow("a multi-line quoted string before a lane's --role lane --step call does not hide it", 'echo "first\nline" && ' + LANE_ROLE,
-           role_path("lane-step"))
+           role_path("lane-step"), cwd=LANE_BR_ON)
 role_allow("a lone quote in a comment does not hide a lane's --role lane --step call on the next line",
-           "echo done # it's\n" + LANE_ROLE, role_path("lane-step"))
-role_allow("a quoted lane --role lane --step form is text", "echo '" + LANE_ROLE + "'", role_path("lane-step"))
-for _lane_prefix in ("", "cd somewhere && "):
+           "echo done # it's\n" + LANE_ROLE, role_path("lane-step"), cwd=LANE_BR_ON)
+role_allow("a quoted lane --role lane --step form is text", "echo '" + LANE_ROLE + "'", role_path("lane-step"), cwd=LANE_BR_ON)
+# The `cd` form reaches the same checkout: the call runs from ROOT, and its `cd` moves the call into LANE_BR_ON.
+for _lane_prefix in ("", LANE_BR_PREFIX):
     for _lane_form in (MERGE_SHIM, "bin/merge", "python3 merge/merge.py", "python3 merge/launch.py"):
         _lane_cmd = _lane_prefix + _lane_form + " --role lane --step " + ARCHIVE_SLUG
+        _lane_cwd = LANE_BR_ON if _lane_prefix == "" else ROOT
         # The bare script is no lane allow: merge-bare-call refuses it (section 5c-2), so only the shims and the launcher allow.
         if _lane_form != "python3 merge/merge.py":
-            role_allow(_lane_cmd + " allows its own step", _lane_cmd, role_path("lane-step"))
-        role_refuse(_lane_cmd + " is refused on a record with no cs-step tag", _lane_cmd, role_path("lane"))
-        # The lane role is proven only by a record that also names claude-settings. A lane of another repo, or with no repo tag, is refused.
+            role_allow(_lane_cmd + " allows its own step", _lane_cmd, role_path("lane-step"), cwd=_lane_cwd)
+        else:
+            sh("merge-bare-call: " + _lane_cmd + " is refused as a bare script call, whatever the checkout", _lane_cmd, "deny",
+               rule="merge-bare-call", cwd=_lane_cwd, env=ROLE_ENV, transcript=role_path("lane-step"))
+        # The lane role is proven only by a checkout on the step's branch in claude-settings. A lane of another repo, or with no repo tag, is refused.
         _own_cmd = _lane_prefix + _lane_form + " --role lane --step own"
-        role_refuse(_own_cmd + " is refused on a degen lane's own step", _own_cmd, role_path("lane-step-degen"))
-        role_refuse(_own_cmd + " is refused on a lane with no repo tag", _own_cmd, role_path("lane-step-none"))
+        role_refuse(_own_cmd + " is refused on a degen lane's own step", _own_cmd, role_path("lane-step-degen"), cwd=_lane_cwd)
+        role_refuse(_own_cmd + " is refused on a lane with no repo tag", _own_cmd, role_path("lane-step-none"), cwd=_lane_cwd)
+# A shim or launcher call from a checkout on main is refused, whatever the record says: the empty state (no cs-step tag at all), and the
+# step's own record. The `cd` form runs from the step's branch and moves the call to main, so a parser that ignored the `cd` would allow it.
+for _lane_form in (MERGE_SHIM, "bin/merge", "python3 merge/launch.py"):
+    _lane_cmd = _lane_form + " --role lane --step " + ARCHIVE_SLUG
+    role_refuse("a lane with no cs-step tag, from a checkout on main: " + _lane_form + " is refused, the empty state", _lane_cmd,
+                role_path("lane"), cwd=LANE_BR_MAIN)
+    role_refuse("a moved cd to main, run from the step's branch: " + _lane_form + " is refused", "cd '%s' && %s" % (LANE_BR_MAIN, _lane_cmd),
+                role_path("lane-step"), cwd=LANE_BR_ON)
 # A role flag inside a wrapper is judged as the top-level call is: `bash -c` and `$(...)` run the merge tool, so their inner command is read
 # (guard_core.inner_commands, the one reader of the wrappers). The lane's own step may run inside a wrapper, and is pinned allowed here, the
 # shape the fix keeps. Another step, and the batch runner's role, are refused inside one. These are red on the current guard, which reads
 # only top-level segments.
 LANE_OTHER_CMD = MERGE_SHIM + " --role lane --step other-step"
-role_allow("a lane's own step inside bash -c is judged as the top-level call and allowed", 'bash -c "' + LANE_ROLE + '"', role_path("lane-step"))
+role_allow("a lane's own step inside bash -c is judged as the top-level call and allowed", 'bash -c "' + LANE_ROLE + '"',
+           role_path("lane-step"), cwd=LANE_BR_ON)
 role_allow("a lane's own step inside a command substitution is judged as the top-level call and allowed", "echo $(" + LANE_ROLE + ")",
-           role_path("lane-step"))
-role_refuse("a lane's other step inside bash -c is refused", 'bash -c "' + LANE_OTHER_CMD + '"', role_path("lane-step"))
-role_refuse("a lane's other step inside a command substitution is refused", "echo $(" + LANE_OTHER_CMD + ")", role_path("lane-step"))
+           role_path("lane-step"), cwd=LANE_BR_ON)
+role_refuse("a lane's other step inside bash -c is refused", 'bash -c "' + LANE_OTHER_CMD + '"', role_path("lane-step"), cwd=LANE_BR_ON)
+role_refuse("a lane's other step inside a command substitution is refused", "echo $(" + LANE_OTHER_CMD + ")", role_path("lane-step"),
+            cwd=LANE_BR_ON)
 role_refuse("a batch-runner role inside bash -c is refused on a lane record", 'bash -c "' + MERGE_SHIM + ' --role batch-runner"',
-            role_path("lane-step"))
+            role_path("lane-step"), cwd=LANE_BR_ON)
 
 
 # =========================================================================== 5e-2. the record branch's one writer
