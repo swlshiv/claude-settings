@@ -41,6 +41,27 @@ MARK_MJS = ("import { appendFileSync } from 'node:fs';\n"
 MARKED_MJS = MARK_MJS + "process.exit(%d);\n"
 NODE_TEST = (MARK_MJS + "import test from 'node:test';\nimport assert from 'node:assert/strict';\n"
              "test('case', () => assert.equal(1, %d));\n")  # %d 1 passes under node:test; 2 fails
+# A unittest suite a Retire can name a case of (`tests/test_named.py::Class.test`). It ends in unittest.main(), so argv names pick cases.
+# Each case that runs leaves `Class.test@<argv> <cwd>`: the names its process was started with, joined by commas ('' for a whole-file run).
+NAMED_SUITE = ("import os, sys, unittest\n"
+               "def mark(name):\n"
+               "    with open(os.environ['RETIRE_MARKS'], 'a', encoding='utf-8') as f:\n"
+               "        f.write('%s@%s %s\\n' % (name, ','.join(sys.argv[1:]), os.getcwd()))\n"
+               "class Good(unittest.TestCase):\n"
+               "    def test_one(self):\n"
+               "        mark('Good.test_one')\n"
+               "    def test_two(self):\n"
+               "        mark('Good.test_two')\n"
+               "class Bad(unittest.TestCase):\n"
+               "    def test_fail(self):\n"
+               "        mark('Bad.test_fail')\n"
+               "        self.fail('Bad.test_fail fails')\n"
+               "class Skip(unittest.TestCase):\n"
+               "    def test_skipped(self):\n"
+               "        self.skipTest('fixture: this case only skips')\n"
+               "if __name__ == '__main__':\n"
+               "    unittest.main()\n")
+NOMAIN_SUITE = NAMED_SUITE[:NAMED_SUITE.index("if __name__")]  # the same suite with no unittest.main() block: argv cannot pick a case from it
 EXIT_SCRIPTS = {".sh": MARKED_SH, ".py": MARKED, ".mjs": MARKED_MJS}  # the exit-code script for each suffix a Retire span may name
 EXTRAS ={"kinds": {}, "rolled-out": True}  # a rolled-out repo keeps debts at docs/debts
 BASE = {
@@ -75,6 +96,11 @@ def put(path, text):
 
 def debt(retire):
     return "# A debt\n\n- **What.** %s\n- **Where.** None.\n- **Decision.** none\n- **Retire.** %s\n" % (WHAT, retire)
+
+
+def retire_naming(*spans):
+    """A Retire line that names each span in backticks, in order, as a debt's Retire does."""
+    return "Delete the old helper. Check: " + " and ".join("`%s`" % s for s in spans) + "."
 
 
 def pairs(findings):
@@ -145,6 +171,10 @@ class Case(unittest.TestCase):
                 return [tuple(line.split(" ", 1)) for line in f.read().splitlines()]
         except FileNotFoundError:
             return []
+
+    def named_ran(self):
+        """(case, argv) for each NAMED_SUITE case that ran, in order: argv is the names its process was started with, comma-joined ('' for a whole-file run)."""
+        return [tuple(head.split("@", 1)) for head, _ in self.ran() if "@" in head]
 
     def layout_elsewhere(self):
         """The layout as a repo whose origin is fixture/elsewhere sees it: legacy-repos keeps its debts in records/debts."""
@@ -456,6 +486,75 @@ class Closes(Case):
         found = self.findings()
         self.assertEqual(self.ran(), [("test_fail.py", self.dir)], "the Retire of the base tip did not run")
         self.assertEqual(pairs(found), [("d-moved", "red")], "the Retire of the fork point was read, not the base tip's")
+
+    def test_n1_a_named_case_runs_alone_and_no_other_case_of_its_file_runs(self):
+        self.repo(debts={"d-one": retire_naming("tests/test_named.py::Good.test_one")})
+        self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-one.md"])
+        found = self.findings()
+        self.assertEqual(self.named_ran(), [("Good.test_one", "Good.test_one")], "the named case did not run alone: it ran no case, or another case of its file ran")
+        self.assertEqual(pairs(found), [], "a passing named case gave a finding")
+
+    def test_n2_a_class_span_runs_that_class_and_no_other(self):
+        self.repo(debts={"d-class": retire_naming("tests/test_named.py::Bad")})
+        self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-class.md"])
+        found = self.findings()
+        self.assertEqual(self.named_ran(), [("Bad.test_fail", "Bad")], "the class span did not run exactly its class's case")
+        self.assertEqual(pairs(found), [("d-class", "red")], "the failing class gave no red finding")
+
+    def test_n3a_a_named_case_that_fails_is_red(self):
+        self.repo(debts={"d-bad": retire_naming("tests/test_named.py::Bad.test_fail")})
+        self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-bad.md"])
+        found = self.findings()
+        self.assertEqual(self.named_ran(), [("Bad.test_fail", "Bad.test_fail")], "scope: the named failing case did not run alone")
+        self.assertEqual(pairs(found), [("d-bad", "red")], "a named case that fails gave no red finding")
+
+    def test_n3b_a_named_method_that_does_not_exist_is_red_not_unknown(self):
+        self.repo(debts={"d-nomethod": retire_naming("tests/test_named.py::Bad.test_nope")})
+        self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-nomethod.md"])
+        found = self.findings()
+        self.assertEqual(pairs(found), [("d-nomethod", "red")], "a named method that does not exist did not read as red")
+
+    def test_n3c_a_named_class_that_does_not_exist_is_red_not_unknown(self):
+        self.repo(debts={"d-noclass": retire_naming("tests/test_named.py::Nope.test_one")})
+        self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-noclass.md"])
+        found = self.findings()
+        self.assertEqual(pairs(found), [("d-noclass", "red")], "a named class that does not exist did not read as red")
+
+    def test_n4_two_named_cases_of_one_file_run_in_their_own_processes_and_one_red_is_red(self):
+        self.repo(debts={"d-two": retire_naming("tests/test_named.py::Good.test_one", "tests/test_named.py::Bad.test_fail")})
+        self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-two.md"])
+        found = self.findings()
+        self.assertEqual(sorted(self.named_ran()), [("Bad.test_fail", "Bad.test_fail"), ("Good.test_one", "Good.test_one")],
+                         "each named case did not run once, in its own process")
+        self.assertEqual(pairs(found), [("d-two", "red")], "one red named case did not make the close red")
+
+    def test_n5_a_whole_file_span_and_a_named_span_in_one_retire_both_run(self):
+        self.repo(debts={"d-mix": retire_naming("tests/test_pass.py", "tests/test_named.py::Good.test_one")})
+        self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-mix.md"])
+        found = self.findings()
+        self.assertIn(("test_pass.py", self.dir), self.ran(), "scope: the whole-file span did not run in the head folder")
+        self.assertEqual(self.named_ran(), [("Good.test_one", "Good.test_one")], "the named span did not run its case alone, beside the whole-file span")
+        self.assertEqual(pairs(found), [], "a passing whole-file span and a passing named span gave a finding")
+
+    def test_n6_a_named_case_that_only_skips_is_unknown_never_pass(self):
+        self.repo(debts={"d-skip": retire_naming("tests/test_named.py::Skip.test_skipped")})
+        self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-skip.md"])
+        found = self.findings()
+        self.assertEqual(pairs(found), [("d-skip", "unknown")], "a named case that only skipped did not read as unknown: %s" % [f.text for f in found])
+
+    def test_n7_a_named_span_in_a_file_with_no_unittest_main_is_red_and_says_it_cannot_run_one_case(self):
+        self.repo(debts={"d-nomain": retire_naming("tests/test_nomain.py::Good.test_one")})
+        self.change(write={"tests/test_nomain.py": NOMAIN_SUITE}, rm=["docs/debts/d-nomain.md"])
+        found = self.findings()
+        self.assertEqual(pairs(found), [("d-nomain", "red")], "a named span in a file with no unittest.main( did not read as red")
+        self.assertRegex(found[0].text, r"cannot run (?:one|a single) case", "the finding does not say the file cannot run one case: %s" % found[0].text)
+
+    def test_n9_a_whole_file_span_that_times_out_is_unknown_and_names_the_case_form(self):
+        self.repo(debts={"d-hang": retire_naming("tests/test_hang.py")})
+        self.change(write={"tests/test_hang.py": "import threading\nthreading.Event().wait()\n"}, rm=["docs/debts/d-hang.md"])
+        found = D.check(self.dir, self.base, head=self.head, timeout=1)  # the hang guard's cap: the child is killed at 1 s
+        self.assertEqual(pairs(found), [("d-hang", "unknown")], "a whole-file span past its timeout did not read as unknown")
+        self.assertRegex(found[0].text, r"tests/test_hang\.py::\S", "the timeout finding does not name the case form: %s" % found[0].text)
 
 
 class RetireRun(Case):
@@ -903,10 +1002,10 @@ class ShardProof(Case):
     GUARD_RETIRE = "Delete the old guard suite copy. Check: `hooks/test_guard.py`."
     GUARD_AND_FAIL = "Delete the old guard suite copy. Check: `hooks/test_guard.py` and `tests/test_fail.py`."
 
-    def closed_guard(self, retire, suite_exit):
-        """A head that deletes a debt whose Retire is `retire`, with hooks/test_guard.py exiting `suite_exit`."""
+    def closed_guard(self, retire, suite_exit=0, text=None):
+        """A head that deletes a debt whose Retire is `retire`, with hooks/test_guard.py exiting `suite_exit`, or holding `text` when given."""
         self.repo(debts={"d-guard": retire})
-        self.change(write={"hooks/test_guard.py": MARKED % suite_exit}, rm=["docs/debts/d-guard.md"])
+        self.change(write={"hooks/test_guard.py": text or MARKED % suite_exit}, rm=["docs/debts/d-guard.md"])
         self.assertIsNotNone(D.closes(self.dir, self.base, self.head), "scope: the head closes no debt, so the check judges nothing")
 
     def judged(self, value):
@@ -955,6 +1054,13 @@ class ShardProof(Case):
         names, found = self.judged(self.GUARD)
         self.assertNotIn("test_guard.py", names, "the guard suite ran although %s names its path" % self.VAR)
         self.assertEqual(pairs(found), [], "the proven close was refused: %s" % [f.text for f in found])
+
+    def test_s5_the_proof_skips_its_whole_span_and_a_named_case_of_the_same_file_still_runs(self):
+        self.closed_guard(retire_naming(self.GUARD, self.GUARD + "::Bad.test_fail"), text=NAMED_SUITE)
+        names, found = self.judged(self.GUARD)
+        self.assertEqual(self.named_ran(), [("Bad.test_fail", "Bad.test_fail")],
+                         "the proven file's named case did not run alone, or its whole file ran")
+        self.assertEqual(pairs(found), [("d-guard", "red")], "the failing named case of the proven file was not refused: %s" % [f.text for f in found])
 
 
 class ChildEnv(Case):
