@@ -5821,7 +5821,7 @@ const askWrites = (page) => page.evaluate(() => window.__log.filter((l) => l[0] 
 const waitAskWrites = (page, n) => page.waitForFunction((k) => window.__log.filter((l) => l[0] === "set" && l[1] === "asks").length >= k, n, { timeout: 1500 }).catch(() => {});
 const waitAskDeletes = (page, n) => page.waitForFunction((k) => window.__log.filter((l) => l[0] === "delete" && l[1] === "asks").length >= k, n, { timeout: 1500 }).catch(() => {});
 // Whether the line under the buttons holds the words, once it shows them or at 3 s. Never throws, so a missing line fails by name.
-const lineHas = (page, words) => page.waitForFunction((w) => { const l = document.querySelector("#asks .sline"); return !!l && l.textContent.includes(w); }, words, { timeout: 3000 }).then(() => true, () => false);
+const lineHas = (page, words) => page.waitForFunction((w) => { const l = document.querySelector("#askLine .sline"); return !!l && l.textContent.includes(w); }, words, { timeout: 3000 }).then(() => true, () => false);
 // A button found by its accessible name. A missing one fails by name, as mustHave does.
 async function mustHaveNamed(scope, name, what) {
   const n = await scope.getByRole("button", { name, exact: true }).first().waitFor({ state: "attached", timeout: 3000 }).then(() => 1, () => 0);
@@ -5887,6 +5887,7 @@ test("Send ask writes asks/<id> with the id, the text, the time and about, the i
 
 test("Undo deletes asks/<id> and puts the ask back in the list, and the box keeps what was typed", async (t) => {
   const page = await open(t); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", ASK_TEXT);
   await mustHave(page, "#askSend", "Send ask button");
@@ -5926,10 +5927,11 @@ test("a seen answer folds to one button row, and Show answer opens its reply", a
   await shownBox(page, ASK_ANSWERED.reply);
 });
 
-test("an answer the viewer has not seen stays open, with the New answer mark", async (t) => {
+test("an answer the viewer has not seen stays open, under the New reply heading", async (t) => {
   const page = await open(t, { dbExtra: { asks: { [ASK_ANSWERED.id]: ASK_ANSWERED } }, storage: { "waiting.askSeen": "2026-10-29T00:00:00Z" } }); if (!page) return;
   await shownBox(page, ASK_ANSWERED.reply);
-  await shownBox(page, "New answer");
+  // Notes item 16: a row carries no New answer mark of its own; its group heading says New reply.
+  await shownBox(page, "New reply", "#askList");
 });
 
 test("a waiting ask says who has not read it, or who read it and is working on it", async (t) => {
@@ -5956,6 +5958,7 @@ test("the Ask section never shows the text null, in the waiting, answered and se
   const stray = () => page.evaluate(() => { const s = document.getElementById("asks").textContent, i = s.indexOf("null"); return i < 0 ? "" : s.slice(Math.max(0, i - 60), i + 10); });
   const waiting = await stray();
   assert.equal(waiting, "", "the waiting and answered states show the text null: " + JSON.stringify(waiting));
+  await openAskSheet(page);
   await page.fill("#askText", "A new ask for the list");
   await mustHave(page, "#askSend", "Send ask button");
   await page.click("#askSend");
@@ -6068,9 +6071,10 @@ const BELOW_ASK = { id: "ask-below", text: "An answer listed below the fold", at
 const PHONE_SHORT = { width: 390, height: 700 };
 const scrollTopTo = (page, sel, px) => page.evaluate(([s, p]) => window.scrollTo(0, document.querySelector(s).getBoundingClientRect().top + scrollY - p), [sel, px]);
 
-test("an answer listed below the fold is not seen when the tab hides, so its New answer mark survives the next load", async (t) => {
+test("an answer listed below the fold is not seen when the tab hides, so it stays under New reply at the next load", async (t) => {
   const page = await open(t, { dbExtra: { asks: { ...TAB_ASKS(), [BELOW_ASK.id]: BELOW_ASK } }, storage: { "waiting.askSeen": TAB_SEED }, keepStorage: true, clock: TAB_HIDE, viewport: PHONE_SHORT }); if (!page) return;
-  await scrollTopTo(page, "#asks", 300);
+  // The list's top sits just below the phone's fold, and the Ask section's head is still on screen.
+  await scrollTopTo(page, "#askList", PHONE_SHORT.height + 20);
   assert.equal(await asksOnScreen(page), true, "the Ask section is off screen, so this case cannot show a hidden tab's stamp");
   assert.equal(await listOnScreen(page), false, "the answers list is on screen, so this case cannot show an answer below the fold");
   await hideTab(page);
@@ -6078,7 +6082,7 @@ test("an answer listed below the fold is not seen when the tab hides, so its New
   await page.clock.setFixedTime(new Date(TAB_CLOSE));
   await page.reload();
   await shownBox(page, "Seen answer 1");
-  assert.equal(await page.locator(`#row-${BELOW_ASK.id} .newmark`).count(), 1, "the answer below the fold has no New answer mark at the next load");
+  assert.equal(await inNewGroup(page, BELOW_ASK.id), 1, "the answer below the fold left the New reply group at the next load");
 });
 test("the Ask seen stamp moves when the tab hides with the answers list on screen, at a phone height", async (t) => {
   const page = await open(t, { dbExtra: { asks: { ...TAB_ASKS(), [BELOW_ASK.id]: BELOW_ASK } }, storage: { "waiting.askSeen": TAB_SEED }, keepStorage: true, clock: TAB_HIDE, viewport: PHONE_SHORT }); if (!page) return;
@@ -6155,9 +6159,13 @@ test("the Ask seen stamp moves when the tab hides with rows shown after the asks
 // A fresh answer on an older thread sorts below the newer threads, so it can sit under the fold while the list still overlaps the viewport.
 const FRESH_OLD = { id: "ask-fresh-old", text: "Old ask, answered after the seen mark", at: "2026-10-01T09:00:00Z", owner: "triage", answered: "2026-10-31T04:00:00Z", reply: "The answer that came after the seen mark, on an older thread." };
 const rowOnScreen = (page, id) => page.evaluate((k) => { const r = document.getElementById("row-" + k).getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight; }, id);
-test("a fresh answer below the fold keeps its New answer mark when the answers list only overlaps the fold", async (t) => {
+// Scrolls so the row's top sits 20 px below the fold: its group's list still overlaps the fold, and the row is below it.
+const rowBelowFold = (page, id) => page.evaluate((k) => { const r = document.getElementById("row-" + k).getBoundingClientRect(); window.scrollTo(0, window.scrollY + r.top - window.innerHeight - 20); }, id);
+// How many rows of the id sit under the New reply heading (the group's list follows its heading, notes item 16).
+const inNewGroup = (page, id) => page.locator(`#askg-new + ol li#row-${id}`).count();
+test("a fresh answer below the fold keeps its place under New reply when the answers list only overlaps the fold", async (t) => {
   const page = await open(t, { dbExtra: { asks: { ...TAB_ASKS(), [FRESH_OLD.id]: FRESH_OLD } }, storage: { "waiting.askSeen": TAB_SEED }, keepStorage: true, clock: TAB_HIDE, viewport: TAB_SHORT }); if (!page) return;
-  await scrollTopTo(page, "#askList", TAB_SHORT.height - 40);
+  await rowBelowFold(page, FRESH_OLD.id);
   assert.equal(await listOnScreen(page), true, "the answers list is off screen, so this case cannot show an overlap with the fold");
   assert.equal(await page.locator(`#row-${FRESH_OLD.id}`).count(), 1, "the fresh answer is not listed, so this case cannot show it below the fold");
   assert.equal(await rowOnScreen(page, FRESH_OLD.id), false, "the fresh answer is in view, so this case cannot show an answer below the fold");
@@ -6165,7 +6173,7 @@ test("a fresh answer below the fold keeps its New answer mark when the answers l
   await page.clock.setFixedTime(new Date(TAB_CLOSE));
   await page.reload();
   await shownBox(page, "Seen answer 1");
-  assert.equal(await page.locator(`#row-${FRESH_OLD.id} .newmark`).count(), 1, "the fresh answer below the fold lost its New answer mark: the hide stamped it as seen");
+  assert.equal(await inNewGroup(page, FRESH_OLD.id), 1, "the fresh answer below the fold left the New reply group: the hide stamped it as seen");
 });
 test("the Ask seen stamp moves when the tab hides with a fresh answer in view: control", async (t) => {
   const page = await open(t, { dbExtra: { asks: { ...TAB_ASKS(), [FRESH_OLD.id]: FRESH_OLD } }, storage: { "waiting.askSeen": TAB_SEED }, keepStorage: true, clock: TAB_HIDE, viewport: TAB_SHORT }); if (!page) return;
@@ -6182,7 +6190,7 @@ test("a newer answer to a row already seen, listed below the fold, does not move
   await page.locator(`#row-${FRESH_OLD.id}`).scrollIntoViewIfNeeded();
   assert.equal(await rowOnScreen(page, FRESH_OLD.id), true, "the row is not in view, so the owner has not seen it");
   await page.waitForFunction((k) => [...askSeenNew].some((s) => s.startsWith(k)), FRESH_OLD.id);
-  await scrollTopTo(page, "#askList", TAB_SHORT.height - 40);
+  await rowBelowFold(page, FRESH_OLD.id);
   assert.equal(await listOnScreen(page), true, "the answers list is off screen, so this case cannot show a hide that stamps");
   assert.equal(await rowOnScreen(page, FRESH_OLD.id), false, "the row is in view, so this case cannot show a newer answer below the fold");
   // A newer answer to the same row lands while the tab is still visible. Its time is before the hide.
@@ -6191,7 +6199,7 @@ test("a newer answer to a row already seen, listed below the fold, does not move
   await page.waitForFunction((k) => /Answer 2 on the same older thread/.test(document.getElementById("row-" + k).textContent), FRESH_OLD.id);
   assert.equal(await listOnScreen(page), true, "the newer answer moved the answers list off screen, so this case cannot show a hide that stamps");
   assert.equal(await rowOnScreen(page, FRESH_OLD.id), false, "the newer answer brought the row into view, so this case cannot show an answer below the fold");
-  assert.equal(await page.locator(`#row-${FRESH_OLD.id} .newmark`).count(), 1, "the newer answer has no New answer mark, so it is not a new answer");
+  assert.equal(await inNewGroup(page, FRESH_OLD.id), 1, "the newer answer is not under New reply, so it is not a new answer");
   await hideTab(page);
   assert.equal(await seenStamp(page), TAB_SEED, "hiding the tab with a newer answer below the fold moved the Ask seen stamp past it");
   await page.evaluate((asks) => localStorage.setItem("__stub.asks", JSON.stringify(asks)), { ...TAB_ASKS(), [FRESH_OLD.id]: NEWER });
@@ -6281,6 +6289,7 @@ test("the Ask seen stamp moves on a tab hide that runs before the queued pagesho
 
 test("Send ask never cuts a text over 4000 characters: it stores the full text, or writes nothing and shows a notice", async (t) => {
   const page = await open(t); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", ASK_TEXT);
   const short = await page.textContent("#askHint");
@@ -6314,6 +6323,7 @@ test("Send ask never cuts a text over 4000 characters: it stores the full text, 
 
 test("Undo after more typing in the 8-second window keeps the typed words in the box and puts the whole ask back in the list", async (t) => {
   const page = await open(t); if (!page) return;
+  await openAskSheet(page);
   const sent = "0123456789".repeat(395); // 3950 characters: under the limit, so Send takes it whole
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", sent);
@@ -6322,6 +6332,7 @@ test("Undo after more typing in the 8-second window keeps the typed words in the
   await page.waitForFunction(() => window.__log.some((l) => l[0] === "set" && l[1] === "asks"));
   await mustHave(page, "#askUndo", "Undo control");
   const typed = "Typed after the send. ".repeat(6); // 126 characters, typed inside the window
+  await openAskSheet(page);
   await page.fill("#askText", typed);
   await page.click("#askUndo");
   await page.waitForFunction(() => window.__log.some((l) => l[0] === "delete" && l[1] === "asks"));
@@ -6335,6 +6346,7 @@ test("Ctrl+Enter with focus on Send ask writes no answer while an answer is stag
   const page = await open(t, { items: [DECISION] }); if (!page) return;
   await card(page, DECISION).locator(".title").click();
   await page.keyboard.press("b");
+  await openAskSheet(page);
   await page.fill("#askText", ASK_TEXT);
   await mustHave(page, "#askSend", "Send ask button");
   assert.equal(await page.locator("#send").isDisabled(), false, "no answer is staged, so the case proves nothing");
@@ -6347,6 +6359,7 @@ test("Ctrl+Enter with focus on Send ask writes no answer while an answer is stag
 
 test("pasting 4200 characters into the ask box keeps all of them and shows the over-limit notice", async (t) => {
   const page = await open(t); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", ASK_TEXT);
   const short = (await page.textContent("#askHint")).trim();
@@ -6381,6 +6394,7 @@ test("over the limit, Send ask is disabled, or a press changes the hint to the n
 
 test("Copy ask after a failed write changes the hint to the copy result", async (t) => {
   const page = await open(t, { failSet: true }); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", ASK_TEXT);
   await mustHave(page, "#askSend", "Send ask button");
@@ -6669,6 +6683,7 @@ test("reply to an answer: Undo within 8 s deletes only the reply's record, never
 test("reply to an answer: a reply's Undo count holds Send ask off, with the hint that says so", async (t) => {
   const page = await open(t, { dbExtra: { asks: { [RPL_ROOT]: ASK_ANSWERED } }, storage: RPL_NEW }); if (!page) return;
   await replyTo(page, RPL_ROOT, RPL_TEXT);
+  await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
   await page.fill(ASK.box, ASK_TEXT);
   await mustHave(page, ASK.send, "Send ask button");
@@ -7004,11 +7019,12 @@ test("dismiss: with no store, the list says it cannot be read and no Mark read i
 // Owner pick 480 a (09:14 CST Nov 10): Mark read follows the reply's home. An answered ask with no home draws no Mark read. The routed
 // ask on the same page is the control: its Mark read must be there, so the no-home check cannot pass on an empty list.
 for (const [label, storage] of [["a new answer", RPL_NEW], ["a seen answer", RPL_SEEN_AP]]) {
-  test(`ask-no-home: an answered ask with no home draws no Mark read, and the routed ask beside it does (${label})`, async (t) => {
+  test(`ask-no-home: an answered ask with no home draws no Mark read, and the routed ask beside it shows its Show answer press (${label})`, async (t) => {
     const page = await open(t, { dbExtra: { asks: { [AP_ASK.id]: AP_ASK, [ASK_ANSWERED.id]: ASK_ANSWERED } }, storage }); if (!page) return;
     await mustHave(page, `li#row-${AP_ASK.id}`, `the row of the routed ask ${AP_ASK.id}`);
     await mustHave(page, `li#row-${ASK_ANSWERED.id}`, `the row of the ask with no home ${ASK_ANSWERED.id}`);
-    await needButton(page.locator(`li#row-${AP_ASK.id}`), /^Mark read/, `Mark read on the routed ask ${AP_ASK.id}, the control`);
+    // Notes item 3: the routed ask's press is Show answer, and opening it marks it read.
+    await needButton(page.locator(`li#row-${AP_ASK.id}`), /Show answer/, `Show answer on the routed ask ${AP_ASK.id}, the control`);
     const bare = await page.locator(`li#row-${ASK_ANSWERED.id}`).getByRole("button", { name: /^Mark read/ }).count();
     assert.equal(bare, 0, `the ask with no home ${ASK_ANSWERED.id} draws a Mark read control, and pick 480 a draws none`);
   });
@@ -7055,11 +7071,13 @@ async function needButton(scope, re, what) {
   return scope.getByRole("button", { name: re }).first();
 }
 
-test("ask-phase-out: a routed ask shows one line with its home and its short reply, and the line has Mark read, not the full card", async (t) => {
+test("ask-phase-out: a routed ask shows one line with its home and its short reply, and the line has its Show answer press, not the full card", async (t) => {
   const page = await open(t, { items: [AP_OPEN], dbExtra: { asks: { [AP_ASK.id]: AP_ASK } }, storage: RPL_SEEN }); if (!page) return;
   await mustHave(page, `li#row-${AP_ASK.id}`, `row of the routed ask ${AP_ASK.id}`);
   const row = page.locator(`li#row-${AP_ASK.id}`);
-  await needButton(row, /^Mark read/, "Mark read button on the routed ask");
+  await needButton(row, /Show answer/, "Show answer press on the routed ask");
+  // Notes item 3: the press opens the ask and marks it read, so the line draws no Mark read of its own.
+  assert.equal(await row.getByRole("button", { name: /^Mark read/ }).count(), 0, "the routed line still draws Mark read, not only its Show answer press");
   const said = ((await row.textContent()) || "").replace(/\s+/g, " ");
   assert.ok(said.includes(AP_ASK.home), `the line of the routed ask does not show its home ${AP_ASK.home}`);
   assert.ok(said.includes("Routed to step ask-phase-out."), "the line of the routed ask does not show its short reply");
@@ -7073,19 +7091,19 @@ test("ask-phase-out: a routed ask answered before READ_FROM reads as read: no li
   assert.equal(await page.locator("#askDismissed").count(), 0, "a read-asks fold draws over the read ask; the sheet design has none (notes item 15)");
 });
 
-test("ask-phase-out: Mark read on a routed ask writes dismissed with update, deletes nothing, keeps the record, and the ask leaves the list at the next load", async (t) => {
+test("ask-phase-out: opening a routed ask writes dismissed with update, deletes nothing, keeps the record, and the ask leaves the list at the next load", async (t) => {
   const page = await open(t, { items: [AP_OPEN], dbExtra: { asks: { [AP_ASK.id]: AP_ASK, [DIS_KEEP.id]: DIS_KEEP } }, storage: RPL_SEEN }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
-  const press = await needButton(page.locator(`li#row-${AP_ASK.id}`), /^Mark read/, "Mark read button on the routed ask");
+  const press = await needButton(page.locator(`li#row-${AP_ASK.id}`), /Show answer/, "Show answer press on the routed ask");
   const before = (await apWrites(page, "asks")).length;
   await press.click();
   await apWaitUpdates(page, "asks", before + 1);
   const ups = (await apWrites(page, "asks")).slice(before);
-  assert.equal(ups.length, 1, `Mark read made ${ups.length} update writes on asks, not one`);
-  assert.equal(ups[0].id, AP_ASK.id, `Mark read updated ${ups[0].id}, not ${AP_ASK.id}`);
+  assert.equal(ups.length, 1, `the press made ${ups.length} update writes on asks, not one`);
+  assert.equal(ups[0].id, AP_ASK.id, `the press updated ${ups[0].id}, not ${AP_ASK.id}`);
   assert.deepEqual(Object.keys(ups[0].body), ["dismissed"], `the update writes ${Object.keys(ups[0].body).join(", ")}, not only dismissed`);
   assert.match(ups[0].body.dismissed, DIS_ISO, `dismissed is not an ISO time: ${ups[0].body.dismissed}`);
-  assert.deepEqual(await apBad(page, "asks"), [], "Mark read made a set or a delete on asks");
+  assert.deepEqual(await apBad(page, "asks"), [], "the press made a set or a delete on asks");
   const kept = await storedAsk(page, AP_ASK.id);
   assert.equal(kept && kept.text, AP_ASK.text, `the stored text is ${JSON.stringify(kept && kept.text)}, not the owner's words`);
   assert.equal(kept && kept.reply, AP_ASK.reply, `the stored reply is ${JSON.stringify(kept && kept.reply)}, not the session's reply`);
@@ -7446,6 +7464,7 @@ test("the stack survives a reload: stacked asks show under Not sent yet again, a
   await page.waitForFunction("state.items.length > 0");
   await page.waitForSelector(`#item-${DECISION.id}`);
   await page.waitForFunction((sel) => document.querySelectorAll(sel).length > 0, ASK.rows, { timeout: 3000 }).catch(() => {});
+  await openAskSheet(page);
   await shownBox(page, "Not sent yet");
   const after = await stackWords(page);
   assert.deepEqual(after, ["Survives the reload, first", "Survives the reload, second"], "after a reload the stack shows " + JSON.stringify(after));
@@ -7474,6 +7493,7 @@ test("one 8-second Undo takes back the send and puts the ask back in the list, a
   await mustHave(page, ASK.undo, "Undo control");
   // Typing inside the window keeps the count on view: 7 s in, about one second is left.
   await jump(page, 7000);
+  await openAskSheet(page);
   await page.fill(ASK.box, "Typed after the send");
   await mustHave(page, ASK.undo, "Undo control 7 s in");
   await page.click(ASK.undo);
@@ -7489,6 +7509,7 @@ test("one 8-second Undo takes back the send and puts the ask back in the list, a
 test("Send stays off while the Undo count runs, so a second send cannot end the first Undo", async (t) => {
   const page = await open(t); if (!page) return;
   await sendTyped(page, "First ask, in the Undo window");
+  await openAskSheet(page);
   await page.fill(ASK.box, "Second ask, typed while Undo counts");
   // Scope first: the Undo is still counting, so the Send button is the subject.
   await mustHave(page, ASK.undo, "Undo control while typing");
@@ -7510,7 +7531,7 @@ test("each sent ask shows its own reach, and the told fact shows once on the lin
   await page.waitForFunction(([sel, w]) => [...document.querySelectorAll(sel)].some((c) => c.textContent.includes(w) && c.textContent.includes("Read by")), [ASK.ask, "Reach ask one"], { timeout: 3000 }).catch(() => {});
   assert.match(await reachOf(page, "Reach ask one"), /^Read by lane status-fold /, "the first ask does not show its own reach");
   assert.equal(await reachOf(page, "Reach ask two"), `Waiting for ${WRITER} to read it.`, "the second ask does not show its own reach");
-  const line = await page.evaluate(() => { const l = document.querySelector("#asks .sline"); return l ? l.textContent.trim() : ""; });
+  const line = await page.evaluate(() => { const l = document.querySelector("#askLine .sline"); return l ? l.textContent.trim() : ""; });
   assert.match(line, /A wake was sent\./, "the told fact is not on the line under the buttons: " + JSON.stringify(line));
   const repeats = await page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((c) => /wake was sent|No session was told/.test(c.textContent)).length, ASK.ask);
   assert.equal(repeats, 0, `${repeats} ask row(s) repeat the told fact`);
@@ -7558,7 +7579,7 @@ const askDeletes = (page) => page.evaluate(() => window.__log.filter((l) => l[0]
 const storedTexts = (page) => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("__stub.asks") || "{}")).map((a) => a.text));
 const hintText = async (page) => (await page.textContent("#askHint")).trim();
 // The words of the line under the buttons, without its Undo button, whose count is not part of the words.
-const lineWords = (page) => page.evaluate(() => { const l = document.querySelector("#asks .sline"); if (!l) return ""; const c = l.cloneNode(true); c.querySelectorAll("button").forEach((b) => b.remove()); return c.textContent.trim(); });
+const lineWords = (page) => page.evaluate(() => { const l = document.querySelector("#askLine .sline"); if (!l) return ""; const c = l.cloneNode(true); c.querySelectorAll("button").forEach((b) => b.remove()); return c.textContent.trim(); });
 // True once a stacked ask that Send could not save shows its row with Not saved. False when no row says so.
 const failedRowShown = (page) => page.waitForFunction(() => [...document.querySelectorAll("ol.stack > li")].some((li) => li.textContent.includes("Not saved")), null, { timeout: 3000 }).then(() => true, () => false);
 const MID = ["Mid-send ask one", "Mid-send ask two", "Mid-send ask three"];
@@ -7579,6 +7600,7 @@ test("the Send after a reload writes an ask already written once, not twice", as
   await page.click(ASK.send);
   await page.waitForFunction(() => window.__held >= 1);
   await reopen(page);
+  await openAskSheet(page);
   assert.equal(await page.locator(ASK.send).isDisabled(), false, "Send is off after the reload, with asks still in the stack");
   await page.click(ASK.send);
   await sendDone(page);
@@ -7674,6 +7696,7 @@ test("Ctrl+Enter while the Undo count runs writes no ask", async (t) => {
   const page = await open(t); if (!page) return;
   await sendTyped(page, "Counting ask one");
   await mustHave(page, ASK.undo, "Undo control");
+  await openAskSheet(page);
   await page.fill(ASK.box, "Ctrl+Enter ask two");
   await page.focus(ASK.box);
   await page.keyboard.press("Control+Enter");
@@ -7713,6 +7736,7 @@ test("when every ask fails to save, the line says so and Copy ask shows in the s
 
 test("with no store, Add to list is off, as Send is", async (t) => {
   const page = await open(t, { noStore: true }); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
   await page.fill(ASK.box, "Typed box words");
   assert.equal(await page.locator(ASK.send).isDisabled(), true, "Send ask is on with no store");
@@ -7721,6 +7745,7 @@ test("with no store, Add to list is off, as Send is", async (t) => {
 
 test("with no store, Copy ask copies only the box, not the asks stacked on this view", async (t) => {
   const page = await open(t, { noStore: true, storage: { "waiting.askStack": JSON.stringify(["Kept stack words"]) } }); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
   await page.fill(ASK.box, "Typed box words");
   await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => { window.__copied = s; } } }); });
@@ -7907,7 +7932,8 @@ test("when the Undo count ends while the Undo button has focus, focus moves to t
   await page.waitForFunction(spent, null, { timeout: 3000 }).catch(() => {});
   assert.equal(await page.evaluate(spent), true, "the Undo count ended but Undo is not spent");
   const focused = await page.evaluate(() => document.activeElement.id || document.activeElement.tagName);
-  assert.equal(focused, "askText", `after the Undo count ends with Undo focused, focus is on ${focused}, not the ask box`);
+  // The send closed the sheet, so the focus goes to the standing Ask button, not the hidden box (page.html, the Undo spent rule).
+  assert.equal(focused, "askFab", `after the Undo count ends with Undo focused, focus is on ${focused}, not the Ask button`);
 });
 
 test("after a failed Undo, focus is on the ask box, not the body", async (t) => {
@@ -7964,6 +7990,7 @@ test("an edit still open when the page reloads comes back open, with the words t
   await page.getByRole("button", { name: "Edit ask 1", exact: true }).click();
   await page.getByRole("textbox", { name: "Ask 1", exact: true }).fill("Edit survives, changed");
   await reopen(page);
+  await openAskSheet(page);
   const edit = page.getByRole("textbox", { name: "Ask 1", exact: true });
   assert.equal(await edit.count(), 1, "the edit left open did not come back after the reload");
   assert.equal(await edit.inputValue(), "Edit survives, changed", "the edit came back with other words");
@@ -12554,15 +12581,16 @@ const NOT_TOLD_TEXT = "No session was told. It waits for " + WRITER + "'s next w
 const ANSWER_NOT_TOLD = "No session was told. Each owner reads its answer at its next wake or turn start.";
 // The ask hint says "Telling Claude…" while the wake result is pending. A test waits for that result, not for a clock.
 // The told words sit on the line under the buttons, so a test waits for that line's result, not for a clock.
-const sentLineSettled = (page) => page.waitForFunction(() => { const l = document.querySelector("#asks .sline"); const s = l ? l.textContent : ""; return s.includes("Sent") && !s.includes("Telling"); }, null, { timeout: 3000 }).catch(() => {});
+const sentLineSettled = (page) => page.waitForFunction(() => { const l = document.querySelector("#askLine .sline"); const s = l ? l.textContent : ""; return s.includes("Sent") && !s.includes("Telling"); }, null, { timeout: 3000 }).catch(() => {});
 // Types an ask and sends it, then returns the line under the buttons once the wake result has landed. "" when the page has no such line.
 async function sentLine(page, text) {
+  await openAskSheet(page);
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", text);
   await mustHave(page, "#askSend", "Send ask button");
   await page.click("#askSend");
   await sentLineSettled(page);
-  return page.evaluate(() => { const l = document.querySelector("#asks .sline"); return l ? l.textContent.trim() : ""; });
+  return page.evaluate(() => { const l = document.querySelector("#askLine .sline"); return l ? l.textContent.trim() : ""; });
 }
 
 test("an ask sent while a session can take a comment says a wake was sent, never that Claude was told", async (t) => {
