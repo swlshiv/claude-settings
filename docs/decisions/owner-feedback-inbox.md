@@ -239,11 +239,13 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   filing check passes on an unreadable copy. An answer with no send clears nothing. The queued sentence of a page
   item's refusal names the route, in a repo that has a page; a repo item's does not, since it has no page. Cost: a
   held-send refusal in a repo with a page starts the one `git grep` of the copy's items (cached for the Stop) and, for
-  each distinct owner time whose tip lacks item n, the history read: two starts, cached by time and shared with the
-  filing check. Measured on the cases: the tip holds item n, 1 start; a deleted answer, 3; a read-back that answers
-  first, 0. The bound is one grep plus two starts per distinct owner time. Each waits at most 10 s
+  each distinct owner time whose tip lacks item n, the history read: two starts (read by `case_held_refusal_git_starts_match_the_docs` in
+  `hooks/test_feedback_inbox.py`), cached by time and shared with the filing check. Measured by
+  `case_held_refusal_git_starts_match_the_docs` in `hooks/test_feedback_inbox.py`: the tip holds item n, 1 start; a
+  deleted answer, 3; a read-back that answers first, 0. The bound, read by `case_held_refusal_git_starts_match_the_docs`
+  in `hooks/test_feedback_inbox.py`, is one grep plus two starts per distinct owner time. Each waits at most 10 s
   (`ruling_home.GIT_TIMEOUT`). The repeat check's 90 s margin (`judge-margin-repeat-check`) counts 54 s of reads; with
-  two distinct owner times and every start timing out, these reads reach 5 starts, 50 s, on top, so the margin does
+  two distinct owner times and every start timing out, these reads add at most 5 starts, 50 s, on top, so the margin does
   not hold in that worst case. Accepted: it needs two owner times, every start at its limit and the repeat call at its
   full wait, and the margin row is itself unmeasured. The transcript is already loaded. No process, file, log or timer.
   Risk kind: named incident: items 1040, 1112, 1077, 1078, 1086 and 1030 blocked the coordinator's Stop

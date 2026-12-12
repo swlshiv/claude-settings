@@ -784,7 +784,7 @@ class Homes:
         except (layout.LayoutError, ruling_home._GitFailure):
             return None
 
-    def has_waiting_page(self):
+    def has_page(self):
         """(found, why): `found` is true when the repo of the session's folder names a waiting page
         (layout.waiting_page, the one home of that read). `why` holds the reason the read stood down."""
         try:
@@ -805,7 +805,7 @@ class Homes:
             self._top = (self._root(start) if start else None,)
         return self._top[0]
 
-    def reads_waiting_page(self, urls):
+    def reads_page_url(self, urls):
         """True when one of `urls` names the waiting page of the cwd's repo (layout.artifact_id compares them).
         False when none does, the repo names no page, or the layout or git cannot be read: the copy decides."""
         if not urls:
@@ -1185,8 +1185,8 @@ def _answer_after(data, since):
     keys = ("closed",) if data.get("waits") is not None else ("replied", "closed")
     if keys == ("closed",) and data.get("status") != "closed":
         return False
-    stamps = [data[key] for key in keys if data.get(key) not in (None, "")]
-    times = [_transcript.parse_utc_timestamp(v) if isinstance(v, str) else None for v in stamps]
+    raw_times = [data[key] for key in keys if data.get(key) not in (None, "")]
+    times = [_transcript.parse_utc_timestamp(v) if isinstance(v, str) else None for v in raw_times]
     return bool(times) and None not in times and max(times) >= since
 
 
@@ -1196,7 +1196,7 @@ def _page_answered(pages, homes, text, k, n, stamp):
     since = pages.owner_time(text, k, stamp)
     if since is None:
         return False
-    if any(_answer_after(data, since) and homes.reads_waiting_page({url})
+    if any(_answer_after(data, since) and homes.reads_page_url({url})
            for url, data in pages.read_back_items(text, k, n, stamp)):
         return True
     return homes.answered_after(n, since)
@@ -1221,7 +1221,7 @@ def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
     if state is None:
         return None
     if state:
-        if homes is None or homes.reads_waiting_page(pages.read_back(text, k, n, stamp)):
+        if homes is None or homes.reads_page_url(pages.read_back(text, k, n, stamp)):
             return None
         numbers, branch, folder = homes.filed_numbers()
         if numbers is None or str(int(n)) in numbers:
@@ -1241,7 +1241,7 @@ def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
             " the owner's message; send the ruling to the page writer, naming %s in the message, or write"
             " it with ArtifactData with n %s. %s%s" % (item_id, m.group(1), m.group(1), m.group(1), _transcript.send_remedy(),
                                                       _queued_tail(pages, text, k, lambda use: _proves(use, n), stamp,
-                                                                  page_answer=homes is not None and homes.has_waiting_page()[0])))
+                                                                  page_answer=homes is not None and homes.has_page()[0])))
 
 
 def _queued_tail(pages, text, k, proof, stamp, label="page", page_answer=False):
@@ -1321,7 +1321,7 @@ def answer_problem(b, text, k, homes, pages):
     numbers = answer_numbers(text)
     if not numbers or homes is None or pages is None:
         return None
-    found, why = homes.has_waiting_page()
+    found, why = homes.has_page()
     if why:
         pages.stand_down("page", why)
     if not found:
