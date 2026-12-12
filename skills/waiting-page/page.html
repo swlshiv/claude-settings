@@ -71,7 +71,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .main { padding-block: 18px 40px; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start; }
 .rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 60px); display: grid; gap: 16px; align-content: start; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
 /* A sticky rail taller than the window would run off its bottom edge, so on the wide layout it scrolls on its own. The height is the window less the top offset above, the send bar and a 16px gap (vh first, dvh after it where supported).
-   --rail-room (fitRail) caps it at the page's end, where the list stops and a taller rail would go under the header. */
+   --rail-room (fitRail) caps it further from where the rail stands now: lower at the page's top, and shorter at the page's end, where the list stops. */
 @media (min-width: 961px) {
   .rail { max-height: min(calc(100vh - env(safe-area-inset-top, 0px) - 60px - var(--bar-h, 0px) - 16px), var(--rail-room, 100vh)); max-height: min(calc(100dvh - env(safe-area-inset-top, 0px) - 60px - var(--bar-h, 0px) - 16px), var(--rail-room, 100dvh)); overflow-y: auto; overscroll-behavior: contain; }
 }
@@ -542,6 +542,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 @media (min-width: 961px) {
   .rail.scroll { scrollbar-width: thin; scrollbar-gutter: stable; scroll-padding-bottom: 40px; padding-bottom: 0; }
   .rail.scroll .dcue { margin: -56px -16px 0; }
+  .rail.spent { visibility: hidden; }
 }
 .dcue .dmore { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 12px; background: var(--pic-cue); color: var(--on-pic-cue); box-shadow: 0 0 0 1px var(--on-pic-cue); font: 600 12px/1 var(--body); white-space: nowrap; }
 @media (prefers-reduced-motion: no-preference) { .dfitwrap.scroll .dcue, .dfitwrap.scroll .dtop { transition: opacity 150ms linear; } }
@@ -3038,15 +3039,24 @@ function renderRail() {
   kids.push(askRailRow());
   // The legend names the disc, and only while a disc is on the rail; the chips have no room for the words.
   if (kids.some((k) => k.querySelector(".tn"))) kids.splice(1, 0, h("p", { class: "tlegend", "aria-hidden": "true" }, h("span", {}, turnShape("tri"), TURN.tri)));
+  const was = rail.innerHTML;
   rail.replaceChildren(...kids, scrollCue());
-  fitRail();
+  // A render that changes nothing reads no layout: the page renders once a second.
+  if (rail.innerHTML !== was) fitRail();
   if (focusId && $(focusId)) $(focusId).focus({ preventScroll: true });
 }
-// The rail ends where the list beside it ends, so at the page's end it shrinks and stays under the header. It is capped only while the list is at least as tall as the rail, since a rail that sets the row's height would shorten the page as it shrank.
+// The rail ends above the send bar and no lower than the list beside it. So it clears the bar before it sticks, and at the page's end it shrinks and stays under the header. With too little room left to read, it is not drawn.
+// It is capped only while the list is at least as tall as the rail, since a rail that sets the row's height would shorten the page as it shrank.
 function fitRail() {
-  const rail = $("rail"), list = $("list"), top = parseFloat(getComputedStyle(rail).top) || 0;
-  if (list.offsetHeight >= Math.min(rail.scrollHeight + 2, innerHeight - top)) rail.style.setProperty("--rail-room", Math.max(list.getBoundingClientRect().bottom - top, 0) + "px");
-  else rail.style.removeProperty("--rail-room");
+  if (!matchMedia("(min-width: 961px)").matches) return; // the narrow layout stacks the rail, so it has nothing to fit
+  const rail = $("rail"), list = $("list"), stuck = parseFloat(getComputedStyle(rail).top) || 0;
+  let room = null;
+  if (list.offsetHeight >= Math.min(rail.scrollHeight + 2, innerHeight - stuck)) {
+    const end = Math.min(list.getBoundingClientRect().bottom, innerHeight - $("bar").offsetHeight - 16);
+    room = Math.max(end - Math.max(rail.getBoundingClientRect().top, stuck), 0);
+    rail.style.setProperty("--rail-room", room + "px");
+  } else rail.style.removeProperty("--rail-room");
+  rail.classList.toggle("spent", room !== null && room < 80);
   rail.classList.toggle("scroll", rail.scrollHeight > rail.clientHeight);
   picEdges(rail);
 }
@@ -3054,7 +3064,7 @@ addEventListener("scroll", fitRail, { passive: true });
 addEventListener("resize", fitRail);
 $("rail").addEventListener("scroll", () => picEdges($("rail")), { passive: true });
 // A frame later, since the fit can resize the rail that is watched.
-if (window.ResizeObserver) { const ro = new ResizeObserver(() => requestAnimationFrame(fitRail)); ro.observe($("rail")); ro.observe($("list")); }
+if (window.ResizeObserver) { const ro = new ResizeObserver(() => requestAnimationFrame(fitRail)); ro.observe($("rail")); ro.observe($("list")); ro.observe($("bar")); }
 
 /* ---------- Bar and Send ---------- */
 function renderBar() {
