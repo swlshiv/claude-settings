@@ -97,7 +97,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `speak-never-explain-in-paragraph` | Never explain a rule in a paragraph. | [`CLAUDE.md`](../CLAUDE.md) |
 | `speak-rewrite-superseded-in-place` | Rewrite superseded text in place. | [`CLAUDE.md`](../CLAUDE.md) |
 | `speak-rule-reads-one-way` | Write each rule sentence to read one way, so a first read needs no other context. | [`CLAUDE.md`](../CLAUDE.md) |
-| `output-write-in-ste` | Write plainly: short sentences, one term per meaning, no filler. | [`CLAUDE.md`](../CLAUDE.md) |
+| `output-write-in-ste` | Write plainly, in the spirit of ASD-STE100: one idea per sentence, short sentences, everyday words, one term per meaning, no filler. | [`CLAUDE.md`](../CLAUDE.md) |
 | `output-never-paste-passing-output` | Rules for replies to me, and not to agents, live in the `shiv-stylisms` output style. | [`CLAUDE.md`](../CLAUDE.md) |
 | `output-bring-decisions-as-question` | Bring my choices as a question with options and a recommendation. | [`CLAUDE.md`](../CLAUDE.md) |
 | `output-answer-has-a-home` | An answer to a question I bring is a ruling. | [`CLAUDE.md`](../CLAUDE.md) |
