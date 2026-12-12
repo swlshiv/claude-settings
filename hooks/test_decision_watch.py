@@ -839,11 +839,15 @@ def _invoke_model_argv_body():
 
     argv = captured.get("argv") or []
     kwargs = captured.get("kwargs") or {}
+    # The expected model and effort are the call's row, read by the reader the call uses, under this test's env (owner
+    # ruling 14:43 CST Dec 12, 2026: one model table). A typed haiku or xhigh here would pin a copy of the row.
+    import guard_agent_spawn
+    row_model, row_effort = guard_agent_spawn.judge_model_effort(dw.DECISION_WATCH_ROW)
     # The prompt travels on stdin, never in argv: Windows refuses a command line past 32,767
     # chars (WinError 206), so a prompt in argv cannot reach `claude` at its real size.
     pairs = list(zip(argv, argv[1:]))
-    check("invoke_model_argv: --model haiku in argv", ("--model", "haiku") in pairs, argv)
-    check("invoke_model_argv: --effort xhigh in argv", ("--effort", "xhigh") in pairs, argv)
+    check("invoke_model_argv: --model is the decision watch row's model in argv", ("--model", row_model) in pairs, argv)
+    check("invoke_model_argv: --effort is the decision watch row's effort in argv", ("--effort", row_effort) in pairs, argv)
     check("invoke_model_argv: prompt is not in argv",
           not any("JUDGE THIS PROMPT" in arg for arg in argv), argv)
     check("invoke_model_argv: prompt arrives on stdin",
@@ -851,20 +855,24 @@ def _invoke_model_argv_body():
     # Catches: the child runs with a timeout other than the module's MODEL_TIMEOUT.
     check("invoke_model_argv: subprocess gets the module timeout",
           kwargs.get("timeout") == dw.MODEL_TIMEOUT, kwargs.get("timeout"))
-    # --effort xhigh is checked above; its position is free, so it is dropped before the compare.
+    # The program is the path _program resolves on PATH (a full path where `claude` is installed, the bare name where it is not),
+    # so the check reads its stem, and the rest of the line is compared exactly.
+    program = os.path.splitext(os.path.basename(argv[0]))[0] if argv else ""
+    check("invoke_model_argv: the program is claude, by any path", program == "claude", argv[:1])
+    # --effort is checked above; its position is free, so it is dropped before the compare.
     if "--effort" in argv:
         i = argv.index("--effort")
         argv = argv[:i] + argv[i + 2:]
     expected = [
-        "claude", "-p",
-        "--model", "haiku",
+        "-p",
+        "--model", row_model,
         "--output-format", "json",
         "--tools", "",
         "--safe-mode",
         "--permission-mode", "plan",
     ]
     print("invoke_model argv: %r" % argv)
-    check("invoke_model_argv: matches the expected restricted command line", argv == expected, argv)
+    check("invoke_model_argv: matches the expected restricted command line", argv[1:] == expected, argv)
 
     judge_cwd = kwargs.get("cwd")
     check("invoke_model_argv: cwd is set", bool(judge_cwd), judge_cwd)
