@@ -2090,5 +2090,64 @@ class ReadyListRulesOnAMadeUpWorkflow(unittest.TestCase):
         self.assertIn(("checks-2", "Made-up quick check", "missing"), found, found)
 
 
+class MergeGroupBases(unittest.TestCase):
+    """A step that runs on a merge group run and takes its base from the event takes the merge group's base too. A merge group run
+    has no pull request, so github.event.pull_request.base.sha, github.event.before and github.base_ref are empty there, and such a
+    step skips its check or diffs nothing: the Code check step read success with no base to diff against. The scan reads every job
+    of the workflow, so a base taken in any job is judged, not only the checks job's."""
+
+    BASE_FROM_EVENT = ("github.event.pull_request.base.sha", "github.event.before", "github.base_ref")
+    MERGE_GROUP_BASE = "github.event.merge_group.base"
+    SCOPE = ("scope", "Detect which jobs and suites this change needs")
+    # Exempt: the scope step keeps its base empty on a merge group run, on purpose. ci-scope.sh (its pr_full comment) says the
+    # queue's merge_group run is the full run. A base there would scope the queue run down, and push-skip would then read a partial
+    # run as proof. test_the_scope_step_takes_no_merge_group_base_so_the_queue_run_stays_full pins that the base stays empty.
+    EXEMPT = {SCOPE: "the queue's merge_group run is the full run, so the scope step keeps its base empty (ci-scope.sh, pr_full)"}
+
+    def test_each_step_on_a_merge_group_run_that_takes_an_event_base_takes_the_merge_group_base_too(self):
+        text = read_repo(WORKFLOW)
+        places = []
+        for job, info in all_jobs(text).items():
+            for st in ws.step_blocks(ws.job_block(text, job)):
+                code = "\n".join(ln for ln in st.splitlines() if not ln.lstrip().startswith("#"))
+                if not any(src in code for src in self.BASE_FROM_EVENT):
+                    continue
+                if not (runs_on_merge_group(info["if"]) and runs_on_merge_group(if_of(st))):
+                    continue
+                places.append((job, identity(st)))
+                if (job, identity(st)) in self.EXEMPT:
+                    continue
+                with self.subTest(job=job, step=identity(st)):
+                    self.assertIn(self.MERGE_GROUP_BASE, code, "step %r of job %r runs on a merge group run and takes its base from the "
+                                  "event, but not from %s: the base is empty there, so the check skips with no base to diff against"
+                                  % (identity(st), job, self.MERGE_GROUP_BASE))
+        for key in self.EXEMPT:
+            self.assertIn(key, places, "exempt step %r is not a step on a merge group run that takes an event base, so its exemption "
+                          "is stale" % (key,))
+        self.assertIn(("checks", "Code check"), places, "the scan does not reach the Code check step, so it proves nothing about it")
+
+    def test_the_scope_step_takes_no_merge_group_base_so_the_queue_run_stays_full(self):
+        # The opposite pin of the exemption: the scope step's BASE_SHA may read the pull request's base, or the push's proven base,
+        # and never the merge group's, so it stays empty on a merge_group event.
+        text = read_repo(WORKFLOW)
+        st = next((s for s in ws.step_blocks(ws.job_block(text, self.SCOPE[0])) if identity(s) == self.SCOPE[1]), None)
+        self.assertIsNotNone(st, "the scope job has no step named %r, so the exemption and this pin read nothing" % (self.SCOPE[1],))
+        base = ws.step_env(st).get("BASE_SHA")
+        self.assertIsNotNone(base, "the scope step has no BASE_SHA env, so the base it takes is unknown")
+        self.assertNotIn("github.event.merge_group", base, "the scope step's BASE_SHA takes the merge group's base, so the queue's "
+                         "merge_group run would be scoped down and push-skip would read a partial run as proof: %r" % base)
+
+
+def runs_on_merge_group(expr):
+    """True when an `if:` (a job's or a step's, None for none) can hold on a merge group run, with each scope output true or false.
+    A needs read of another job's result is taken as success, and every other job's output reads as the scope output (eval_if
+    sets them all alike)."""
+    if expr is None:
+        return True
+    e = re.sub(r"needs\.[\w-]+\.result", "'success'", expr)
+    e = re.sub(r"needs\.[\w-]+\.outputs\.(\w+)", r"needs.scope.outputs.\1", e)
+    return any(eval_if(e, "merge_group", flag) for flag in ("true", "false"))
+
+
 if __name__ == "__main__":
     unittest.main()
