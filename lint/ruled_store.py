@@ -55,14 +55,15 @@ from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 # A caller that already put hooks/ on the path (report_guard puts a stamped guard.d copy first) keeps its order: this
-# module adds hooks/ last, and only when _nowindow is not importable yet, as a script run from lint/ needs.
+# module adds hooks/ last, and only when _nowindow is not importable yet, as a script run from lint/ needs. The limits
+# module takes the same fallback, but only when a path list is cut (_command_line_limit): a hook that imports this
+# module through question_form must load with no limits module.
+HOOKS = os.path.join(HERE, "..", "hooks")
 try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
-    import limits  # the one home of the outsiders' numbers (hooks/limits.json)
 except ImportError:
-    sys.path.append(os.path.join(HERE, "..", "hooks"))
+    sys.path.append(HOOKS)
     import _nowindow  # noqa: E402
-    import limits  # noqa: E402
 
 ENTRIES_LIFT_GUARDS = True  # an open entry governs the guard rules it names
 STORE_REF = "origin/roadmap"
@@ -78,8 +79,8 @@ SESSION_ENTRIES = 5  # entry lines after the header; with the header and the com
 RULING_CUT = 100
 REF_CUT = 80
 GIT_TIMEOUT = 30
-# The row for the most characters one Windows command line holds, NUL included. Read when a batch is cut, not at import:
-# a fixture tree whose limits file holds one row (testing/capped_tree.py) imports this module and never cuts a batch.
+# The row for the most characters one Windows command line holds, NUL included. It is read when a non-empty path list
+# is cut, never at import: a hook or a fixture tree whose limits file holds one row imports this module and cuts none.
 COMMAND_LINE_LIMIT_ROW = "windows-cmdline-chars"
 _fetched = False  # set once the process has run its one store fetch (_fetch_store_ref)
 # A git start must read REPO, never an outer repo that a hook or CI step points at through these.
@@ -261,13 +262,23 @@ def is_shallow(repo_dir):
     return {b"true": True, b"false": False}.get(out.strip())
 
 
+def _command_line_limit():
+    """The command-line limit row's value, from hooks/limits.json through hooks/limits.py."""
+    try:
+        import limits  # the one home of the outsiders' numbers
+    except ImportError:
+        sys.path.append(HOOKS)
+        import limits  # noqa: E402
+    return limits.limit(COMMAND_LINE_LIMIT_ROW)
+
+
 def _path_batches(repo_dir, args, paths):
     """`paths` split into lists whose git start (`git -C repo_dir <args> <batch>`) stays under the command-line limit
     (row COMMAND_LINE_LIMIT_ROW). git status takes no pathspec file, so a long list cannot ride on stdin. The count is
     the exact Windows command line (subprocess.list2cmdline, the string Python hands CreateProcess) and the limit
     includes the terminating NUL, so a line of at most limit - 1 characters fits. A path too long to fit alone still
     gets its own batch: git fails on it, as one call always did."""
-    limit = limits.limit(COMMAND_LINE_LIMIT_ROW)
+    limit = _command_line_limit()
     used = len(subprocess.list2cmdline(["git", "-C", repo_dir] + list(args)))
     batches, batch = [], []
     for path in paths:
