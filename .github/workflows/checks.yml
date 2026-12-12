@@ -537,6 +537,7 @@ jobs:
           python3 actions/ci-alarm/test_clear_rule.py
           python3 actions/ci-done-comment/test_comment.py
           bash actions/ruling-kind/test_action.sh
+          bash actions/hidden-starts/test_action.sh
           bash actions/zizmor/test_action.sh
           bash actions/silent-undo/test_action.sh
           bash actions/stable-mover/test_action.sh
