@@ -1611,7 +1611,7 @@ HANG_SHORT_CAPS = (
     ("checks", "Code-check tools", "5"),
     ("pointer-windows", "Install bin eol test, Windows PowerShell 5.1", "3"),
     ("checks-macos", "Record stamp engine fixture suite", "5"),
-    ("checks-windows", "Session start freshness cases (caseF1, caseG1)", "3"),
+    ("checks-windows", "Session start freshness cases (caseF1, caseG1) suite", "3"),
     ("checks-mutate-guard", "Guard progress beat suite", "8"),
     ("checks-windows-rest-2", "Record stamp engine fixture suite", "5"),
 )
