@@ -1626,6 +1626,26 @@ def case_ask_reply_of_an_unread_ask_is_refused():
           and "has not read ask ask-p13" in r.reason(), detail(r))
 
 
+AGENT_ASK_ID = "a1b2c3d4"  # an agent's id; its transcript sits beside the main session's, in the folder the harness writes
+
+
+def case_ask_reply_reads_the_agents_own_transcript():
+    # An agent answers the ask. The main session never read it, but the agent did, in its own transcript. The judge reads that
+    # file first, so the reply is judged beside the owner's words.
+    import own_session  # the one home of the agent transcript's path (hooks/own_session.py)
+    agent_file = own_session.agent_transcript_path(ASK_NO_READ, AGENT_ASK_ID)
+    os.makedirs(os.path.dirname(agent_file), exist_ok=True)
+    ask_transcript(agent_file, [("ask-p13", "whats this mean/about")])
+    reply = reply_pair("P13")["reply"]
+    r = run_hook(ask_input(ask_reply_write(reply), ASK_NO_READ, agent=AGENT_ASK_ID), answer=REPLY_FLAG, hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("ask agent read: one model call, whose prompt holds the reply and the owner's words from the agent's own transcript",
+          len(r.calls) == 1 and reply_marker(reply) in prompt and "whats this mean/about" in prompt, detail(r))
+    check("ask agent read: the deny is rule page-reply-in-proportion",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith(REPLY_RULE + ": "),
+          detail(r))
+
+
 def case_reask_reply_renamed_anchor_fails_open():
     # The fixture style file holds no anchor the judge reads, so the judge reads no rule. It makes no call, allows the
     # write, and writes one stderr line that names the anchor. That line is its only effect.
@@ -3013,6 +3033,7 @@ def main():
                  case_reply_miss_beside_a_question_is_refused_as_the_reply,
                  case_ask_reply_refusal_names_the_rule, case_ask_reply_in_a_batch_is_judged,
                  case_ask_write_without_a_reply_makes_no_call, case_ask_reply_of_an_unread_ask_is_refused,
+                 case_ask_reply_reads_the_agents_own_transcript,
                  case_reask_reply_renamed_anchor_fails_open, case_reply_anchor_is_in_the_real_style_file,
                  case_picked_choice_with_note_lacks_rule, case_none_choice_with_note_holds_rule_once,
                  case_done_answer_is_not_reask,
