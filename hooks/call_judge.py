@@ -88,7 +88,7 @@ REPLY_RULE = "page-reply-in-proportion"
 REPLY_CITE = "(decision page-reply-in-proportion, a reply on the page is in proportion to the owner's comment)"
 # The anchors of output-styles/shiv-stylisms.md the reply judge reads. Without REPLY_ANCHOR no reply is judged; a
 # neighbour that is missing is named on stderr and left out.
-REPLY_ANCHOR = REPLY_RULE
+REPLY_ANCHOR = "style-simple-answer-short"
 REPLY_NEIGHBOURS = ("style-full-detail-on-request", "style-keep-critical-full", "style-correct-over-brief")
 # THE TIME BUDGET. One model call per hook run, and the settings.json PreToolUse entry for this hook takes the
 # command-hook-timeout row (ruling 86e). Each call waits that row's time left (call_timeout): the row less its margin row less
