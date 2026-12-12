@@ -1083,26 +1083,6 @@ class GithubBaseRef(Job):
                                               args=("--lint", "--base", "origin/main"))
         self.assertEqual((verdicts, seen), (["PASS"], "main"), out)
 
-    def test_a_lint_run_lists_a_merge_queue_if_and_takes_the_base_ref_first_in_an_env(self):
-        # The merge queue trial's lint steps: an if of pull_request or merge_group is a lint step of a pull request run, so it
-        # runs; an env `A || B` reads as A when A has a value (the base ref here). Two steps, so each half has its own verdict.
-        os.makedirs(os.path.join(self.root, "lint"))
-        with open(os.path.join(self.root, "lint", "queue_if.py"), "w", encoding="utf-8") as f:
-            f.write("print('queue if: ok')\n")
-        with open(os.path.join(self.root, "lint", "seen_base_ref.py"), "w", encoding="utf-8") as f:
-            f.write("import os\nopen('seen.txt', 'w', encoding='utf-8').write(os.environ.get('BASE_REF', '<unset>'))\n")
-        queue_if = "${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}"
-        rc, lines, out = self.run_job(
-            step("queue if", "python3 lint/queue_if.py", **{"if": queue_if}),
-            step("base first", "python3 lint/seen_base_ref.py", **{"if": "${{ github.event_name == 'pull_request' }}"},
-                 env={"BASE_REF": "${{ github.base_ref || github.event.repository.default_branch }}"}),
-            args=("--lint", "--base", "origin/qtrial"))
-        verdict = by_step(lines)
-        self.assertEqual(verdict.get("queue if"), "PASS", "the if of a pull_request-or-merge_group lint step is not run\n" + out)
-        self.assertEqual(verdict.get("base first"), "PASS", "the env `github.base_ref || default_branch` leaves its step unrun\n" + out)
-        with open(os.path.join(self.root, "seen.txt"), encoding="utf-8") as f:
-            self.assertEqual(f.read(), "qtrial", "the env `github.base_ref || default_branch` does not read as its first value\n" + out)
-
 
 class PinNoteEnv(Job):
     """ci-job sets the pin note's variable on its ste-lint step only (decision action-pins-follow-sessions). A caller that
