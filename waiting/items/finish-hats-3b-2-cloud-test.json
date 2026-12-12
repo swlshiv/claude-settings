@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T20:40:21-06:00",
+  "context": "Goal: Pull request 4585 merges, so a cloud lane can prove it is a lane by sitting on its own branch (named lane/ plus the step name) instead of by tags.\nProblem (rule): the merge needs one test run only by you, in a fresh cloud session of this repo, and a lease take-and-give-back test; no session of ours can open a cloud session for you.\nBased on (ruling): decisions/lease (2026-11-24), may be stale: it covers the lease the second test uses, and I have not re-read it against today's lease commands.\nBased on (ruling): own-1051-a (2026-12-07), may be stale: it says a lane switches to its own branch at start and one cloud lane is tested before this pull request merges; Windows read it, I did not, and no ruling says the merge waits on the test in those words, that is the Windows lane's reading.\nBased on (notes): the test steps below were written by the Windows session (20:36 and 20:40 CST Dec 11) and I did not run or check them.\nDeparts from: main holds pull request 4585 as a draft, unmerged \u2014 the tests run, you report the results, and the lane merges it only if the first test passes.\nWaiting on: pull request 4585 waits for your two tests; the Windows hats lane (session local_ebb70094) merges it after you report.",
+  "home": "step hats-code-build",
+  "kind": "decision",
+  "n": 1174,
+  "options": [
+    {
+      "gain": "Pull request 4585 can merge and the hats work finishes.",
+      "how": "Test 1: in a fresh cloud session of this repo, paste exactly this prompt (it fetches a test branch, makes an empty commit and pushes it to the remote as lane/hats-3b2-probe, which you delete afterwards): You are a probe for hats part 3b-2. Do exactly these steps and report each output verbatim; edit nothing but step 4. 1. git fetch origin hats-3b2-branch-proof && git switch -c lane/hats-3b2-probe origin/hats-3b2-branch-proof  2. git branch --show-current  3. ~/.claude/bin/merge --role lane --step hats-3b2-probe --help (if that path is missing: bin/merge --role lane --step hats-3b2-probe --help)  4. git commit --allow-empty -m 'hats-3b2 probe, delete me' && git push origin lane/hats-3b2-probe  5. Run get_session and say whether the record carries any cs-step tag. Report whether step 3 was refused by a hook rule named merge-role-proof, and print the refusal text if so. Test 1 passes if step 2 prints lane/hats-3b2-probe and step 3 is not refused by merge-role-proof. Test 2: in a fresh cloud standing session, run lease take batch-runner, then lease show batch-runner (it passes if the holder reads session_ and an id), then lease give back batch-runner. Then tell the hats lane or me in chat: test 1 passed or failed with any refusal text, and test 2 passed or not.",
+      "id": "i-run-both",
+      "key": "a",
+      "label": "I run both tests",
+      "lose": "Two short manual runs in cloud sessions, and a test branch lane/hats-3b2-probe is left on the remote for you to delete afterwards."
+    },
+    {
+      "gain": "No manual run for you today.",
+      "how": "Nothing runs; pull request 4585 stays a draft.",
+      "id": "not-now",
+      "key": "b",
+      "label": "Not now",
+      "lose": "The hats work and pull request 4585 stay stuck until you run the tests."
+    }
+  ],
+  "owner": "local_9723b333-434c-40c2-b9c2-3a8dcbf30db4",
+  "port": false,
+  "rank": 71,
+  "rankWhy": "Blocks one Windows pull request.",
+  "recommended": "a",
+  "ref": "step hats-code-build (Windows plain answers, mail 7203315a557a, 20:36 CST Dec 11, relayed by the Mac diplomat)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Run two cloud tests (hat",
+  "shown": [
+    {
+      "id": "i-run-both",
+      "key": "a",
+      "label": "I run both tests"
+    },
+    {
+      "id": "not-now",
+      "key": "b",
+      "label": "Not now"
+    }
+  ],
+  "status": "open",
+  "title": "Will you run two short tests in fresh cloud sessions so the Windows hats lane can merge pull request 4585?",
+  "why": "It is the only thing standing between the draft and a merge, and each test is a few commands."
+}
