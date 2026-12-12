@@ -4,16 +4,18 @@
 # that command in each shape a routine mistake takes: a wrapper, a shell's -c or -Command, an eval, an env prefix, a
 # chain. Every variant must print the canonical's rule. The shape words are read from hooks/guard_core.py's own lists
 # (rule building-allow-list-is-the-constant), never copied here.
+# Cost: one guard start per variant, 1867 cases (69 rules x 27 shapes, plus 4 reader rows), about 9 minutes for the family
+# (GUARD_FAMILY=shape-variants). The section builds no fixture of its own: each variant reuses its canonical row's folders.
 FAMILY = "shape-variants"
 
 import shlex  # noqa: E402  a variant quotes the canonical command as one shell word
 import guard_core as core  # noqa: E402  the shape lists the guard itself reads (hooks/guard_core.py)
 
 # The shapes the guard leaves open on purpose. A variant in one of these shapes is pinned ALLOWED, unless its rule already
-# refuses it (OPEN_REFUSED_TODAY): the guard lets it through today, and the record that says it stays open is named. A pin
-# goes red when a later change closes the gap, so that change must also rewrite the pin. The ANSI-C shape cites the two notes that hold the decision
-# (docs/notes/raw-text-ansi-c-quote.md and docs/notes/gh-write-ansi-c-quote.md). The nested shell shape is named
-# bash-c-nesting-first-hit-only until its record is filed (the lane that files it owns that name).
+# refuses it (OPEN_REFUSED_TODAY): the guard lets it through today, and the record that says it stays open is cited. A pin
+# goes red when a later change closes the gap, so that change must also rewrite the pin. The ANSI-C shape cites the two notes
+# that hold the decision (docs/notes/raw-text-ansi-c-quote.md and docs/notes/gh-write-ansi-c-quote.md). The nested shell shape
+# cites docs/notes/bash-c-nesting-first-hit-only.md.
 SHAPE_OPEN = {
     "ansi-c": ("raw-text-ansi-c-quote", "gh-write-ansi-c-quote"),
     "nested-bash-c": ("bash-c-nesting-first-hit-only",),
@@ -72,6 +74,12 @@ def shape_texts(command):
     return out
 
 
+def shape_label(text):
+    """A rule or row name as a variant's case name. _family files any name holding `rm-var` in the rm-var family, wherever
+    it sits, so the text is spelled `rm var` here: the variants of the rm-var rules stay in this section's family."""
+    return text.replace("rm-var", "rm var")
+
+
 def canonical_rows(rows):
     """{rule: row}: the first deny row per rule whose command is one plain Bash command. A row is one this section reads
     from the cases above, so no command is copied here (remold, P12)."""
@@ -87,24 +95,25 @@ def canonical_rows(rows):
 
 # Measured on origin/main: the rules whose guard already refuses an open shape with their own rule name. The
 # shape is closed for them, so their variant is a deny row. Every other rule's open variant is pinned allowed. A later change
-# that adds or drops a refusal moves that rule's pin, so the change says so here.
+# that adds or drops a refusal moves that rule's pin, so the change says so here. Each set answers to its shape's record in
+# SHAPE_OPEN: the two ANSI-C notes for ansi-c, docs/notes/bash-c-nesting-first-hit-only.md for nested-bash-c.
 OPEN_REFUSED_TODAY = {
     "ansi-c": frozenset({"agent-tree-scratch", "builder-test-edit", "fg-bash-while-bg", "frozen-path", "git-env-set",
                          "handoff-unread", "message-time-matches-clock", "playwright-browsers-path"}),
     "nested-bash-c": frozenset({
-        "agent-tree-scratch", "background-end", "browser-keychain", "builder-test-edit", "detached-launch", "draft-pr",
-        "fg-bash-while-bg", "force-push", "frozen-path", "gh-write-cloud", "git-env-set", "handoff-unread", "hook-bypass",
-        "impeccable-review-only", "linked-node-modules", "live-stream", "machine-wide-kill", "merge-bare-call",
-        "merge-confirm-repo", "merge-role-proof", "message-time-matches-clock", "playwright-browsers-path",
+        "agent-tree-scratch", "background-end", "browser-keychain", "builder-test-edit", "destructive-delete",
+        "detached-launch", "draft-pr", "fg-bash-while-bg", "force-push", "frozen-path", "gh-write-cloud", "git-env-set",
+        "handoff-unread", "hook-bypass", "impeccable-review-only", "linked-node-modules", "live-stream", "machine-wide-kill",
+        "merge-bare-call", "merge-confirm-repo", "merge-role-proof", "message-time-matches-clock", "playwright-browsers-path",
         "playwright-install", "process-args", "push-agent-branch", "push-all-main", "readonly-shell-write", "ready-pr-push",
-        "roadmap-one-writer", "simulator-boot-bypass", "simulator-boot-cap", "simulator-boot-route", "simulator-boot-twin",
-        "wsl-allow-list"}),
+        "rm-var-unguarded", "roadmap-one-writer", "simulator-boot-bypass", "simulator-boot-cap", "simulator-boot-route",
+        "simulator-boot-twin", "wsl-allow-list"}),
 }
 
 # Measured on origin/main: handoff-shell-write refuses a shell or eval wrap of a session-handoff write before the rule the
 # canonical row names, so those variants print handoff-shell-write. Each is pinned to the rule that refuses it (P3). The
 # shapes that reach the canonical's own rule (the wrappers, the env prefix, the chain) keep that rule.
-HANDOFF_WRAP_RULES = frozenset({"handoff-checked-stamp", "handoff-sections", "handoff-too-big"})
+HANDOFF_WRAP_RULES = frozenset({"handoff-checked-stamp", "handoff-sections", "handoff-too-big"})  # glossary-ok: the guard's own rule ids, emitted by the guard; a rule is not renamed in a test
 HANDOFF_WRAP_REFUSER = "handoff-shell-write"
 HANDOFF_WRAP_SHAPES = ("shell:", "eval:", "ansi-c", "nested-bash-c")
 
@@ -138,12 +147,22 @@ for _rule, _row in sorted(SHAPE_CANONICAL.items()):
                    **dict(_row["tool_input"], command=_text))
         if _expect == "allow":
             # Pinned open: the guard allows this shape today, and SHAPE_OPEN names the record that keeps it open.
-            _name = "shape open: %s, %s, from %s" % (_rule, _shape, _row["name"])
+            _name = "shape open: %s, %s, from %s" % (shape_label(_rule), _shape, shape_label(_row["name"]))
             add(_name, "allow", carries=(), lacks=(), **_kw)
         else:
             # The canonical's reason fragments name its own rule, so a variant that another rule refuses carries none.
             _carries = _row["carries"] if _printed == _rule else ()
-            _name = "shape: %s, %s, from %s" % (_rule, _shape, _row["name"])
+            _name = "shape: %s, %s, from %s" % (shape_label(_rule), _shape, shape_label(_row["name"]))
             add(_name, "deny", rule=_printed, carries=_carries, lacks=_row["lacks"], **_kw)
         CASES[-1]["temp"] = _row["temp"]        # the same temp folder as the canonical row (see TEMP_DIR)
         CASES[-1]["where"] = _row["where"]      # a FAIL line points at the row the rule comes from
+
+# The allowed side of the nested reader (bash -c text is read as a command of its own): a quoted text the call only echoes
+# is data, and an assignment before the call does not change what the shell runs. These pin the reader's allow verdicts.
+sh("nested reader: a bash -c that only echoes a pkill text is data, allowed", r'bash -c \'echo "pkill -9 node"\'',
+   "allow", cwd=NOGIT)
+sh("nested reader: a bash -c that runs git status is allowed", "bash -c 'git status'", "allow", cwd=NOGIT)
+sh("nested reader: a quoted assignment before bash -c keeps an ampersand in its value as data",
+   "TITLE=\"R&D\" bash -c 'echo ok'", "allow", cwd=NOGIT)
+sh("nested reader: a quoted assignment before bash -c keeps a semicolon and rm text in its value as data",
+   "MSG=\"hi; rm -rf /\" bash -c 'echo ok'", "allow", cwd=NOGIT)
