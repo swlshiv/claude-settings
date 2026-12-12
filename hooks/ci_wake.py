@@ -716,7 +716,10 @@ def merge_calls(command, tool_name, cwd):
 def queues(pr, repo, cwd):
     """True when the PR's base branch has a merge_queue rule: one REST read of the base's rules."""
     slug, tail = repo_route(repo)
-    rules = gh_json(["api", "repos/%s/rules/branches/%s" % (slug, pr["baseRefName"]), *tail], cwd)
+    try:
+        rules = gh_json(["api", "repos/%s/rules/branches/%s" % (slug, pr["baseRefName"]), *tail], cwd)
+    except Unknown:
+        return False   # a refused read leaves the watch as it was before queues: an open PR is silent, a merged one watches its push run
     return isinstance(rules, list) and any(isinstance(r, dict) and r.get("type") == "merge_queue" for r in rules)
 
 
@@ -745,8 +748,8 @@ def watch_queue(pr, number, repo, cwd, deadline, lock_dir):
             return None
         locked = True
         runs = queue_runs(number, repo, cwd)
-        red = next((r for r in runs if r["status"] == "completed" and r["conclusion"] not in GOOD + ("cancelled",)), None)
-        if red is not None:
+        red = max(runs, key=lambda r: r["databaseId"], default=None)   # the newest run only: an older ejection's red run is stale
+        if red is not None and red["status"] == "completed" and red["conclusion"] not in GOOD + ("cancelled",):
             viewed = [gh_json(["run", "view", str(red["databaseId"]), *(["-R", repo] if repo else []), "--json",
                                "databaseId,name,status,conclusion,jobs"], cwd)]
             line = verdict(red["headSha"], viewed)
