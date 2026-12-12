@@ -41,7 +41,7 @@ merge queue already merged takes no merge lock (see the two bullets under the me
   this clone's local base and run afterMerge at once, so `after_landed` holds the clone's after-merge lock around
   both (`after_merge_lock`: the file `merge-after-merge.lock` in the clone's git common dir, taken with the flock
   of `_log_lock` in `janitor/agent_end_reap.py`). The PUT path takes the same lock inside its merge lock. A run
-  that finds it held waits `AFTER_MERGE_LOCK_WAIT_SECONDS` (300 s). The second run then finds the local base at or
+  that finds it held waits `AFTER_MERGE_LOCK_WAIT_SECONDS` (300 s, `merge/merge.py` `after_merge_lock`). The second run then finds the local base at or
   past its commit (its line says "already holds") and the install current, because `merge/install_from_main.sh`
   reads main only once it holds its own install lock. A run still locked out after the wait skips both steps, says
   so and exits 1. The merge stays landed. Before this change a confirm on a queue-merged pull request took the
