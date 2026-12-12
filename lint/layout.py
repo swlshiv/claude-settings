@@ -619,13 +619,13 @@ def waiting_page_icon(root):
 
 def live_pages(roots):
     """[(owner, url)] for every root in `roots` that has a waiting page, in order: the one list of
-    live waiting pages (skill waiting-page). The owner is the repo's folder name. A root with no
-    page is left out, because it has none; a bad link is a LayoutError."""
+    live waiting pages (skill waiting-page). A repo with several links gives one pair per link, in the entry's
+    order and consecutive, so the caller can judge the repo from the links it could read. The owner is the repo's
+    folder name. A root with no page is left out, because it has none; a bad link is a LayoutError."""
     found = []
     for root in roots:
-        url = waiting_page(os.path.abspath(root))
-        if url != "unknown":
-            found.append((os.path.basename(os.path.abspath(root)), url))
+        root = os.path.abspath(root)
+        found.extend((os.path.basename(root), link["url"]) for link in _page_links(root))
     return found
 
 
