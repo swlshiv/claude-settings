@@ -522,6 +522,15 @@ class CitationTests(unittest.TestCase):
         self.assertIn("no test", self.problem('def note(name):\n    print(name)\nnote("a wrapped case")\n', "a wrapped case"))
         self.assertIn("no test", self.problem('def send(name):\n    add("fixed", "deny", name)\nsend("a wrapped case")\n',
                                               "a wrapped case"))
+        # A def that rebinds its first parameter before the registrar call registers another label, so a call to it with
+        # "a wrapped case" registers no case of that name, and no wrapper.
+        # Catches: `name = "p: " + name` above `add(name, ...)` counting as a wrapper, so a Case trailer naming a case that the
+        # call never registers reads as registered.
+        rebound = 'def send(name):\n    name = "p: " + name\n    add(name, "deny", "x")\n'
+        self.assertIn("no test", self.problem(rebound + 'send("a wrapped case")\n', "a wrapped case") or "",
+                      "a def that rebinds its label counts as a wrapper, so its call resolves the case")
+        self.assertIn("no test", self.problem(rebound + 'send("a wrapped case")\n', "a wrapped case", exists_only=True) or "",
+                      "a def that rebinds its label counts as a wrapper, so its call resolves the case")
 
     def test_mjs_registration_resolves_and_a_comment_is_red(self):
         self.assertIsNone(self.problem(NODE_TEST + 'test("it works", () => {});\n', "it works", "t.mjs"))
