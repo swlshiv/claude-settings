@@ -512,7 +512,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .sent .row { display: flex; flex: 1 0 auto; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 16rem; } /* a minimum width, so the bar wraps the same with or without Undo */
 .sent .undo { font-variant-numeric: tabular-nums; }
 /* The newest receipt's buttons stay at the list's top while it scrolls under them; an older receipt's words are never covered. The shadows cover the padding above, not the rule, and part of the gap below. */
-.sent-one:last-child > .row { position: sticky; top: 0; background: var(--surface); box-shadow: 0 -15px var(--surface), 0 8px var(--surface); }
+.sent-one:last-child > .row { position: sticky; top: -1px;background: var(--surface); box-shadow: 0 -15px var(--surface), 0 8px var(--surface); }
 @media (max-width: 520px) { .bar .st { flex-basis: 0; font-size: 13.5px; } .btn.send { padding-inline: 12px; } }
 /* With Copy answers shown on a phone, two buttons leave the status too narrow to read, so it takes its own row. */
 @media (max-width: 520px) { .bar .brow:has(> #copy:not([hidden])) > .st { flex-basis: 100%; } }
