@@ -48,6 +48,10 @@ def make_repo(files):
     for path, text in files.items():
         full = os.path.join(repo, path)
         os.makedirs(os.path.dirname(full), exist_ok=True)
+        if isinstance(text, bytes):  # raw bytes, for a file that is not UTF-8
+            with open(full, "wb") as handle:
+                handle.write(text)
+            continue
         with open(full, "w", encoding="utf-8") as handle:
             handle.write(text)
     subprocess.run(["git", "-C", repo, "add", "-A"], check=True)
@@ -193,6 +197,24 @@ class ScanScope(unittest.TestCase):
         repo = make_repo({CHECK + ".bak": 'NOTE = "%s"\n' % PLANTED})
         self.assertIn(CHECK + ".bak", tracked(repo), "the fixture does not track %s.bak" % CHECK)
         self.assertEqual(retired_hits(repo), ["%s.bak:1: %s" % (CHECK, PLANTED)])
+
+    def test_this_files_own_test_file_is_scanned(self):
+        """The check's own test file is not in SKIP, so a name in it is refused like a name in any other file."""
+        repo = make_repo({"lint/test_retired_names.py": 'NOTE = "%s"\n' % PLANTED})
+        self.assertIn("lint/test_retired_names.py", tracked(repo), "the fixture does not track the test file")
+        self.assertEqual(retired_hits(repo), ["lint/test_retired_names.py:1: %s" % PLANTED])
+
+    def test_file_with_a_nul_byte_is_skipped_and_a_text_file_is_not(self):
+        """A NUL byte makes a file binary, so the scan skips it. The text file beside it, with the same name, is a hit: the
+        scope is the NUL, not the name."""
+        repo = make_repo({"lib/blob.py": "x = '\0%s'\n" % OLD_WORD, "lib/text.py": "x = '%s'\n" % OLD_WORD})
+        self.assertIn("lib/blob.py", tracked(repo), "the fixture does not track lib/blob.py")
+        self.assertEqual(retired_hits(repo), ["lib/text.py:1: %s" % OLD_WORD])
+
+    def test_file_that_is_not_utf8_is_still_scanned(self):
+        repo = make_repo({"lib/latin.py": b"x = '\xff%s'\n" % OLD_WORD.encode("ascii")})
+        self.assertIn("lib/latin.py", tracked(repo), "the fixture does not track lib/latin.py")
+        self.assertEqual(retired_hits(repo), ["lib/latin.py:1: %s" % OLD_WORD])
 
     def test_skip_entries_match_exact_paths_and_folders_only(self):
         planted = 'NOTE = "%s"\n' % PLANTED
@@ -581,6 +603,30 @@ class RetiredTableContract(unittest.TestCase):
         self.assertEqual((code, first), (2, "check_retired_names: UNKNOWN: git ls-files could not list %s" % folder),
                          "a folder git cannot list: (exit, first line) differs")
 
+    def test_unreadable_file_is_unknown_not_a_pass(self):
+        """A tracked file that cannot be read is UNKNOWN, named by its path, never a clean tree. A process that reads a file
+        with no read bit (root, or Windows) cannot make one unreadable, so that run skips."""
+        repo = self.repo_with(retired_table([("old-row-name", "new-row-name", "—")]), {"lib/locked.py": "x = 1\n"})
+        locked = os.path.join(repo, "lib", "locked.py")
+        self.addCleanup(os.chmod, locked, stat.S_IREAD | stat.S_IWRITE)
+        os.chmod(locked, 0)
+        if os.access(locked, os.R_OK):
+            self.skipTest("this run reads a file with no read bit (root, or Windows), so no file can be made unreadable")
+        code, first, _ = self.run_check(repo)
+        self.assertEqual(code, 2, "an unreadable tracked file: exit %d, expected 2: %s" % (code, first))
+        self.assertTrue(first.startswith("check_retired_names: UNKNOWN: lib/locked.py cannot be read: "),
+                        "an unreadable tracked file is not named as UNKNOWN: %r" % first)
+
+    def test_glossary_that_is_not_utf8_is_unknown_not_a_pass(self):
+        repo = make_repo({"lib/a.py": "x = 1\n"})  # make_repo gives it a default GLOSSARY.md, replaced below
+        with open(os.path.join(repo, GLOSSARY), "wb") as handle:
+            handle.write(retired_table([("old-row-name", "new-row-name", "—")]).encode("utf-8") + b"\xff\n")
+        subprocess.run(["git", "-C", repo, "add", "-A"], check=True)
+        code, first, _ = self.run_check(repo)
+        self.assertEqual(code, 2, "a GLOSSARY.md that is not UTF-8: exit %d, expected 2: %s" % (code, first))
+        self.assertTrue(first.startswith("check_retired_names: UNKNOWN: GLOSSARY.md is not UTF-8: "),
+                        "a GLOSSARY.md that is not UTF-8 is not named as UNKNOWN: %r" % first)
+
     def test_one_scan_of_the_tree_for_all_names(self):  # the full size: 32 rows, as the table held before the move
         small = self.repo_with(retired_table([("old-name-00", "new-name-00", "—")]))
         full = self.repo_with(retired_table([("old-name-%02d" % i, "new-name-%02d" % i, "—") for i in range(32)]))
@@ -618,6 +664,29 @@ class WholeWordNames(unittest.TestCase):
     def test_name_inside_a_longer_identifier_is_not_a_hit(self):
         _rows, table, _pattern = self.scan_of("x_%s = 1\n" % self.OLD)
         self.assertEqual(table, [], "a table name inside a longer identifier was a hit")
+
+
+class InsideWordsAndPaths(unittest.TestCase):
+    """A name written `(inside words)` is a hit inside a longer word, in text and in a path. A plain name with a space is a
+    hit in a path as a whole word. Each case builds its own repo with the one table row it names."""
+
+    def scan_with(self, cell, files):
+        return check.scan(make_repo(dict(files, **{GLOSSARY: retired_table([(cell, "new-name", "—")])})))
+
+    def test_inside_words_name_is_a_hit_inside_a_longer_word(self):
+        _rows, table, _pattern = self.scan_with(OLD_WORD + " (inside words)", {"lib/a.py": "x = 'my%sx'\n" % OLD_WORD})
+        self.assertEqual(table, [(OLD_WORD, "lib/a.py", 1)], "an inside-words name inside a longer word is not a hit")
+
+    def test_inside_words_name_is_a_hit_in_a_path(self):
+        path = "lib/my%s_tool.py" % OLD_WORD
+        _rows, table, _pattern = self.scan_with(OLD_WORD + " (inside words)", {path: "x = 1\n"})
+        self.assertEqual(table, [(OLD_WORD, path, None)], "an inside-words name inside a longer path word is not a hit")
+
+    def test_name_with_a_space_is_a_whole_word_hit_in_a_path(self):
+        spaced = "old " + "thing"
+        path = "lib/an old thing.py"
+        _rows, table, _pattern = self.scan_with(spaced, {path: "x = 1\n"})
+        self.assertEqual(table, [(spaced, path, None)], "a table name with a space is not a hit in a path as a whole word")
 
 
 def tearDownModule():
