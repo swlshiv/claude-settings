@@ -1471,10 +1471,13 @@ class LeaseFetchTests(LeaseOriginMixin, SessionStartAgentWorktreeNoticeTests):
     def test_a_hat_the_listing_does_not_hold_loses_its_tracking_ref(self):
         self.put_leases({"triage": DEFAULT_LEASES["triage"]})
         stale = vcs(self.primary, "rev-parse", "HEAD").stdout.strip()
-        vcs(self.primary, "update-ref", "refs/remotes/origin/lease/consultant", stale)  # a tracking ref the listing no longer holds
+        vcs(self.primary, "update-ref", "refs/remotes/origin/lease/consultant", stale)  # a hat's tracking ref the listing no longer holds
+        # A compile cell's tracking ref is no hat's, so the same listing that drops the consultant's keeps it (hooks/session_start.sh).
+        vcs(self.primary, "update-ref", "refs/remotes/origin/lease/compile-x", stale)  # a compile lease origin does not hold
         self.run_hook()
         self.assertIsNotNone(self.tracking_ref("triage"), "scope: the triage lease ref is not fetched, so the deletion is unproven")
         self.assertIsNone(self.tracking_ref("consultant"), "the consultant tracking ref survives a listing that does not hold it")
+        self.assertIsNotNone(self.tracking_ref("compile-x"), "a compile lease's tracking ref goes with a listing that does not hold it")
 
     def test_a_failed_ls_remote_keeps_the_lease_refs_the_checkout_has(self):
         self.put_lease("triage", DEFAULT_LEASES["triage"])
