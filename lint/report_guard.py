@@ -438,6 +438,11 @@ UNSTARTED_FILE_REASON = owner_line(
     "code: `symbol`) or measured conflict (measured conflict in <file>), and a shared file alone is no reason to wait")
 
 
+UNSTARTED_OWNER_REASON = owner_line(
+    "Unstarted guard", "an Unstarted item waits on the owner, and this report does not show that he was asked. Start "
+    "the work now, or ask him in Input Needed (or name the page item, fb id or time where you asked him)")
+
+
 # is_last_human and tool_uses live in lint/_transcript.py, imported above.
 
 
@@ -1549,6 +1554,79 @@ def _unstarted_units(item):
     return units
 
 
+# A wait on the owner needs a shown ask (owner ruling, 2026-12-12 16:21 CST). The owner is named by "owner" or "you",
+# or by a noun that is his to give: a yes, a pick, an answer, a ruling, a go-ahead, a sign-off or a choice. A bare noun
+# counts only after a determiner or a number ("the pick", "those answers", "4 answers") and only when no one else
+# owns it ("the coordinator's answer", "until backlog-health answers"). A verdict or a reply is the reviewer's or a
+# lane's, so it is no owner wait. Words he already gave are no wait for an ask: the owner's pause, order or freeze,
+# "held by your ruling", "because you said", "your 14:28 CST word". `_PERSON_WAIT_RE` stays the reader of the PR rules
+# and of the keep-going log, which this rule does not change.
+_OWNER_NAME_RE = re.compile(r"(?<![\w-])(?:owner|you|your|yours)(?![\w-])", re.I)
+_OWNER_NOUN_RE = re.compile(
+    r"(?<![\w-])(?:yes|picks?|answers?|rulings?|go-?ahead|sign-?offs?|choices?)(?![\w-])", re.I)
+_OWNER_NOUN_LEAD_RE = re.compile(
+    r"(?<![\w-])(?:the|a|an|that|this|those|these|any|no|its|their|one|two|three|four|five|six|\d+)\s+(?:\w+\s+)?$", re.I)
+_OTHERS_POSSESSIVE_RE = re.compile(r"([\w-]+)['’]s\s+(?:[\w-]+\s+)?$")
+_OWNER_GIVEN_AFTER_RE = re.compile(
+    r"(?:['’]s)?\s*(?:pause[ds]?|orders?|freeze|standing|brake|usage|override)\b"
+    r"|\s+(?:said|asked|typed|told|wrote|ruled|granted|named|mentioned|set|chose|picked|gave|stated)\b"
+    r"|\s+\d{1,2}:\d{2}\b", re.I)
+_ALREADY_GIVEN_BEFORE_RE = re.compile(r"\b(?:because|since|as)\b|\b(?:held|holds?|holding|gated|stuck|blocked)\s+(?:by|under)\b", re.I)
+
+
+def _waits_on_the_owner(unit):
+    """True when a clause of the unit has a waiting word and then the owner, "you" or a noun that is his to give,
+    and the words are a wait for his answer, not words he already gave."""
+    masked = re.sub(r"`[^`\n]*`", lambda m: "x" * len(m.group(0)), unit)
+    for clause in re.split(r"[;\n]|\.(?=\s)", masked):
+        for wait in _UNSTARTED_WAIT_WORD_RE.finditer(clause):
+            if _is_noun_wait(clause, wait):
+                continue
+            tail = clause[wait.end():]
+            for found in _OWNER_NAME_RE.finditer(tail):
+                if (not _OWNER_GIVEN_AFTER_RE.match(tail, found.end())
+                        and not _ALREADY_GIVEN_BEFORE_RE.search(clause[wait.start():wait.end() + found.start()])):
+                    return True
+            for found in _OWNER_NOUN_RE.finditer(tail):
+                before = tail[:found.start()]
+                other = _OTHERS_POSSESSIVE_RE.search(before)
+                if (_OWNER_NOUN_LEAD_RE.search(before) and not (other and other.group(1).lower() != "owner")
+                        and not _ALREADY_GIVEN_BEFORE_RE.search(clause[wait.start():wait.end() + found.start()])
+                        and not _OWNER_GIVEN_AFTER_RE.match(tail, found.end())):
+                    return True
+    return False
+
+
+# Where the owner was asked, named on the item's own line: a page item, card, question, pick or answer number, an fb id or an ask
+# id, or a time or date that stands beside an asking word ("asked at 14:05 CST", "sent to triage Dec 12"). A bare
+# clock time is no ask.
+_ASK_WORD = r"(?:asked|ask|sent|posted|put|raised|saved|relayed|queued|sends?)"
+_ASK_WHEN = (r"(?:\d{1,2}:\d{2}|\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2})")
+_ASKED_ON_LINE_RE = re.compile(
+    r"\bpage:\d+|\b(?:items?|cards?|questions?|picks?|answers?)\s*#?\d+|\bQ\d+\b|\bfb-[\w-]+|\bask-[\w-]+"
+    r"|\b" + _ASK_WORD + r"\b[^;.\n]{0,40}?\b" + _ASK_WHEN + r"|\b" + _ASK_WHEN + r"\b[^;.\n]{0,30}?\b" + _ASK_WORD + r"\b",
+    re.I)
+_NO_ASK_RE = re.compile(r"[\s>*_(\-]*(?:none|nothing|no\s+(?:question|ask)s?)\b", re.I)
+# A lane's Input Needed may start "None" and still hold the ask: an open question, a question mark, a "Say ..." line, a
+# need for a ruling or pick, or the ask sent up to its coordinator, triage or the page.
+_ASK_PRESENT_RE = re.compile(
+    r"\?|\bsay\s+[\"“]|\bneeds?\s+(?:a|an|your|the owner['’]s)\s+(?:ruling|pick|answer|yes|decision)\b"
+    r"|\b(?:still open|open for you|open question|waiting page|your page|the page|coordinator|triage|orchestrator|parent"
+    r"|picks?\s+\d+)\b", re.I)
+
+
+def _owner_was_asked(unit, text):
+    """True when the report shows the owner was asked: the unit names where he was asked, or the report's Input
+    Needed holds an item that is not none ("None now" and "Nothing from you" are none), or a none that still holds
+    the ask (see _ASK_PRESENT_RE)."""
+    if _ASKED_ON_LINE_RE.search(unit):
+        return True
+    section = input_needed_section(text)
+    if has_input_needed(text) and not _NO_ASK_RE.match(section):
+        return True
+    return bool(_ASKED_ON_LINE_RE.search(section) or _ASK_PRESENT_RE.search(section))
+
+
 def unstarted_problem(text, spawned):
     """The refusal reason when a builder ran this turn and Next's `Unstarted:` line is missing, or when an item
     in the line, in any turn, waits on another lane's merge, PR or landing with no code need (a symbol or a path)
@@ -1561,6 +1639,8 @@ def unstarted_problem(text, spawned):
         targets = _wait_targets(unit)
         if not _UNSTARTED_NONE_RE.match(unit) and targets and not _checkable_wait(unit, targets):
             return UNSTARTED_FILE_REASON
+        if not _UNSTARTED_NONE_RE.match(unit) and _waits_on_the_owner(unit) and not _owner_was_asked(unit, text):
+            return UNSTARTED_OWNER_REASON
     return ""
 
 # parallelism-keep-going, logging only: a Next line that promises work in the future ("will start ... next turn") says the
