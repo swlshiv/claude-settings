@@ -1441,10 +1441,11 @@ class RosterRenderCapTests(unittest.TestCase):
         self.assertTrue(kept, "the roster render names no row")
         self.assertEqual(kept, ids[:len(kept)], "the roster render keeps rows that are not the first rows, in order")
         self.assertLess(len(kept), count, "the cap left out no roster row")
-        found = re.search(r"\[(\d+) more not shown", lines[-1])
-        self.assertIsNotNone(found, "the roster render does not end with the more-not-shown line: %r" % lines[-1])
-        self.assertEqual(len(kept) + int(found.group(1)), count,
-                         "the more-not-shown line does not count the rows left out")
+        # The cut roster ends with its total: "showing K of N" says how many rows show, and of how many.
+        found = re.search(r"^showing (\d+) of (\d+): run list_sessions", lines[-1])
+        self.assertIsNotNone(found, "the roster render does not end with the showing line: %r" % lines[-1])
+        self.assertEqual(len(kept), int(found.group(1)), "the showing line does not count the rows kept")
+        self.assertEqual(int(found.group(2)), count, "the showing line does not give the total of rows")
 
     def test_three_rows_print_whole_under_the_same_cap(self):
         ids = [ROSTER_CAP_ID % number for number in range(3)]
