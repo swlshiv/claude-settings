@@ -237,6 +237,7 @@ for _name in ("MAILBOX_REPO", "MAILBOX_CACHE"):
     os.environ.pop(_name, None)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+from app_block_fixture import app_owner_content  # noqa: E402  the one app block (testing/app_block_fixture.py)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 import shared_names  # noqa: E402  the one home of the audit marker (EXPLORE_AUDIT_MARKER, hooks/shared_names.py)
 import limits  # noqa: E402  the one reader of hooks/limits.json (field_cap: the per-field rows)
@@ -1160,6 +1161,13 @@ def owner_rec(text, at=None):
     return rec
 
 
+def app_owner_rec(text):
+    """An owner prompt an app block leads, as the transcript holds it: a typed user record whose content is the block and
+    the typed words as two text blocks (app_owner_content). The hook strips the block, so the typed words are the text."""
+    return {"type": "user", "origin": {"kind": "human"}, "promptSource": "sdk", "turnOrigin": "human",
+            "message": {"role": "user", "content": app_owner_content(text)}}
+
+
 def peer_rec(text, sender=None, shape="top"):
     """A peer message record. Without `sender` it is the bare peer record, which names no sender. With `sender`, the
     record names the session that sent it, in one of three shapes: "top", a top-level record whose origin.fromSession
@@ -1575,6 +1583,13 @@ def case_page_each_identical_block_needs_its_own_send():
                         p, "fb-0958-8", "98")
     check("page: the first identical block passes, so its item is not named",
           "fb-0958-7" not in (block_reason(p) or ""), p.desc())
+    # The second owner record is an app-led prompt: it is a turn of its own, so it anchors the second block (debt
+    # feedback-guard-skips-app-strip). A send after the first record does not prove the second block.
+    p = page_run(new_cfg(), "page-kth-app",
+                 [("98: a", (PAGE_ITEM,)), ("98: a", ("- fb-0958-8 [page] -> page:98",))],
+                 [owner_rec("98: a"), send_rec("98: a"), app_owner_rec("98: a")])
+    expect_send_missing("page: the second identical block, its owner prompt app-led, has no send after it",
+                        p, "fb-0958-8", "98")
 
 
 def case_page_artifactdata_other_actions_block():
@@ -1643,13 +1658,23 @@ def case_page_owner_after_peer_passes():
                   p)
 
 
-def case_page_queued_owner_record_anchors():
-    """An owner message typed while the session runs is an attachment, not a user record. It anchors."""
+def case_page_queued_and_app_led_owner_records_anchor():
+    """An owner message typed while the session runs is an attachment, not a user record. It anchors. An owner prompt
+    that an app block leads anchors too (debt feedback-guard-skips-app-strip): its block is stripped, so its typed words
+    are the anchor's text, and a send before it does not count, as for any owner record."""
     p = page_run(new_cfg(), "page-queued", [("98: a", (PAGE_ITEM,))], [queued_rec("98: a")])
     expect_send_missing("page: a queued owner record with no send blocks", p, "fb-0958-7", "98")
     p = page_run(new_cfg(), "page-queued-send", [("98: a", (PAGE_ITEM,))],
                  [queued_rec("98: a"), send_rec("98: a")])
     expect_silent("page: a queued owner record with a later send passes", p)
+    p = page_run(new_cfg(), "page-app", [("98: a", (PAGE_ITEM,))], [app_owner_rec("98: a")])
+    expect_send_missing("page: an owner prompt an app block leads, with no send, blocks", p, "fb-0958-7", "98")
+    p = page_run(new_cfg(), "page-app-send", [("98: a", (PAGE_ITEM,))],
+                 [app_owner_rec("98: a"), send_rec("98: a")])
+    expect_silent("page: an owner prompt an app block leads, with a later send, passes", p)
+    p = page_run(new_cfg(), "page-app-early", [("98: a", (PAGE_ITEM,))],
+                 [send_rec("98: a"), app_owner_rec("98: a"), said_rec("Noted.")])
+    expect_send_missing("page: a send before an owner prompt an app block leads blocks", p, "fb-0958-7", "98")
 
 
 # --------------------------------------------------------------------------- page filing (the waiting copy)
@@ -2533,6 +2558,12 @@ def case_repo_send_before_the_owner_record_blocks():
                  [send_rec("acme/widgets rename"), owner_rec("rename"), said_rec("Noted.")])
     expect_repo_unsent("repo: a send naming the repo before the owner record", p, "fb-0958-21",
                        REPO_SLUG)
+    p = page_run(new_cfg(), "repo-app", [("rename", (REPO_ITEM,))], [app_owner_rec("rename")])
+    expect_repo_unsent("repo: an owner prompt an app block leads, with no send, blocks", p, "fb-0958-21", REPO_SLUG)
+    p = page_run(new_cfg(), "repo-app-early", [("rename", (REPO_ITEM,))],
+                 [send_rec("acme/widgets rename"), app_owner_rec("rename"), said_rec("Noted.")])
+    expect_repo_unsent("repo: a send before an owner prompt an app block leads does not prove the repo", p,
+                       "fb-0958-21", REPO_SLUG)
 
 
 def case_repo_send_naming_another_repo_blocks():
@@ -4802,8 +4833,9 @@ def case_typed_check_in_words_are_saved():
               captured_texts(cfg, sid))
 
 
-# Unruled, no ruling claimed: capture's prefix test drops any prompt that starts with an app block, whatever its record says.
-# So no case here pins an app-block prompt either way.
+# An app-led prompt's capture (the block stripped, nothing saved for an empty or notice rest) is pinned in
+# hooks/test_local_time.py (check_app_led_capture, check_nothing_saved). The app-led owner records of the Stop check are
+# in case_page_queued_and_app_led_owner_records_anchor and case_page_each_identical_block_needs_its_own_send.
 
 
 def case_unknown_check_saves_the_prompt():
@@ -7104,7 +7136,7 @@ CASES = (
     case_page_each_block_is_checked_in_its_turn,
     case_page_stand_down_does_not_turn_off_later_blocks,
     case_page_owner_after_peer_passes,
-    case_page_queued_owner_record_anchors,
+    case_page_queued_and_app_led_owner_records_anchor,
     case_page_each_identical_block_needs_its_own_send,
     case_page_artifactdata_other_actions_block,
     case_page_closed_item_is_never_checked,
