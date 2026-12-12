@@ -7,7 +7,7 @@ FAMILY = "waiting-raw-commit"
 # passes. So does any read of the store, any path outside it, a string or comment that holds a git line, and a checkout
 # with no store.
 #
-# Why: the store is the waiting page's copy, and the store writer (skills/waiting-page/export_page.py) keeps it in step with
+# Why: the store is the page's copy, and the store writer (skills/waiting-page/export_page.py) keeps it in step with
 # the page. A hand-made change skips that writer. The first refusal row is the incident's shape: a hand-made `git rm` of one
 # store item.
 #
@@ -18,6 +18,7 @@ FAMILY = "waiting-raw-commit"
 RAW_RULE = "waiting-raw-commit"
 RAW_REPO = os.path.join(ROOT, "waiting-raw-store")    # a checkout on the record branch, holding the waiting/ store
 RAW_PLAIN = os.path.join(ROOT, "waiting-raw-plain")   # a checkout with no waiting/ store
+RAW_DIRTY = os.path.join(ROOT, "waiting-raw-dirty")   # the store checkout again, with one tracked change under waiting/
 RAW_BRANCH = "roadmap"                                # the default record branch (lint/layout.json, record-branch)
 RAW_URL = "https://claude.ai/artifact/rawguard"
 RAW_EXTRAS = json.dumps({"kinds": {}, "artifacts": [{"id": "queue", "role": "waiting-page", "export": "waiting",
@@ -38,23 +39,34 @@ def _raw_git(where, *args):
                  % (" ".join(args), where, done.stderr.strip()))
 
 
-def build_raw_store():
-    """A checkout on main with one README, then the record branch with the store committed on it and in the tree."""
-    make_repo(RAW_REPO, {"README.md": "a checkout that holds the waiting store\n"})
-    _raw_git(RAW_REPO, "checkout", "-q", "-b", RAW_BRANCH)
-    write(os.path.join(RAW_REPO, ".claude", "layout-extras.json"), RAW_EXTRAS)
-    write(os.path.join(RAW_REPO, RAW_ITEM), '{"id": "second-simulator-load-bar"}\n')
-    write(os.path.join(RAW_REPO, RAW_SLOT), '{"id": "owner-pick-slot"}\n')
-    write(os.path.join(RAW_REPO, RAW_VIEW), '{"items": []}\n')
-    write(os.path.join(RAW_REPO, RAW_DOC), "a file outside the store\n")
-    _raw_git(RAW_REPO, "add", "-A")
-    _raw_git(RAW_REPO, *IDENT, "commit", "-q", "-m", "record branch: the waiting store")
-    # Read back what each case judges (P7): the checkout is on the record branch, and the store is tracked and in the tree.
-    head = run_vcs(RAW_REPO, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-    tracked = run_vcs(RAW_REPO, "ls-files", "--", "waiting").stdout.split()
-    if head != RAW_BRANCH or RAW_ITEM not in tracked or not os.path.isfile(os.path.join(RAW_REPO, RAW_ITEM)):
-        sys.exit("fixture setup failed in build_fixtures: %s must be on %s with %s tracked and in the tree"
-                 % (RAW_REPO, RAW_BRANCH, RAW_ITEM))
+def build_raw_store(where=RAW_REPO, dirty=False):
+    """A checkout on main with one README, then the record branch with the store committed on it and in the tree. `dirty`
+    edits one committed store item in the tree, so the store holds a tracked change that `git commit -a` would take."""
+    make_repo(where, {"README.md": "a checkout that holds the waiting store\n"})
+    _raw_git(where, "checkout", "-q", "-b", RAW_BRANCH)
+    write(os.path.join(where, ".claude", "layout-extras.json"), RAW_EXTRAS)
+    write(os.path.join(where, RAW_ITEM), '{"id": "second-simulator-load-bar"}\n')
+    write(os.path.join(where, RAW_SLOT), '{"id": "owner-pick-slot"}\n')
+    write(os.path.join(where, RAW_VIEW), '{"items": []}\n')
+    write(os.path.join(where, RAW_DOC), "a file outside the store\n")
+    _raw_git(where, "add", "-A")
+    _raw_git(where, *IDENT, "commit", "-q", "-m", "record branch: the waiting store")
+    if dirty:
+        write(os.path.join(where, RAW_ITEM), '{"id": "second-simulator-load-bar", "edited": true}\n')
+    # Read back what each case judges (P7): the checkout is on the record branch, the store is tracked and in the tree,
+    # and a dirty build holds a tracked change under waiting/ (a clean one holds none).
+    head = run_vcs(where, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    tracked = run_vcs(where, "ls-files", "--", "waiting").stdout.split()
+    changed = run_vcs(where, "status", "--porcelain", "--untracked-files=no", "--", "waiting").stdout.strip()
+    if head != RAW_BRANCH or RAW_ITEM not in tracked or not os.path.isfile(os.path.join(where, RAW_ITEM)) \
+            or bool(changed) != dirty:
+        sys.exit("fixture setup failed in build_fixtures: %s must be on %s with %s tracked and in the tree, and %s under waiting/"
+                 % (where, RAW_BRANCH, RAW_ITEM, "changed" if dirty else "clean"))
+
+
+def build_raw_dirty():
+    """The store checkout with one tracked change under waiting/, for the cases that commit with -a over a folder above it."""
+    build_raw_store(RAW_DIRTY, dirty=True)
 
 
 def build_raw_plain():
@@ -66,6 +78,7 @@ def build_raw_plain():
 
 lazy_fixture([RAW_REPO], build_raw_store)
 lazy_fixture([RAW_PLAIN], build_raw_plain)
+lazy_fixture([RAW_DIRTY], build_raw_dirty)
 
 
 def raw_refuse(name, command, cwd=RAW_REPO):
@@ -136,3 +149,56 @@ raw_file_allow("Write into a waiting path of a checkout with no store is allowed
                os.path.join(RAW_PLAIN, "waiting", "items", "new-item.json"), cwd=RAW_PLAIN, content='{"id": "x"}\n')
 raw_allow("git rm of a waiting path in a checkout with no store is allowed",
           "git rm waiting/items/second-simulator-load-bar.json", cwd=RAW_PLAIN)
+
+# REFUSED, any verb or shell write. The rule reads every store change, not only add, rm, mv and commit: a checkout, a
+# restore, a shell redirect, a mv into the store and a sed -i. Each names a path under waiting/.
+raw_refuse("rm of a store item, then a bare commit -am, is refused", 'rm %s && git commit -am "m"' % RAW_ITEM)
+raw_refuse("git checkout of an older revision of a store file, then a commit, is refused",
+           'git checkout HEAD~1 -- %s && git commit -m "restore"' % RAW_ITEM)
+raw_refuse("git restore of a store file is refused", "git restore %s" % RAW_VIEW)
+raw_refuse("git checkout with a path after the double dash naming the store is refused", "git checkout -- waiting/")
+raw_refuse("a shell redirect into a store item is refused", "cat > waiting/items/x.json")
+raw_refuse("a mv into a store item is refused", "mv x waiting/items/y.json")
+raw_refuse("sed -i on a store item is refused", "sed -i s/a/b/ %s" % RAW_SLOT)
+
+# ALLOWED. The same verbs and shell writes on a path outside the store, and the reads of the store.
+raw_allow("rm of a file outside the store, then a bare commit -am, is allowed", 'rm %s && git commit -am "m"' % RAW_DOC)
+raw_allow("git checkout of an older revision of a file outside the store is allowed",
+          'git checkout HEAD~1 -- %s && git commit -m "restore"' % RAW_DOC)
+raw_allow("git restore of a file outside the store is allowed", "git restore %s" % RAW_DOC)
+raw_allow("a shell redirect into a file outside the store is allowed", "cat > docs/x.json")
+raw_allow("a mv into a file outside the store is allowed", "mv x docs/y.json")
+raw_allow("sed -i on a file outside the store is allowed", "sed -i s/a/b/ %s" % RAW_DOC)
+raw_allow("git log of the store is allowed", "git log -- waiting/")
+
+# REFUSED, a commit with -a and a pathspec after the double dash, in a store with a tracked change. The pathspec `.` names
+# no store folder in its own text, but it covers the store, so git would commit the store's change with the rest.
+raw_refuse("git commit -a with a folder above the store as its pathspec is refused while the store holds a change",
+           'git commit -a -m "tidy" -- .', cwd=RAW_DIRTY)
+# ALLOWED. The same commit in a clean store commits no store change.
+raw_allow("git commit -a with a folder above the store as its pathspec is allowed in a clean store",
+          'git commit -a -m "tidy" -- .')
+
+# REFUSED, a store path named from another folder, after a cd, or by `git add .` from inside the store.
+raw_refuse("git -C into the store checkout, fed from another folder, is refused",
+           "git -C %s add %s" % (RAW_REPO, RAW_SLOT), cwd=RAW_PLAIN)
+raw_refuse("a cd into waiting/ then git add of an item is refused", "cd waiting && git add items/owner-pick-slot.json")
+raw_refuse("git add . from inside waiting/ is refused", "git add .", cwd=os.path.join(RAW_REPO, "waiting"))
+
+# REFUSED, a comment opener or a lone quote inside a string does not hide a git line after it. The scanner reads a string
+# as text, so the git line after the string is still read.
+raw_refuse("a # inside a string does not hide a git add after it", 'echo "# note" && git add %s' % RAW_SLOT)
+raw_refuse("a // inside a string does not hide a git rm after it", "echo '// note' && git rm %s" % RAW_ITEM)
+raw_refuse("a lone quote in text does not hide a git add after it", "echo it's fine; git add %s" % RAW_SLOT)
+raw_refuse("a multi-line quoted string does not hide a git rm after it", 'echo "first\n# note" && git rm %s' % RAW_ITEM)
+# ALLOWED. A git line inside a string is text, on one line or across lines.
+raw_allow("a # inside a string holding a git add line is allowed", 'echo "# git add waiting/x"')
+raw_allow("a // inside a string holding a git rm line is allowed", "echo '// rm waiting/x'")
+raw_allow("a multi-line string holding a git rm line is allowed", 'echo "first\n# git rm waiting/x"')
+
+# REFUSED, a store path under a folder whose name differs in case only (`Waiting/`), which is the store on a case-folding
+# disk. The path is relative, so no lowercase word of the checkout's own path can stand in for the store name.
+raw_file_refuse("Write under a Waiting/ folder, the store on a case-folding disk, is refused", "Write",
+                "Waiting/items/owner-pick-slot.json", content='{"id": "x"}\n')
+raw_refuse("git add under a Waiting/ folder is refused", "git add Waiting/items/owner-pick-slot.json")
+raw_refuse("git rm under a Waiting/ folder is refused", "git rm Waiting/items/owner-pick-slot.json")
