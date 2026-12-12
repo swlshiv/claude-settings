@@ -2955,6 +2955,37 @@ def inner_commands(tokens, local: bool = False):
     return [text for text in found if text]
 
 
+def nested_shell_texts(command: str) -> list:
+    """The script text each segment of `command` hands to a shell or `eval` (`nested_script`: `bash -c`, `pwsh -Command`,
+    `eval`, `env -S`, `cmd /c`, `iex`), each read once. `judge_shell` judges every such text as a command of its own, so a
+    rule that reads the typed command needs no reader of these wrappers (`inner_commands` stays for a rule that reads one itself).
+    The text of a runner (`red-run`, `docker exec`, `find -exec`) and of `ssh` is left out: it runs another program or host.
+    A text keeps what the shell holds when it runs: the `VAR=value` words before the shell and each earlier `cd`, `pushd`,
+    `export` or plain assignment of the call lead it, so a rule that reads the folder or a narrowing env word reads them."""
+    found, context = [], []
+    ends = []
+    segments = split_segments(command, ends)
+    ends = ends if len(ends) == len(segments) else [""] * len(segments)
+    for number, segment in enumerate(segments):
+        tokens = segment_tokens(segment) if segment.strip() else None
+        if not tokens:
+            continue
+        text = nested_script(tokens)
+        at = resolve_command(tokens)
+        if at is not None and basename(tokens[at]) in CMD_EXE_NAMES:
+            text = ""   # cmd's `&` joins two commands, and no rule reads cmd's own grammar: a bash or PowerShell reading would call it a background job
+        if text and text.strip():
+            # Each word is re-quoted: a value such as `hi; rm -rf /` or `R&D` stays one word, as the user typed it.
+            lead = [shlex.quote(word) for word in tokens[:at] if ASSIGNMENT.match(word)] if at is not None else []
+            before = context + (["export " + " ".join(lead)] if lead else [])
+            full = type(text)(" && ".join(before + [text])) if before else text
+            if full not in found:
+                found.append(full)
+        elif ends[number] != "|" and (at is None or basename(tokens[at]).lower() in (*CD_WORDS, "export")):
+            context.append(segment)   # a plain `VAR=value` has no command word: `at` is None
+    return found
+
+
 def _command_starts(tokens):
     """The token indexes where a command may start: 0, and each unquoted `(` or `$(`."""
     quoted = getattr(tokens, "quoted", ())

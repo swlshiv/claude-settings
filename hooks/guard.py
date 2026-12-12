@@ -705,7 +705,7 @@ while True:
             norm,
             _segment_cd_target, record, refuse, resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
             segment_tokens, split_segments, strip_heredoc_bodies,
-            amp_pieces, dir_before_segment, dirs_before_segments, INLINE_CRASHES, inline_command_texts,
+            amp_pieces, dir_before_segment, dirs_before_segments, INLINE_CRASHES, inline_command_texts, nested_shell_texts,
         )
         _loading = "guard_branch_worktree"
         from guard_branch_worktree import (
@@ -1450,6 +1450,7 @@ INLINE_CRASH_REASON = (
 
 INLINE_DEPTH = [0]   # how many inline lines deep `judge_shell` stands: 0 is the typed command
 INLINE_DEEPEST = 3   # code that runs code that runs code: a fourth level is unread, so the call is refused
+NESTED_SHELL_DEPTH = [0]   # how many shell -c / eval texts deep `judge_shell` stands: a text inside one is read once, never again
 
 
 def judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, agent, background, description,
@@ -1500,6 +1501,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # Not a recursive judge_shell: that clears PENDING_ASK and would lose a deny.
     texts = [stripped, *substitution_commands(raw, stripped)]
     inline_texts = inline_command_texts(stripped)   # the shell lines inside `python -c` and `node -e` code
+    nested_texts = [] if NESTED_SHELL_DEPTH[0] else nested_shell_texts(stripped)   # what `bash -c`, `pwsh -Command` and `eval` run
     whole_root = []   # command_root reads the whole command: once per command, never per segment
     judged = []       # (segment, folder the shell is in when it runs, or None) for every text
     whole_reading = (GIT_WORK_TREE_RE.search(stripped) or "<<" in stripped
@@ -2065,6 +2067,14 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
                                cwd, session_id, role, transcript, raw, stripped, cmd)
     judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, agent, background, description,
                        payload, timeout_ms)
+    # The text a shell or `eval` runs is a command of its own: every rule above reads it as typed, so none needs its own
+    # reader of these wrappers. One level only: a shell inside that text is read by the rules that read it themselves.
+    NESTED_SHELL_DEPTH[0] += bool(nested_texts)
+    try:
+        judge_inline_lines(tool, nested_texts, cwd, session_id, role, transcript, agent, background, description,
+                           payload, timeout_ms)
+    finally:
+        NESTED_SHELL_DEPTH[0] -= bool(nested_texts)
     if typed:
         settle_ask(tool, raw)
 
@@ -2154,13 +2164,23 @@ def all_inline_lines(command: str, depth: int = 0) -> list:
     return out
 
 
-def judge_inline_calls(tool: str, tool_input: dict, command: str, payload: dict, cwd: str) -> None:
+def all_nested_lines(command: str) -> list:
+    """Every text a shell or `eval` in `command` runs (`nested_shell_texts`), each with the `python -c` and `node -e` lines inside it:
+    the lines `judge_shell` reads one level down."""
+    out = []
+    for text in nested_shell_texts(strip_heredoc_bodies(command)):
+        out.append(text)
+        out += all_inline_lines(text, 1)
+    return out
+
+
+def judge_inline_calls(tool: str, tool_input: dict, command: str, payload: dict, cwd: str, nested: bool = False) -> None:
     """The rules that `judge` runs on a shell call as a whole, outside `judge_shell`, read for each shell line inside
     inline code as for the typed command: other-checkout and session-home, each taking the call with its `command` replaced
     by the line. Not routed: the simulator boot rules, agent-tree-scratch and scratchpad-owner, whose mutant rows anchor the
     one block that judges the typed call, so a second block would copy it; and the rules that read no command text
     (worktree-home reads the call's folder, the override veto and the load brake read the call)."""
-    for line in all_inline_lines(command):
+    for line in all_nested_lines(command) if nested else all_inline_lines(command):
         sub = dict(tool_input, command=line)
         other_hit = other_checkout_hit(tool, sub, cwd, session_id_of(payload), payload, bool(payload.get("agent_id")))
         if other_hit:
@@ -2548,6 +2568,7 @@ def judge(payload) -> None:
         command = tool_input.get("command", "") or ""
         if isinstance(command, str) and command.strip():
             transcript = payload.get("transcript_path") if isinstance(payload, dict) else ""
+            judge_inline_calls(tool, tool_input, command, payload, cwd, nested=True)   # before the shell rules, as the typed call's own read comes first
             judge_shell(tool, command, cwd, session_id_of(payload), agent_role(payload),
                         transcript if isinstance(transcript, str) else "",
                         bool(payload.get("agent_id") or payload.get("agent_type")),
