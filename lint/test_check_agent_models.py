@@ -40,6 +40,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import check_agent_models as C  # noqa: E402
+import hook_catalog as H  # noqa: E402  the generator's one list of the pages it writes (is_generated_page reads it)
+import layout as L  # noqa: E402  the one home of where each kind of file lives
 sys.path.insert(0, os.path.join(ROOT, "hooks"))
 from tool_lists_test import tokens, unread_list  # noqa: E402  the one reader of tool lists (hooks/tool_lists_test.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
@@ -1663,6 +1665,255 @@ class FourWithNoRow(unittest.TestCase):
                 text = handle.read()
             needle = "--model" if path.startswith("bin/") else "invoke_model("
             self.assertTrue(names_line(out, path, line_of(text, needle)), "the real call in %s is not named: %r" % (path, out))
+
+
+# ---- THE MODEL NAMES OUTSIDE THE TABLE. Decision agent-model-cap. Each
+# case runs main() on a throwaway folder, as this repository, because judge_call_problems runs the name and prose readers only in
+# this repository. `entries` replaces the exception list the readers default to; None keeps the real NO_POINTER_EXCEPTIONS. A
+# control names a sentinel red line in the same run, so it proves the readers ran before it reads a pass.
+SENTINEL = ("hooks/sentinel_probe.py", "SENTINEL = 'sonnet'\n")
+LIST_READERS = ("exception_problems", "model_name_problems", "prose_model_problems")
+MOD_JUDGE = "mods/judge-probe/hooks/register.mjs"
+MOD_ROW = "| judge probe mod note (`%s`, one call per file) | haiku, set in the call | none set: the call passes no effort field |" % MOD_JUDGE
+MOD_CALL = "  return $.model.complete({ model: 'haiku', prompt: 'p', maxTokens: 20 });\n"
+PROSE_ROW = judge_row("prose judge", PROSE_FILE)
+
+
+def run_names(root, entries=None):
+    """main() over a fixture folder as this repository: (code, stdout). A reader the check lacks is skipped, so an older check
+    fails by its exit code and not by AttributeError."""
+    out = io.StringIO()
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(mock.patch.object(C, "ROOT", root))
+        stack.enter_context(mock.patch.object(C, "THIS_REPO", os.path.realpath(root)))
+        stack.enter_context(mock.patch.object(C._guard, "role_list_drift", lambda pointer_root: [], create=True))
+        for name in LIST_READERS:
+            reader = getattr(C, name, None)
+            if reader is not None and entries is not None and reader.__defaults__:
+                stack.enter_context(mock.patch.object(reader, "__defaults__", (entries,)))
+        stack.enter_context(contextlib.redirect_stdout(out))
+        code = C.main([])
+    return code, out.getvalue()
+
+
+def names_root(files, rows=(), record_extra=""):
+    """A throwaway repository folder: judge_root with the PROSE_FILE every judge row names, the layout extras that mark it rolled out (so
+    layout.path reads docs/plans and the other docs paths), and `record_extra` appended to the model record."""
+    root = judge_root({PROSE_FILE: "x = 1\n", **files}, rows)
+    if record_extra:
+        with open(os.path.join(root, RECORD_RELPATH), "a", encoding="utf-8") as handle:
+            handle.write(record_extra)
+    write_files(root, {os.path.join(".claude", "layout-extras.json"): '{"rolled-out": true, "kinds": {}}\n'})
+    return root
+
+
+def py_sized(body, filler):
+    """`body` after `filler` comment lines, so a red sits on the last line of a full-size file."""
+    return "".join("# %s\n" % line for line in filler) + body
+
+
+def prose_sized(body, filler):
+    """`body` after `filler` lines of a paragraph and a blank line, so its sentence is a chunk of its own on its own line."""
+    return ("\n".join(filler) + "\n\n" if filler else "") + body
+
+
+class ModelNameRed(unittest.TestCase):
+    """Each red names its file and line. A Python name, a mod's name, a JSON, YAML or settings value, a stale list entry and a live
+    sentence are each red, at the short and the full-size state."""
+
+    def red_at(self, path, text, needle, entries=None, rows=(), extra=None):
+        code, out = run_names(names_root({path: text, **(extra or {})}, rows), entries=entries)
+        self.assertEqual(code, 1, "the check passes a model name outside the table: %r" % out)
+        self.assertTrue(names_line(out, path, line_of(text, needle)), "the name is not named as file:line: %r" % out)
+
+    def test_whole_model_name_in_python_is_red(self):
+        for size, filler in SIZES:
+            with self.subTest(size=size):
+                self.red_at("hooks/default_probe.py", py_sized("DEFAULT_JUDGE = 'sonnet'\n", filler), "DEFAULT_JUDGE", entries=())
+
+    def test_claude_model_id_in_python_is_red(self):
+        # The hyphenated id is one whole name. Red on the commit before the reader read it whole.
+        for size, filler in SIZES:
+            with self.subTest(size=size):
+                self.red_at("hooks/id_probe.py", py_sized("JUDGE_MODEL = 'claude-haiku-5-5'\n", filler), "JUDGE_MODEL", entries=())
+
+    def test_model_name_in_a_mod_outside_its_call_is_red(self):
+        # The scanner respects strings and comments: a `//` inside a string and a lone quote in a comment hide nothing.
+        text = ("export default function register($) {\n  const url = \"http://example.test\";\n  // don't send this text\n"
+                "  const JUDGE = 'sonnet';\n" + MOD_CALL + "}\n")
+        self.red_at(MOD_JUDGE, text, "const JUDGE", entries=(), rows=(MOD_ROW,))
+
+    def test_quoted_model_in_json_is_red_at_its_line(self):
+        self.red_at("cfg/probe.json", '{\n  "model": "haiku"\n}\n', '"haiku"', entries=())
+
+    def test_quoted_model_in_yaml_is_red_at_its_line(self):
+        self.red_at(".github/workflows/probe.yml", "name: probe\nmodel: \"sonnet\"\n", 'model: "sonnet"', entries=())
+
+    def test_settings_key_outside_the_table_is_red(self):
+        code, out = run_names(names_root({"settings.json": '{"env": {"NEW_JUDGE_MODEL": "haiku"}}\n'}), entries=())
+        self.assertEqual(code, 1, "a settings key that names a model outside the table passes: %r" % out)
+        self.assertTrue(names(out, "settings.json", "NEW_JUDGE_MODEL"), "the settings key is not named: %r" % out)
+
+    def test_top_level_settings_key_outside_the_table_is_red(self):
+        code, out = run_names(names_root({"settings.json": '{"newJudgeModel": "haiku"}\n'}), entries=())
+        self.assertEqual(code, 1, "a top-level settings key that names a model outside the table passes: %r" % out)
+        self.assertTrue(names(out, "settings.json", "newJudgeModel"), "the settings key is not named: %r" % out)
+
+    def test_listed_top_level_settings_key_with_another_value_is_red(self):
+        # fallbackModel is listed by its row (sonnet). A copy that says haiku differs from its row, so it is red.
+        entries = (("settings.json", "fallbackModel", "the app reads the key before any code runs", "fallbackmodel", "call scan"),)
+        code, out = run_names(names_root({"settings.json": '{"fallbackModel": "haiku"}\n'},
+                                         rows=("| `fallbackModel` | sonnet | n/a |",)), entries=entries)
+        self.assertEqual(code, 1, "a listed top-level settings key with another value passes: %r" % out)
+        self.assertTrue(names(out, "settings.json", "fallbackModel", "haiku", "sonnet"),
+                        "the listed key is not named with its value and its row: %r" % out)
+
+    def test_stale_word_entry_is_red(self):
+        code, out = run_names(names_root({"hooks/ok_probe.py": "NAME = 'haiku'\n"}),
+                              entries=(("hooks/ok_probe.py", "sonnet", "why", "-", "word"),))
+        self.assertEqual(code, 1, "a word entry whose word is gone passes: %r" % out)
+        self.assertTrue(names(out, "hooks/ok_probe.py", "stale"), "the stale word entry is not named: %r" % out)
+
+    def test_stale_file_entry_is_red(self):
+        entries = (("hooks/gone_probe.py", "JUDGE_MODEL", "why", "prose judge", "model"),)
+        code, out = run_names(names_root({}, rows=(PROSE_ROW,)), entries=entries)
+        self.assertEqual(code, 1, "an entry whose file is gone passes: %r" % out)
+        self.assertTrue(names(out, "hooks/gone_probe.py", "cannot be read"), "the stale file entry is not named: %r" % out)
+
+    def test_stale_row_entry_is_red(self):
+        entries = (("hooks/judge_probe.py", "JUDGE_MODEL", "why", "no such row", "model"),)
+        code, out = run_names(names_root({"hooks/judge_probe.py": "JUDGE_MODEL = 'haiku'\n"}, rows=(PROSE_ROW,)), entries=entries)
+        self.assertEqual(code, 1, "an entry whose row is gone passes: %r" % out)
+        self.assertTrue(names(out, "no such row"), "the stale row entry is not named: %r" % out)
+
+    def test_stale_constant_entry_is_red(self):
+        entries = (("hooks/judge_probe.py", "JUDGE_MODEL", "why", "prose judge", "model"),)
+        code, out = run_names(names_root({"hooks/judge_probe.py": "OTHER = 'haiku'\n"}, rows=(PROSE_ROW,)), entries=entries)
+        self.assertEqual(code, 1, "an entry whose constant is gone passes: %r" % out)
+        self.assertTrue(names(out, "hooks/judge_probe.py", "JUDGE_MODEL", "gone"), "the stale constant entry is not named: %r" % out)
+
+    def test_stale_sentence_entry_is_red(self):
+        code, out = run_names(names_root({"README.md": "Nothing here.\n"}),
+                              entries=(("README.md", "The builder runs haiku", "why", "-", "prose"),))
+        self.assertEqual(code, 1, "a prose entry whose sentence is gone passes: %r" % out)
+        self.assertTrue(names(out, "README.md", "stale"), "the stale sentence entry is not named: %r" % out)
+
+    def test_live_sentence_saying_a_design_reviewer_runs_a_model_is_red(self):
+        for size, filler in SIZES:
+            with self.subTest(size=size):
+                self.red_at("docs/guide.md", prose_sized("The design reviewer runs Opus.\n", filler), "The design reviewer", entries=())
+
+    def test_live_sentence_saying_a_judge_runs_a_model_is_red(self):
+        self.red_at("docs/guide.md", "The judge runs haiku through the call.\n", "The judge runs", entries=())
+
+
+class ModelNameControls(unittest.TestCase):
+    """Each control passes: a name that is no model name, or a sentence that is history or a held item. Each run also names the
+    sentinel, so a pass is a pass of the readers and not a reader that never ran."""
+
+    def clean(self, files, entries=(), rows=(), extra_absent=(), record_extra=""):
+        files = {SENTINEL[0]: SENTINEL[1], **files}
+        code, out = run_names(names_root(files, rows, record_extra=record_extra), entries=entries)
+        self.assertEqual(code, 1, "the sentinel is not named, so the readers did not run: %r" % out)
+        self.assertTrue(names(out, SENTINEL[0], "sonnet"), "the sentinel line is not named: %r" % out)
+        for path in (*files, *extra_absent):
+            if path != SENTINEL[0]:
+                self.assertFalse(any(path in line for line in out.splitlines()), "%s is named, and it is a control: %r" % (path, out))
+
+    def test_docstring_comment_and_message_naming_a_model_are_no_name(self):
+        self.clean({"hooks/notes_probe.py": '"""Judges run sonnet, see claude-haiku-5-5."""\n# MODEL = "sonnet"\n'
+                                            'print("use claude-haiku-5-5 or sonnet")\n'})
+
+    def test_opus_off_slug_is_no_name(self):
+        self.clean({"hooks/slug_probe.py": "SLUG = 'opus-off'\n", "docs/guide.md": "The reviewer runs opus-off mode.\n"})
+
+    def test_dated_ruling_sentence_is_no_prose(self):
+        self.clean({"docs/guide.md": "On 2026-12-12 the reviewer runs sonnet.\n"})
+
+    def test_quoted_model_word_is_no_prose(self):
+        self.clean({"docs/guide.md": 'The reviewer runs "opus" only.\n'})
+
+    def test_history_heading_is_no_prose(self):
+        self.clean({"docs/guide.md": "## History\n\nThe builder runs haiku.\n"})
+
+    def test_fenced_block_is_no_prose(self):
+        self.clean({"docs/guide.md": "```\nThe builder runs haiku.\n```\n"})
+
+    def test_table_row_of_the_model_record_is_no_prose(self):
+        # The model record's table rows are the one spot a model word may sit in a table: prose_sentences skips them for that
+        # record only, so the same row in another Markdown file is read.
+        self.clean({}, record_extra="\n| Note | Text |\n|---|---|\n| The builder runs sonnet | the record keeps it |\n", extra_absent=(RECORD_RELPATH,))
+
+    def test_symlink_to_a_held_sentence_is_no_prose(self):
+        # The held entry names the sentence in CLAUDE.md. AGENTS.md is a symlink to it: the link itself is not read, so it is no second line.
+        root = names_root({SENTINEL[0]: SENTINEL[1], "CLAUDE.md": "The builder runs haiku.\n"})
+        os.symlink(os.path.join(root, "CLAUDE.md"), os.path.join(root, "AGENTS.md"))
+        code, out = run_names(root, entries=(("CLAUDE.md", "The builder runs haiku", "held text", "-", "held"),))
+        self.assertEqual(code, 1, "the sentinel is not named, so the readers did not run: %r" % out)
+        self.assertTrue(names(out, SENTINEL[0], "sonnet"), "the sentinel line is not named: %r" % out)
+        self.assertFalse(any("AGENTS.md" in line or "CLAUDE.md" in line for line in out.splitlines()),
+                         "the symlink or its held target is named: %r" % out)
+
+    def test_generated_page_is_no_prose(self):
+        for page in (H.PAGE, H.RECORDS_PAGE):
+            with self.subTest(page=page):
+                self.clean({page: "The builder runs haiku.\n"})
+
+    def test_plans_debts_and_notes_are_no_prose(self):
+        root = names_root({SENTINEL[0]: SENTINEL[1]})
+        paths = []
+        for kind in ("plans", "debts", "notes"):
+            path = os.path.join(L.path(root, kind), "item.md")
+            write_files(root, {path: "The builder runs haiku.\n"})
+            paths.append(path)
+        write_files(root, {L.path(root, "debt-notes"): "The builder runs haiku.\n"})
+        paths.append(L.path(root, "debt-notes"))
+        code, out = run_names(root, entries=())
+        self.assertEqual(code, 1, "the sentinel is not named, so the readers did not run: %r" % out)
+        self.assertTrue(names(out, SENTINEL[0], "sonnet"), "the sentinel line is not named: %r" % out)
+        for path in paths:
+            self.assertFalse(any(path in line for line in out.splitlines()), "%s is named, and it is a work record: %r" % (path, out))
+
+    def test_model_name_in_a_mod_template_literal_or_a_call_with_its_row_is_no_name(self):
+        mod = ("export default function register($) {\n  const doc = `\n  $.model.complete({ model: 'sonnet' })\n`;\n"
+               + MOD_CALL + "  return doc;\n}\n")
+        self.clean({MOD_JUDGE: mod}, rows=(MOD_ROW,))
+
+    def test_yaml_comment_naming_a_model_is_no_name(self):
+        # A comment is text, not a value. Red on the built check: its config reader reads a comment's quoted name.
+        self.clean({".github/workflows/comment_probe.yml": "# model: \"haiku\"\nname: probe\n"})
+
+
+class NewJudgeOnTheRealTree(unittest.TestCase):
+    """The owner's words, end to end: a new judge file with a typed model and no edit of any list is red with its file and line.
+    The copy is this repository's tree, so the real NO_POINTER_EXCEPTIONS and the real model record are in force."""
+    JUDGE = "hooks/new_judge_probe.py"
+    TEXT = ('"""A judge that calls the model directly. It names no row of the model table."""\n\n\n'
+            "def judge(client, prompt):\n"
+            "    return client.messages.create(model=\"claude-haiku-5-5\", max_tokens=8,\n"
+            "                                  messages=[{\"role\": \"user\", \"content\": prompt}])\n")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.copy = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "tree")
+        shutil.copytree(ROOT, cls.copy, symlinks=True,
+                        ignore=shutil.ignore_patterns(".git", "node_modules", "worktrees", "__pycache__"))
+
+    def test_real_tree_without_the_new_judge_passes(self):
+        # The control: the copy is green, so a red below is the new file's and no other.
+        code, out = run_names(self.copy, entries=None)
+        self.assertEqual((code, out), (0, ""), "the real tree is red before the new judge: %r" % out)
+
+    def test_new_judge_with_a_typed_model_is_red_with_its_file_and_line(self):
+        path = os.path.join(self.copy, self.JUDGE)
+        write_files(self.copy, {self.JUDGE: self.TEXT})
+        try:
+            code, out = run_names(self.copy, entries=None)
+        finally:
+            os.remove(path)
+        self.assertEqual(code, 1, "a new judge with a typed model passes the check: %r" % out)
+        self.assertTrue(names_line(out, self.JUDGE, line_of(self.TEXT, "claude-haiku-5-5")),
+                        "the new judge's typed model is not named as file:line: %r" % out)
 
 
 def tearDownModule():
