@@ -34,12 +34,17 @@ Rule index:
   refuter-line-unread
       deny. A Bash `git commit` whose staged change adds a `Refuter: <role> <model>, <date>, <verdict>` line (plain or
       bold; lint/check_plan_refuter.py refuter_lines, the one reader of that form) to a plan directly in the plans home,
-      unless one refuter run finished in this session whose finish date in US Central time (hooks/local_time.py
-      central_parts) is <date> and whose report opens with <verdict>. A run counts when its Agent result is not a
-      background launch, or when its task-notification says completed; the session transcript is the parent's when an
-      agent commits. A line the parent commit holds, a plan moved with its line (git's rename detection, or a plan the
-      commit deletes that held it), a commit that adds no such line and a call with no `commit` word pass. A missing or
-      unreadable transcript passes, with one stderr line. An override lifts it. (decision plan-needs-refuter)
+      unless the one refuter run that backs that plan finished with a date in US Central time (hooks/local_time.py
+      central_parts) of <date> and a report that opens with <verdict>. The backing run is the newest finished run whose
+      brief or report names the plan (its file name or slug); when no run names it, the newest finished refuter run. No
+      older run backs a line. A run counts when its Agent result is not a background launch, or when its
+      task-notification says completed, keyed by the notice's task id (the agent id), so a resumed refuter counts again;
+      the session transcript is the parent's when an agent commits. A line that any parent of the commit holds (HEAD,
+      MERGE_HEAD, CHERRY_PICK_HEAD), in the form a rewrap leaves it (the text through its verdict word, whitespace
+      collapsed, a verdict wrapped onto the next line joined back), a plan moved with its line (git's rename detection, or
+      a plan the commit deletes that held it), a commit that adds no such line and a call with no `commit` word pass. A
+      missing or unreadable transcript and any failed read pass, with one stderr line. An override lifts it.
+      (decision plan-needs-refuter)
 
 Cost: a send with no `Sheet check:` text stops at one regex and reads nothing. A send with the line reads the session
 transcript once; the transcripts of agents the session spawned are listed and read only for a line that the session's own
@@ -52,8 +57,9 @@ reads the session transcript once only when a `Case: new: none covers` line is t
 A Bash call whose text holds no word `commit` stops at one regex. A commit costs one checkout read and one numstat of the
 red-run read (`guard_merge.commit_plan_changes`), and one layout read per checkout when it adds lines anywhere. It reads
 a plan only when the commit adds lines to one in the plans home: one `git show` per such plan, one more for its parent
-version, and one rename read when the plan is new. It reads the session transcript once, and only when a plan adds a
-Refuter line. No file, log or timer.
+version, one rename read when the plan is new, and one `git show` for each of MERGE_HEAD and CHERRY_PICK_HEAD that the
+checkout holds (one `git rev-parse` per checkout finds them). It reads the session transcript once, and only when a plan
+adds a Refuter line. No file, log or timer.
 """
 import os
 import re
@@ -301,13 +307,18 @@ REFUTER_CITE = "(decision plan-needs-refuter, a Refuter line in a plan rests on 
 REFUTER_REMEDY = "spawn a refuter on the plan, then copy its date and verdict"
 REFUTER_NONE = "no refuter has finished in this session"
 REFUTER_MISMATCH = "the line's date and verdict match no finished refuter run"
-REFUTER_REASON = ("This commit adds a Refuter line to a plan, and %s. The line must rest on a refuter run that finished in "
-                  "this session: its finish date in US Central time and the verdict word its report opens with. To fix: "
+REFUTER_REASON = ("This commit adds a Refuter line to a plan, and %s. The line must rest on the refuter run that backs the "
+                  "plan: the newest run finished in this session whose brief or report names the plan, else the newest "
+                  "finished refuter run. Its finish date in US Central time and the verdict word its report opens with are "
+                  "the line's. To fix: "
                   + REFUTER_REMEDY + " into the line, then commit again. A refuter an agent ran counts only in the session "
                   "that spawned it. Lines:")
-VERDICT_LEAD = re.compile(r"[\s*_#>`-]*(?:verdict\b\s*[:-]?\s*)?[\s*_`]*([A-Za-z][\w-]*)", re.I)
+# A verdict word, past markdown marks and a `Verdict` label in any bold form (`**Verdict:** x`, `**Verdict**: x`,
+# `Verdict - x`). Group 1 is the label, group 2 the word after it; a bare label (`## Verdict`) has no group 2.
+VERDICT_LEAD = re.compile(r"[\s*_#>`-]*(?:(verdict)\b[\s*_`]*(?:[:=–—-][\s*_`]*)?)?([A-Za-z][\w-]*)?", re.I)
 TOOL_USE_ID = re.compile(r"<tool-use-id>\s*([^<\s]+)\s*</tool-use-id>")
 NOTICE_RESULT = re.compile(r"<result>(.*)</result>", re.S)
+WRAP_LINES = 2  # how many lines after a Refuter line a rewrap may carry its verdict onto
 
 
 def _plan_refuter():
@@ -319,43 +330,80 @@ def _plan_refuter():
 
 def report_verdict(text):
     """The verdict word a refuter's report opens with: the first word of its first line, past markdown marks and a
-    `Verdict:` label, lower-cased; '' for a report with no such word."""
+    `Verdict:` label, lower-cased. A first line that is only the label (`## Verdict`) gives the first word of the next
+    line. '' for a report with no such word."""
     for line in text.splitlines():
         if line.strip():
             found = VERDICT_LEAD.match(line)
-            return found.group(1).casefold() if found else ""
+            if found and found.group(2):
+                return found.group(2).casefold()
+            if not (found and found.group(1)):
+                return ""
     return ""
 
 
+BRIEF_FIELDS = ("prompt", "description", "message", "summary", "text")  # the input fields that carry words, not ids
+
+
+def _strings(value):
+    """The words of a tool input, joined: a refuter's brief, or a message sent to it."""
+    return "\n".join(v for k, v in value.items() if k in BRIEF_FIELDS and isinstance(v, str)) if isinstance(value, dict) else ""
+
+
 def finished_refuter_runs(records):
-    """[(finish epoch, verdict word)], one per finished run of the refuter role in `records`. A run is an Agent or Task
-    call whose subagent_type is the role (guard_core.REFUTER_ROLE). It finishes at its tool result, unless that result
-    is a background launch (isAsync); a background run finishes at its task-notification that says completed, whose
-    result text is the report. One notice logged in several records counts once, at its earliest copy."""
+    """[(finish epoch, verdict word, brief and report text)], one per finished run of the refuter role in `records`. A run is
+    an Agent or Task call whose subagent_type is the role (guard_core.REFUTER_ROLE). It finishes at its tool result, unless
+    that result is a background launch (isAsync); a background run finishes at its task-notification that says completed,
+    whose result text is the report. A notice belongs to a refuter by its task id, the agent id (the key pace_numbers
+    agent_events uses): a refuter resumed by a message finishes again under the message's tool-use id, which is no spawn's.
+    The brief of a run is its spawn's input and each message sent to its agent so far. One notice logged in several records
+    counts once, at its earliest copy. (agent_events is not called: it drops a stop's status and report.)"""
     _search_claims()
     import pace_numbers
     import _transcript
     from guard_core import REFUTER_ROLE
-    spawns = {use["id"] for rec in records for use in _transcript.tool_uses(rec)
+    spawns = {use["id"]: _strings(use["input"]) for rec in records for use in _transcript.tool_uses(rec)
               if use.get("name") in pace_numbers.SPAWN_TOOLS and isinstance(use.get("id"), str)
               and isinstance(use.get("input"), dict) and isinstance(use["input"].get("subagent_type"), str)
               and use["input"]["subagent_type"].casefold() == REFUTER_ROLE.casefold()}
+    agent_of = pace_numbers.launches(records)[1]
+    said = {agent_of[use_id]: [brief] for use_id, brief in spawns.items() if use_id in agent_of}
+    failed = _transcript.failed_tool_use_ids(records)
     runs, notices = [], {}
     for rec in records:
         when = pace_numbers.record_time(rec)
         if when is None:
             continue
+        for use in _transcript.tool_uses(rec):
+            if use.get("id") not in failed:
+                for target in _transcript.send_targets(use) & said.keys():
+                    said[target].append(_strings(use.get("input")))
         result = rec.get("toolUseResult")
         launched = isinstance(result, dict) and (result.get("isAsync") is True or result.get("status") not in (None, "completed"))
         for block in _transcript.tool_results(rec):
             if block.get("tool_use_id") in spawns and block.get("is_error") is not True and not launched:
-                runs.append((when, report_verdict(_transcript.result_text(block))))
+                report = _transcript.result_text(block)
+                runs.append((when, report_verdict(report), spawns[block["tool_use_id"]] + "\n" + report))
         for text in pace_numbers.notice_texts(rec):
-            use, status, report = TOOL_USE_ID.search(text), pace_numbers.STATUS.search(text), NOTICE_RESULT.search(text)
-            if use and use.group(1) in spawns and status and status.group(1) == "completed" and report:
-                key = (use.group(1), text)
-                notices[key] = (min(when, notices[key][0]) if key in notices else when, report_verdict(report.group(1)))
+            task, use, status, report = (pace_numbers.TASK_ID.search(text), TOOL_USE_ID.search(text),
+                                         pace_numbers.STATUS.search(text), NOTICE_RESULT.search(text))
+            agent = task.group(1) if task and task.group(1) in said else None
+            brief = "\n".join(said[agent]) if agent else spawns.get(use.group(1)) if use else None
+            if brief is not None and status and status.group(1) == "completed" and report:
+                key = (agent or use.group(1), text)
+                first = notices.get(key)
+                notices[key] = (min(when, first[0]) if first else when, report_verdict(report.group(1)),
+                                first[2] if first else brief + "\n" + report.group(1))
     return runs + list(notices.values())
+
+
+def backing_run(runs, path):
+    """The one run that may back a Refuter line in the plan `path`: the newest run whose brief or report names the plan
+    (its file name or slug, as a whole word), else the newest run. An older run never backs it. None when there is no run."""
+    slug = re.escape(os.path.basename(path)[:-3] if path.endswith(".md") else os.path.basename(path))
+    names = re.compile(r"(?<![\w-])" + slug + r"(?![\w-])", re.I)
+    pool = [run for run in runs if names.search(run[2])] or runs
+    return max(pool, key=lambda run: run[0], default=None)
 
 
 def central_day(epoch):
@@ -387,9 +435,41 @@ def _moved_from(top, ref, path):
     return found
 
 
-def added_refuter_lines(top, ref, path, plan):
-    """The Refuter lines the commit adds to `path`: those of its new text (the index for a plain commit, else the file on
-    disk) that its parent version, or the parent version of a plan it was moved from, does not hold."""
+PENDING_PARENTS = ("MERGE_HEAD", "CHERRY_PICK_HEAD")  # the other side of a merge or cherry-pick that a `git commit` closes
+
+
+def _other_parents(top, cache):
+    """The names in PENDING_PARENTS that `top` holds now, one `git rev-parse` per checkout, kept in `cache`."""
+    if top not in cache:
+        paths = _git_text(top, "rev-parse", *[arg for name in PENDING_PARENTS for arg in ("--git-path", name)])
+        cache[top] = [name for name, found in zip(PENDING_PARENTS, (paths or "").splitlines())
+                      if os.path.isfile(os.path.join(top, found))]
+    return cache[top]
+
+
+def refuter_claims(plan, text):
+    """The Refuter lines of `text` (plan.refuter_lines, the one reader of the form) as the claim each makes: the text
+    through its verdict word, whitespace collapsed. A rewrap that moves the verdict onto the next line or two reads as the
+    line it was; text after the verdict is no part of the claim. A line with no `, <date>, <verdict>` stays whole."""
+    rows, claims, at = text.splitlines(), [], 0
+    for line in plan.refuter_lines(text):
+        at = rows.index(line, at)
+        joined = " ".join(line.split())
+        for more in rows[at + 1:at + 1 + WRAP_LINES]:
+            if plan.date_and_verdict(joined) or not more.strip():
+                break
+            joined += " " + " ".join(more.split())
+        label = plan.REFUTER.match(joined)
+        fields = plan.FIELDS.search(label.group(1))
+        claims.append(joined[:label.start(1) + fields.end()] if fields else joined)
+        at += 1
+    return claims
+
+
+def added_refuter_lines(top, ref, path, plan, others):
+    """The Refuter claims the commit adds to `path`: those of its new text (the index for a plain commit, else the file on
+    disk) that no parent holds. The parents are HEAD (or, for a plan new here, the plans it was moved from) and the other
+    side of a merge or cherry-pick the commit closes. `others` is the per-call cache of `_other_parents`."""
     if ref == "--cached":
         new = _git_text(top, "show", ":" + path)
         if new is None:
@@ -400,33 +480,35 @@ def added_refuter_lines(top, ref, path, plan):
                 new = handle.read()
         except OSError:
             return []  # a plan the commit deletes adds no line
-    lines = list(plan.refuter_lines(new))
-    if not lines:
+    claims = refuter_claims(plan, new)
+    if not claims:
         return []
     texts = [_git_text(top, "show", "HEAD:" + path)]
     if texts[0] is None:
         texts = [_git_text(top, "show", "HEAD:" + old) for old in _moved_from(top, ref, path)]
-    held = {line.strip() for text in texts for line in plan.refuter_lines(text or "")}
-    return [line for line in lines if line.strip() not in held]
+    texts += [_git_text(top, "show", name + ":" + path) for name in _other_parents(top, others)]
+    held = {claim for text in texts for claim in refuter_claims(plan, text or "")}
+    return [claim for claim in claims if claim not in held]
 
 
 def refuter_line_hit(call):
-    """Refuse a `git commit` that adds a Refuter line to a plan when no finished refuter run of this session has the line's
-    date (US Central) and verdict. See the rule index."""
+    """Refuse a `git commit` that adds a Refuter line to a plan when the finished refuter run that backs the plan
+    (`backing_run`) has not the line's date (US Central) and verdict. See the rule index."""
     raw = getattr(call, "raw", None)
     if not raw or not REFUTER_CUE.search(raw):
         return
     try:
         import guard_merge
         plan = _plan_refuter()
-        homes = {}
+        homes, others = {}, {}
 
         def in_home(top, rel):
-            homes.setdefault(top, plan.layout.path(top, "plans"))
+            if top not in homes:
+                homes[top] = plan.layout.path(top, "plans")
             return plan.in_plans_home(rel, homes[top])
 
         added = [(path, line) for top, ref, paths in guard_merge.commit_plan_changes(call.stripped, call.cwd, in_home)
-                 for path in paths for line in added_refuter_lines(top, ref, path, plan)]
+                 for path in paths for line in added_refuter_lines(top, ref, path, plan, others)]
         if not added:
             return
         if not call.transcript or not os.path.isfile(call.transcript):
@@ -434,12 +516,15 @@ def refuter_line_hit(call):
             return
         from _transcript import read_transcript
         runs = finished_refuter_runs(read_transcript(call.transcript))
-        have = {(central_day(when), verdict) for when, verdict in runs}
+        unbacked = []
+        for path, line in added:
+            run = backing_run(runs, path)
+            if run is None or plan.date_and_verdict(line) != (central_day(run[0]), run[1]):
+                unbacked.append((path, line))
     except Exception as error:
         print("refuter-line-unread check failed open: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
               file=sys.stderr)
         return
-    unbacked = [(path, line) for path, line in added if plan.date_and_verdict(line) not in have]
     if unbacked:
         refuse(call.tool, "deny", "refuter-line-unread",
                REFUTER_REASON % (REFUTER_MISMATCH if runs else REFUTER_NONE)
