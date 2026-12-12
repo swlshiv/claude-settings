@@ -254,17 +254,17 @@ jobs:
         with:
           base: ${{ github.event.pull_request.base.sha || github.event.before }}
 
-      - name: Action metadata loads
+      - name: Action metadata suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 actions/test_action_metadata.py
 
-      - name: Code-check action
+      - name: Code-check action suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: |
           for spec in $(python3 actions/code-check/code_check.py --pins); do pipx install "$spec"; done
           python3 actions/code-check/test_action.py
 
-      - name: Ruling-kind records-dir input
+      - name: Ruling-kind records-dir suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 actions/test_ruling_kind_records_dir.py
 
@@ -867,7 +867,7 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_rules == 'true') }}
         run: python3 lint/rule_audit.py
 
-      - name: all-jobs-passed needs every pull-request job
+      - name: all-jobs-passed job list check
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_all_jobs_passed.py
 
@@ -879,7 +879,7 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_ci_scope.py
 
-      - name: install.sh shard pins
+      - name: install.sh shard pins suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_install_src_shards.py
 
