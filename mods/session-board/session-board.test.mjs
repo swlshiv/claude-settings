@@ -618,7 +618,7 @@ await test('pane: shows 40 rows and says how many more it does not show', async 
   await boardText(h)
   const tree = await pane(h)
   same(kids(tree).filter(n => n.name === 'Button' && String(n.props.key).startsWith('row-')).length, 40, 'row buttons')
-  assert.ok(paneTexts(tree).includes('+5 more not shown'), `pane texts: ${paneTexts(tree).join(' | ')}`)
+  assert.ok(paneTexts(tree).includes('showing 40 of 45'), `pane texts: ${paneTexts(tree).join(' | ')}`)
 })
 
 await test('pane: 200 fresh entries give the true count of rows not shown', async () => {
@@ -626,7 +626,7 @@ await test('pane: 200 fresh entries give the true count of rows not shown', asyn
   const h = await start({ seed })
   await boardText(h)
   const texts = paneTexts(await pane(h))
-  assert.ok(texts.includes('+160 more not shown'), `pane says ${JSON.stringify(texts.filter(t => t.includes('more')))}, want +160`)
+  assert.ok(texts.includes('showing 40 of 200'), `pane says ${JSON.stringify(texts.filter(t => t.includes('showing')))}, want showing 40 of 200`)
 })
 
 await test('board: a branch with markup, a control character and a bidi override shows as plain text', async () => {
@@ -962,7 +962,7 @@ await test('read cap: above 200, the pane gives the true count not shown and nev
   const text = await boardText(h)
   for (let i = 1; i <= 5; i++) assert.ok(text.includes('live-' + i), `live-${i} is missing from the board`)
   const texts = paneTexts(await pane(h))
-  assert.ok(texts.includes('+210 more not shown'), `pane says ${JSON.stringify(texts.filter(t => t.includes('more')))}, want +210`)
+  assert.ok(texts.includes('showing 40 of 250'), `pane says ${JSON.stringify(texts.filter(t => t.includes('showing')))}, want showing 40 of 250`)
 })
 
 // ---- heartbeat git reads while idle
