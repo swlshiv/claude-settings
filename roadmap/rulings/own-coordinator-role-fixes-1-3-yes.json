@@ -1,0 +1,11 @@
+{
+  "id": "own-coordinator-role-fixes-1-3-yes",
+  "at": "2026-12-11T18:26:14-06:00",
+  "title": "Yes to fixes 1 and 3 for subagent use and to the self-archive experiment (relayed; not a pick on items 1154 or 1158)",
+  "ruling": "Owner, 18:14 CST Dec 11, typed in lane coordinator-role's chat and relayed by that lane (message 18:25 CST): he quoted the lane's line 'Fixes 1 to 3 for subagent use and the self-archive experiment still wait for your yes;' and typed 'yes' under it. Per the lane, the yes covers fixes 1 and 3 and the experiment only. It is not a pick on page item 1154 (a, b or c) or on item 1158; both stay open. The experiment ran once (probe result on item 1154). Triage did not read the lane's fixes list.",
+  "quote": "yes",
+  "source": "Owner, 18:14 CST Dec 11, typed in lane coordinator-role's chat (local_12ce42be-f511-4857-942f-6cc01fa2bbd9), relayed by that lane's message at 18:25 CST.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "coordinator-role-plan"
+}
