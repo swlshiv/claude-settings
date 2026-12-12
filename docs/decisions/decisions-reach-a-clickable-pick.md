@@ -25,7 +25,7 @@ One marker alone is not a pick. "You picked A on Oct 26; I went with it" quotes 
 
 **Failure.** The check fails open on any error, as the rest of the guard does. A rewrite turn (`stop_hook_active`) stays quiet.
 
-**Relayed question.** A "?" sentence that Input Needed quotes or blockquotes owes the same send when it appears, whitespace and case aside, in a peer message of the session (`relayed_question` in `lint/report_guard.py`). A quote of the owner's own words, or of a sentence no peer sent, owes none.
+**Relayed question.** A "?" sentence that Input Needed quotes or blockquotes owes the same send when it matches a "?" sentence of a peer message of the session (`relayed_question` in `lint/report_guard.py`); markup, whitespace and case are set aside, and the two match when equal or when one ends the other at a word boundary and the shorter has four words or more. A quote of the owner's own words, or of a sentence no peer sent, owes none.
 
 Known limit: a drive name such as "the A: drive and the B: drive" reads as two lettered markers.
 

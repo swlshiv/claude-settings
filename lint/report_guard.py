@@ -196,6 +196,7 @@ temporary worktree, one `git show` and one run of the records generator, once pe
 """
 import bisect
 import datetime
+import html
 import json
 import os
 import re
@@ -1667,14 +1668,26 @@ def asks_a_question(text):
 
 
 QUESTION_SENTENCE_RE = re.compile(r"[^.!?\n]+\?(?!\w)")
+MARKUP_RE = re.compile(r"[*_`]")
 
 
-def _norm_words(text):
-    return " ".join(text.split()).casefold()
+def _question_sentences(text):
+    """The "?" sentences of `text`, markup stripped, whitespace collapsed, case folded."""
+    plain = MARKUP_RE.sub("", html.unescape(text))
+    return {" ".join(q.split()).casefold() for q in QUESTION_SENTENCE_RE.findall(plain)} - {""}
+
+
+def _same_question(quote, sent):
+    """Equal, or one ends the other at a word boundary and the shorter has 4 words or more (so a label
+    like "Q:" before the sentence matches, but "ok?" inside "Lane 3 is ok?" or "Ready?" in "Already?" does not)."""
+    short, long_ = sorted((quote, sent), key=len)
+    if short == long_:
+        return True
+    return long_.endswith(" " + short) and len(short.split()) >= 4
 
 
 def relayed_question(records, text):
-    """True when a "?" sentence that Input Needed quotes or blockquotes appears word for word in a peer
+    """True when a "?" sentence that Input Needed quotes or blockquotes matches a "?" sentence of a peer
     message anywhere in `records` (questions-reach-page: the reply relays a peer's question for the owner).
     A quote of the owner's own words, or of a sentence no peer sent, is no relay."""
     section = input_needed_section(text)
@@ -1682,12 +1695,11 @@ def relayed_question(records, text):
         return False
     spans = [m.group(0)[1:-1] for m in QUOTED_RE.finditer(section)]
     spans += [re.sub(r"^[\s>]+", "", line) for line in section.splitlines() if line.lstrip().startswith(">")]
-    asked = {_norm_words(q) for span in spans for q in QUESTION_SENTENCE_RE.findall(span)}
-    asked.discard("")
+    asked = set().union(*(_question_sentences(span) for span in spans))
     if not asked:
         return False
-    mail = [_norm_words(_record_text(rec)) for rec in records if is_peer(rec)]
-    return any(q in body for q in asked for body in mail)
+    mail = set().union(*(_question_sentences(_record_text(rec)) for rec in records if is_peer(rec)))
+    return any(_same_question(q, m) for q in asked for m in mail)
 
 
 # compaction-carry: after a compaction the session reports two lines, `Recovered:` (what it got back
