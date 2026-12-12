@@ -143,6 +143,19 @@ def under(path, folder):
     return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
 
 
+def folder_listing(folder):
+    """{relpath: bytes for a file, None for a folder} for everything under folder, so a case can show nothing changed."""
+    found = {}
+    for base, dirs, names in os.walk(folder):
+        for name in dirs:
+            found[os.path.relpath(os.path.join(base, name), folder)] = None
+        for name in names:
+            path = os.path.join(base, name)
+            with open(path, "rb") as handle:
+                found[os.path.relpath(path, folder)] = handle.read()
+    return found
+
+
 def cache_python(cache):
     """The python inside a cache venv, for fixtures that change what the cache holds."""
     parts = ("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")
@@ -803,8 +816,12 @@ class CacheFolder(unittest.TestCase):
         notes = os.path.join(folder, "notes.txt")
         with open(notes, "w", encoding="utf-8") as handle:
             handle.write("not the check's to delete\n")
+        os.makedirs(os.path.join(folder, "bin"))  # a venv's leftover beside the file no venv has
+        before = folder_listing(folder)
         code, out = run_check(tree({"hooks/x.py": IGLOB}), env={"FLOOR_VENV_DIR": folder}, python=python)
         self.assertTrue(os.path.isfile(notes), "the check deleted notes.txt from a non-empty FLOOR_VENV_DIR")
+        self.assertEqual(folder_listing(folder), before,
+                         "the check changed or removed something in the refused folder %s" % folder)
         self.assertEqual(code, 2, "a non-empty folder with no .ok and no pyvenv.cfg exited %d, not 2: %r"
                          % (code, out))
         self.assertIn(folder, out, "the refusal does not name the folder %s: %r" % (folder, out))
