@@ -38,5 +38,5 @@ case "$verdict" in
   *) unknown "clear_rule.py gave no verdict" ;;
 esac
 # issue.sh prints nothing on success and `unknown` plus a warning when the issue write fails.
-res="$(bash "$here/issue.sh" "CI red on $branch" "$(printf 'Latest run is red on %s:\n\n%s' "$branch" "$detail")")"
+res="$(bash "$here/issue.sh" "CI red on $branch" "$(if [ -n "${READER:-}" ]; then printf 'Reader: %s.\n' "$READER"; fi; printf 'Latest run is red on %s:\n\n%s' "$branch" "$detail")")"
 if grep -qx unknown <<<"$res"; then echo "$res"; else echo red; fi
