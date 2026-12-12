@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin fetch per git store. It prints the grant lines first, so a killed hook delivers them. On resume it says when the recorded worktree is gone. Names the clone to cd to when the checkout is the live pin. Also warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; more than 50 agent worktrees; a check or fetch that could not run; a waiting page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level, or says it is unknown.
+# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin fetch per git store. In a worktree under .claude/worktrees it then prints the agents' split line (SPLIT_RULE in hooks/agent_brief.py). It prints the grant lines first, so a killed hook delivers them. On resume it says when the recorded worktree is gone. Names the clone to cd to when the checkout is the live pin. Also warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; more than 50 agent worktrees; a check or fetch that could not run; a waiting page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level, or says it is unknown.
 # In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch; it says so when the patch is not applied.
 # Outside a git tree or without git, prints only the tier line. Always exits 0, nothing on stderr.
 
@@ -241,6 +241,17 @@ branch=$(cd "$cwd" 2>/dev/null && git rev-parse --abbrev-ref HEAD 2>/dev/null)
 n=$(cd "$cwd" 2>/dev/null && git status --porcelain 2>/dev/null | wc -l | tr -d '[:space:]')
 
 printf 'checkout %s on %s, %s dirty files\n' "$toplevel" "$branch" "$n"
+# A session that starts in a worktree under .claude/worktrees (an agent's or a lane's) gets the split line the agents get at
+# SubagentStart: SPLIT_RULE in hooks/agent_brief.py, read through its --split-rule mode, so the text has one home. The primary
+# checkout prints nothing. Cost: in such a worktree one python start and no file; elsewhere none. A failed read prints nothing.
+case "$toplevel" in
+  */.claude/worktrees/*)
+    if command -v python3 >/dev/null 2>&1; then
+      ss_split=$(python3 "$(cd "$(dirname "$0")" 2>/dev/null && pwd)/agent_brief.py" --split-rule 2>/dev/null)
+      [ -n "$ss_split" ] && printf '%s\n' "$ss_split"
+    fi
+    ;;
+esac
 tier_line
 
 # main_ref_line: one line when the main-ref hook copy is missing or behind main, taken from the installer's own --check

@@ -59,11 +59,19 @@ except Exception as e:
     print(f"agent_brief: reset line not built: {e}", file=sys.stderr)
     RESET_BAN = None
 
+# One line for every agent type: the shapes the harness's worktree check has refused as too complex to verify. It holds
+# no braces, since the head of the brief goes through format().
+SPLIT_RULE = ("- When worktree isolation refuses a command as too complex, split it. Avoid a loop, heredoc, $(...), backticks, "
+              "subshell or $VAR in git arguments whenever the text holds \"git\" anywhere. Prefer one plain command per call "
+              "with literal absolute paths, each git call alone, and `python3 -I -c '<program>'` for a short program. "
+              "Never hide git in a string. A step that none of these can do is a need to report.")
+
 # Each line carries a flag: True = every type, False = only types that commit and push.
 COMMON = [
     (True, "Standing rules for this agent:"),
     (True, "- Never run git stash."),
     (True, RESET_BAN),
+    (True, SPLIT_RULE),
     (False, "- Push only with: git push origin HEAD:<branch>."),
     (True, "- Make no gh call unless your brief names it."),
     (True, "- {scope}"),
@@ -190,4 +198,7 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--split-rule"]:  # hooks/session_start.sh reads the line here, so the start and the brief share one text
+        print(SPLIT_RULE)
+        sys.exit(0)
     sys.exit(main())

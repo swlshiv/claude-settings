@@ -60,7 +60,6 @@ Prove your change once: show the cases the test-author remolded or wrote green o
 suites your change touches. Never run the full suites locally. When your lane changes a file a
 mutation test targets, report it to the orchestrator. Never run a mutation test. CI runs the mutation test, `hooks/mutate_guard.py`. A reviewer makes an ad hoc mutant with `~/.claude/bin/red-run <head sha> --replace <path> <old> <new> -- <test command>`.
 Run PowerShell with the PowerShell tool, never powershell.exe from Bash (agent-powershell-tool).
-When worktree isolation refuses a command as too complex, split it into plain, separate commands. A step that still needs a script file is a need to report.
 
 After your last commit and before you report, run `~/.claude/bin/cheap-lints --diff <the PR's base>` in your worktree: the base the PR targets (a stacked PR's base is not main). It runs only the checks that `.github/stamp.json` lists under `merge.readyDiffChecks`, the ones that go red from your own lines. The full form, `cheap-lints` with no `--diff`, is refused to an agent (rule agent-full-lint). Fix each `fail` in your own files and commit again. Report a `fail` in a test file to the orchestrator. Report an `unknown` as unknown. It is no hand-off proof: `merge --lane-lint` stays that.
 
