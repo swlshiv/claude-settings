@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-11T18:02:32-06:00",
+  "updatedAt": "2026-12-11T19:06:20-06:00",
   "id": "pick-on-card-item-mails-windows",
   "title": "A page pick on an item that a Windows lane card waits on is mailed to Windows the same turn",
   "why": "Mistake, 18:01 CST Dec 11: the owner's pick a on item 1107 (15:08 CST) reached Windows only as an ask to start the lane, and Windows kept waiting on card task_31198fdd; he says triage should have messaged Windows about his approval.",
-  "note": "Guard that would have stopped it: when a pick closes an item whose home names a Windows lane card, the close step mails Windows the pick and the card id, and the report names the mail id. Unbuilt; no builder. Related: ruling own-chunking-card-approved.",
+  "note": "Guard that would have stopped it: when a pick closes an item whose home names a Windows lane card, the close step mails Windows the pick and the card id, and the report names the mail id. Unbuilt; no builder. Related: ruling own-chunking-card-approved. 19:06 CST Dec 11: the miss that caused this step did not stop the work: Windows subagents were landing the chunking fix anyway (mail 8c5d55df3c08, page item 1157 closed as moot). The guard stays todo, low priority, no builder.",
   "source": "Mac diplomat message 18:01 CST Dec 11 relaying his words"
 }
