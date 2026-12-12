@@ -56,7 +56,7 @@ These two picks are the lane's, not the owner's.
 
 - One substring test on each Write, Edit and Bash call: the path for a Write or Edit, the word `git` for a Bash call.
 - A stat walk runs only for a path that holds `waiting`, or for a `git add`, `rm`, `mv` or `commit` segment.
-- One `git status` runs only for a bare `git commit -a` in a checkout with a `waiting/` folder.
+- One `git status` runs only for a bare `git commit -a` in a checkout with a `waiting/` folder, pinned by `hooks/test_guard_waiting_raw.py`.
 - No log, timer or process.
 
 ## Home
