@@ -602,7 +602,7 @@ def case_str_replace():
     # the line one sentence.
     replace("that adds a second sentence inside the Goal line is refused",
             "with no help from the coordinator or you.", "with no help. The coordinator never waits for you.",
-            (FORM_RULE, "Goal"))
+            (FORM_RULE, "sentence"))
     replace("that adds a clause inside the Goal line and keeps one sentence is allowed",
             "with no help from the coordinator or you.", "alone, with no help from the coordinator or you.", None)
 
