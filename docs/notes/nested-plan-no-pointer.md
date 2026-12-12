@@ -1,0 +1,1 @@
+- nested-plan-no-pointer: A `plan:<slug>` pointer cannot name a plan in a subfolder of plans/, since PLAN_ID has no slash (hooks/swlshiv_precompaction.py:652). So the 377 subfolder plans have no re-read check.
