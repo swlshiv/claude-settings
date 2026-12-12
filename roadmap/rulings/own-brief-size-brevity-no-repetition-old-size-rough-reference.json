@@ -1,0 +1,11 @@
+{
+  "id": "own-brief-size-brevity-no-repetition-old-size-rough-reference",
+  "at": "2026-12-11T21:30:00-06:00",
+  "title": "Brief size: brevity and no repetition stay; the old template's size is a rough reference only, not a hard cap (his typed words, relayed)",
+  "ruling": "Owner, 21:29 CST Dec 11, typed in the coordinator-role lane's chat and relayed by that lane (relayed): \"agreed brevity, no repeitiotn, etc, the prior brief size can be a thumb in hte air reference for now but that's really it, this probably also applies to ur apst work on the coordinator brief\". That makes true that the rule for a brief's size is brevity and no repetition, that the old template's size (821 words) is only a rough reference for now, and that the hard word cap in test_brief_from_step.py (60 percent of that size) has no owner ruling and is replaced by this. His goal is better briefs, not shorter ones. It also applies to the earlier work on the coordinator brief.",
+  "quote": "agreed brevity, no repeitiotn, etc, the prior brief size can be a thumb in hte air reference for now but that's really it, this probably also applies to ur apst work on the coordinator brief",
+  "source": "Owner words typed 21:29 CST Dec 11 in the chat of lane coordinator-role (local_12ce42be), relayed by that lane's message to triage at 21:29 CST; filed by triage (relayed, quote checked only by the relayer). Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "triage-hat-look-and-delegation"
+}
