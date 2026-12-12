@@ -682,25 +682,26 @@ class PriorWorkTests(unittest.TestCase):
         self.assertTrue(any(HIT.match(line) for line in lines[1:-1]), "no hit line follows the sources line: %s" % lines)
         self.assertRegex(lines[-1], r"^\d+ hits in .+ for prune$", "the last line is not the unchanged `N hits in ... for prune`")
 
-    def test_prior_work_prints_at_most_100_hit_rows_then_a_count_of_the_rest(self):
-        # Catches: a run that prints fewer than 100 hit rows, or prints them before the sources line, or names no count of the
-        # rows it did not print. A run of 150 pull requests prints 100 rows after the sources line, then `... N more` as the
-        # line before the last, where N is the rest of the count.
+    def test_prior_work_prints_at_most_100_hit_rows_then_a_showing_line(self):
+        # Catches: a run that prints fewer than 100 hit rows, or prints them before the sources line, or ends the rows with
+        # no `showing K of N` line for a cut. A run of 150 pull requests prints 100 rows after the sources line, then
+        # `showing 100 of 150` as the line before the last: K is the rows printed, N the whole count of hit lines.
         self.assert_tool()
         env, _, folder = stub_env(gh_rows=150)
         self.addCleanup(shutil.rmtree, folder, True)
         code, lines, _ = run_with(self.repo, env, "--prior-work", PRIOR_WORD)
         self.sources_line(lines)
-        # A sources line printed again near the end is no hit row: the rows, the `... N more` line and the last line are read without it.
+        # A sources line printed again near the end is no hit row: the rows, the `showing` line and the last line are read without it.
         body = [line for line in lines if not SOURCES.match(line)]
-        more = [i for i, line in enumerate(body) if re.match(r"^\.\.\. \d+ more$", line)]
-        self.assertTrue(more, "no `... N more` line follows the hits of a run with 150 pull-request hits: %s" % body[:3])
-        self.assertEqual(more[0], len(body) - 2, "the `... N more` line is not the line before the last: %r" % body[more[0]:])
-        rows = body[:more[0]]
+        showing = [i for i, line in enumerate(body) if re.match(r"^showing \d+ of \d+$", line)]
+        self.assertTrue(showing, "no `showing K of N` line follows the hits of a run with 150 pull-request hits: %s" % body[:3])
+        self.assertEqual(showing[0], len(body) - 2, "the `showing K of N` line is not the line before the last: %r" % body[showing[0]:])
+        rows = body[:showing[0]]
         self.assertEqual(len(rows), 100, "the run printed %d hit rows after the sources line, not 100" % len(rows))
-        shown_more = int(re.match(r"^\.\.\. (\d+) more$", body[more[0]]).group(1))
-        self.assertEqual(shown_more, hit_count(body) - 100,
-                         "the `... N more` line counts %d rows, not the %d rest of the count" % (shown_more, hit_count(body) - 100))
+        shown, total = (int(n) for n in re.match(r"^showing (\d+) of (\d+)$", body[showing[0]]).groups())
+        self.assertEqual(shown, 100, "the `showing` line says %d shown, not 100: %r" % (shown, body[showing[0]]))
+        self.assertEqual(total, hit_count(body), "the `showing` line counts %d hits, not the run's %d: %r"
+                         % (total, hit_count(body), body[showing[0]]))
 
     def test_prior_work_lists_pull_requests_in_every_state(self):
         # Catches: a pull-request listing of open pull requests only: the spawn check needs every state, so the run reads all.
