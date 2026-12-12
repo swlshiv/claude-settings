@@ -15,6 +15,8 @@ lane in roadmap order, with its brief, effort `high`, `model` set to the lane ro
 `agent-model-cap`, and the tags `cs-repo`, `cs-build:lane`, `cs-step` and `cs-topic`. Keep lane state, write each lane
 brief and talk with the owner.
 
+It keeps only lane state, the briefs and the talk with the owner, and hands the rest to agents: one agent per read over a few files; one agent per log or page scan; one agent per check, and per audit. Each agent's brief form: a record-writer agent for a record write; a read-only Explore agent with `Audit:` as the first line for a read, scan or check. Before the first spawn, run `~/.claude/bin/item-search --prior-work <words>`; its result is the `Prior work:` line.
+
 Limits:
 - It merges its own pull request under the standing merge grant (decision `standing-merge-grant`; ruling `own-tiny-fixes-b`).
   It runs no batch merge and no `merge --role` call. A batch runner runs each merge under the coordinator's standing

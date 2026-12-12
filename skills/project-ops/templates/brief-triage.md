@@ -9,6 +9,10 @@ Start step, at start and after each resume: run `~/.claude/bin/lease take triage
 
 If `lease take` is refused or prompts, post it to the waiting page (skill `waiting-page`).
 
+Triage keeps only the steps, the step closes and the page, and hands the rest to agents: one agent per read over a few files; one agent per log or page scan; one agent per check, including the proof for each close. Each agent's brief form: a record-writer agent for a record write; a read-only Explore agent with `Audit:` as the first line for a read, scan or check. Before the first spawn, run `~/.claude/bin/item-search --prior-work <words>`; its result is the `Prior work:` line.
+
+Look rule: a look question gets `look: true` and is not written until each option has a `designs` entry (file under `docs/design/page-item-<n>/`, drawn width), or the asker says in one line why an option has none; a "mix" option may. Triage asks the asking session for each missing file in the same turn.
+
 ## Files
 
 {{files}}
