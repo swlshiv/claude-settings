@@ -14,7 +14,7 @@ Rule `building-one-home-per-capability` says each shared thing has one home, and
 - It is a copy when another file holds a list with at least 80 percent of its strings (`lint/check_copied_lists.py` `SHARE`), and both lists hold 6 strings or more (`FLOOR`).
 - The home is the non-test list, else the older file by `git log` (`judge`). A test is never the home of a non-test list. When two test files hold each other, the test is the home, and the line says to move the list to a non-test file and import it in both: 173 of the 330 lines on this tree, so no line tells a reader to import from a test.
 - `--base REF` judges the lists the range adds or changes. `--all` lists every copy on the tree and ends with `copied-lists: total <n>`.
-- The fix is to import the home or read it at run time. A copy that must stay carries a marker on the line above the list's opener: `# copy-of: <home-path>: <reason>`. `stated_copy` refuses a marker with no reason, and a marker whose home no longer holds the list. JSON and workflow files take no comment, so a copy there is fixed by reading the home.
+- The fix is to import the home or read it at run time. A copy that must stay carries a marker on the line above the list's opener: `# copy-of: <home-path>: <reason>`. `stated_copy` refuses a marker with no reason, and a marker whose home no longer holds the list. A workflow takes no comment, so a copy there is fixed by reading the home. A JSON list that must stay has a row in `JSON_KEPT`, keyed `<file>#<json path>`, that names the test (`<file>::<case>`) that keeps it equal to its home. `kept_rows` refuses a row whose case is gone, so an excuse does not outlive its test (the coordinator's pick, Dec 12, 2026; no owner ruling). First row: `.github/stamp.json#merge.readyChecks`, kept by `ReadyListMatchesCi.test_each_ready_check_names_a_step_of_its_job` in `lint/test_checks_step_scope.py`.
 - Exit 2 is unknown, never a pass: a base the clone lacks, or a changed file that is not UTF-8 text or does not parse.
 
 ## The mistake and the harm
@@ -37,16 +37,18 @@ Reads on demand, inside the one process of the check. No hook, no log, no timer,
 
 ## Replay
 
-On the last 100 first-parent merges of main (Dec 12, 2026), the check passes 91 and refuses 9. In 7 of the 9, a test repeats a list of a module or the workflow, which is the mistake this record names. 2 refuse on a false alarm alone, and 1 more holds one beside a real copy. The three false alarms:
+On the last 100 first-parent merges of main (Dec 12, 2026), the check passes 91 and refuses 9. In 7 of the 9, a test repeats a list of a module or the workflow, which is the mistake this record names. One of the 7 also holds a false alarm, and the other 2 refuse on a false alarm alone. The three false alarms, and what each takes now:
 
-- `.github/stamp.json` `merge.readyChecks`, 17 of 20 names held by the workflow. A JSON array cannot carry a marker.
-- `hooks/test_precompact_handoff.py`, 6 of 6 keys of a hook payload dict, held by `hooks/test_checks_never_raise.py`. Two tests each spell the same payload fields.
-- `hooks/test_precompact_handoff.py`, 5 of 6 words of a `git rev-parse` call, held by `merge/test_merge.py`. No list is the home of a call.
+- `.github/stamp.json` `merge.readyChecks`, 17 of 20 names held by the workflow. It takes the `JSON_KEPT` row.
+- `hooks/test_precompact_handoff.py`, 6 of 6 keys of a hook payload dict, held by `hooks/test_checks_never_raise.py`. The keys are the hook fields Claude Code defines. It takes a `copy-of` marker with that reason.
+- `hooks/test_precompact_handoff.py`, 5 of 6 words of a `git rev-parse` call, held by `merge/test_merge.py`. The words are git's own. It takes a `copy-of` marker with that reason.
+
+No cheap signal tells the last two apart from a real copy. A name from outside this repo has no mark in the list. A command line is the first argument of a `subprocess` call, but a test that spells the command of the code it tests, such as the `lsof` call of `hooks/test_guard_beat.py` against `janitor/sweep.py`, is a real copy, so skipping command lines would hide it.
 
 ## Limits
 
 - Not built yet: the CI steps that run the check. They wait for the pull request that changes the workflow.
-- A JSON array cannot say it is a copy, so a change that edits `.github/stamp.json` `merge.readyChecks` is refused. That list is a deliberate selection of workflow step names. Open: how a JSON list says it is a copy.
+- A `JSON_KEPT` row is read with `--base` only when the range touches its JSON file or its test file. Until the test of the first row is on main, a range that touches `.github/stamp.json` or that test file is refused.
 - A marker whose home drifts is caught when a range touches the marked list. An edit to the home alone does not judge it again.
 - Python, JSON and the workflow are read. JavaScript, shell and Swift lists are not.
 - A file that git moved reads as new, so it ranks as the newest.

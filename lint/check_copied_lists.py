@@ -32,7 +32,9 @@ on the line above the list's opener, in a Python comment:
     # copy-of: <home-path>: <reason>
 
 It is refused when the reason is empty, and when the named file no longer holds a list with SHARE percent of the strings.
-JSON and workflow files have no comment, so a copy there is fixed by reading the home.
+A workflow has no marker: fix a copy there by reading the home. A JSON list that must stay has a row in JSON_KEPT, keyed
+`<file>#<json path>`, naming the test (`<file>::<case>`) that keeps it equal to its home. A row whose case is gone is refused,
+with --base when the range touches the JSON file or the test file, and always with --all.
 
 Readers: Python by `ast` (comments by `tokenize`); JSON by `json` (the decoder's array hook gives each array's place); a
 workflow by lint/workflow_steps.py, the one home of the step reader; the changed lines by lint/check_comment_narration.py
@@ -96,6 +98,15 @@ SHARE = 80
 # real, such as the commit value flags that hooks/guard_merge.py:1957 and hooks/guard_write.py:306 each spell. 6 is the smallest size
 # whose lists are mostly real copies.
 FLOOR = 6
+# JSON has no comment, so a JSON list that must repeat its home has no marker. It has a row here instead: the key is
+# `<file>#<json path>` (object keys joined by dots, an array position as `[n]`), and the value is `<test file>::<case>`, the test
+# that keeps the list equal to its home. `<case>` is a function, or `Class.method`, of that file. A row whose case is gone is refused
+# (kept_rows), so an excuse does not outlive its test. A Python or workflow list never has a row: it has the copy-of marker.
+JSON_KEPT = {
+    # the ready list names steps of .github/workflows/checks.yml; the case reads both files, so a renamed step fails it
+    ".github/stamp.json#merge.readyChecks":
+        "lint/test_checks_step_scope.py::ReadyListMatchesCi.test_each_ready_check_names_a_step_of_its_job",
+}
 MARKER = re.compile(r"#\s*copy-of:\s*([^\s:]*)[ \t]*(?::[ \t]*(.*))?$")
 WORKFLOWS = ".github/workflows/"
 TEST_HOME_FIX = "move the list to one non-test file, and import it in both."  # the only home is a test: the fix never says to import from one
@@ -104,8 +115,9 @@ TEST_HOME_FIX = "move the list to one non-test file, and import it in both."  # 
 class Lst:
     """One list: where its opener is, the last line it spans, and its distinct strings."""
 
-    def __init__(self, path, line, end, strings):
+    def __init__(self, path, line, end, strings, key=None):
         self.path, self.line, self.end, self.strings = path, line, end, frozenset(strings)
+        self.key = key  # a JSON array's `<file>#<json path>`, the key of its JSON_KEPT row
 
 
 @functools.lru_cache(maxsize=None)
@@ -172,16 +184,30 @@ def json_lists(path, text):
     decoder.parse_array = parse_array
     decoder.scan_once = json.scanner.py_make_scanner(decoder)
     try:
-        decoder.decode(text)
+        document = decoder.decode(text)
     except (ValueError, RecursionError) as e:
         raise Unread("%s: does not parse: %s" % (path, e))
+    where = {}
+    json_paths(document, "", where)
     newlines = [m.start() for m in re.finditer("\n", text)]
     out = []
     for start, end, values in seen:
         strings = {v for v in values if isinstance(v, str) and v}
         if len(strings) >= FLOOR:
-            out.append(Lst(path, bisect.bisect_left(newlines, start) + 1, bisect.bisect_left(newlines, end) + 1, strings))
+            out.append(Lst(path, bisect.bisect_left(newlines, start) + 1, bisect.bisect_left(newlines, end) + 1, strings,
+                           "%s#%s" % (path, where.get(id(values), ""))))
     return out
+
+
+def json_paths(value, here, found):
+    """Fill `found` with {id of each array: its path}: object keys joined by dots, an array position as `[n]`."""
+    if isinstance(value, dict):
+        for key, child in value.items():
+            json_paths(child, "%s.%s" % (here, key) if here else key, found)
+    elif isinstance(value, list):
+        found[id(value)] = here
+        for n, child in enumerate(value):
+            json_paths(child, "%s[%d]" % (here, n), found)
 
 
 def workflow_value(raw):
@@ -341,6 +367,8 @@ def judge(root, lists, candidates, in_range, comments_of, unchanged=()):
     for lst in candidates:
         if len(lst.strings) < FLOOR:
             continue
+        if lst.key in JSON_KEPT:
+            continue  # kept_rows judges the row
         marker = MARKER.match(comments_of(lst.path).get(lst.line - 1, "").strip())
         if marker:
             out += stated_copy(lst, marker, usable)
@@ -369,6 +397,49 @@ def stated_copy(lst, marker, usable):
         return [(lst.path, lst.line, "%s:%d: copied-lists: copy-of names %s, which no longer holds this list (%d of %d strings). "
                  "Fix: name the file that holds it, or import the home." % (lst.path, lst.line, home_path, best, len(lst.strings)))]
     return []
+
+
+def by_place(row):
+    """The sort key of a refusal line: its path, then its line number."""
+    path, line, _ = row.split(":", 2)
+    return path, int(line)
+
+
+def case_exists(root, test_file, case):
+    """True when `test_file` holds the function (or `Class.method`) `case`; False when the file or the case is gone. Raises Unread
+    when the file is there and cannot be read."""
+    if not os.path.exists(os.path.join(root, test_file)):
+        return False
+    text = read_text(root, test_file)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError) as e:
+        raise Unread("%s: does not parse: %s" % (test_file, e))
+    owner, _, name = case.rpartition(".")
+    scopes = [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == owner] if owner else [tree]
+    return any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name for scope in scopes for n in ast.walk(scope))
+
+
+def kept_rows(root, touched_paths=None):
+    """(refusal lines, unknown lines) for the JSON_KEPT rows whose case is gone. `touched_paths` limits it to the rows whose JSON
+    file or test file the range touches (a deleted test is seen too); None reads every row."""
+    out, unknown = [], []
+    for key, value in sorted(JSON_KEPT.items()):
+        path = key.partition("#")[0]
+        test_file, _, case = value.partition("::")
+        if touched_paths is not None and path not in touched_paths and test_file not in touched_paths:
+            continue
+        if not os.path.exists(os.path.join(root, path)):
+            continue  # the JSON file is gone, and its list with it
+        try:
+            if not case_exists(root, test_file, case):
+                out.append("%s:1: copied-lists: the JSON_KEPT row %s names %s, which does not exist. Fix: restore the test, or "
+                           "read the home in place of the copy." % (path, key, value))
+        except Unread as e:
+            unknown.append("unknown: %s" % e)
+    return out, unknown
 
 
 def touched(lists, added):
@@ -428,6 +499,9 @@ def run_range(root, base):
     lists += [l for found in mine.values() for l in found]
 
     failures = judge(root, lists, candidates, set(changed), comments_of, unchanged)
+    kept, bad_rows = kept_rows(root, set(narration.git("diff", "--name-only", "--no-renames", fork, cwd=root).split("\n")))
+    failures = sorted(failures + kept, key=by_place)
+    unknown += bad_rows
     for row in failures + unknown:
         print(row)
     if not failures and not unknown:
@@ -446,6 +520,9 @@ def run_all(root):
         return comments[path]
 
     failures = judge(root, lists, lists, set(), comments_of)
+    kept, bad_rows = kept_rows(root)
+    failures = sorted(failures + kept, key=by_place)
+    unknown += bad_rows
     for row in failures + unknown:
         print(row)
     print("copied-lists: total %d" % len(failures))
