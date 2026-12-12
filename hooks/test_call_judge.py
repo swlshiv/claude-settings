@@ -1383,6 +1383,144 @@ def case_reask_refusal_denies():
           rule_detail(rule, r))
 
 
+# ------------------------------------------------------------------ the page reply judge (page-reply-in-proportion)
+#
+# A reply write (a page item's `reply`) is read beside the owner's latest note on the item (lastAnswer), in one model
+# call. Its rule text is read at judge time from output-styles/shiv-stylisms.md, under the anchor page-reply-in-proportion.
+# reply_hook() runs the hook in a copy of the hook family, beside a fixture style file with one anchored sentence, so a
+# prompt that holds that sentence read it, and a prompt that holds a copy of the rule does not. The pairs are the owner's
+# real comments and the replies the page gave (hooks/test_reply_pairs.json).
+REPLY_RULE = "page-reply-in-proportion"
+REPLY_SENTENCE = "PROPORTION-FIXTURE-6b1e: Answer in proportion to what was asked, the answer first."
+REPLY_FLAG = '{"ok": false, "reason": "the reply runs past what the comment asked for."}'
+REPLY_OLD = "REPLYOLD-9e4d"
+REPLY_PAIRS = os.path.join(HERE, "test_reply_pairs.json")
+REPLY_HOOKS = {}
+
+
+def reply_pair(pair_id):
+    """One real pair: the owner's comment and the reply the page gave to it."""
+    with open(REPLY_PAIRS, encoding="utf-8") as handle:
+        return {pair["id"]: pair for pair in json.load(handle)}[pair_id]
+
+
+def reply_update(reply, note):
+    """The data of a reply write: the page's reply and the owner's latest note on the item (lastAnswer, no choice)."""
+    return {"reply": reply, "lastAnswer": {"note": note, "messages": [note], "at": ANSWERED_AT}}
+
+
+def reply_marker(text):
+    """The first sentence of a reply, as a prompt or a JSON dump holds it, so a check finds it written raw or escaped."""
+    return json.dumps(text.split("\n")[0].split(". ")[0])[1:-1]
+
+
+def reply_hook(anchor=REPLY_RULE):
+    """The call judge in a copy of the hook family, beside a fixture output-styles/shiv-stylisms.md whose one sentence is
+    REPLY_SENTENCE, under `anchor`. One copy per anchor. The repo's files are never touched."""
+    if anchor not in REPLY_HOOKS:
+        root = os.path.join(tempfile.mkdtemp(dir=ROOT), "root")  # hooks/, lint/ and output-styles/ side by side
+        tree = os.path.join(root, "hooks")
+        mutate_shared.guard_tree(tree)
+        shutil.copytree(os.path.join(REPO, "lint"), os.path.join(root, "lint"),
+                        ignore=shutil.ignore_patterns("__pycache__", "test_*"))
+        os.makedirs(os.path.join(root, "output-styles"))
+        with open(os.path.join(root, "output-styles", "shiv-stylisms.md"), "w", encoding="utf-8") as handle:
+            handle.write("# Fixture style\n\n%s <!-- rule:%s -->\n" % (REPLY_SENTENCE, anchor))
+        REPLY_HOOKS[anchor] = os.path.join(tree, "call_judge.py")
+    return REPLY_HOOKS[anchor]
+
+
+def case_reask_reply_refusal_names_the_rule():
+    # Reply refusal: the owner asked what a thing means, and the reply runs long. The one model call refuses it, and the
+    # deny names page-reply-in-proportion.
+    reply = reply_pair("P13")["reply"]
+    data = reply_update(reply, "whats this mean/about")
+    r = run_hook(page_batch_input([{"op": "update", "collection": PAGE_ITEMS, "doc_id": "p13", "data": data}]),
+                 answer=REPLY_FLAG, hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("reply refusal: a reply-batch update makes one model call, whose prompt holds the reply and the note",
+          len(r.calls) == 1 and reply_marker(reply) in prompt and "whats this mean/about" in prompt, detail(r))
+    check("reply refusal: the deny is rule page-reply-in-proportion, with one deny line",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny"
+          and r.reason().startswith(REPLY_RULE + ": ") and r.log.count("\tdeny\t%s\t" % REPLY_RULE) == 1, detail(r))
+
+
+def case_reask_reply_explain_in_full_passes():
+    # Reply pass: the owner asked to explain in full, so a long reply is in proportion. The one model call allows it.
+    reply = reply_pair("P14")["reply"]
+    r = run_hook(page_input("update", reply_update(reply, "explain in full")), answer=ALLOW, hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("reply pass: a long reply to 'explain in full' makes one model call, whose prompt holds the reply",
+          len(r.calls) == 1 and reply_marker(reply) in prompt, detail(r))
+    check("reply pass: the allow gives no output and no deny line", r.code == 0 and r.out == "" and "\tdeny\t" not in r.log,
+          detail(r))
+
+
+def case_reask_reply_prompt_holds_the_style_sentence():
+    # Reply prompt: the rule text is the sentence the style file holds under the anchor, read at judge time. It is in the
+    # one prompt exactly once, so a copy of the rule in the code cannot stand for it.
+    r = run_hook(page_input("update", reply_update(reply_pair("P04")["reply"], "why up to 100")), answer=ALLOW,
+                 hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("reply prompt: one model call, and the prompt holds the style file's sentence exactly once",
+          len(r.calls) == 1 and prompt.count(REPLY_SENTENCE) == 1, detail(r))
+
+
+def case_reask_reply_close_batch_is_judged():
+    # Close batch: an answer that closes the item (status closed) with its reply is judged. A closed item with no reply is
+    # still skipped (case_page_no_model_call).
+    reply = reply_pair("P11")["reply"]
+    data = dict(reply_update(reply, "yes file it as a ruling"), status="closed", replied=True)
+    r = run_hook(page_batch_input([{"op": "update", "collection": PAGE_ITEMS, "doc_id": "p11", "data": data}]),
+                 answer=REPLY_FLAG, hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("reply close batch: a reply that closes the item makes one model call, whose prompt holds the reply",
+          len(r.calls) == 1 and reply_marker(reply) in prompt, detail(r))
+    check("reply close batch: the deny is rule page-reply-in-proportion",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith(REPLY_RULE + ": "),
+          detail(r))
+
+
+def case_reask_reply_str_replace_is_judged():
+    # A str_replace on reply reads its new_str alone, as one on context or options does: old_str is not in the prompt.
+    reply = reply_pair("P02")["reply"]
+    r = run_hook(page_input("str_replace", None, field="reply", old_str=REPLY_OLD, new_str=reply), answer=REPLY_FLAG,
+                 hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("reply str_replace: one model call, whose prompt holds the new_str and not the old_str",
+          len(r.calls) == 1 and reply_marker(reply) in prompt and REPLY_OLD not in prompt, detail(r))
+    check("reply str_replace: the deny is rule page-reply-in-proportion",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith(REPLY_RULE + ": "),
+          detail(r))
+
+
+def case_reask_reply_with_a_question_is_one_call():
+    # A question write and a reply write in one batch make one model call, and the one prompt holds both.
+    reply = reply_pair("P09")["reply"]
+    writes = [{"op": "set", "collection": PAGE_ITEMS, "doc_id": "p1", "data": good_page_item(PAGE_MARK)},
+              {"op": "update", "collection": PAGE_ITEMS, "doc_id": "p9",
+               "data": reply_update(reply, "D also seems like a good thing to have")}]
+    r = run_hook(page_batch_input(writes), answer=ALLOW, hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("reply with a question: one model call, and no deny",
+          len(r.calls) == 1 and r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
+    check("reply with a question: the one prompt holds the question item and the reply",
+          PAGE_MARK in prompt and reply_marker(reply) in prompt, detail(r))
+
+
+def case_reask_reply_renamed_anchor_fails_open():
+    # The style file no longer holds the anchor page-reply-in-proportion, so the judge reads no rule. It makes no call,
+    # allows the write, and writes one stderr line that names the anchor. That line is its only effect.
+    r = run_hook(page_input("update", reply_update(reply_pair("P04")["reply"], "why up to 100")), answer=REPLY_FLAG,
+                 hook=reply_hook("proportion-renamed"))
+    lines = [line for line in r.err.splitlines() if line.strip()]
+    check("reply renamed anchor: the write is allowed, with no output and no deny line",
+          r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
+    check("reply renamed anchor: no model call", r.calls == [], detail(r))
+    check("reply renamed anchor: one stderr line, and it names the anchor",
+          len(lines) == 1 and REPLY_RULE in lines[0], r.err[-300:])
+
+
 def case_picked_choice_with_note_lacks_rule():
     # A picked choice (a key) with a note is the owner choosing an option, not a "none of these" direction, so the
     # write is no re-ask. The call still makes its one model call, so an early exit cannot pass this check.
@@ -2459,6 +2597,19 @@ class CostTests(unittest.TestCase):
         # The page write is fail-closed too (an Unvetted refusal on a timeout), so it waits the question row's time left.
         self.assert_time_left(run, self.clocked(stdin_text, 10), "judge-margin-question")
 
+    def test_a_judged_reply_costs_one_model_call_and_no_git_read(self):
+        # A reply-only write reads the reply and its note in one model call. It reads no git: the ruled store and the roadmap
+        # are read for a decision item, not for a reply. The fixture style tree holds the anchor, so the real file's wording
+        # does not decide this case.
+        folder = tempfile.mkdtemp(dir=self.folder)
+        stdin_text = page_input("update", reply_update(reply_pair("P03")["reply"], "explain in full"), doc_id="c133",
+                                cwd=CI_REPO)
+        run = cost_probe.run_hook(reply_hook(), stdin_text, folder, [[json.loads(ALLOW), None]],
+                                  env={"COST_CLOCK": "1000", "COST_CLOCK_STEP": "0"})
+        self.assertEqual(len(run["models"]), 1, "one reply write, one model call; got %r" % run["models"])
+        self.assertEqual(cost_probe.names(run["children"]), [],
+                         "a reply write starts no git child; got %r" % run["children"])
+
     def test_a_judged_question_costs_one_model_call_and_two_git_reads(self):
         box = good_box(goal=CI_GOAL, problem=CI_PROBLEM, based=CI_BASED, options=CI_CHAT_OPTIONS)
         stdin_text = question_input(box=box, cwd=CI_REPO)
@@ -2726,6 +2877,10 @@ def main():
                  case_reask_update_holds_rule_once, case_reask_cheaper_note_holds_rule_once,
                  case_options_without_note_lacks_rule, case_blank_note_lacks_rule,
                  case_context_only_note_lacks_rule, case_reask_batch_one_call_rule_once, case_reask_refusal_denies,
+                 case_reask_reply_refusal_names_the_rule, case_reask_reply_explain_in_full_passes,
+                 case_reask_reply_prompt_holds_the_style_sentence, case_reask_reply_close_batch_is_judged,
+                 case_reask_reply_str_replace_is_judged, case_reask_reply_with_a_question_is_one_call,
+                 case_reask_reply_renamed_anchor_fails_open,
                  case_picked_choice_with_note_lacks_rule, case_none_choice_with_note_holds_rule_once,
                  case_done_answer_is_not_reask,
                  case_widening_set_holds_rule_once, case_widening_batch_holds_rule_once,
