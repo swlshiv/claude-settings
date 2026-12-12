@@ -56,6 +56,27 @@ PRE_ROLLOUT_CHECK = "# the check file before the Verified rollout\n"  # a check 
 ROLLOUT_MARKER = "verified-trailer-rollout-1"  # the string a check file holds once the Verified rollout landed
 CASE_ROLLOUT_MARKER = "case-trailer-rollout-1"  # the string a check file holds once the Case trailer rollout landed
 CASE_ROLLOUT_CHECK = "# the check file once the Case rollout landed: %s\n" % CASE_ROLLOUT_MARKER  # a check file that holds it
+CHANGED_ROLLOUT_MARKER = "changed-check-rollout-1"  # the string a check file holds once the changed-check rollout landed
+CHANGED_ROLLOUT_CHECK = "# the check file once the changed-check rollout landed: %s\n" % CHANGED_ROLLOUT_MARKER  # a check file that holds it
+GIZMO_PATH = "lint/check_gizmo.py"  # a fake check the changed-check cases add, change, rename or delete
+GIZMO_TEXT = "def check_gizmo():\n    return 0\n"
+GIZMO_SUITE = "lint/test_gizmo.py"  # its suite: the file name without the check_ prefix
+STEM_SUITE = "lint/test_check_gizmo.py"  # its suite named after the whole file
+DOODAD_PATH = "lint/check_doodad.py"  # a second fake check
+DOODAD_TEXT = "def check_doodad():\n    return 0\n"
+DOODAD_SUITE = "lint/test_doodad.py"
+DOODAD_RETURNS_ONE = "def check_doodad():\n    return 1\n"  # a code change to the second check
+GIZMO_RETURNS_ONE = "def check_gizmo():\n    return 1\n"  # a code change to the first check
+GIZMO_DOC_OLD = 'def check_gizmo():\n    """Old words."""\n    return 0\n'  # a docstring is code: a change to its words is no comment change
+GIZMO_DOC_NEW = 'def check_gizmo():\n    """New words."""\n    return 0\n'
+NAMES_GIZMO = "Red-run: python3 lint/test_gizmo.py -> 2 failed on abc1234"
+NAMES_GIZMO_EXTRA = "Red-run: python3 lint/test_gizmo_extra.py -> 2 failed on abc1234"  # a longer name that holds the shorter one
+NAMES_STEM = "Red-run: python3 lint/test_check_gizmo.py -> 2 failed on abc1234"
+NAMES_DOODAD = "Red-run: python3 lint/test_doodad.py -> 2 failed on abc1234"
+NAMES_BOTH = "Red-run: python3 lint/test_gizmo.py lint/test_doodad.py -> 2 failed on abc1234"
+NONE_NAMES_GIZMO = "Red-run: none: tidies the test_gizmo fixtures"
+NONE_PLAIN = "Red-run: none: tidies the check"
+ZERO_NAMES_GIZMO = "Red-run: python3 lint/test_gizmo.py -> 0 failed on abc1234"  # zero failures: not a valid red run
 # Runs lint/check_red_run.py by path. A `fail` run makes the git call named by argv[2] exit 128, a read git cannot
 # finish. A `count` run counts that call's starts. A grep counts only when it names the check file: that is a Verified read.
 # A watch of `any` counts every git start, so a Case read's cost is the starts it adds.
@@ -177,6 +198,19 @@ class Fixture(unittest.TestCase):
                               cwd=cwd or self.tree, capture_output=True, text=True, encoding="utf-8", errors="replace",
                               env=dict(GIT_ENV, **(env or {})))
         return done.returncode, done.stdout + done.stderr
+
+    def run_probe(self, watch, mode, args=None):
+        """Run the check by MODULE path in the fixture repo, under PROBE. Returns (exit code, output, starts of `watch`).
+        The probe's result lines must print, so a crash is never read as an exit code. Not the fixture's disk copy: a
+        case that commits the check file without the marker overwrites that copy."""
+        argv = ["--base", self.base_sha] if args is None else args
+        done = subprocess.run([sys.executable, "-c", PROBE, MODULE, watch, mode, *argv], cwd=self.tree,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", env=GIT_ENV)
+        out = done.stdout + done.stderr
+        exits = re.findall(r"^PROBE_EXIT=(\d+)$", out, re.M)
+        starts = re.findall(r"^PROBE_STARTS=(\d+)$", out, re.M)
+        self.assertTrue(exits and starts, "the probe printed no result, so it crashed:\n" + out)
+        return int(exits[0]), out, int(starts[0])
 
 
 class CheckCase(Fixture):
@@ -900,19 +934,6 @@ class VerifiedCase(Fixture):
         self.commit("change widget product", {PRODUCT_REL: PRODUCT_TEXT}, verified=None)
         self.assertEqual(self.gap_rows(self.base_sha), [], "gaps() lists a Verified gap, which the push guard would read")
 
-    def run_probe(self, watch, mode, args=None):
-        """Run the check by MODULE path in the fixture repo, under PROBE. Returns (exit code, output, starts of `watch`).
-        The probe's result lines must print, so a crash is never read as an exit code. Not the fixture's disk copy: a
-        case that commits the check file without the marker overwrites that copy."""
-        argv = ["--base", self.base_sha] if args is None else args
-        done = subprocess.run([sys.executable, "-c", PROBE, MODULE, watch, mode, *argv], cwd=self.tree,
-                              capture_output=True, text=True, encoding="utf-8", errors="replace", env=GIT_ENV)
-        out = done.stdout + done.stderr
-        exits = re.findall(r"^PROBE_EXIT=(\d+)$", out, re.M)
-        starts = re.findall(r"^PROBE_STARTS=(\d+)$", out, re.M)
-        self.assertTrue(exits and starts, "the probe printed no result, so it crashed:\n" + out)
-        return int(exits[0]), out, int(starts[0])
-
     def test_unread_verified_read_exits_zero_with_one_observe_line(self):
         """A Verified read git cannot finish prints one OBSERVE line and exits 0, not the Unknown exit 2."""
         self.base()
@@ -1108,6 +1129,387 @@ class VerifiedCase(Fixture):
         self.assertEqual(rc, 0, out)
         self.assertListed(out, child, "change widget product")
         self.assertNotListed(out, root, "a root commit is judged, so it is listed as a Verified gap")
+
+
+def suite_name(path):
+    """The basename of a suite without .py: the name a Red-run line must hold."""
+    return os.path.basename(path)[:-len(".py")]
+
+
+def load_check_module():
+    """The check module, loaded at its own path, for the functions a case calls in-process."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("check_red_run_changed", MODULE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def load_comment_only():
+    """The comment-only judge, loaded at its own path, for the function a case calls in-process."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("comment_only_pinned", os.path.join(HERE, "comment_only.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class ChangedCheckCase(Fixture):
+    """Cases for the changed-check read (the CLI only). A commit that adds, modifies or renames a lint/check_*.py file
+    needs a real Red-run line that names its suite somewhere in the PR range, base..HEAD: on that commit or on another one.
+    A commit whose own `Red-run: none:` line is there passes instead when every check it changes changes only comments.
+    The suite is the file the commit's own tree holds, never the disk. A row with must_fail False expects a pass."""
+
+    def judged(self, base_files, files, red, subject="add check_gizmo", case=None, verified=VERIFIED, disk=None, before=(), after=()):
+        """Start a fresh fixture repo, base it on `base_files` and the marked check file, write `disk` into the checkout without
+        committing it, commit each (subject, files, red) of `before`, then commit `files`, then each step of `after`. Each call
+        starts its own repo, so a row never repeats an earlier row's file text (a repeated text makes an empty commit). Returns
+        (exit code, output, sha) of the check commit `files` makes, from the check run by MODULE over the whole range."""
+        self.setUp()
+        self.base(base_files, check_text=CHANGED_ROLLOUT_CHECK)
+        for rel, text in (disk or {}).items():
+            with open(os.path.join(self.tree, *rel.split("/")), "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+        for step_subject, step_files, step_red in before:
+            self.commit(step_subject, step_files, red=step_red)
+        sha = self.commit(subject, files, red=red, case=case, verified=verified)
+        for step_subject, step_files, step_red in after:
+            self.commit(step_subject, step_files, red=step_red)
+        rc, out = self.lint(script=MODULE)
+        self.assertNotIn("Traceback", out, out)
+        return rc, out, sha
+
+    def fail_lines(self, out, sha):
+        """The FAIL lines the check printed for commit `sha`, by its short sha."""
+        return [line for line in out.splitlines() if line.startswith("check_red_run: FAIL: %s " % sha[:7])]
+
+    def assertNamesSuite(self, out, sha, subject, suite):
+        """One FAIL line for the commit, in the form `check_red_run: FAIL: <sha7> <subject>: ...`, and that line names the suite."""
+        lines = self.fail_lines(out, sha)
+        self.assertEqual(len(lines), 1, "one FAIL line for %s, naming %s:\n%s" % (sha[:7], suite, out))
+        self.assertTrue(lines[0].startswith("check_red_run: FAIL: %s %s: " % (sha[:7], subject)), "the FAIL line's form:\n" + out)
+        self.assertIn(suite_name(suite), lines[0], "the FAIL line does not name the suite:\n" + out)
+
+    def assertNoFail(self, out, sha, cause):
+        self.assertEqual(self.fail_lines(out, sha), [], cause + ":\n" + out)
+
+    def assertObserved(self, rc, out, sha, cause):
+        """Observe: the exit stays 0, no FAIL names the commit, and one OBSERVE line names it."""
+        self.assertEqual(rc, 0, cause + ":\n" + out)
+        self.assertNoFail(out, sha, cause)
+        self.assertTrue(any("OBSERVE" in line and sha[:7] in line for line in out.splitlines()),
+                        "no OBSERVE line names %s (%s):\n%s" % (sha[:7], cause, out))
+
+    def test_check_change_must_name_its_suite_in_its_red_run(self):
+        """A check change whose commit's tree holds the suite fails unless a real Red-run line in its range names that suite, or
+        its own `Red-run: none:` line stands over comment-only changes. Rows with `before` or `after` commits put the red line on
+        another commit of the range, or give the check's commit a test-author commit before it."""
+        giz = {GIZMO_PATH: GIZMO_TEXT}
+        rows = (
+            (True, "a Red-run line that names another file fails", {GIZMO_SUITE: TEST_TEXT}, giz, GOOD, GIZMO_SUITE),
+            (True, "a check change with no Red-run line fails", {GIZMO_SUITE: TEST_TEXT}, giz, None, GIZMO_SUITE),
+            (True, "a Red-run line with zero failures fails", {GIZMO_SUITE: TEST_TEXT}, giz, ZERO_NAMES_GIZMO, GIZMO_SUITE),
+            (True, "a real Red-run line that names a longer suite, test_gizmo_extra, fails", {GIZMO_SUITE: TEST_TEXT}, giz,
+             NAMES_GIZMO_EXTRA, GIZMO_SUITE),
+            (True, "Red-run none with a reason that names no suite fails", {GIZMO_SUITE: TEST_TEXT}, giz, NONE_PLAIN, GIZMO_SUITE),
+            (True, "the file-named suite that no line names fails", {STEM_SUITE: TEST_TEXT}, giz, GOOD, STEM_SUITE),
+            (True, "a modified check fails as an added one does", {GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT},
+             {GIZMO_PATH: GIZMO_TEXT + "# changed\n"}, GOOD, GIZMO_SUITE),
+            (True, "a suite that the same commit adds, and no line names, fails", {}, {GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT},
+             GOOD, GIZMO_SUITE),
+            (False, "a Red-run line that names the suite passes", {GIZMO_SUITE: TEST_TEXT}, giz, NAMES_GIZMO, GIZMO_SUITE),
+            (False, "a Red-run line that names the file-named suite passes", {STEM_SUITE: TEST_TEXT}, giz, NAMES_STEM, STEM_SUITE),
+            (True, "Red-run none whose reason names the suite fails: a changed check needs a real Red-run line", {GIZMO_SUITE: TEST_TEXT},
+             giz, NONE_NAMES_GIZMO, GIZMO_SUITE),
+            (False, "a suite the same commit adds, and its line names, passes", {}, {GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT},
+             NAMES_GIZMO, GIZMO_SUITE),
+            (False, "a real Red-run line that names the suite on an earlier commit of the range passes", {}, giz, GOOD, GIZMO_SUITE,
+             {"before": [("add test_gizmo", {GIZMO_SUITE: TEST_TEXT}, NAMES_GIZMO)]}),
+            (False, "a real Red-run line that names the suite on a later commit of the range passes", {GIZMO_SUITE: TEST_TEXT}, giz, None,
+             GIZMO_SUITE, {"after": [("fix the product", {PRODUCT_REL: PRODUCT_TEXT}, NAMES_GIZMO)]}),
+            (False, "a builder commit with no Red-run line passes when the test-author commit's real line names the suite",
+             {GIZMO_PATH: GIZMO_TEXT}, {GIZMO_PATH: GIZMO_RETURNS_ONE}, None, GIZMO_SUITE,
+             {"before": [("add test_gizmo", {GIZMO_SUITE: TEST_TEXT}, NAMES_GIZMO)]}),
+            (False, "a builder commit whose none: line stands over a code change passes when the test-author commit's real line names the suite",
+             {GIZMO_PATH: GIZMO_TEXT}, {GIZMO_PATH: GIZMO_RETURNS_ONE}, NONE_PLAIN, GIZMO_SUITE,
+             {"before": [("add test_gizmo", {GIZMO_SUITE: TEST_TEXT}, NAMES_GIZMO)]}),
+            (True, "a real Red-run line that names another suite, on another commit, still fails", {GIZMO_SUITE: TEST_TEXT}, giz, None,
+             GIZMO_SUITE, {"after": [("add test_doodad", {DOODAD_SUITE: TEST_TEXT}, NAMES_DOODAD)]}),
+            (True, "a real Red-run line that names a longer suite, on another commit, does not name the shorter one",
+             {GIZMO_SUITE: TEST_TEXT}, giz, None, GIZMO_SUITE, {"after": [("add test_gizmo_extra", {"lint/test_gizmo_extra.py": TEST_TEXT}, NAMES_GIZMO_EXTRA)]}),
+            (True, "a none: line that names the suite, on another commit, gives the check nothing", {GIZMO_SUITE: TEST_TEXT}, giz, None,
+             GIZMO_SUITE, {"after": [("tidy the product", {PRODUCT_REL: PRODUCT_TEXT}, NONE_NAMES_GIZMO)]}),
+            (False, "a comment-only change with its own none: line passes", {GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT},
+             {GIZMO_PATH: GIZMO_TEXT + "# changed\n"}, NONE_PLAIN, GIZMO_SUITE),
+            (True, "a comment-only change with no Red-run line fails", {GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT},
+             {GIZMO_PATH: GIZMO_TEXT + "# changed\n"}, None, GIZMO_SUITE),
+            (True, "a comment-only change whose none: line sits on another commit fails", {GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT},
+             {GIZMO_PATH: GIZMO_TEXT + "# changed\n"}, None, GIZMO_SUITE, {"after": [("tidy the product", {PRODUCT_REL: PRODUCT_TEXT}, NONE_PLAIN)]}),
+            (True, "a none: line with a code change that also adds a comment elsewhere in the file fails",
+             {GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT}, {GIZMO_PATH: "# a comment added at the top\n" + GIZMO_RETURNS_ONE},
+             NONE_PLAIN, GIZMO_SUITE),
+            (True, "a none: line with a change to a docstring fails: a docstring is code",
+             {GIZMO_PATH: GIZMO_DOC_OLD, GIZMO_SUITE: TEST_TEXT}, {GIZMO_PATH: GIZMO_DOC_NEW}, NONE_PLAIN, GIZMO_SUITE),
+        )
+        for row in rows:
+            must_fail, cause, base_files, files, red, suite, *extra = row
+            steps = extra[0] if extra else {}  # the commits before or after the check commit, when the range holds more
+            with self.subTest(cause=cause):
+                rc, out, sha = self.judged(base_files, files, red, **steps)
+                self.assertTrue(self.has_file(sha, suite), "scope: the commit's tree holds the suite:\n" + out)
+                if must_fail:
+                    self.assertEqual(rc, 1, cause + ":\n" + out)
+                    self.assertNamesSuite(out, sha, "add check_gizmo", suite)
+                else:
+                    self.assertEqual(rc, 0, cause + ":\n" + out)
+                    self.assertNoFail(out, sha, cause)
+
+    def test_two_checks_in_one_commit_need_both_suites_named(self):
+        """Two checks: a real Red-run line in the range names each check's suite, and each suite no real line names is one FAIL line
+        that names its check commit. A `none:` line passes only when both checks change only comments."""
+        both = {GIZMO_PATH: GIZMO_TEXT, DOODAD_PATH: DOODAD_TEXT}
+        suites = {GIZMO_SUITE: TEST_TEXT, DOODAD_SUITE: TEST_TEXT}
+        subject = "add check_gizmo and check_doodad"
+        with self.subTest(cause="one suite named, the other left out"):
+            rc, out, sha = self.judged(suites, both, NAMES_GIZMO, subject=subject)
+            self.assertTrue(self.has_file(sha, GIZMO_SUITE) and self.has_file(sha, DOODAD_SUITE), "scope: both suites in the tree")
+            self.assertEqual(rc, 1, out)
+            self.assertNamesSuite(out, sha, subject, DOODAD_SUITE)
+        with self.subTest(cause="neither suite named: one FAIL line per suite"):
+            rc, out, sha = self.judged(suites, both, GOOD, subject=subject)
+            self.assertEqual(rc, 1, out)
+            lines = self.fail_lines(out, sha)
+            self.assertEqual(len(lines), 2, "one FAIL line per unnamed suite:\n" + out)
+            for suite in (GIZMO_SUITE, DOODAD_SUITE):
+                self.assertTrue(any(suite_name(suite) in line for line in lines), "no FAIL line names %s:\n%s" % (suite, out))
+        with self.subTest(cause="both suites named in one line passes"):
+            rc, out, sha = self.judged(suites, both, NAMES_BOTH, subject=subject)
+            self.assertEqual(rc, 0, out)
+            self.assertNoFail(out, sha, "a line that names both suites")
+        checks = {**suites, GIZMO_PATH: GIZMO_TEXT, DOODAD_PATH: DOODAD_TEXT}  # both checks in the base, so a change to each is a change
+        with self.subTest(cause="a none: line passes when both checks change only comments"):
+            tidied = {GIZMO_PATH: GIZMO_TEXT + "# c\n", DOODAD_PATH: DOODAD_TEXT + "# d\n"}
+            rc, out, sha = self.judged(checks, tidied, NONE_PLAIN, subject=subject)
+            self.assertEqual(rc, 0, out)
+            self.assertNoFail(out, sha, "a none: line on a commit whose two check diffs are comment-only")
+        with self.subTest(cause="a none: line fails when one of two checks changes code: one FAIL line per suite no line names"):
+            mixed = {GIZMO_PATH: GIZMO_TEXT + "# c\n", DOODAD_PATH: DOODAD_RETURNS_ONE}
+            rc, out, sha = self.judged(checks, mixed, NONE_PLAIN, subject=subject)
+            self.assertEqual(rc, 1, out)
+            self.assertEqual(len(self.fail_lines(out, sha)), 2, "one FAIL line per suite no real line names:\n" + out)
+        with self.subTest(cause="a real line on a later check's commit names the first suite; the second suite stays unnamed"):
+            rc, out, doodad = self.judged(suites, {DOODAD_PATH: DOODAD_TEXT}, NAMES_GIZMO, subject="add check_doodad",
+                                          before=[("add check_gizmo", {GIZMO_PATH: GIZMO_TEXT}, None)])
+            gizmo = self.git("rev-parse", "HEAD~1")
+            self.assertEqual(rc, 1, out)
+            self.assertEqual(self.fail_lines(out, gizmo), [], "the range names the gizmo suite, so its commit gets no FAIL:\n" + out)
+            self.assertNamesSuite(out, doodad, "add check_doodad", DOODAD_SUITE)
+        with self.subTest(cause="real lines on the two checks' commits, one each in the range, pass both"):
+            rc, out, doodad = self.judged(suites, {DOODAD_PATH: DOODAD_TEXT}, None, subject="add check_doodad",
+                                          before=[("add check_gizmo", {GIZMO_PATH: GIZMO_TEXT}, NAMES_GIZMO)],
+                                          after=[("fix the product", {PRODUCT_REL: PRODUCT_TEXT}, NAMES_DOODAD)])
+            gizmo = self.git("rev-parse", "HEAD~2")
+            self.assertEqual(rc, 0, out)
+            self.assertNoFail(out, doodad, "the doodad suite is named on a later commit of the range")
+            self.assertNoFail(out, gizmo, "the gizmo suite is named on its own commit")
+        with self.subTest(cause="two checks in one commit: a real line names one suite, so one FAIL line names the other"):
+            rc, out, sha = self.judged(suites, both, None, subject=subject, after=[("fix the product", {PRODUCT_REL: PRODUCT_TEXT}, NAMES_GIZMO)])
+            self.assertEqual(rc, 1, out)
+            lines = self.fail_lines(out, sha)
+            self.assertEqual(len(lines), 1, "one FAIL line, for the suite no real line names:\n" + out)
+            self.assertIn(suite_name(DOODAD_SUITE), lines[0], "the FAIL line does not name the unnamed suite:\n" + out)
+
+    def test_suite_outside_the_commit_tree_is_observed_not_failed(self):
+        """The suite is read from the commit's own tree, never the disk. A suite the tree lacks is one OBSERVE line."""
+        with self.subTest(cause="no suite anywhere"):
+            rc, out, sha = self.judged({}, {GIZMO_PATH: GIZMO_TEXT}, NAMES_GIZMO)
+            self.assertFalse(self.has_file(sha, GIZMO_SUITE), "scope: the commit's tree lacks the suite")
+            self.assertObserved(rc, out, sha, "no suite in the commit's tree")
+        with self.subTest(cause="a suite the commit deletes"):
+            rc, out, sha = self.judged({GIZMO_SUITE: TEST_TEXT}, {GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: None}, NAMES_GIZMO)
+            self.assertTrue(self.has_file(self.base_sha, GIZMO_SUITE), "scope: the parent tree holds the suite")
+            self.assertFalse(self.has_file(sha, GIZMO_SUITE), "scope: the commit's tree lacks it")
+            self.assertObserved(rc, out, sha, "a suite the commit deletes")
+        with self.subTest(cause="a suite only on disk"):  # last: the untracked file stays in the checkout
+            rc, out, sha = self.judged({}, {GIZMO_PATH: GIZMO_TEXT}, NAMES_GIZMO, disk={GIZMO_SUITE: TEST_TEXT})
+            self.assertTrue(os.path.isfile(os.path.join(self.tree, *GIZMO_SUITE.split("/"))), "scope: the suite is on disk")
+            self.assertFalse(self.has_file(sha, GIZMO_SUITE), "scope: the commit's tree lacks the suite")
+            self.assertObserved(rc, out, sha, "a suite only on disk")
+
+    def test_renamed_check_is_judged_at_its_new_path(self):
+        """A rename old->new reads as a change of the new path, so the new path's suite must be named."""
+        base = {GIZMO_PATH: GIZMO_TEXT, DOODAD_SUITE: TEST_TEXT}
+        renamed = {GIZMO_PATH: None, DOODAD_PATH: GIZMO_TEXT}
+        subject = "rename check_gizmo to check_doodad"
+        with self.subTest(cause="the line names the old check's suite"):
+            rc, out, sha = self.judged(base, renamed, NAMES_GIZMO, subject=subject)
+            self.assertTrue(self.has_file(sha, DOODAD_PATH) and not self.has_file(sha, GIZMO_PATH), "scope: a rename in the commit")
+            self.assertEqual(rc, 1, out)
+            self.assertNamesSuite(out, sha, subject, DOODAD_SUITE)
+        with self.subTest(cause="the line names the new check's suite"):
+            rc, out, sha = self.judged(base, renamed, NAMES_DOODAD, subject=subject)
+            self.assertEqual(rc, 0, out)
+            self.assertNoFail(out, sha, "a renamed check whose new suite the line names")
+        with self.subTest(cause="a comment-only rename with a none: line fails: the new path has no parent copy to compare"):
+            moved = {GIZMO_PATH: None, DOODAD_PATH: GIZMO_TEXT + "# renamed\n"}
+            rc, out, sha = self.judged({GIZMO_PATH: GIZMO_TEXT, DOODAD_SUITE: TEST_TEXT}, moved, NONE_PLAIN, subject=subject)
+            self.assertFalse(self.has_file(self.base_sha, DOODAD_PATH), "scope: the parent tree lacks the new path")
+            self.assertEqual(rc, 1, out)
+            self.assertNamesSuite(out, sha, subject, DOODAD_SUITE)
+
+    def test_only_a_check_file_add_or_change_is_judged(self):
+        """Not judged: a check deletion, a suite-only change, a file outside lint/check_*.py, a check_*_test.py test file,
+        a revert and a merge. The anchor row, a check change that names no suite, fails, so the method is red on the old code."""
+        with self.subTest(cause="anchor: a check change that names no suite fails"):
+            rc, out, sha = self.judged({GIZMO_SUITE: TEST_TEXT}, {GIZMO_PATH: GIZMO_TEXT}, GOOD)
+            self.assertEqual(rc, 1, out)
+            self.assertNamesSuite(out, sha, "add check_gizmo", GIZMO_SUITE)
+        with self.subTest(cause="a change to the suite only"):
+            rc, out, sha = self.judged({GIZMO_SUITE: TEST_TEXT}, {GIZMO_SUITE: TEST_TEXT + "\ndef test_more():\n    assert 4\n"},
+                                       GOOD, subject="extend test_gizmo")
+            self.assertNotIn(GIZMO_PATH, self.git("show", "--name-only", "--format=", sha).split(), "scope: the commit touches no check file")
+            self.assertEqual(rc, 0, out)
+            self.assertNoFail(out, sha, "a suite-only change")
+        with self.subTest(cause="a commit that only deletes a check"):
+            rc, out, sha = self.judged({GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT}, {GIZMO_PATH: None}, None,
+                                       subject="remove check_gizmo")
+            self.assertFalse(self.has_file(sha, GIZMO_PATH), "scope: the commit's tree lacks the check")
+            self.assertEqual(rc, 0, out)
+            self.assertNoFail(out, sha, "a deletion of a check")
+        with self.subTest(cause="a file outside lint/check_*.py, with no suite"):
+            rc, out, sha = self.judged({GIZMO_SUITE: TEST_TEXT},
+                                       {"lint/gizmo_helper.py": GIZMO_TEXT, "tools/check_gizmo.py": GIZMO_TEXT}, None,
+                                       subject="add gizmo helpers")
+            self.assertTrue(self.has_file(sha, "tools/check_gizmo.py"), "scope: a check-named file outside lint/")
+            self.assertEqual(rc, 0, out)
+            self.assertNoFail(out, sha, "a file that is not lint/check_*.py")
+        with self.subTest(cause="a check_*_test.py file is a test file, not a check"):
+            rc, out, sha = self.judged({"lint/test_check_gizmo_test.py": TEST_TEXT}, {"lint/check_gizmo_test.py": GIZMO_TEXT},
+                                       NAMES_GIZMO, subject="add check_gizmo_test")
+            self.assertTrue(self.has_file(sha, "lint/test_check_gizmo_test.py"), "scope: its suite is in the tree")
+            self.assertEqual(rc, 0, out)
+            self.assertNoFail(out, sha, "a check_*_test.py test file")
+        with self.subTest(cause="a revert of a check change"):
+            self.setUp()  # a fresh repo: the earlier rows left their files in the shared tree
+            self.base({GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT}, check_text=CHANGED_ROLLOUT_CHECK)
+            changed = self.commit("tweak check_gizmo", {GIZMO_PATH: GIZMO_TEXT + "# tweak\n"}, red=NAMES_GIZMO)
+            self.git("revert", "--no-edit", changed)
+            reverted = self.git("rev-parse", "HEAD")
+            self.assertIn("This reverts commit", self.git("log", "-1", "--format=%B", reverted), "scope: the revert message")
+            rc, out = self.lint(script=MODULE)
+            self.assertEqual(rc, 0, out)
+            self.assertNoFail(out, reverted, "a revert of a check change")
+        with self.subTest(cause="a merge that brings a named check change"):
+            self.setUp()  # a fresh repo: the earlier rows left their files in the shared tree
+            self.base({GIZMO_SUITE: TEST_TEXT}, check_text=CHANGED_ROLLOUT_CHECK)
+            self.git("checkout", "-q", "-b", "side")
+            self.commit("add check_gizmo", {GIZMO_PATH: GIZMO_TEXT}, red=NAMES_GIZMO)
+            self.git("checkout", "-q", "main")
+            merged = self.merge("side")
+            self.assertEqual(len(self.git("rev-list", "--parents", "-n", "1", merged).split()), 3, "scope: a merge commit")
+            self.assertTrue(self.has_file(merged, GIZMO_PATH), "scope: the merge brings the check")
+            rc, out = self.lint(script=MODULE)
+            self.assertEqual(rc, 0, out)
+            self.assertNoFail(out, merged, "a merge commit")
+
+    def test_suite_named_outside_the_red_run_line_still_fails(self):
+        """Bypass: a suite name in the subject, the Verified line or a Case line is not a Red-run line that names it."""
+        for cause, kwargs in (
+            ("the subject", {"subject": "add check_gizmo, covered by test_gizmo"}),
+            ("the Verified line", {"verified": "Verified: python3 lint/test_gizmo.py -> PASS"}),
+            ("a Case line", {"case": "Case: extended lint/test_gizmo.py::test_gizmo_rule"}),
+        ):
+            with self.subTest(cause=cause):
+                rc, out, sha = self.judged({GIZMO_SUITE: TEST_TEXT}, {GIZMO_PATH: GIZMO_TEXT}, GOOD, **kwargs)
+                self.assertEqual(rc, 1, cause + ":\n" + out)
+                self.assertNamesSuite(out, sha, kwargs.get("subject", "add check_gizmo"), GIZMO_SUITE)
+
+    def test_rollout_marker_on_head_and_parent_decides_the_judgement(self):
+        """A commit is judged only when its parent's check file and HEAD's both hold the changed-check marker."""
+        gizmo = {GIZMO_PATH: GIZMO_TEXT}
+        with self.subTest(cause="a parent and a HEAD that both hold the marker judge the commit"):
+            rc, out, sha = self.judged({GIZMO_SUITE: TEST_TEXT}, gizmo, GOOD)
+            self.assertEqual(rc, 1, out)
+            self.assertNamesSuite(out, sha, "add check_gizmo", GIZMO_SUITE)
+        with self.subTest(cause="a parent without the marker is not judged, though HEAD holds it"):
+            self.setUp()  # a fresh repo: the first row left its files in the shared tree
+            self.base({GIZMO_SUITE: TEST_TEXT}, check_text=PRE_ROLLOUT_CHECK)
+            sha = self.commit("add check_gizmo", gizmo, red=GOOD)
+            self.commit("land the changed-check rollout", {CHECK_REL: CHANGED_ROLLOUT_CHECK})
+            self.assertIn(CHANGED_ROLLOUT_MARKER, self.git("show", "HEAD:" + CHECK_REL), "scope: HEAD holds the marker")
+            self.assertNotIn(CHANGED_ROLLOUT_MARKER, self.git("show", sha + ":" + CHECK_REL), "scope: the commit's own check lacks it")
+            rc, out = self.lint(script=MODULE)
+            self.assertEqual(rc, 0, out)
+            self.assertNoFail(out, sha, "a parent without the marker")
+        with self.subTest(cause="a HEAD without the marker judges nothing, though the parent holds it"):
+            self.setUp()  # a fresh repo: the earlier rows left their files in the shared tree
+            self.base({GIZMO_SUITE: TEST_TEXT}, check_text=CHANGED_ROLLOUT_CHECK)
+            sha = self.commit("add check_gizmo", gizmo, red=GOOD)
+            self.commit("drop the changed-check rollout", {CHECK_REL: PRE_ROLLOUT_CHECK})
+            self.assertNotIn(CHANGED_ROLLOUT_MARKER, self.git("show", "HEAD:" + CHECK_REL), "scope: HEAD lacks the marker")
+            self.assertIn(CHANGED_ROLLOUT_MARKER, self.git("show", sha + ":" + CHECK_REL), "scope: the commit's parent holds it")
+            rc, out = self.lint(script=MODULE)
+            self.assertEqual(rc, 0, out)
+            self.assertNoFail(out, sha, "a HEAD without the marker")
+
+    def test_unread_changed_check_read_fails_nothing(self):
+        """A changed-check read git cannot finish leaves the exit code as the same range gives without the failure, and prints
+        exactly one OBSERVE line. The check names its suite, so the range exits 0 without the failure."""
+        self.base({GIZMO_SUITE: TEST_TEXT}, check_text=CHANGED_ROLLOUT_CHECK)
+        sha = self.commit("add check_gizmo", {GIZMO_PATH: GIZMO_TEXT}, red=NAMES_GIZMO)
+        baseline_rc, baseline_out = self.lint(script=MODULE)
+        self.assertNotIn("Traceback", baseline_out, baseline_out)
+        self.assertNoFail(baseline_out, sha, "scope: the same range judges the named check clean without the failure")
+        rc, out, starts = self.run_probe("ls-tree", "fail")
+        self.assertGreaterEqual(starts, 1, "the simulated failure never reached the changed-check read:\n" + out)  # scope before subject
+        self.assertEqual(rc, baseline_rc, "a read git cannot finish changed the exit code:\n" + out)
+        self.assertNoFail(out, sha, "a read git cannot finish named a FAIL")
+        observe = [line for line in out.splitlines() if "OBSERVE" in line]
+        self.assertEqual(len(observe), 1, "one OBSERVE line for the unread changed-check read:\n" + out)
+        with self.subTest(cause="a range git cannot read"):
+            fails, observes = load_check_module().changed_check_gaps(self.tree, "no-such-base-for-this-row")
+            self.assertEqual(fails, [], "a range git cannot read names a FAIL:\n" + "\n".join(fails))
+            self.assertEqual(len(observes), 1, "one OBSERVE line for an unread range:\n" + "\n".join(observes))
+
+    def test_changed_check_gaps_takes_root_and_base_and_returns_two_lists(self):
+        """The one home of the changed-check read: changed_check_gaps(root, base, head="HEAD") returns (fails, observes). The
+        comment-only read it runs takes the same root, so comment_only is pinned to read the repo it is given, not the cwd's."""
+        fn = getattr(load_check_module(), "changed_check_gaps", None)
+        self.assertIsNotNone(fn, "lint/check_red_run.py has no changed_check_gaps(root, base, head) function")
+        self.base({GIZMO_SUITE: TEST_TEXT}, check_text=CHANGED_ROLLOUT_CHECK)
+        sha = self.commit("add check_gizmo", {GIZMO_PATH: GIZMO_TEXT}, red=GOOD)
+        result = fn(self.tree, self.base_sha)
+        self.assertIsInstance(result, tuple, "changed_check_gaps returns no (fails, observes) pair")
+        self.assertEqual(len(result), 2, "changed_check_gaps returns no (fails, observes) pair")
+        fails, observes = result
+        self.assertIsInstance(fails, list)
+        self.assertIsInstance(observes, list)
+        self.assertEqual(len(fails), 1, "one FAIL line for the unnamed suite:\n%r" % (result,))
+        self.assertTrue(fails[0].startswith("check_red_run: FAIL: %s add check_gizmo: " % sha[:7]), "the FAIL line's form: " + fails[0])
+        self.assertIn(suite_name(GIZMO_SUITE), fails[0], "the FAIL line does not name the suite: " + fails[0])
+        with self.subTest(cause="comment_only takes the repo it is given by a root keyword, so a comment-only change there passes"):
+            import inspect
+            comment_only = load_comment_only()
+            self.assertIn("root", inspect.signature(comment_only.comment_only).parameters,
+                          "comment_only.comment_only has no root keyword, so it reads the cwd's repo, not the repo it is given")
+            self.setUp()  # a fresh repo: the first part of this case left its files in the tree
+            self.base({GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT}, check_text=CHANGED_ROLLOUT_CHECK)
+            parent = self.base_sha
+            tidied = self.commit("tidy check_gizmo", {GIZMO_PATH: GIZMO_TEXT + "# changed\n"}, red=NONE_PLAIN)
+            self.assertTrue(comment_only.comment_only(parent, tidied, GIZMO_PATH, root=self.tree),
+                            "a comment-only change in the given repo reads as code")
+            changed = self.commit("change check_gizmo", {GIZMO_PATH: GIZMO_RETURNS_ONE}, red=NONE_PLAIN)
+            self.assertFalse(comment_only.comment_only(tidied, changed, GIZMO_PATH, root=self.tree),
+                             "a code change in the given repo reads as comment-only")
+
+    def test_only_the_cli_reads_the_changed_check(self):
+        """The push guard's gaps() does not read the changed check: the CLI prints its FAIL, and gaps() lists nothing."""
+        self.base({GIZMO_SUITE: TEST_TEXT}, check_text=CHANGED_ROLLOUT_CHECK)
+        sha = self.commit("add check_gizmo", {GIZMO_PATH: GIZMO_TEXT}, red=GOOD)
+        rc, out = self.lint(script=MODULE)
+        self.assertEqual(rc, 1, "the CLI does not judge the changed check:\n" + out)
+        self.assertNamesSuite(out, sha, "add check_gizmo", GIZMO_SUITE)
+        self.assertEqual(load_check_module().gaps(self.tree, self.base_sha), [], "gaps() lists the changed check, which the push guard reads")
 
 
 class CaseNewCaptureCase(unittest.TestCase):
