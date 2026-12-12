@@ -24,6 +24,7 @@ Run with:
 
     python3 lint/test_item_search.py -v
 """
+import gzip
 import json
 import os
 import re
@@ -465,10 +466,11 @@ BRANCH_MARKER = "marker-b1"  # the branch archive/prune-marker-b1: a branch of t
 GH_PR_OUT = json.dumps([{"number": 4471, "title": "Prune the feed, %s." % GH_PR_MARKER, "state": "OPEN",
                          "headRefName": "prune-feed"}])
 # Each source of the run, with the marker its fixture line holds. A hit of that source prints its marker.
+COMMIT_MARKER = "commit-marker-m1"
 SOURCE_MARKERS = (
     ("pull request (gh)", GH_PR_MARKER),
     ("branch (archive/*)", BRANCH_MARKER),
-    ("commit message", "commit-marker-m1"),
+    ("commit message", COMMIT_MARKER),
     ("decision", "decision-marker-d1"),
     ("debt", "debt-marker-t1"),
     ("note", "note-marker-n1"),
@@ -783,14 +785,15 @@ class PriorWorkTests(unittest.TestCase):
         searched, total = self.sources_line(lines)
         self.assertLess(searched, total, "the sources line reads %d/%d with four stores unread" % (searched, total))
 
-    def test_prior_work_reads_pull_requests_with_a_limit_of_5000(self):
+    def test_prior_work_reads_pull_requests_with_the_limit_of_the_search(self):
         # Catches: a pull-request read capped at 40 rows (PR_LIMIT), which drops every older pull request of a longer history.
+        # GitHub's search returns at most 1000 rows whatever --limit says (measured Dec 11, 2026), so 1000 is the most a read gets.
         self.assert_tool()
         run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
         limits = [int(argv[i + 1]) for argv in logged(self.log, "gh") for i, arg in enumerate(argv[:-1]) if arg == "--limit"]
         self.assertTrue(limits, "the pull-request read passed no --limit: gh calls %r" % logged(self.log, "gh"))
-        self.assertGreaterEqual(max(limits), 5000,
-                                "the pull-request read is capped at %d rows, under the 5000 that every pull request needs" % max(limits))
+        self.assertEqual(max(limits), 1000,
+                         "the pull-request read asks for %d rows, not the 1000 a GitHub search returns at most" % max(limits))
 
     def test_prior_work_counts_every_pull_request_row_the_read_returns(self):
         # Catches: a pull-request read that keeps 40 of 45 matching rows, so the run's count misses the five after them. The
@@ -809,14 +812,77 @@ class PriorWorkTests(unittest.TestCase):
     def test_prior_work_at_the_pull_request_cap_says_unknown_capped_and_leaves_a_gap(self):
         # Catches: a pull-request read that fills its cap and reads as complete, so the sources line reads N/N over a list cut short.
         self.assert_tool()
-        env, _, folder = stub_env(gh_rows=5000)
+        env, _, folder = stub_env(gh_rows=1000)  # the stand-in cuts its answer to the --limit, as the search's own cap does
         self.addCleanup(shutil.rmtree, folder, True)
         code, lines, _ = run_with(self.repo, env, "--prior-work", PRIOR_WORD)
         capped = [line for line in lines
                   if line.startswith("unknown:") and "capped" in line and re.search(r"pull request|\bPRs?\b|\bgh\b", line, re.I)]
-        self.assertTrue(capped, "a pull-request read at its 5000 cap printed no `unknown ... (capped)` line: %s" % lines[:3])
+        self.assertTrue(capped, "a pull-request read at its 1000 cap printed no `unknown ... (capped)` line: %s" % lines[:3])
         searched, total = self.sources_line(lines)
         self.assertLess(searched, total, "the sources line reads %d/%d for a pull-request list cut at its cap" % (searched, total))
+
+    def index_path(self):
+        return os.path.join(self.repo, ".git", "prior-work-index.json.gz")
+
+    def git_verbs(self):
+        return [git_verb(argv) for argv in logged(self.log, "git")]
+
+    def fresh_log(self):
+        if os.path.isfile(self.log):
+            os.remove(self.log)
+
+    def test_prior_work_saves_an_index_and_a_run_with_nothing_new_reads_refs_only(self):
+        # Catches: a --prior-work run that reads every commit and the roadmap again each time (the saved index of decision
+        # shared-savings-every-surface, S2b): the second run of an unchanged repo starts one git read (the refs), writes no file,
+        # and prints the same commit and roadmap hits as the first, which reads and writes the index once.
+        self.assert_tool()
+        _, first, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertTrue(os.path.isfile(self.index_path()), "the first run saved no index at %s" % self.index_path())
+        saved = os.stat(self.index_path()).st_mtime_ns
+        self.fresh_log()
+        _, second, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertEqual(self.git_verbs(), ["for-each-ref"], "an unchanged repo cost git reads %s, not the refs alone" % self.git_verbs())
+        self.assertEqual(os.stat(self.index_path()).st_mtime_ns, saved, "a run with nothing new rewrote the index")
+        self.assertEqual(second, first, "the run from the index printed other lines than the run that built it")
+
+    def test_prior_work_reads_only_the_commits_since_the_index(self):
+        # Catches: an index that is never refreshed (a commit made after it is missed), or one rebuilt whole on each change:
+        # one `log` of what the old tips do not reach and one `rev-list` count, and the new hit prints beside the old.
+        self.assert_tool()
+        run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        head = git_run(self.repo, "rev-parse", "HEAD").strip()
+        later = git_run(self.repo, "commit-tree", "HEAD^{tree}", "-p", head, "-m", "Prune again, commit-marker-m9").strip()
+        git_run(self.repo, "update-ref", "refs/heads/later-commit", later)
+        self.fresh_log()
+        _, lines, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertTrue(any("commit-marker-m9" in line for line in lines), "a commit made after the index is not found: %s" % lines)
+        self.assertTrue(any(COMMIT_MARKER in line for line in lines), "a commit the index holds is gone: %s" % lines)
+        self.assertEqual(self.git_verbs(), ["for-each-ref", "log", "rev-list"],
+                         "a change of one ref cost git reads %s" % self.git_verbs())
+
+    def test_prior_work_rebuilds_the_index_when_a_ref_is_deleted(self):
+        # Catches: an index that keeps the commits of a deleted branch, so a prior-work run reports work that is gone.
+        self.assert_tool()
+        run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        git_run(self.repo, "update-ref", "-d", "refs/heads/side-commit")
+        git_run(self.repo, "reflog", "expire", "--expire=now", "--all")
+        git_run(self.repo, "gc", "--prune=now", "--quiet")
+        _, lines, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertFalse(any(COMMIT_MARKER in line for line in lines), "a commit of a deleted branch is still reported: %s" % lines)
+
+    def test_prior_work_index_holds_repo_text_only(self):
+        # Catches: an index that copies text from outside the committed history (an untracked file, the environment) into a file
+        # the owner may share: decision public-paths-no-scrub, ruling 6.
+        self.assert_tool()
+        with open(os.path.join(self.repo, "untracked-secret.txt"), "w", encoding="utf-8") as handle:
+            handle.write("untracked-secret-marker prune\n")
+        env = dict(self.env, PRIOR_WORK_ENV_MARKER="env-secret-marker")
+        run_with(self.repo, env, "--prior-work", PRIOR_WORD)
+        with gzip.open(self.index_path(), "rt", encoding="utf-8") as handle:
+            text = handle.read()
+        for marker in ("untracked-secret-marker", "env-secret-marker"):
+            self.assertNotIn(marker, text, "the index holds %s, which no commit holds" % marker)
+        self.assertIn(COMMIT_MARKER, text)
 
     def test_prior_work_run_piped_through_tail_20_still_backs_its_line(self):
         # Catches: a --prior-work run of more than 20 lines whose output a pipe into `tail -20` cuts. The sources line prints first,

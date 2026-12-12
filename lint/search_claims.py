@@ -25,6 +25,7 @@ plain search, which reads each file of the stores once (see decision search-clai
 gh read and three git reads, 5 processes with the tool itself (decision check-before-add).
 """
 import fnmatch
+import gzip
 import json
 import os
 import posixpath
@@ -1019,7 +1020,9 @@ PRIOR_STORES = ("docs/concepts", "GLOSSARY.md", "docs/children.txt")
 ROADMAP_REFS = ("refs/remotes/origin/roadmap", "refs/heads/roadmap")  # the record branch as the checkout holds it, never fetched
 ROADMAP_STEPS = "roadmap/data/steps"
 PRIOR_TIMEOUT = 60  # seconds for one gh or git read of a --prior-work run; a read that runs longer prints `unknown`  # time-pinned-ok: a hang guard on one read; no outside system sets it, and a miss prints `unknown`, never a pass
-PR_LIMIT = 5000  # most pull requests one run reads; a search that returns this many is capped, so the source is unknown  # time-pinned-ok: our own cap on one gh read, not an outsider's limit; a run that hits it prints `unknown`, never a pass
+PR_LIMIT = 1000  # GitHub search returns at most this many results, whatever --limit says (measured Dec 11, 2026: `gh pr list --state all --search a --limit 5000` printed 1000 of 4657); a search that returns this many is capped, so the source is unknown  # time-pinned-ok: GitHub's own search cap, measured on that date; a run that hits it prints `unknown`, never a pass
+INDEX_FILE = "prior-work-index.json.gz"  # the saved prior-work index, one per repo, in its git folder (never tracked, so never pushed)
+INDEX_VERSION = 1
 PriorSource = namedtuple("PriorSource", "label hits total why")  # hits: the lines to print; why: None, or what stopped the read
 
 
@@ -1208,60 +1211,177 @@ def _prior_pull_requests(words, repo):
 
 
 def _prior_branches(repo, patterns):
-    """(PriorSource, the refs listed): each branch ref, archive/* and the remote-tracking ones too, whose name holds every word."""
-    done = _child(["git", "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"], repo)
+    """(PriorSource, the ref names listed, {ref name: commit it points at}): each branch ref, archive/* and the remote-tracking
+    ones too, whose name holds every word. The one read of the refs: the saved index reads its tips from it."""
+    done = _child(["git", "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/remotes"], repo)
     if isinstance(done, str):
-        return PriorSource(SRC_BRANCHES, [], 0, done), []
-    refs = [line.strip() for line in done.stdout.splitlines() if line.strip()]
+        return PriorSource(SRC_BRANCHES, [], 0, done), [], {}
+    tips = {}
+    for line in done.stdout.splitlines():
+        sha, _, ref = line.strip().partition(" ")
+        if ref:
+            tips[ref] = sha
+    refs = list(tips)
     names = [ref.split("/", 2)[2] for ref in refs]
     hits = ["branch %s" % name for name in names if all(p.search(name) for p in patterns)]
     shown, total = _shown(hits)
-    return PriorSource(SRC_BRANCHES, shown, total, None), refs
+    return PriorSource(SRC_BRANCHES, shown, total, None), refs, tips
 
 
-def _prior_commits(words, repo, patterns):
-    """The commit messages, on every ref, that hold a form of every word."""
-    args = ["git", "log", "--all", "-i", "--all-match", "--format=%x1e%h%x1f%B"]
-    done = _child(args + ["--grep=" + _git_base(w) for w in words], repo)
+def _git_dir(repo):
+    """The git folder that holds the repo's objects (a worktree's own folder points at it by `commondir`), else None. No process."""
+    dot = os.path.join(repo, ".git")
+    try:
+        if os.path.isfile(dot):
+            with open(dot, encoding="utf-8") as handle:
+                text = handle.read().strip()
+            if not text.startswith("gitdir:"):
+                return None
+            own = os.path.normpath(os.path.join(repo, text[len("gitdir:"):].strip()))
+            common = os.path.join(own, "commondir")
+            if os.path.isfile(common):
+                with open(common, encoding="utf-8") as handle:
+                    return os.path.normpath(os.path.join(own, handle.read().strip()))
+            return own
+    except OSError:
+        return None
+    return dot if os.path.isdir(dot) else None
+
+
+def _load_index(repo):
+    """The saved prior-work index of `repo` (a dict), or an empty one when there is none, it is of another version or it cannot
+    be read: a later step then builds it whole."""
+    folder = _git_dir(repo)
+    if folder:
+        try:
+            with gzip.open(os.path.join(folder, INDEX_FILE), "rt", encoding="utf-8") as handle:
+                data = json.load(handle)
+            if isinstance(data, dict) and data.get("version") == INDEX_VERSION:
+                return data
+        except (OSError, ValueError, EOFError):
+            pass
+    return {"version": INDEX_VERSION}
+
+
+def _save_index(repo, index):
+    """Write the index whole, by a temporary file and a rename. A git folder that cannot be written leaves the run
+    working without the index. It holds commit messages and roadmap file lines only: text the repo already commits."""
+    folder = _git_dir(repo)
+    if not folder:
+        return
+    temp = os.path.join(folder, INDEX_FILE + ".%d.tmp" % os.getpid())
+    try:
+        with gzip.open(temp, "wt", encoding="utf-8", compresslevel=6) as handle:
+            json.dump(index, handle)
+        os.replace(temp, os.path.join(folder, INDEX_FILE))
+    except OSError:
+        try:
+            os.remove(temp)
+        except OSError:
+            pass
+
+
+def _read_commits(repo, extra):
+    """([short hash, message] of each commit `git log --all` reaches, minus those `extra` excludes), or the reason it could not run."""
+    done = _child(["git", "log", "--all", "--format=%x1e%h%x1f%B"] + extra, repo)
     if isinstance(done, str):
-        return PriorSource(SRC_COMMITS, [], 0, done)
-    lines = []
+        return done
+    rows = []
     for record in done.stdout.split("\x1e"):
         short, _, message = record.partition("\x1f")
-        if short.strip() and all(p.search(message) for p in patterns):
-            lines.append("commit %s: %s" % (short.strip(), (message.strip().splitlines() or [""])[0][:HIT_TEXT_MAX]))
+        if short.strip():
+            rows.append([short.strip(), message.strip()])
+    return rows
+
+
+def _indexed_commits(repo, index, tips):
+    """(commit rows, why): every commit on every ref, from the index plus the commits since it. Refs unchanged since the index:
+    no commit read at all. Else one `git log` of what the old tips do not reach, and one count to prove nothing left the
+    history (a rewritten ref); a count that differs, or an old tip git no longer holds, rebuilds the index whole."""
+    old = index.get("tips") or {}
+    rows = index.get("commits")
+    if isinstance(rows, list) and old and set(old.values()) == set(tips.values()):
+        return rows, None
+    if isinstance(rows, list) and old:
+        added = _read_commits(repo, ["--not"] + sorted(set(old.values())))
+        count = _child(["git", "rev-list", "--all", "--count"], repo)
+        if isinstance(added, list) and not isinstance(count, str) and count.stdout.strip() == str(len(rows) + len(added)):
+            rows = rows + added
+            index["commits"], index["tips"] = rows, dict(tips)
+            return rows, None
+    rows = _read_commits(repo, [])
+    if isinstance(rows, str):
+        return None, rows
+    index["commits"], index["tips"] = rows, dict(tips)
+    return rows, None
+
+
+def _prior_commits(repo, patterns, index, tips):
+    """The commit messages, on every ref, that hold a form of every word, read from the saved index and its changed part."""
+    rows, why = _indexed_commits(repo, index, tips)
+    if why:
+        return PriorSource(SRC_COMMITS, [], 0, why)
+    lines = ["commit %s: %s" % (short, (message.splitlines() or [""])[0][:HIT_TEXT_MAX])
+             for short, message in rows if all(p.search(message) for p in patterns)]
     shown, total = _shown(lines)
     return PriorSource(SRC_COMMITS, shown, total, None)
 
 
-def _prior_roadmap(ref, words, repo, patterns):
-    """The lines of the roadmap steps and the ruled store's files, as the checkout holds the record branch `ref`, that hold a
-    form of every word. A ruling that no step repeats is found only by reading its folder."""
-    done = _child(["git", "grep", "-n", "-i", "-e", _git_base(words[0]), ref, "--", ROADMAP_STEPS, ruled_store.STORE_DIR], repo)
+def _roadmap_lines(ref, sha, repo, index):
+    """([path, line number, text] of every line of the roadmap steps and the ruled store, as the checkout holds the record
+    branch `ref`, or the reason it could not be read). The index keeps them keyed by the commit `ref` points at, so a ref that
+    has not moved costs no read."""
+    saved = index.get("roadmap")
+    if isinstance(saved, dict) and saved.get("ref") == ref and saved.get("sha") == sha and isinstance(saved.get("lines"), list):
+        return saved["lines"], None
+    done = _child(["git", "grep", "-n", "-e", "", sha, "--", ROADMAP_STEPS, ruled_store.STORE_DIR], repo)
     if isinstance(done, str):
-        # git grep exits 1 when nothing matched: that is a read with no hit, not a gap
-        return PriorSource(SRC_ROADMAP, [], 0, None if done.endswith("exited 1") else done)
-    lines = []
-    for line in done.stdout.splitlines():
-        where, _, rest = line.partition(":")  # `<ref>:<path>:<line>:<text>`
+        # git grep exits 1 when the folders hold no line: that is a read with no hit, not a gap
+        if not done.endswith("exited 1"):
+            return None, done
+        done = None
+    rows = []
+    for line in (done.stdout.splitlines() if done else []):
+        where, _, rest = line.partition(":")  # `<sha>:<path>:<line>:<text>`
         path, _, rest = rest.partition(":")
         number, _, text = rest.partition(":")
-        if all(p.search(text) for p in patterns):
-            lines.append("%s:%s: %s" % (path, number, text.strip()[:HIT_TEXT_MAX]))
+        rows.append([path, number, text.strip()])
+    index["roadmap"] = {"ref": ref, "sha": sha, "lines": rows}
+    return rows, None
+
+
+def _prior_roadmap(ref, sha, repo, patterns, index):
+    """The lines of the roadmap steps and the ruled store's files, as the checkout holds the record branch `ref`, that hold a
+    form of every word. A ruling that no step repeats is found only by reading its folder."""
+    rows, why = _roadmap_lines(ref, sha, repo, index)
+    if why:
+        return PriorSource(SRC_ROADMAP, [], 0, why)
+    lines = ["%s:%s: %s" % (path, number, text[:HIT_TEXT_MAX]) for path, number, text in rows if all(p.search(text) for p in patterns)]
     shown, total = _shown(lines)
     return PriorSource(SRC_ROADMAP, shown, total, None)
 
 
 def prior_sources(words, repo):
     """The PriorSource of each source of prior work outside the stores, in print order: the pull requests in every state
-    (gh), the branches and the commit messages (git), the roadmap ref when the checkout holds one. Four child runs and no
-    network verb."""
+    (gh), the branches and the commit messages (git), the roadmap ref when the checkout holds one. The commit messages and the
+    roadmap lines come from the saved index (_load_index) and the part that changed since. Cost: a run whose refs have not
+    moved starts two processes (gh, git for-each-ref) and writes no file; a run with new commits adds a `git log` and a
+    `git rev-list --count`, a moved roadmap ref adds a `git grep`, and either writes the index once; a first run starts
+    every read and writes it. No network git verb."""
     patterns = [_word_pattern(w) for w in words]
-    branches, refs = _prior_branches(repo, patterns)
-    found = [_prior_pull_requests(words, repo), branches, _prior_commits(words, repo, patterns)]
+    index = _load_index(repo)
+    before = json.dumps(index, sort_keys=True)
+    branches, refs, tips = _prior_branches(repo, patterns)
+    found = [_prior_pull_requests(words, repo), branches]
+    if refs:
+        found.append(_prior_commits(repo, patterns, index, tips))
+    else:
+        found.append(PriorSource(SRC_COMMITS, [], 0, branches.why or "no ref to read"))
     ref = next((r for r in ROADMAP_REFS if r in refs), None)
     if ref:
-        found.append(_prior_roadmap(ref, words, repo, patterns))
+        found.append(_prior_roadmap(ref, tips[ref], repo, patterns, index))
+    if len(index) > 1 and json.dumps(index, sort_keys=True) != before:
+        _save_index(repo, index)  # written only when this run changed it
     return found
 
 
