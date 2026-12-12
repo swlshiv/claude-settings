@@ -1,0 +1,11 @@
+{
+  "id": "own-1165-a-b-d-e-relayed-yes-groups",
+  "at": "2026-12-11T20:03:15-06:00",
+  "title": "A relayed yes also covers hooks and settings, wider merges, models above Sonnet and acts that cannot be undone (his page ticks a, b, d, e)",
+  "ruling": "Owner, page item 1165 (relayed-yes-how-far-everything), options a, b, d and e ticked, saved 20:00 CST Dec 11: \"A: Hooks, environment writes and repo-side permission changes\"; \"B: Wider merges: any relayer, any pull request, and the flags that lift merge checks\"; \"D: Models above Sonnet, such as Fable, beside Opus\"; \"E: Acts that cannot be undone\". His note: \"truly, everything should be permissible via a relay of my message now that i believe we have landed strong relay measuring of my word -- a problem with option C is ure saying relayed rulings won't work in cloud bc it wont have the chat? if it has a quote of me is that not passable?\". That makes true that a relayed yes covers those four groups. Option c (unmatched and cloud relays) is not ruled: his question is whether a quote carried to the cloud can pass. The loosening itself is his own hand edit; no Claude session writes or merges it.",
+  "quote": "A: Hooks, environment writes and repo-side permission changes; B: Wider merges; D: Models above Sonnet; E: Acts that cannot be undone",
+  "source": "Owner page save 20:00 CST Dec 11 (02:00:54Z Dec 12), waiting/answers/relayed-yes-how-far-everything.json; filed by triage at 20:03 CST Dec 11. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "relayed-owner-words-count"
+}

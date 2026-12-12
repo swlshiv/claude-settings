@@ -1,0 +1,11 @@
+{
+  "id": "own-1169-a-past-ruling-check-reads-claude-settings",
+  "at": "2026-12-11T20:03:15-06:00",
+  "title": "The repeat-question check also reads the claude-settings CLAUDE.md (his page pick a)",
+  "ruling": "Owner, page item 1169 (past-ruling-check-reads-claude-settings-grants), option a, saved 20:00 CST Dec 11: \"A: Also read the claude-settings CLAUDE.md\". His note: \"I thought all repos read claude.md?\". That makes true that the check that stops repeat questions also reads the claude-settings pointer checkout's CLAUDE.md in every repo.",
+  "quote": "A: Also read the claude-settings CLAUDE.md",
+  "source": "Owner page save 20:00 CST Dec 11 (02:00:54Z Dec 12), waiting/answers/past-ruling-check-reads-claude-settings-grants.json; filed by triage at 20:03 CST Dec 11. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "shared-savings-routes"
+}
