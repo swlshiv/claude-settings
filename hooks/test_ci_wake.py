@@ -363,6 +363,9 @@ def rest(path, full, args, fx):
     if len(parts) == 7 and parts[0] == "repos" and parts[3:5] == ["actions", "jobs"] and parts[6] == "logs":
         return job_log(parts[5], fx)
     if len(parts) == 6 and parts[0] == "repos" and parts[3:5] == ["rules", "branches"]:
+        if fx.get("rules_error"):   # the rules read is refused: a 502, as the proxy answers it
+            sys.stderr.write("HTTP 502: Bad Gateway\n")
+            return 1
         sys.stdout.write(json.dumps(fx.get("branch_rules", [])) + "\n")   # the base's rules: none unless the case names some
         return 0
     if len(parts) < 4 or parts[0] != "repos" or parts[3] != "pulls":
@@ -2146,7 +2149,7 @@ def runs_gh(runs, clock, calls, ends_at=None, routes=None):
     return fake_gh
 
 
-def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399"):
+def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399", ends_at=None):
     """Run watch_merge(number) in process on the fake clock and the fake gh. states: the PR as each REST read of it finds
     it (the last state repeats). runs: the fixture runs, read as runs_gh reads them. rules: the base's rules, read at
     repos/O/R/rules/branches/main. budget: seconds from the clock's start to the deadline. The folder is a checkout with
@@ -2165,7 +2168,7 @@ def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399"):
             return 0, json.dumps(GH.rest_pr(states[min(reads, len(states)) - 1])) + "\n", ""
         return None
 
-    fake_gh = runs_gh(runs, clock, calls, routes=pr_and_rules)
+    fake_gh = runs_gh(runs, clock, calls, ends_at, routes=pr_and_rules)
     fake_shutil = types.SimpleNamespace(which=lambda name, *a, **kw: None)
     folder = checkout_folder(CHECKOUT_DEFINES)
     with mock.patch.object(mod, "time", clock), mock.patch.object(mod, "gh", fake_gh), \
@@ -3714,6 +3717,52 @@ def case_queued_pr_merged_at_first_read_wakes_with_the_merged_line():
           "run merge 4399 --confirm" in out, why(res))
 
 
+def case_queued_pr_watch_judges_the_newest_group_run_only():
+    """A PR re-queued after an ejection: its older merge_group run is completed red, and its newer run is still going.
+    `run list` lists newest first, and the newer run is listed first here. The watch judges the newest run only, so it
+    wakes on nothing before the deadline and wakes `still queued` there: the older run's red line and its failed job
+    never appear."""
+    newer = group_run(1602, 4399, None, [], status="in_progress")
+    older = group_run(1601, 4399, "failure", [job("queue-unit", "failure")])
+    lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
+    _, line, clock, calls, deadline = watch_merge_on_fakes(
+        [pr(4399)], [newer, older], MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir)
+    check("queued PR, older red and newer running group run: the wake is still queued at the deadline",
+          line is not None and "still queued" in line, "line=%r" % (line,))
+    check("queued PR, older red and newer running group run: the older run's failed job is never named",
+          "queue-unit" not in (line or ""), "line=%r" % (line,))
+
+
+def case_queued_pr_group_run_red_before_the_deadline_wakes_red_not_still_queued():
+    """A PR queued, its group run going at the watch's last read before the deadline (elapsed 3270 s) and completed red at
+    3290 s, before the deadline. The read at the deadline (3300 s) sees the completed red run: the wake is red with its
+    failed job, and never `still queued`. The watch must read the run before it gives up."""
+    group = group_run(1701, 4399, "failure", [job("queue-unit", "failure")])
+    lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
+    _, line, clock, calls, deadline = watch_merge_on_fakes(
+        [pr(4399)], [group], MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir, ends_at={1701: 3290})
+    check("queued PR, group run red 10 s before the deadline: the wake is red",
+          line is not None and line.startswith("CI red"), "line=%r" % (line,))
+    check("queued PR, group run red 10 s before the deadline: the red wake names the run's failed job",
+          "queue-unit" in (line or ""), "line=%r" % (line,))
+    check("queued PR, group run red 10 s before the deadline: the wake is not still queued",
+          "still queued" not in (line or ""), "line=%r" % (line,))
+
+
+def case_failed_rules_read_stays_silent_for_an_open_pr_and_a_merged_pr_keeps_today_s_watch():
+    """The base's rules read is refused with HTTP 502. An OPEN PR stays silent, as on main: no `unknown` wake. A MERGED PR
+    keeps today's watch: the merge tool judges its push run, and a green verdict stays silent."""
+    env = verdict_env("unused", "unused")
+    res = run_hook(bash(MERGE_CMD), fixture([pr(4399)], [], rules_error=True), extra=env, launcher=VERDICT_LAUNCHER)
+    expect_silent("queued PR, failed rules read, PR open", res)
+    env = verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN")))
+    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN], rules_error=True),
+                   extra=env, launcher=VERDICT_LAUNCHER)
+    expect_silent("merged PR, failed rules read, green push run", res)
+    check("merged PR, failed rules read: the merge tool judges the push run, as today",
+          len(verdict_calls(env)) == 1, why(res))
+
+
 def case_merge_watch_that_ends_green_costs_one_pr_read_and_its_status_reads():
     """The cost of a merge watch that ends green (rule outcomes-mechanize-rules, record: one REST read of the PR; one
     status read of the push run, which completes at its first read so no pause runs; at most one judged run read; no run
@@ -4034,6 +4083,9 @@ def main():
     case_queued_pr_with_no_group_run_gives_up_before_the_deadline()
     case_queued_pr_closed_unmerged_wakes_with_the_eject_cause()
     case_queued_pr_merged_at_first_read_wakes_with_the_merged_line()
+    case_queued_pr_watch_judges_the_newest_group_run_only()
+    case_queued_pr_group_run_red_before_the_deadline_wakes_red_not_still_queued()
+    case_failed_rules_read_stays_silent_for_an_open_pr_and_a_merged_pr_keeps_today_s_watch()
     case_merge_in_a_checkout_with_no_workflows_starts_no_watch()
     case_merge_watch_waits_for_every_push_run_of_the_merge_commit()
     case_merge_watch_that_ends_green_costs_one_pr_read_and_its_status_reads()
