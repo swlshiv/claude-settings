@@ -1018,6 +1018,21 @@ class StaleWorkFolders(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(path, "left-over")),
                             "the check removed %s, a folder that is not this cache's stage or old folder" % path)
 
+    def test_with_a_named_venv_folder_the_old_folders_beside_it_are_kept(self):
+        """With FLOOR_VENV_DIR set, the user chose the parent: the sweep leaves old folders beside the named folder
+        alone, even ones whose names match a stage or an old folder of that name."""
+        venv = os.path.join(self.parent, "venv")
+        beside = [self.folder_aged(name, self.old) for name in ("venv.old-20240101", "venv.tmp-abcd1234")]
+        with check_env({"FLOOR_VENV_DIR": venv}):
+            cache = self.module.cache_dir()
+        self.assertEqual(cache, venv, "the named folder is not the cache the check uses: %s" % cache)
+        with mock.patch.object(self.module.time, "time", return_value=self.NOW):
+            self.module.clear_stale_work_folders(cache)
+        for path in beside:
+            with self.subTest(folder=os.path.basename(path)):
+                self.assertTrue(os.path.isfile(os.path.join(path, "left-over")),
+                                "the check removed %s beside the folder %s the user named" % (path, venv))
+
 
 class StartCount(unittest.TestCase):
     """The bootstrap's process starts, counted at the check's one no-window run. First use starts three processes
