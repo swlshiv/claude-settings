@@ -31,7 +31,7 @@ Mechanism words in the Evidence column come from `lint/rule_mechanisms.json` (gu
 | `output-tracking-turn-one-line` | Tracking turn gets one line | keep | Check on a turn a relay frame began (rule map: `lint/report_guard.py`); judgment on other turns. Unmeasured. | Keep. |
 | `output-landing-turn-ends-with-report` | Landing turn ends with the report | keep | Check: `lint/report_guard.py`, tests 61, 64, 67 in `lint/test_report_guard.py`. | Keep. |
 | `output-never-echo-agent-report` | Never echo a report or describe a screenshot | keep | Unmechanized (rule map: no check compares reply to report). Unmeasured. | Keep. |
-| `style-simple-answer-short` | Simple question gets 1 to 3 sentences | keep | Judgment. Unmeasured. 12 words. | Keep. |
+| `style-simple-answer-short` | Answer in proportion to what was asked | keep | Judgment. Unmeasured. 27 words. | Keep. |
 | `style-full-detail-on-request` | Give full detail when asked | keep | Unmechanized. 12 words; it protects the owner's override of the short rules. | Keep. |
 | `style-keep-critical-full` | Errors, warnings, destructive confirmations stay full | keep | Unmechanized. Unmeasured. | Keep. |
 | `style-correct-over-brief` | Never trade correctness for brevity | keep | Judgment. 8 words. | Keep. |

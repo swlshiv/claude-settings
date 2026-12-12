@@ -19,7 +19,7 @@ Short and plain are one goal. Never trade one for the other.
 - A turn that lands a commit, push, merge or opened PR is not a tracking turn: it ends with the
   report.<!-- rule:output-landing-turn-ends-with-report -->
 - Never echo an agent's report or describe a screenshot.<!-- rule:output-never-echo-agent-report -->
-- Answer a simple question in 1 to 3 sentences.<!-- rule:style-simple-answer-short -->
+- Answer in proportion to what was asked: the answer first, no list unless steps were asked for, no evidence or background nobody asked for.<!-- rule:style-simple-answer-short -->
 - If the user asks for full detail, give it.<!-- rule:style-full-detail-on-request -->
 - Keep these at full length: error reports, failing output, security warnings, and
   confirmations for destructive actions.<!-- rule:style-keep-critical-full -->
