@@ -12,7 +12,7 @@ The receiver of an answer is the roadmap step in its item's `home`, and the addr
 - Send: `mail send --to cloud/<addr> --kind inform --body-file <file>`, where `<addr>` is the step's `session_<id>` ("Message another session" holds the mailbox rules). The body holds the page URL, the item id and the act, never the answer text. Send one message per lane and item.
 - The id: on exit 0 it prints `sent <id> to cloud/<addr>`. That `<id>` is `--msg`. Any other exit is not sent and is not recorded.
 - A `local_<id>` lane takes no mail: send the same body with the desktop tool `mcp__ccd_session_mgmt__send_message`. Its result ends `(delivery: <state>; message_id: <id>)`, and that `message_id` is `--msg`. Record a `delivered` state. A `queued` state counts only as decision `questions-go-to-owner` says for a queued send. An `undelivered` state is not sent and is not recorded. A writer with no such tool tells the coordinator and records that send's id with `--delivered-to` the step's lane, as for an ended lane.
-- An ended lane: `mail send` checks no session, so it exits 0 for an ended one too. Read the lane with `get_session`, as SKILL.md "Never-ending wait" does. When it has ended, mail the coordinator instead (the `list_sessions` row with this repo's `cs-repo:` tag and `cs-build:coordinator`), and record that mail's `<id>` with `--delivered-to <addr>`, the step's lane.
+- An ended lane: `mail send` checks no session, so it exits 0 for an ended one too. Read the lane with `get_session`, as SKILL.md "Never-ending wait" does. When it has ended, mail the coordinator instead (the coordinator's roster id from the standing-sessions roster printed at session start), and record that mail's `<id>` with `--delivered-to <addr>`, the step's lane.
 - Record with the close: `stale_pages.py --close-batch ... --receipt <file> --delivered-to <addr> --msg <id>`. Pass `--receipt` whenever `receipts/<id>` exists: the write is a set, so without it the earlier sends are lost.
 - Record with no close batch (a closed item, a chat answer, or an answer that stays open): read `receipts/<id>`, then write it with `ArtifactData update`, or `set` when it does not exist. `delivered` is the list already there plus `{addr, msg, at}`, with `at` the time now (ISO UTC, trailing `Z`). A later close batch passes `--receipt`, so the entries stay.
 
@@ -59,7 +59,7 @@ The Mac and Windows round trips passed (2026-11-12); the 20-message trial (build
 
 Decision `session-messages` (messages between sessions) sets this.
 
-- Cloud to cloud: `send_message` to the `session_id` of the `list_sessions` row that holds all of the target's tags: `cs-repo:<owner>/<name>`, `cs-build:<tier>` or `cs-step:<step id>` (forms in `skills/project-ops/templates/operating-model.md`). Never match on `cs-repo` alone.
+- Cloud to cloud: `send_message` to the roster id of a standing session (the standing-sessions roster printed at session start), or to the `session_id` of the `list_sessions` row whose `name` or `branch` is the step and whose `originCwd`/`cwd` is this repo (cloud only, unmeasured). Never match on the repo alone.
 - Local: `SendMessage` to the name `ListAgents` gives.
 - To or from the owner's computer, use the git mailbox. Cloud `send_message` to the owner's computer is refused.
 - The mailbox commands: `mail send --to <addr> --kind request|inform|reply [--re <id>] --body-file <file|->`, `mail read [--addr <addr>] [<id>]`, `mail take [--addr <addr>] <id>`. They need `MAILBOX_REPO` in the session's env. `settings.json` `env` sets the default (owner page item 556 a).

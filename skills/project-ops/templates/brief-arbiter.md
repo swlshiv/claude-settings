@@ -1,8 +1,8 @@
 Grant: <owner words, such as "spawn arbiter", given to the coordinator>, <time>
 Arbiter brief: {{repo}}. Question: {{question}}.
 
-The coordinator starts the arbiter only on the owner's grant. Its tags are `cs-repo:{{repo}}` and
-`cs-build:arbiter`, set by the coordinator at spawn. It is for a long run the owner does not want to sit through.
+The coordinator starts the arbiter only on the owner's grant, and sends triage its id for the standing-sessions roster.
+It is for a long run the owner does not want to sit through.
 
 ## Task
 

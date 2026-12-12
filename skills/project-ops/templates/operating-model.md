@@ -15,10 +15,9 @@ A spawner is a session that starts its own agents. Each session role is a set of
   brake, not a number, decides how many lanes run at once. It does not rotate (see below).
   It archives each finished session it started at its next wake, once it has read the report (ruling R46), except a pull-request lane, which the batch runner archives after its merge (decision `session-tiers`, Archive). It sends each lane that triage flags one line: reply if you are stuck and nobody picked it up (ruling R56 point 3).
   The arbiter is a separate role that holds a repo's ruling and grant voice (decision `session-tiers`, Arbiter).
-  It tags itself and each session it starts `cs-repo:<owner>/<name>` and `cs-build:<tier>`
-  (`coordinator`, `triage`, `batch-runner`, `arbiter` or `lane`), so another coordinator can find it. A tag is a label for finding a session, not proof of a role: a standing session (coordinator, triage, batch runner or consultant) proves its role with the lease of its hat, taken with `lease take <hat>` at start and after each resume, local or cloud (ruling 992a).
-  The consultant is not a tier: the owner starts it, and no coordinator sets its tag. The guard reads the tag `cs-build:consultant`.
-  A lane also gets `cs-topic:<topic slug>`, its one topic, and a `cs-step:<step id>` for each step it takes, so triage can see each step is live.
+  It sends triage the id of each standing session it starts (`triage`, `batch-runner`, `arbiter`), so the standing-sessions roster printed at session start lists it by role, title and id. A standing session (coordinator, triage, batch runner or consultant) proves its role with the lease of its hat, taken with `lease take <hat>` at start and after each resume, local or cloud (ruling 992a).
+  The consultant is not a tier: the owner starts it, and it proves its role by `lease take consultant`.
+  A lane is found by its `list_sessions` row: `name` or `branch` (its step), `originCwd`/`cwd` (the repo), `startedBy`/`parentSessionId` (the starter) and `prNumber`. Triage reads those rows to see each step is live.
   It plans, briefs, verifies and reports, and builds only as rule `roles-orchestrator-never-builds` allows. It builds what the owner asks of it and lands it on main. Long reads go to read-only agents: the red-run reads, each `merge --touches` read of an open PR, and audits. It keeps lane state, the briefs and the talk with the owner.
   Ad hoc lane. When the owner asks for a lane that has no step yet, the coordinator sends the new step to triage first, with the owner's words attached (Filing: only triage writes steps; owner, 2026-12-06 17:48 CST, typed in the question box). Then it starts the lane with `~/.claude/bin/lane-start`. If the app refuses a `start_session` call on a turn the owner did not type, the coordinator proposes the start card to the owner with `source_branch` and `branch_name` set. It never falls back to a start without them (decision `lanes-start-as-agents`; incident 2026-11-02 11:18 CST, three cards dropped both).
 - **Triage.** A standing session. It writes the roadmap. Only triage writes a new step,
@@ -61,7 +60,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   It may run agents. It hands long reads to read-only agents: the whole-roadmap review, the proof for each close, and the reads for each outbox item. It writes the steps, the step closes and the page itself (rule `roles-orchestrator-never-builds`).
 - **Batch runner.** A standing session. It owns the integration batch until the cutover (claude-settings decision `all-repos-switch-together`); after it, it merges each PR on its own green run, alone or in a batch by the situation (except a lane's own claude-settings PR, claude-settings ruling `own-lanes-merge-claude-settings-prs`). It also owns the CI waits, the merge
   tool runs and archiving lanes. It runs the merge tool on a machine that can run it. After each merge it reads the lane list that the merge prints (a `merge --idle-lanes` report, or an owed line with `check this lane` lines) and archives each pull-request lane that report lists (never a `check this lane` line) (decision `session-tiers`, Archive; ruling R46). The coordinator archives the rest.
-  In each wake it runs `merge --reviewed` once, with one `--root` per repo it owns (its `cs-repo:` tags), and
+  In each wake it runs `merge --reviewed` once, with one `--root` per repo it owns, and
   opens or builds each batch the output names in that wake. It runs each `--confirm` in the foreground (see below). A foreground wait on one repo's CI held another repo's
   hand-offs for 1 h 16 min once (decision `session-tiers`, incident 2026-11-07). Batch steps are in skill `ci-hygiene`, step 8. The left-out list
   and `--confirm --express` are in the merge tool's usage.
@@ -115,7 +114,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   Batch checks go to the batch runner. It compacts in place. Each ruling it makes goes to the page writer, which
   adds a closed item with an Overturn choice (decision `session-tiers`, Arbiter).
 - **Consultant.** A session the owner starts on demand, in claude-settings. The consultant is not a tier: the owner starts
-  it, and no coordinator sets its tag. The guard reads the tag `cs-build:consultant`. It talks with the owner and runs read-only audits. It keeps one plan file, rewritten in place. It sends
+  it. It proves its role by `lease take consultant`. It talks with the owner and runs read-only audits. It keeps one plan file, rewritten in place. It sends
   each ruling to triage. A finding about another repo goes to that repo's triage. It builds what the owner asks of it and
   merges its own pull requests under the standing merge role. It decides nothing: an arbiter decides, and a consultant helps the owner decide. It ends when its plan lands. The name
   "advisor" is not used, since the built-in advisor (`advisorModel`) has it (decision `session-tiers`, Consultant).
@@ -128,9 +127,7 @@ says in one line whose job it is, then routes it.
 
 A coordinator's work in another repo is compliance only, by handoff or by its own lane PR in that repo
 (claude-settings decision `session-tiers`, the session roles decision, bullet "A coordinator in another repo"). Before it acts,
-it checks whether that repo has an active coordinator: a live session tagged both
-`cs-repo:<other owner>/<other name>` and `cs-build:coordinator`. It reads every page of
-`list_sessions` and filters the tags itself. If one is active, it coordinates with it.
+it checks whether that repo has an active coordinator: it reads the coordinator row of that repo's standing-sessions roster (on its record branch) and reads that session with `get_session`. If one is active, it coordinates with it.
 If none is active, it proceeds. It does not wait for a reply.
 
 ## Rotation of standing sessions
