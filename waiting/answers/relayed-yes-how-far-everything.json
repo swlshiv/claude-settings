@@ -1,0 +1,24 @@
+{
+  "at": "2026-12-12T02:00:54.393Z",
+  "choice": [
+    "a",
+    "b",
+    "d",
+    "e"
+  ],
+  "item": "relayed-yes-how-far-everything",
+  "label": [
+    "A: Hooks, environment writes and repo-side permission changes",
+    "B: Wider merges: any relayer, any pull request, and the flags that lift merge checks",
+    "D: Models above Sonnet, such as Fable, beside Opus",
+    "E: Acts that cannot be undone"
+  ],
+  "n": 1165,
+  "note": "truly, everything should be permissible via a relay of my message now that i believe we have landed strong relay measuring of my word -- a problem with option C is ure saying relayed rulings won't work in cloud bc it wont have the chat? if it has a quote of me is that not passable?",
+  "optionId": [
+    "hooks-environment-writes",
+    "wider-merges-any",
+    "models-above-sonnet",
+    "acts-that-cannot"
+  ]
+}

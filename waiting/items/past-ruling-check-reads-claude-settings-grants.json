@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T19:49:57-06:00",
+  "closed": "2026-12-11T20:03:15-06:00",
   "context": "Goal: a grant you give once stops being asked again in every repo.\nProblem (rule): the check that stops a session from asking you something you already settled reads only the running repo's own CLAUDE.md, so grants written in claude-settings do not reach a session in another repo, and that session can ask you about a grant it already holds.\nBased on (notes): lane S5's relay through the even-mechanization lane at 19:4x CST Dec 11: after its pull request 4660 the check reads the running repo's CLAUDE.md only, while the decisions are already read from the claude-settings pointer checkout; I did not read the code.\nDeparts from: main \u2014 adds reading the claude-settings pointer checkout's CLAUDE.md to the check, which reads one repo's CLAUDE.md today.\nWaiting on: nothing stopped; the lane merges its pull request as built and follows with a second change on your pick.",
+  "earlier": [],
   "home": "step shared-savings-routes",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-12T02:00:54.393Z",
+    "choice": "a",
+    "note": "I thought all repos read claude.md?"
+  },
   "n": 1169,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "The lane waits on this for a second change only.",
   "recommended": "a",
   "ref": "step shared-savings-routes (lane S5 via even-mechanization lane, 19:4x CST Dec 11)",
+  "replied": "2026-12-11T20:03:15-06:00",
+  "reply": "You picked A. To your question: yes, every session reads its own repo's CLAUDE.md, and your global one points to the claude-settings one, so sessions read it as instructions. This card is about one separate check, the one that stops a session from asking you something you already settled. The lane says that check reads only the running repo's CLAUDE.md (I did not read the code), so a grant written in claude-settings is not seen by it in another repo. Your pick makes it read the claude-settings copy too. The lane builds it as a second change after its current pull request. Closed on your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Grants reach other repos",
   "shown": [
@@ -42,7 +51,7 @@
       "label": "Keep reading only the running repo's CLAUDE.md"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the check that stops repeat questions also read the claude-settings CLAUDE.md grants in every repo?",
   "why": "A grant you gave once should hold everywhere you own; the cost is one read."
 }

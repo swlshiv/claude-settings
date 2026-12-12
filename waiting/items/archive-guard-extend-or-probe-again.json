@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T19:46:09-06:00",
+  "closed": "2026-12-11T20:03:15-06:00",
   "context": "Goal: a lane never disappears with its report unsent, and you never lose a report by accident.\nProblem (risk): in the one measure you asked for, a throwaway lane sent a message then archived itself in the same turn, wrote no closing text, and its parent got neither the message nor a finished-a-turn note, so the guard that checks a lane before it is archived does not cover this path.\nBased on (ruling): own-1154-c-measure-first-self-archive (2026-12-11), may be stale: you chose to measure first and then pick; the measure is one run, and whether a message sent before the archive arrives was not measured.\nBased on (notes): the coordinator-role lane's recommendation at 19:3x CST Dec 11: option a, because the guard names only the remote tool (hooks/guard_merge.py line 3426) and the desktop archive tool is not covered; it says one run shows the risk exists, not how often. I did not read the guard.\nDeparts from: main \u2014 the archive guard checks a lane's records before an archive by the remote tool only; option a also covers the desktop tool, option c adds a second measured run.\nWaiting on: nothing stopped; the coordinator-role lane builds nothing until your pick, and starts a second probe only on your typed yes.",
+  "earlier": [],
   "home": "step lane-no-pr-archiver",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-12T02:00:54.393Z",
+    "choice": "a",
+    "note": "i thought i already picked C did it already occur? now ig it's A then?"
+  },
   "n": 1166,
   "options": [
     {
@@ -36,6 +43,8 @@
   "rankWhy": "The coordinator-role lane waits on this pick and builds nothing meanwhile.",
   "recommended": "a",
   "ref": "step lane-no-pr-archiver (coordinator-role lane, 19:3x CST Dec 11)",
+  "replied": "2026-12-11T20:03:15-06:00",
+  "reply": "You picked A: extend the archive guard to the desktop archive tool. To your question: yes, C happened. On the earlier card you picked C (measure first, then pick a or b), and the measure ran once at 18:14 CST; this card is the next step after that measure, so A is your pick on the follow-up. The coordinator-role lane builds it (a guard change, with the usual review rounds). Closed on your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Archive guard: a, b or p",
   "shown": [
@@ -55,7 +64,7 @@
       "label": "Run a second probe first, then pick"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the archive guard also cover a lane archiving itself, or do you want a second probe first?",
   "why": "The lane's measure shows a self-archive can lose a report with no check firing; a guard exists for exactly that kind of gap, and a harmless self-archive refused once is cheap."
 }
