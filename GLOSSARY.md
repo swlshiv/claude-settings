@@ -117,3 +117,63 @@ The owner may use any word for a thing (`speak-one-name-per-thing`); the glossar
 | route row | One row of `hooks/route_rows.json`. It holds what a route does for one act on one surface, with its measure and its evidence. Prose cites a row as `(route <id>)` and never restates it. | `docs/decisions/claims-carry-backing.md` | — |
 | fixed limit | A number an outsider imposes on our runs, or one the owner picked. It is listed in one home, `hooks/limits.json`, and read through `hooks/limits.py`. Moving each reader to the home is a later step, and copies of the number stay until then. | `docs/decisions/outsider-fixed-numbers.md` | — |
 | brake mode | The owner's switch on how much CPU load the machine-load brake allows: `light` (a third less than normal), `normal` or `turbo` (a quarter more). He types `brake <mode> [8h\|30m]` himself; it moves the CPU Busy and Full limits only, never memory or disk. It lives in the file `state/brake-mode.json` and ends at its `until` or at `brake normal`. | `docs/decisions/machine-load-brake.md` | `load mode`, `power mode` |
+
+## Retired names
+
+A name in the first column may not appear in any tracked file or path. `lint/check_retired_names.py` reads this table and no other list; the third column names the files that may keep an old name, on a line marked `glossary-ok`.
+
+| Old name | New name | Old name may stay in |
+|---|---|---|
+| `outcomes-word-covers-named-act` | `outcomes-grant-covers-named-act` | — |
+| `git-one-entry-per-question` | `git-one-record-per-question` | — |
+| `verification-never-dry-run-blocklist` | `verification-never-dry-run-refusal-list` | — |
+| `roles-holes-are-debts` | `roles-findings-are-debts-or-notes` | — |
+| `owner-override-pass` | `owner-override` | — |
+| `cite-by-id-blocks-unread-file` | `cite-by-id-refuses-unread-file` | — |
+| `reply-judge-samples-never-blocks` | `reply-judge-samples-never-refuses` | — |
+| `git-env-set-denied` | `git-env-set-refused` | — |
+| `settled-question-check-gap` | `settled-question-unchecked` | — |
+| `override_pass` | `override` | — |
+| `set_pass_context` | `set_override_context` | — |
+| `set_pass_veto` | `set_override_veto` | — |
+| `_pass_who` | `_override_who` | — |
+| `never_passed` | `never_lifted` | — |
+| `OPUS_PASSED` | `OPUS_LIFTED` | — |
+| `"opus-pass"` | `"opus-override"` | — |
+| `Override pass:` | `Override:` | — |
+| `override pass` | `override` | — |
+| `owner's word` | `owner's grant` | — |
+| `recovery-must-not-gate-on-its-own-state` | `recovery-independent-of-state` | — |
+| `gates-job-near-timeout` | `checks-job-near-timeout` | — |
+| `verification-recovery-not-gated-on-own-state` | `verification-recovery-independent-of-state` | — |
+| `roles-third-try-steps-up` | `roles-third-round-steps-up` | — |
+| `merge_gate` | `merge_check` | — |
+| `outcomes-tests-are-claims` | `outcomes-tests-are-statements` | — |
+| `ux-claims-are-true` | `ux-statements-are-true` | — |
+| `measured-claims-no-home` | `measured-statements-no-home` | — |
+| `roles-sonnet-is-the-default` | `roles-model-per-role-table` | — |
+| `running_lane_hit` | `running_agent_hit` | — |
+| `RUNNING_LANE_TOOLS` | `RUNNING_AGENT_TOOLS` | — |
+| `LANE_TOOLS` | `START_TOOLS` | — |
+| `Lane kind:` | `Designer kind:` | `hooks/test_blind_brief.py` |
+| `mutation harness` | `mutation test` | — |
+| `AUTHOR_HARNESS` | `AUTHOR_MUTATION_TESTS` | — |
+| `ask-steps-run-alone` | `ask-commands-run-alone` | — |
+| `roles-one-role-per-worker` | `roles-one-role-per-agent` | — |
+| `output-never-echo-worker-report` | `output-never-echo-agent-report` | — |
+| `worker_transcript` | `agent_transcript` | — |
+| `WORKER_FOLDED_KEYS` | `AGENT_FOLDED_KEYS` | — |
+| `ask_step` | `ask_command` | — |
+| `ask_steps` | `ask_commands` | — |
+| `count_step` | `count_command` | — |
+| `count_steps` | `count_commands` | — |
+| `harmless_step` | `harmless_command` | — |
+| `harmless_steps` | `harmless_commands` | — |
+| `background_step` | `background_command` | — |
+| `background_steps` | `background_commands` | — |
+| `ask step` | `ask command` | — |
+| `ask steps` | `ask commands` | — |
+| `harmless step` | `harmless command` | — |
+| `harmless steps` | `harmless commands` | — |
+| `chained step` | `chained command` | — |
+| `chained steps` | `chained commands` | — |
