@@ -3,12 +3,12 @@
 ## The ruling
 
 Each agent role runs the model and effort of its row in the table below. Sonnet is the ceiling. A model the owner names is the ceiling for the roles he names (`The owner's model word`, below).
-Opus runs only for Plan, the built-in advisor (`advisorModel`; agents inherit it), the designer and the design reviewer (owner, 2026-10-26, waiting-page item 15, "b"; decision `design-agents`), and the owner watches that cost. The refuter runs Opus too (owner, 2026-11-06 12:43 CST, waiting-page item 279, pick d; decision `plan-refuter`). An Explore may run Sonnet or Opus when its brief's first non-blank line carries the `Audit:` marker
+Opus runs only for Plan, the built-in advisor (`advisorModel`; agents inherit it), the designer (owner, 2026-10-26, waiting-page item 15, "b"; decision `design-agents`; the design reviewer moved to Sonnet high at his items 756 and 776 a, Nov 13, 2026, and at 15:49 CST Dec 12, 2026 he called "The design reviewer runs Opus" stale, coordinator-relayed), and the owner watches that cost. The refuter runs Opus too (owner, 2026-11-06 12:43 CST, waiting-page item 279, pick d; decision `plan-refuter`). An Explore may run Sonnet or Opus when its brief's first non-blank line carries the `Audit:` marker
 (owner, 2026-11-01 18:38 CST, waiting-page item 137, pick a). An Explore on Opus with no marker is refused, and an override lifts it; his words can also hold Opus for Explore alone (`MODEL_ROLES`).
 The question reviewer agent hook keeps its class-level grant of 2026-10-21 (see its row). Any other spawn above its role's model, a reviewer's round 3 or granted round 4 on Opus too, or any Fable spawn, is refused. It runs only when the owner's typed override or grant names it
 (owner, 2026-11-01 17:25 CST, item 127, pick a: the same for Sonnet and Opus). A lane, an arbiter, a consultant, a coordinator, a triage or a batch runner is a session, not an agent: it runs the model of its row below. A review round runs the model of its round row (see the round rows). Haiku runs only in Explore,
 claude-code-guide, test-author, reviewer and record-writer. The guard enforces the ceiling and the role rows. An Agent
-or Task spawn that sets model opus is refused, unless Plan, designer, design-reviewer, refuter, or an Explore's `Audit:` marker covers it.
+or Task spawn that sets model opus is refused, unless Plan, designer, refuter, or an Explore's `Audit:` marker covers it.
 The general override lifts any refusal of a spawn above its role's row. A spawn refusal on Opus or Fable is also lifted by a held model that his own typed words name for that spawn's model (`The owner's model word`, below; the override decision `owner-override`, The held model), or by a step grant that names it. The plain-words route began as the plain Opus ask (owner, 2026-11-03 19:47 CST, chat).
 `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is dropped and stays dropped.
 
@@ -34,9 +34,10 @@ record-writing, and the owner will measure cost and quality. Writing prose and r
 | builder, try 3 after a FAIL at review round 2, or a round 1 FAIL with failed fix verifiers | the round rows: sonnet, high effort (owner item 893) | the round rows |
 | Plan (`agents/plan.md`) | opus | high |
 | designer (`agents/designer.md`) | opus, the owner's standing grant of 2026-10-26 | high |
-| design-reviewer (`agents/design-reviewer.md`) | opus, the owner's standing grant of 2026-10-26 | high |
+| design-reviewer (`agents/design-reviewer.md`) | sonnet, the owner's items 756 and 776 a (Nov 13, 2026: "for design reviewer move it to sonnet high"); at 15:49 CST Dec 12, 2026 he called the line "The design reviewer runs Opus" stale (coordinator-relayed) | high |
 | refuter (`agents/refuter.md`) | opus, the owner's ruling of 2026-11-06 12:43 CST, waiting-page item 279, pick d (decision `plan-refuter`) | high |
 | general-purpose, `claude` | sonnet, pinned in its agent file | model default |
+| measurement probe (a short `claude -p` run under the standing grant in `.claude/CLAUDE.md`) | haiku, set in the call | none |
 | main session | unset, account default | model default |
 | `fallbackModel` | sonnet | n/a |
 | `advisorModel` | opus | n/a |
@@ -314,8 +315,8 @@ proves exit 0 and the install offline.
 The guard holds the ceiling by a refusal (owner, 2026-11-01 17:25 CST, item 127, pick a: any spawn above its role's
 model is refused, and the owner's typed override lifts it, the same for Sonnet and Opus; before that it was an ask
 under the 2026-10-21 grant). An Agent or Task spawn that sets model opus is refused under
-`agent-model-cap`, unless a standing grant covers it. A standing grant is one of: the role Plan, the role designer or
-design-reviewer (the 2026-10-26 grant above), the role refuter (decision `plan-refuter`), or an Explore with the `Audit:` marker. It sits on its brief's first non-blank line (owner, 2026-11-01 18:38 CST, item 137, pick a). A reviewer's round 3 is no standing grant, so
+`agent-model-cap`, unless a standing grant covers it. A standing grant is one of: the role Plan, the role designer
+(the 2026-10-26 grant above), the role refuter (decision `plan-refuter`), or an Explore with the `Audit:` marker. It sits on its brief's first non-blank line (owner, 2026-11-01 18:38 CST, item 137, pick a). A reviewer's round 3 is no standing grant, so
 it is refused. An override, a held model that his words name for the spawn's model (decision `owner-override`), or a step grant that names the model lifts the spawn refusal. The ask on a settings write under the same
 id stays outside every override. The refusal fires only on an Opus spawn, so it stops a fan-out only where Opus was
 asked for. A justification line is written after the model is chosen, so it defends the choice; the one line
