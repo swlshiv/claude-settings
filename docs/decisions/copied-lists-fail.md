@@ -23,7 +23,7 @@ Rule `building-one-home-per-capability` says each shared thing has one home, and
 - It is a copy when another file holds a list with at least 80 percent of its strings (`lint/check_copied_lists.py` `SHARE`), and both lists hold 6 strings or more (`FLOOR`).
 - The home is the non-test list, else the older file by `git log` (`judge`). A test is never the home of a non-test list. When two test files hold each other, the test is the home, and the line says to move the list to a non-test file and import it in both: 173 of the 330 lines on this tree, so no line tells a reader to import from a test.
 - `--base REF` judges the lists the range adds or changes. `--all` lists every copy on the tree and ends with `copied-lists: total <n>`.
-- The fix is to import the home or read it at run time. A copy that must stay carries a marker on the line above the list's opener: `# copy-of: <home-path>: <reason>`. `stated_copy` refuses a marker with no reason, and a marker when no list of its home holds every string of the copy. A marked copy is equal to its home or a subset of it, so one string the home lacks is drift. The marker's check is this one, read whenever the range touches the marked list, and by `--all` on every marked list. A workflow takes no comment, so a copy there is fixed by reading the home. A JSON list that must stay has a row in `JSON_KEPT`, keyed `<file>#<json path>`, that names the test (`<file>::<case>`) that keeps it equal to its home. `kept_rows` refuses a row whose case is gone, so an excuse does not outlive its test (the coordinator's pick, Dec 12, 2026, under the owner's 15:39 CST ruling above). First row: `.github/stamp.json#merge.readyChecks`, kept by `ReadyListMatchesCi.test_each_ready_check_names_a_step_of_its_job` in `lint/test_checks_step_scope.py`.
+- The fix is to import the home or read it at run time. A copy that must stay carries a marker on the line above the list's opener: `# copy-of: <home-path>: <reason>`. `stated_copy` refuses a marker with no reason, and a marker when no list of its home holds every string of the copy. A marked copy is equal to its home or a subset of it, so one string the home lacks is drift. The marker's check is this one. `--base` reads a marker when the range touches the marked list, and also when it touches the named home, because a copy drifts when its home changes (`marked_copies`: one `git grep` for `copy-of:`, no parse). `--all` reads every marker. A marked copy is never the home of the file it names. A workflow takes no comment, so a copy there is fixed by reading the home. A JSON list that must stay has a row in `JSON_KEPT`, keyed `<file>#<json path>`, that names the test (`<file>::<case>`) that keeps it equal to its home. `kept_rows` refuses a row whose case is gone, so an excuse does not outlive its test (the coordinator's pick, Dec 12, 2026, under the owner's 15:39 CST ruling above). First row: `.github/stamp.json#merge.readyChecks`, kept by `ReadyListMatchesCi.test_each_ready_check_names_a_step_of_its_job` in `lint/test_checks_step_scope.py`.
 - Exit 2 is unknown, never a pass: a base the clone lacks, or a changed file that is not UTF-8 text or does not parse.
 
 ## The mistake and the harm
@@ -42,7 +42,7 @@ Two fixed numbers, each with its reason in the comment above it in `lint/check_c
 
 ## Cost
 
-Reads on demand, inside the one process of the check. No hook, no log, no timer, no process left running. One run for each of the last 100 first-parent merges of main: median 0.85 s, mean 1.25 s, longest 8.0 s. The docstring of the check holds the full line and the reader that keeps a run short.
+Reads on demand, inside the one process of the check. No hook, no log, no timer, no process left running. One run for each of the last 100 first-parent merges of main: median 0.85 s, mean 1.25 s, longest 8.0 s. Judging the markers of a touched home added 18 ms a run on average over 10 of those merges (6.79 s without, 6.98 s with, for 10 runs). The docstring of the check holds the full line and the reader that keeps a run short.
 
 ## Replay
 
@@ -58,7 +58,6 @@ No cheap signal tells the last two apart from a real copy. A name from outside t
 
 - Not built yet: the CI steps that run the check. They wait for the pull request that changes the workflow.
 - A `JSON_KEPT` row is read with `--base` only when the range touches its JSON file or its test file. Until the test of the first row is on main, a range that touches `.github/stamp.json` or that test file is refused.
-- A marker whose home drifts is caught when a range touches the marked list, or by `--all`. An edit to the home alone does not judge it again with `--base`.
 - A single value typed twice, such as a number or a name, is not seen: the check reads lists of 6 strings or more. The model table has its own check for that.
 - Python, JSON and the workflow are read. JavaScript, shell and Swift lists are not.
 - A file that git moved reads as new, so it ranks as the newest.
