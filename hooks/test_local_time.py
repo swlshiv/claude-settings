@@ -5104,10 +5104,10 @@ def case_mail_list_is_cut_to_the_stdout_cap():
           "no m-0001 line among %d lines" % len(lines))
     kept = [line for line in lines if line.startswith("mail: m-")]
     last = lines[-1] if lines else ""
-    match = re.match(r"^\[(\d+) more not shown: run `mail read` to list them all\]$", last)
-    check("mail cut: the last line says how many are not shown and where to list them", match is not None,
+    match = re.match(r"^showing (\d+) of 80: run `mail read` to list them all$", last)
+    check("mail cut: the last line says how many are shown, of how many, and where to list them", match is not None,
           "last line=%r" % last)
-    check("mail cut: the count not shown is the messages left out", match is not None and int(match.group(1)) == 80 - len(kept),
+    check("mail cut: the count shown is the messages kept", match is not None and int(match.group(1)) == len(kept),
           "last line=%r, %d message lines kept" % (last, len(kept)))
 
 
