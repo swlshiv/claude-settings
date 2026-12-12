@@ -1084,16 +1084,25 @@ def expected_wake(mid):
             'take: `mail take --addr %s %s`' % (mid, SENDER, wake_subject(mid), ADDR, mid, ADDR, mid))
 
 
-def more_line(count):
-    """The line that counts the new messages past the five named. Its read command has no --addr: the waiter watches
-    the session's address and the repo address, and plain mail read lists every own address."""
-    return "mail: %d more new; read: `mail read`" % count
+def count_line(shown, total):
+    """The line that ends a cut poll: how many of its new messages the wake named, then how many it found. Its read
+    command has no --addr: the waiter watches the session's address and the repo address, and plain mail read lists
+    every own address."""
+    return "mail: new messages, showing %d of %d; read: `mail read`" % (shown, total)
+
+
+WAKE_LINE = re.compile(r"^mail: new [0-9a-f]+ from ")  # one named message; the count line reads `mail: new messages, ...`
+
+
+def wake_lines(text):
+    """The named-message lines of a poll: one per message, each `mail: new <id> from <sender> ...`. The count line is not one."""
+    return [line for line in text.splitlines() if WAKE_LINE.match(line)]
 
 
 class WakeEveryNew(WaitCase):
     """A poll that finds N new open ids prints one wake line per new message, in the order open_messages returns them
-    (by id, for one address), and exits 0. At most five lines: past five, the first five are named and one more line
-    counts the rest."""
+    (by id, for one address), and exits 0. At most five named lines: past five, the first five are named and one count
+    line gives the total (`showing K of N`). A poll of five or fewer prints no count line."""
 
     def land_at_second_poll(self, new_ids, open_at_start=(), addr_of=None, waiter_addrs=None):
         """A waiter whose address holds `open_at_start` when it starts. At its second sleep, each of `new_ids` lands
@@ -1137,10 +1146,10 @@ class WakeEveryNew(WaitCase):
         code, text, probe = self.land_at_second_poll(ids)
         self.assertIn("sent", probe, "the sends never landed: the waiter did not reach its second sleep")
         self.assertEqual(code, 0, "seven new messages made mail wait exit %r, expected 0" % (code,))
-        named = [line for line in text.splitlines() if line.startswith("mail: new ")]
+        named = wake_lines(text)
         self.assertEqual(len(named), 5, "seven new messages named %d messages, expected 5: %r" % (len(named), text))
-        self.assertEqual(text.splitlines(), [expected_wake(mid) for mid in ids[:5]] + [more_line(2)],
-                         "seven new messages did not print the first five in id order and then 'mail: 2 more new': %r"
+        self.assertEqual(text.splitlines(), [expected_wake(mid) for mid in ids[:5]] + [count_line(5, 7)],
+                         "seven new messages did not print the first five in id order and then 'showing 5 of 7': %r"
                          % text)
 
     def test_message_open_at_start_is_not_named_while_two_new_messages_wake(self):
@@ -1153,13 +1162,13 @@ class WakeEveryNew(WaitCase):
         self.assertEqual(text.splitlines(), [expected_wake(mid) for mid in new],
                          "the wake lines are not one per new message: %r" % text)
 
-    def test_five_new_messages_get_five_lines_and_no_more_line(self):
+    def test_five_new_messages_get_five_lines_and_no_count_line(self):
         ids = ["0a1b2c3d4e%02x" % n for n in range(0x70, 0x75)]
         code, text, probe = self.land_at_second_poll(ids)
         self.assertIn("sent", probe, "the sends never landed: the waiter did not reach its second sleep")
         self.assertEqual(code, 0, "five new messages made mail wait exit %r, expected 0" % (code,))
         self.assertEqual(text.splitlines(), [expected_wake(mid) for mid in ids],
-                         "five new messages did not print five wake lines and no 'more new' line: %r" % text)
+                         "five new messages did not print five wake lines and no count line: %r" % text)
 
     def test_count_line_for_a_message_at_the_other_address_names_no_addr(self):
         """The waiter watches the session's address and the repo address. One new message lands at the session's address
@@ -1172,17 +1181,16 @@ class WakeEveryNew(WaitCase):
         code, text, probe = self.land_at_second_poll(ids, addr_of=addr_of, waiter_addrs=[session, repo])
         self.assertIn("sent", probe, "the sends never landed: the waiter did not reach its second sleep")
         self.assertEqual(code, 0, "six new messages at two addresses made mail wait exit %r, expected 0" % (code,))
-        lines = text.splitlines()
-        named = [line for line in lines if line.startswith("mail: new ")]
+        named = wake_lines(text)
         self.assertEqual(len(named), 5, "six new messages named %d messages, expected 5: %r" % (len(named), text))
-        counted = [line for line in lines if not line.startswith("mail: new ")]
+        counted = [line for line in text.splitlines() if line not in named]
         self.assertEqual(len(counted), 1, "six new messages printed %d count lines, expected 1: %r"
                          % (len(counted), text))
         self.assertNotIn("--addr", counted[0],
                          "the count line names an address with --addr, so it does not list the message at the other "
                          "address: %r" % counted[0])
-        self.assertEqual(counted[0], more_line(1),
-                         "the count line for one message past five is not the plain mail read form: %r" % counted[0])
+        self.assertEqual(counted[0], count_line(5, 6),
+                         "the count line for six messages is not the plain mail read form: %r" % counted[0])
 
 
 def lock_state(path):
