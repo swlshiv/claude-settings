@@ -24,10 +24,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_windows_split import CHECKS, CHECKS_DEBT_JOB, CHECKS_JOB, LINUX_GUARD_JOBS, MACOS_JOBS, all_jobs, eval_with, job_if_of, yaml_scalar  # noqa: E402  the one home of the checks.yml path, the job names and the guard shards
 from test_windows_split import ALL_JOBS_PASSED_JOB, LINT_FAMILY, PUSH_OFF_SHARDS, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, SUITE_FLAG, short_run_heavy_jobs, unwrap  # noqa: E402  the one home of the rollup job name, the lint family, the shard list, the records-only skip, the short run output and the suite flags
-from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, DELTA_CLAUSES, SHORT_RUN_CLAUSE, all_problems,  # noqa: E402  the one home of the rules
+from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, DELTA_CLAUSES, PR_FULL_CLAUSE, QUEUE_DEFERRED_JOB,  # noqa: E402  the one home of the rules
+                                   SHORT_RUN_CLAUSE, all_problems,
                                    child_problems, ci_done_problems, needs_of, needs_problems, off_problems, scope_if_problems,
-                                   scope_skips_problems, shape_problems, short_run_jobs, split_jobs, step_with, steps_problems, steps_part,
-                                   without_short_run)
+                                   scope_skips_map, scope_skips_problems, shape_problems, short_run_jobs, split_jobs, step_with, steps_problems,
+                                   steps_part, without_short_run)
 from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one home of the job parser
 from test_windows_split import MERGE_CONFIG  # noqa: E402  the one home of the merge config path (.github/stamp.json)
 from all_jobs_passed_rules import FAN_IN  # noqa: E402  the one home of the comment job's name (ci-done)
@@ -35,7 +36,7 @@ import test_ci_scope as scope  # noqa: E402  the one home of the scope script's 
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  test-temp-standard: teardown removes the run folder (testing/tracked_tree.py)
-from test_ci_scope import run as scope_run  # noqa: E402  the scope script's one harness (lint/test_ci_scope.py)
+from test_ci_scope import NO_RULES, PLAIN_RULES, PR_FULL, QUEUE_RULES, run as scope_run  # noqa: E402  the scope script's one harness and its rule texts (lint/test_ci_scope.py)
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the Git Bash lookup's module (hooks/git_bash.py), after lint's own modules
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py); a bare "bash" can be the WSL launcher on Windows
 
@@ -165,17 +166,19 @@ class AllJobsPassedJob(unittest.TestCase):
         # Named failure: a job that runs on a pull_request is off all-jobs-passed, so its red cannot block the merge.
         self.assertEqual(off_problems(self.text), [])
 
-    def test_no_macos_job_is_needed_and_all_jobs_passed_scope_skips_is_the_empty_map(self):
-        # Named failure: a macOS job is back in all-jobs-passed's needs, or the rollup's scope-skips map names a job, so a macOS job runs on a pull_request.
+    def test_no_macos_job_is_needed_and_all_jobs_passed_scope_skips_names_no_macos_job(self):
+        # Named failure: a macOS job is back in all-jobs-passed's needs, or the rollup's scope-skips map names one, so a macOS job runs on a pull_request.
         needed, _, _ = split_jobs(self.text)
         self.assertEqual([j for j in MAC_JOBS if j in needed], [], "a macOS job runs on a pull_request, so it is needed by all-jobs-passed")
-        self.assertEqual(scope_skips_input(self.text), "{}", "all-jobs-passed's scope-skips map names a job, which no macOS job has now")
+        self.assertEqual([j for j in scope_skips_map(self.text) if j in MAC_JOBS], [],
+                         "all-jobs-passed's scope-skips map names a macOS job, which runs on a pull_request")
 
     def test_a_rollup_with_no_scope_skips_input_is_flagged(self):
         # Named failure: without the input, check.sh reads a records-only run as red (actions/all-jobs-passed/check.sh, "Only a set SCOPE_SKIPS opts in").
-        line = "          scope-skips: '{}'\n"
-        self.assertEqual(self.text.count(line), 1, "the rollup's scope-skips line changed: this case must follow it")
-        self.assertTrue(scope_skips_problems(self.text.replace(line, "", 1)), "a rollup with no scope-skips input passes the rules")
+        # The line is the rollup's own scope-skips input, whatever map it names: the case takes it out of the rollup block.
+        lines = [ln for ln in job_block(self.text, ALL_JOBS_PASSED_JOB).splitlines(keepends=True) if ln.startswith("          scope-skips: ")]
+        self.assertEqual(len(lines), 1, "the rollup's scope-skips line changed: this case must follow it")
+        self.assertTrue(scope_skips_problems(self.text.replace(lines[0], "", 1)), "a rollup with no scope-skips input passes the rules")
 
     def test_scope_skips_only_a_draft_pr(self):
         self.assertEqual(scope_if_problems(self.text), [])
@@ -227,9 +230,10 @@ def planned_nightly_skip(text):
 
 
 # checks-hooks' header and its job-level if in checks.yml. A case swaps that if line for its own, so the subject is the job's one if.
-# The if is the records-only skip, then the short-run clause (ruling MQa): only the records file's own delta skips it (ruling own-830-c).
+# The if is the records-only skip, then the short-run clause (ruling MQa; only the records file's own delta skips it, ruling own-830-c),
+# then the fast-PR clause (checks-hooks is a named scope skip, so its if reads pr_full: all_jobs_passed_rules.PR_FULL_CLAUSE).
 HOOKS_HEAD = "  checks-hooks:\n\n    runs-on: ubuntu-latest\n    needs: scope\n"
-HOOKS_IF = "    if: ${{ " + RECORDS_ONLY_CONDITION + SHORT_RUN_CLAUSE + " }}\n"
+HOOKS_IF = "    if: ${{ " + RECORDS_ONLY_CONDITION + SHORT_RUN_CLAUSE + PR_FULL_CLAUSE + " }}\n"
 
 
 # The delta clauses a job-level if may join after the records-only skip. skip_comment_delta is read by checks (its lint steps read the
@@ -392,7 +396,8 @@ class MacOnceByBatchRollup(unittest.TestCase):
         # Control: a job-level if that reads a scope flag is refused on a needed job that is no macOS job.
         self.assertEqual(self.text.count(HOOKS_HEAD + HOOKS_IF), 1,
                          "checks-hooks' if is not the records-only skip alone (or its header changed): this case must follow it")
-        text = self.text.replace(HOOKS_HEAD + HOOKS_IF, HOOKS_HEAD + "    if: ${{ needs.scope.outputs.checks_macos == 'true'" + SHORT_RUN_CLAUSE + " }}\n", 1)
+        text = self.text.replace(HOOKS_HEAD + HOOKS_IF, HOOKS_HEAD + "    if: ${{ needs.scope.outputs.checks_macos == 'true'" + SHORT_RUN_CLAUSE
+                                 + PR_FULL_CLAUSE + " }}\n", 1)
         self.assertTrue(off_problems(text) or needs_problems(text), "a flag-reading job-level if on an unnamed job passes the rollup rules")
 
 
@@ -458,7 +463,8 @@ class MacOsNeverOnPullRequest(unittest.TestCase):
         # The same pull request as all-jobs-passed sees it: every needed job passed, and no macOS job among them.
         needs = {name: {"result": "success"} for name in needs_of(job_block(self.text, "all-jobs-passed"))}
         needs["scope"] = {"result": "success", "outputs": flags}
-        self.assertEqual(scope_skips_input(self.text), "{}", "all-jobs-passed's scope-skips map names a job: no macOS job has a scope skip now")
+        self.assertEqual([j for j in scope_skips_map(self.text) if j in MAC_JOBS], [],
+                         "all-jobs-passed's scope-skips map names a macOS job: a macOS job never starts on a pull_request")
         code, out = check_sh(needs)
         self.assertEqual(code, 0, f"all-jobs-passed refuses a pull request with no macOS path: exit {code}: {out}")
 
@@ -499,7 +505,8 @@ class DailyOnlyWiring(unittest.TestCase):
         # Control: a needed job with a job-level if that is no macOS job is refused, since all-jobs-passed would read its skip as red.
         self.assertEqual(self.text.count(HOOKS_HEAD + HOOKS_IF), 1,
                          "checks-hooks' if is not the records-only skip alone (or its header changed): this case must follow it")
-        text = self.text.replace(HOOKS_HEAD + HOOKS_IF, HOOKS_HEAD + "    if: ${{ github.event_name != 'push'" + SHORT_RUN_CLAUSE + " }}\n", 1)
+        text = self.text.replace(HOOKS_HEAD + HOOKS_IF, HOOKS_HEAD + "    if: ${{ github.event_name != 'push'" + SHORT_RUN_CLAUSE + PR_FULL_CLAUSE
+                                 + " }}\n", 1)
         clean = all_problems(self.text)
         self.assertTrue([p for p in all_problems(text) if p not in clean], "a needed job with a job-level if passes the rules")
 
@@ -979,6 +986,137 @@ class ShortRunRollup(unittest.TestCase):
     def test_heavy_jobs_skipped_without_a_short_run_still_fail(self):
         code, out = check_sh(self.needs_json(short="false", skipped=self.heavy), self.skips)
         self.assertNotEqual(code, 0, f"heavy jobs skip without a short run and pass the rollup: {out}")
+
+
+class FastPrRollup(unittest.TestCase):
+    """The fast-PR form (plan D of the queue builds), end to end on the real checks.yml. The scope job's pr_full flag (FastPrFlag in
+    lint/test_ci_scope.py reads it) is the flag the rollup's named skips read: check.sh passes a heavy job skipped by its named flag only
+    when that flag is exactly "false". The named jobs are the ones the workflow's scope-skips map names, so an empty map fails here."""
+
+    def setUp(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            self.text = f.read()
+        self.needed = needs_of(job_block(self.text, ALL_JOBS_PASSED_JOB)) or []
+        self.skips = scope_skips_input(self.text)
+        self.named = sorted(scope_skips_map(self.text))
+
+    def needs_json(self, flags, skipped=()):
+        """toJSON(needs) of one run: every needed job succeeds, scope carries the run's outputs, and the named jobs skip."""
+        needs = {name: {"result": "success"} for name in self.needed}
+        needs["scope"] = {"result": "success", "outputs": flags}
+        for name in skipped:
+            needs[name]["result"] = "skipped"
+        return needs
+
+    # Named failure: a queued pull request's named heavy jobs skip and the rollup refuses the skip, so every queued pull request goes red.
+    def test_a_queued_pull_request_passes_with_its_named_heavy_jobs_skipped(self):
+        flags = scope_run(["README.md"], rules=QUEUE_RULES)
+        self.assertEqual(flags.get(PR_FULL), "false", f"scope: a queued pull request does not set {PR_FULL} false")
+        self.assertTrue(self.named, "scope-skips names no job, so a queued pull request skips no heavy job the rollup can pass")
+        code, out = check_sh(self.needs_json(flags, skipped=self.named), self.skips)
+        self.assertEqual(code, 0, f"the rollup refuses a queued pull request whose named heavy jobs skip: {out}")
+
+    # Named failure: a merge queue run passes a named skip, so the queue's own run would skip a heavy job the rollup then reads green.
+    def test_a_merge_queue_run_refuses_a_named_skip(self):
+        self.assert_refused(dict(event="merge_group", base="", rules=QUEUE_RULES), "a merge queue run")
+
+    # Named failure: a pull request on a base with no queue rule passes a named skip that nothing else runs.
+    def test_a_pull_request_with_the_queue_off_refuses_a_named_skip(self):
+        for label, rules in (("a plain rule set", PLAIN_RULES), ("no rules", NO_RULES)):
+            with self.subTest(base=label):
+                self.assert_refused(dict(rules=rules), f"a pull request on {label}")
+
+    # Named failure: a failed rules read passes a named skip, so an unread ruleset can turn the heavy jobs off.
+    def test_an_unread_ruleset_refuses_a_named_skip(self):
+        self.assert_refused(dict(rules=None), "a pull request whose rules read failed")
+
+    def assert_refused(self, scope_kwargs, label):
+        flags = scope_run(["README.md"], **scope_kwargs)
+        self.assertEqual(flags.get(PR_FULL), "true", f"scope: {label} does not set {PR_FULL} true")
+        self.assertTrue(self.named, "scope-skips names no job, so the refusal has no named skip to refuse")
+        code, out = check_sh(self.needs_json(flags, skipped=self.named), self.skips)
+        self.assertNotEqual(code, 0, f"{label} passes a named skip whose {PR_FULL} is true: {out}")
+
+    # Control, green on the old rollup: every job ran, so the rollup passes a queued pull request with no skip at all.
+    def test_a_queued_pull_request_with_every_job_run_passes(self):
+        code, out = check_sh(self.needs_json(scope_run(["README.md"], rules=QUEUE_RULES)), self.skips)
+        self.assertEqual(code, 0, f"the rollup refuses a queued pull request with every job run: {out}")
+
+    # Named failure: a named job runs on a queued pull request (its if ignores the flag), or skips on a plain pull request. ci-done
+    # takes the same clause, so a queued pull request's fast jobs alone reach it. Every other scope output reads "false" (records-only
+    # skip off, short run off), so pr_full alone decides each if.
+    def test_each_named_job_and_ci_done_skip_only_when_pr_full_is_false(self):
+        self.assertTrue(self.named, "scope-skips names no job, so no heavy job carries the fast-PR clause")
+        jobs = all_jobs(self.text)
+        for name in [*self.named, FAN_IN]:
+            expr = jobs.get(name, {}).get("if")
+            with self.subTest(job=name):
+                self.assertIsNotNone(expr, f"{name} has no job-level if")
+                self.assertFalse(eval_with(expr, "pull_request", {PR_FULL: "false"}, default="false"),
+                                 f"{name} runs on a pull request with {PR_FULL} false: if {expr}")
+                self.assertTrue(eval_with(expr, "pull_request", {PR_FULL: "true"}, default="false"),
+                                f"{name} skips on a pull request with {PR_FULL} true: if {expr}")
+
+
+def fast_pr_text(job_if):
+    """A checks.yml-shaped text: one heavy job, checks-rest, with the job-level if `job_if` (no if line when None), named in the
+    rollup's scope-skips map as the fast-PR form names it."""
+    lines = ["jobs:", "  scope:", "    runs-on: ubuntu-latest", "    steps:", "      - run: echo scope",
+             "  checks-rest:", "    runs-on: ubuntu-latest", "    needs: scope"]
+    if job_if is not None:
+        lines.append(f"    if: {job_if}")
+    lines += ["    steps:", "      - run: echo rest",
+              "  all-jobs-passed:", "    runs-on: ubuntu-latest", f"    if: {ROLLUP_IF}", "    needs:", "      - checks-rest",
+              "    steps:", "      - uses: $/actions/all-jobs-passed", "        with:", "          needs: ${{ toJSON(needs) }}",
+              "          scope-skips: '{\"checks-rest\":[\"pr_full\"]}'"]
+    return "\n".join(lines) + "\n"
+
+
+class FastPrWiring(unittest.TestCase):
+    """The wiring rule (scope_skips_problems) on the fast-PR form: a named job whose job-level if reads the pr_full flag is the form
+    plan D builds. A named job whose if does not read the flag would skip with nothing to decide it, so the rule refuses it."""
+
+    # Named failure: the rule refuses the fast-PR form the workflow means, so the form cannot be wired.
+    def test_a_named_job_whose_if_reads_pr_full_passes_the_wiring_rule(self):
+        problems = scope_skips_problems(fast_pr_text(f"${{{{ needs.scope.outputs.{PR_FULL} != 'false' }}}}"))
+        self.assertEqual(problems, [], f"a named job that reads {PR_FULL} is refused by the wiring rule: {problems}")
+
+    # Control, green on the old rule: a named job whose if does not read the flag is refused.
+    def test_a_named_job_whose_if_does_not_read_pr_full_is_refused(self):
+        for job_if in (None, "${{ github.event_name != 'push' }}"):
+            with self.subTest(job_if=job_if):
+                self.assertTrue(scope_skips_problems(fast_pr_text(job_if)), f"a named job with if {job_if!r} passes the wiring rule")
+
+
+class QueueDeferredJob(unittest.TestCase):
+    """The queue-deferred marker (checks.yml, the fast-PR form): it runs on a non-draft pull_request whose scope flag pr_full is "false",
+    and only then. Each case reads the real checks.yml."""
+
+    def setUp(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            self.text = f.read()
+
+    # Named failure: the marker runs on a draft pull request, a queued run or a pull request the fast form does not defer, so its check
+    # row reads a run that is not deferred. Every case below is one row of the matrix, each read with its own pr_full value.
+    def test_queue_deferred_runs_only_on_a_ready_pull_request_with_pr_full_false(self):
+        expr = all_jobs(self.text).get(QUEUE_DEFERRED_JOB, {}).get("if")
+        self.assertIsNotNone(expr, f"{QUEUE_DEFERRED_JOB} has no job-level if")
+        matrix = (("pull_request", False, "false", True), ("pull_request", False, "true", False),
+                  ("pull_request", True, "false", False), ("merge_group", False, "false", False), ("push", False, "false", False))
+        for event, draft, flag, want in matrix:
+            with self.subTest(event=event, draft=draft, pr_full=flag):
+                got = eval_with(expr, event, {PR_FULL: flag}, default="false", draft=draft)
+                self.assertEqual(got, want, f"{QUEUE_DEFERRED_JOB} on {event} (draft {draft}, {PR_FULL} {flag}) is {got}, want {want}: {expr}")
+
+    # Named failure: the marker is a needed job of all-jobs-passed, so its skip on every other run reads red on the rollup; or it needs a
+    # job other than scope, so the pr_full it reads is not the one scope wrote.
+    def test_queue_deferred_needs_only_scope_and_is_no_rollup_need(self):
+        block = job_block(self.text, QUEUE_DEFERRED_JOB)
+        self.assertIsNotNone(block, f"no {QUEUE_DEFERRED_JOB} job in checks.yml")
+        self.assertEqual(needs_of(block), ["scope"], f"{QUEUE_DEFERRED_JOB} needs are not [scope]")
+        rollup = needs_of(job_block(self.text, ALL_JOBS_PASSED_JOB) or "") or []
+        self.assertTrue(rollup, "the rollup's needs were not read: an empty match would prove nothing")
+        self.assertNotIn(QUEUE_DEFERRED_JOB, rollup, f"{ALL_JOBS_PASSED_JOB} needs {QUEUE_DEFERRED_JOB}: its skip reads red on every other run")
 
 
 if __name__ == "__main__":

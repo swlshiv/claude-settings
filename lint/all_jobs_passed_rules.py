@@ -31,6 +31,12 @@ COMMENT_DELTA_CLAUSE = "needs.scope.outputs.skip_comment_delta == 'true'"
 # check.sh passes a skip only for the jobs that carry it (short_run_jobs). The other readers judge an if without it (rules_jobs).
 SHORT_RUN_CONDITION = f"needs.scope.outputs.{SHORT_RUN_OUTPUT} != 'true'"
 SHORT_RUN_CLAUSE = f" && {SHORT_RUN_CONDITION}"
+# The fast-PR form (plan D of the queue builds): each heavy job carries this clause last in its job-level if, after the short-run clause. The scope job
+# writes pr_full false only on a pull request whose base has a merge queue. check.sh passes a named skip only on that exact value (scope-skips).
+PR_FULL_FLAG = "pr_full"
+PR_FULL_CONDITION = f"needs.scope.outputs.{PR_FULL_FLAG} != 'false'"
+PR_FULL_CLAUSE = f" && {PR_FULL_CONDITION}"
+QUEUE_DEFERRED_JOB = "queue-deferred"  # the marker job: it runs only when pr_full is false; the merge tool reads its check row (merge/merge.py QUEUE_DEFERRED_JOB)
 DELTA_CLAUSES = {CHECKS_JOB: (COMMENT_DELTA_CLAUSE,), CHECKS_DEBT_JOB: (COMMENT_DELTA_CLAUSE,),
                  "checks-2": (), "checks-3": (COMMENT_DELTA_CLAUSE,)}  # checks-3 carries the checks job-level if word for word; checks-2 holds no comment lint, so it has no clause and skips on the records-only skip alone (the key keeps it among the run-condition jobs off_problems reads)
 
@@ -99,9 +105,27 @@ class AllSucceeded(dict):
         return "success"
 
 
+def reads_pr_full(expr):
+    """True when a job-level if ends in the fast-PR condition, alone or as the last `&&` term."""
+    inner = unwrap(expr) or ""
+    return inner == PR_FULL_CONDITION or inner.endswith(PR_FULL_CLAUSE)
+
+
+def without_pr_full(expr):
+    """`expr`, a job-level if (with its `${{ }}` when it has one), with the fast-PR clause taken off its end: `${{ E && PR_FULL }}` gives
+    `${{ E }}`. An if without the clause comes back as it is."""
+    inner = unwrap(expr)
+    if inner is None or not inner.endswith(PR_FULL_CLAUSE):
+        return expr
+    rest = inner[:-len(PR_FULL_CLAUSE)]
+    return "${{ " + rest + " }}" if yaml_scalar(expr).startswith("${{") else rest
+
+
 def without_short_run(expr):
-    """`expr`, a job-level if (with its `${{ }}` when it has one), with the short-run clause taken off its end: `${{ E && SHORT }}`
-    gives `${{ E }}`. An if without the clause comes back as it is."""
+    """`expr`, a job-level if (with its `${{ }}` when it has one), with the fast-PR clause (without_pr_full) and then the short-run clause
+    taken off its end: `${{ E && SHORT && PR_FULL }}` gives `${{ E }}`. The fast-PR clause is the outermost, so every reader that
+    judges an if before the short run reads it before the fast-PR form too. An if without the clauses comes back as it is."""
+    expr = without_pr_full(expr)
     inner = unwrap(expr)
     if inner is None or not inner.endswith(SHORT_RUN_CLAUSE):
         return expr
@@ -110,7 +134,7 @@ def without_short_run(expr):
 
 
 def rules_jobs(text):
-    """all_jobs(text), each job's if through without_short_run: the job as the rules judged it before the short run."""
+    """all_jobs(text), each job's if through without_short_run: the job as the rules judged it before the short run and the fast-PR form."""
     return {name: {**job, "if": without_short_run(job["if"])} for name, job in all_jobs(text).items()}
 
 
@@ -131,10 +155,10 @@ def short_run_problems(text):
 
 def split_jobs(text):
     """(needed, off, problems) over the jobs of checks.yml. A job is off all-jobs-passed when its job-level if is false on a
-    non-draft pull_request with every scope flag true and the records-only skip not set. all-jobs-passed and ci-done are neither needed nor off."""
+    non-draft pull_request with every scope flag true and the records-only skip not set. all-jobs-passed, ci-done and the queue-deferred marker are neither needed nor off."""
     needed, off, problems = [], [], []
     for name, job in rules_jobs(text).items():
-        if name in (ALL_JOBS_PASSED_JOB, FAN_IN):
+        if name in (ALL_JOBS_PASSED_JOB, FAN_IN, QUEUE_DEFERRED_JOB):
             continue
         if job["if"] is None:
             needed.append(name)
@@ -302,9 +326,9 @@ def scope_skips_map(text):
 
 
 def scope_skips_problems(text):
-    """No job has a scope skip now (the macOS jobs run on a dispatch and a daily that runs, never on a pull request), so
-    all-jobs-passed's scope-skips input must be the empty map: check.sh would pass a skipped job on any entry, and reads a
-    records-only run as green only when the input is set."""
+    """all-jobs-passed's scope-skips input names exactly the needed jobs whose job-level if ends in the fast-PR condition (reads_pr_full), each
+    with the one flag pr_full: check.sh passes a skipped job on any entry, and reads a records-only run as green only when the input is set.
+    A named job with no clause would skip with nothing to decide it. A needed job with the clause and no entry would skip red on a queued pull request."""
     block = job_block(text, ALL_JOBS_PASSED_JOB)
     if block is None:
         return [f"no {ALL_JOBS_PASSED_JOB} job in checks.yml"]
@@ -317,7 +341,19 @@ def scope_skips_problems(text):
         return [f"scope-skips is not JSON: {raw!r}"]
     if not isinstance(got, dict) or not all(isinstance(v, list) for v in got.values()):
         return [f"scope-skips is not one object of job: [flag, ...]: {raw!r}"]
-    return [f"scope-skips names {name}, which has no scope skip" for name in sorted(got)]
+    jobs = all_jobs(text)
+    needed = set(needs_of(block) or [])
+    carrying = {name for name in needed if reads_pr_full(jobs.get(name, {}).get("if"))}
+    problems = []
+    for name in sorted(got):
+        if got[name] != [PR_FULL_FLAG]:
+            problems.append(f"scope-skips names {name} with {got[name]}, want [{PR_FULL_FLAG!r}]: the fast-PR form is its only scope skip")
+        elif name not in needed:
+            problems.append(f"scope-skips names {name}, which all-jobs-passed does not need")
+        elif name not in carrying:
+            problems.append(f"scope-skips names {name}, but its job-level if does not end in the fast-PR clause ({PR_FULL_CONDITION}): it would skip with nothing to decide it")
+    problems += [f"{name} carries the fast-PR clause but scope-skips does not name it: a queued pull request reads its skip as red" for name in sorted(carrying - set(got))]
+    return problems
 
 
 def scope_if_problems(text):
