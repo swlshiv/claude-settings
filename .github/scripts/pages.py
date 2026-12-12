@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Writes the generated pages of the current checkout to an orphan branch, and writes no other branch.
+
+Run in a clone of the repo (origin is the repo) whose HEAD is the commit to describe: the pages workflow checks out the tip
+of the base branch, so a re-run of an old run builds the newest pages, never older ones. The generator (lint/hook_catalog.py
+of the checkout) writes the pages under a folder outside the tree with `--link-base` and `--built-from`: each link of the
+records page then points at the base branch, and each page names the commit it was built from. One commit holds exactly those
+pages. Its parent is the branch's tip, and the first commit has none. The commit message carries the line
+`Pages-source: <sha>`.
+
+A run commits only when the pages differ from the tip's. The pages name their commit, so every new commit of the base branch
+gives a new page, and only a re-run of the same commit changes nothing. The push is never forced. A push that origin rejects
+is a red run: one workflow group runs one writer at a time, so a rejection means something else moved the branch, and the next
+run builds on the new tip. A read that cannot run is UNKNOWN (exit 2), never a pass.
+
+Environment:
+  LINK_BASE     the URL a link is made absolute against: the base branch's file view, such as https://host/owner/repo/blob/main/ (required)
+  PAGES_BRANCH  the branch to write (default pages); never the base branch
+  BASE_BRANCH   the branch the links point to (default main)
+  GENERATOR     the generator to run (default lint/hook_catalog.py of the checkout)
+  GH_TOKEN      a token that can push; none is needed for a local origin
+
+Output lines start `pages: pushed`, `pages: nothing changed`, `pages: nothing to publish`, `pages: refused:` or `pages: UNKNOWN:`.
+Exit 0: pushed, nothing changed, or nothing to publish. Exit 1: refused, or the push failed. Exit 2: UNKNOWN.
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from base64 import b64encode
+
+IDENTITY = {
+    "GIT_AUTHOR_NAME": "github-actions[bot]",
+    "GIT_AUTHOR_EMAIL": "41898282+github-actions[bot]@users.noreply.github.com",
+    "GIT_COMMITTER_NAME": "github-actions[bot]",
+    "GIT_COMMITTER_EMAIL": "41898282+github-actions[bot]@users.noreply.github.com",
+}
+
+
+class Stop(Exception):
+    """A run that ends here, with its exit code and the line to print."""
+
+    def __init__(self, code, line):
+        super().__init__(line)
+        self.code = code
+        self.line = line
+
+
+def unknown(why):
+    return Stop(2, "pages: UNKNOWN: " + why)
+
+
+def refused(why):
+    return Stop(1, "pages: refused: " + why)
+
+
+class Repo:
+    def __init__(self, root, token):
+        self.root = root
+        self.auth = []
+        if token:
+            basic = b64encode(("x-access-token:" + token).encode()).decode()
+            self.auth = ["-c", "http.extraheader=AUTHORIZATION: basic " + basic]
+        self.env = dict(os.environ, GIT_TERMINAL_PROMPT="0", **IDENTITY)
+
+    def git(self, *args, env=None, cwd=None, net=False):
+        cmd = ["git"] + (self.auth if net else []) + list(args)
+        return subprocess.run(cmd, cwd=cwd or self.root, env=env or self.env, capture_output=True, text=True, check=False)
+
+    def out(self, *args, why):
+        done = self.git(*args)
+        if done.returncode != 0:
+            raise unknown(why + ": " + done.stderr.strip())
+        return done.stdout.strip()
+
+
+def generate(root, generator, out, cfg, sha):
+    run = subprocess.run([sys.executable, generator, "--root", root, "--out", out, "--link-base", cfg["link_base"], "--built-from", sha],
+                         capture_output=True, text=True, check=False)
+    sys.stdout.write(run.stdout)
+    if run.returncode != 0:
+        raise Stop(2 if run.returncode == 2 else 1, "pages: the generator failed (exit %d): %s" % (run.returncode, (run.stderr or run.stdout).strip()))
+
+
+def tree_of(repo, out, scratch):
+    """The tree id of everything under `out`, written with a throwaway index, so that no ignore rule of the repo applies."""
+    env = dict(repo.env, GIT_INDEX_FILE=os.path.join(scratch, "index"), GIT_WORK_TREE=out, GIT_DIR=repo.out("rev-parse", "--absolute-git-dir", why="no git dir"))
+    for step in (("add", "-A", "-f", "--", "."), ("write-tree",)):
+        done = repo.git(*step, env=env, cwd=out)
+        if done.returncode != 0:
+            raise unknown("%s failed: %s" % (step[0], done.stderr.strip()))
+    return done.stdout.strip()
+
+
+def publish(repo, branch, sha, tree):
+    listed = repo.git("ls-remote", "--heads", "origin", "refs/heads/" + branch, net=True)
+    if listed.returncode != 0:
+        raise unknown("cannot read origin's %s: %s" % (branch, listed.stderr.strip()))
+    parent = None
+    if listed.stdout.strip():
+        fetched = repo.git("fetch", "--no-tags", "origin", "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch), net=True)
+        if fetched.returncode != 0:
+            raise unknown("fetch of %s failed: %s" % (branch, fetched.stderr.strip()))
+        parent = repo.out("rev-parse", "refs/remotes/origin/" + branch, why="cannot read the fetched " + branch)
+        if repo.out("rev-parse", parent + "^{tree}", why="cannot read the tip's tree") == tree:
+            print("pages: nothing changed (%s already holds the pages of %s)" % (branch, sha))
+            return 0
+    message = "Write the generated pages for %s\n\nPages-source: %s\n" % (sha[:12], sha)
+    commit = repo.out("commit-tree", tree, "-m", message, *(["-p", parent] if parent else []), why="commit-tree failed")
+    pushed = repo.git("push", "origin", "%s:refs/heads/%s" % (commit, branch), net=True)
+    if pushed.returncode != 0:
+        raise Stop(1, "pages: the push of %s to %s failed: %s" % (commit, branch, pushed.stderr.strip()))
+    print("pages: pushed %s to %s (built from %s)" % (commit, branch, sha))
+    return 0
+
+
+def run(cfg):
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
+    if top.returncode != 0:
+        raise unknown("this is not a git checkout")
+    root = top.stdout.strip()
+    repo = Repo(root, os.environ.get("GH_TOKEN"))
+    branch = cfg["pages"]
+    if branch == cfg["base"] or not re.fullmatch(r"[A-Za-z0-9._-]+", branch):
+        raise refused("%s is not a branch this script may write: it must be a plain name, and not the base branch" % branch)
+    sha = repo.out("rev-parse", "HEAD", why="no HEAD")
+    scratch = tempfile.mkdtemp(prefix="pages-")
+    try:
+        out = os.path.join(scratch, "pages")
+        os.makedirs(out)
+        generate(root, cfg["generator"] or os.path.join(root, "lint", "hook_catalog.py"), out, cfg, sha)
+        if not any(files for _folder, _dirs, files in os.walk(out)):
+            print("pages: nothing to publish (the generator wrote no page)")
+            return 0
+        return publish(repo, branch, sha, tree_of(repo, out, scratch))
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def main():
+    link_base = os.environ.get("LINK_BASE", "")
+    try:
+        if not link_base:
+            raise refused("LINK_BASE is not set")
+        return run({
+            "link_base": link_base,
+            "pages": os.environ.get("PAGES_BRANCH", "pages"),
+            "base": os.environ.get("BASE_BRANCH", "main"),
+            "generator": os.environ.get("GENERATOR", ""),
+        })
+    except Stop as stop:
+        print(stop.line, file=sys.stderr if stop.code else sys.stdout)
+        return stop.code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

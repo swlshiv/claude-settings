@@ -49,7 +49,14 @@
       "map-format-version",
       "map-skill-move",
       "claude-p-fetch-key",
-      "stable"
+      "stable",
+      "pages"
+    ],
+    "ignoreChecks": [
+      {
+        "name": "pages",
+        "reason": "The pages workflow writes the generated pages to the pages branch after each push to main. It is no merge gate: its run says nothing about whether main is green."
+      }
     ]
   }
 }
