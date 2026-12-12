@@ -12,7 +12,8 @@ Modes:
 - --audit-brief: Prints the brief of the handoff audit (prompt step 3) with the session's transcript path,
   its compaction boundaries and its handoff path filled in. The session comes from stdin JSON, or from
   `--handoff <path>`. PreCompact also stores the handoff's `#N` and `fb-` ids in the state file, the baseline
-  that reread_check --stop judges the rewritten handoff against.
+  that reread_check --stop judges the rewritten handoff against. It stores the handoff's text there too, and the
+  lines that text dropped since the compaction before, which the audit brief points at.
 - --session-end: At SessionEnd with reason clear, writes a pointer file that holds the old
   session id and the project folder, so the next session can find the old handoff.
 
@@ -23,7 +24,7 @@ the desktop app has none.
   PreCompact (stdin: session_id, transcript_path, cwd) -- builds a digest of the
   transcript's user/assistant text, writes it to ~/.claude/state/handoff/<session_id>.digest.md,
   and records the outcome in ~/.claude/state/handoff/<session_id>.json (digest path, repo top
-  level, ok or failed, time). With a handoff file, the digest runs from that file's last
+  level, ok or failed, time, the handoff's text, and from the second compaction on its dropped lines). With a handoff file, the digest runs from that file's last
   rewrite (its mtime), capped at 200,000 characters; with none, it is the last 60,000
   characters. A "## Refused acts" section ends it: the first line (200 characters at most) of
   the newest 50 refused tool results in that span, oldest first. Cost: no extra file read, no
@@ -505,28 +506,88 @@ def own_repo(cwd):
         return None
 
 
-def _baseline_tokens(session_id, cwd=None):
-    """(kept tokens, foreign `#N` tokens, {`#N`: words}) of the handoff as it stands now (([], [], {}) when it does not
-    exist), or None when it cannot be read."""
+def _handoff_text(session_id):
+    """The handoff as it stands now: "" when it does not exist, None when it cannot be read."""
     try:
         with open(handoff_path(session_id), "r", encoding="utf-8", errors="replace") as f:
-            text = f.read()
-        return (kept_tokens(text),) + pr_words(text, own_repo(cwd) if cwd else None)
+            return f.read()
     except FileNotFoundError:
-        return [], [], {}
+        return ""
     except Exception:
         return None
 
 
-def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, foreign=None, words=None):
+def _baseline_tokens(text, cwd=None):
+    """(kept tokens, foreign `#N` tokens, {`#N`: words}) of the handoff text, or None when there is no text to judge."""
+    if text is None:
+        return None
+    try:
+        return (kept_tokens(text),) + pr_words(text, own_repo(cwd) if cwd else None)
+    except Exception:
+        return None
+
+
+_HEADING_LINE = re.compile(r"^#{1,6}[ \t]+(.*)")
+
+
+def _tagged_lines(text):
+    """[(section heading, line)] of `text`, spacing folded, blank lines and headings left out. A premise's `Checked`
+    stamp is cut first: a rewrite restamps premises, and a restamp drops nothing."""
+    section, found = "", []
+    for raw in strip_premise_checks(text).splitlines():
+        head = _HEADING_LINE.match(raw)
+        if head:
+            section = " ".join(head.group(1).split())
+            continue
+        line = " ".join(raw.split())
+        if line:
+            found.append((section, line))
+    return found
+
+
+def dropped_lines(before, after):
+    """The lines of `before` that `after` lacks, each as "<section>: <line>". A line moved to another section is kept."""
+    kept = {line for _, line in _tagged_lines(after)}
+    return list(dict.fromkeys("%s: %s" % (section, line) for section, line in _tagged_lines(before) if line not in kept))
+
+
+def _read_state(session_id):
+    """The session's state file as a dict, {} when it is missing or cannot be read."""
+    try:
+        with open(state_path(session_id), "r", encoding="utf-8") as f:
+            state = json.load(f)
+        return state if isinstance(state, dict) else {}
+    except Exception:
+        return {}
+
+
+def _compare_fields(session_id, text):
+    """The `text` and `dropped` fields this compaction stores, from the handoff `text` and the state before. The stored
+    pair is carried as it is when `text` cannot be read, so the next readable handoff is still compared with the last
+    one, and when `text` is unchanged, so a repeated PreCompact does not empty `dropped`."""
+    old = _read_state(session_id)
+    before = old.get("text")
+    if text is None or text == before:
+        return {k: old[k] for k in ("text", "dropped") if k in old}
+    if not isinstance(before, str):
+        return {"text": text}
+    return {"text": text, "dropped": dropped_lines(before, text)}
+
+
+def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, foreign=None, words=None, compare=None):
     path = state_path(session_id)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    state = {
+    compare = compare or {}
+    # `dropped` goes first, and each item gets its own line: the audit agent reads it from the file itself.
+    state = {"dropped": compare["dropped"]} if "dropped" in compare else {}
+    state.update({
         "digest": digest_path_,
         "repo": repo_top,
         "ok": bool(ok),
         "time": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-    }
+    })
+    if "text" in compare:
+        state["text"] = compare["text"]
     if failure:
         state["failure"] = failure
     if tokens is not None:
@@ -537,7 +598,8 @@ def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, f
         state["words"] = words
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(state, f)
+        # Unescaped: the audit quotes a dropped line's words, and Stop matches them against the handoff.
+        json.dump(state, f, indent=1, ensure_ascii=False)
     os.replace(tmp, path)
 
 
@@ -578,8 +640,15 @@ def run_precompact(payload):
         digest_path_ = None
 
     try:
-        base = _baseline_tokens(session_id, cwd)
-        _write_state(session_id, digest_path_, repo_top, ok, failure, *(base if base is not None else (None, None, None)))
+        text = _handoff_text(session_id)
+        base = _baseline_tokens(text, cwd)
+        try:
+            compare = _compare_fields(session_id, text)
+        except Exception as e:
+            compare = {}
+            sys.stderr.write("swlshiv_precompaction: could not compare the handoff with the last one: %s\n" % e)
+        _write_state(session_id, digest_path_, repo_top, ok, failure,
+                     *(base if base is not None else (None, None, None)), compare=compare)
     except Exception as e:
         sys.stderr.write("swlshiv_precompaction: could not write state: %s\n" % e)
     if failure:
@@ -818,6 +887,13 @@ def audit_brief(session_id, transcript):
     where = ("`compact_boundary` records at transcript lines %s: start at the second to last of them (the "
              "previous compaction), or at line 1 when there are fewer than two" % ", ".join(map(str, marks))) if marks else (
              "no `compact_boundary` record found: start at line 1")
+    # The brief names the file and never pastes the lines: handoff text in a spawn prompt can trip the brief checks.
+    state = state_path(session_id)
+    dropped = ("the `dropped` list at the top of %s holds the handoff lines dropped since the compaction before; read "
+               "it. Skip a dropped line when the handoff still says the same thing, or when the window shows it landed, "
+               "was answered or was withdrawn. List every other dropped line under MISSING, with its id, or 3 to 6 of "
+               "its words verbatim in backticks." % state) if _read_state(session_id).get("dropped") else (
+               "no dropped lines are stored in %s." % state)
     return "\n".join([
         "Audit: compare this session's handoff with its transcript and list what the handoff lacks. Read only.",
         "",
@@ -825,6 +901,7 @@ def audit_brief(session_id, transcript):
         "Handoff: %s" % handoff_path(session_id),
         "Boundary: %s. A boundary is a `compact_boundary` system record and the summary that follows it; "
         "a line that only quotes the text is no boundary." % where,
+        "Dropped lines: %s" % dropped,
         "",
         "Reply in 40 lines or fewer, as three lists, each under its own heading line `MISSING`, `STALE` or `DONE`. "
         "One item per line, each with exactly one backticked token that names it: a PR as `#N`, a feedback id "
