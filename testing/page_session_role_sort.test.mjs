@@ -261,9 +261,9 @@ test("each tier head has one line that names its key, and the line shows once on
   const calm = mk("key-calm", 3, { added: at(3), rank: 1 });
   const page = await open(t, { items: [held, due, calm], ...LIVE_RANK }); if (!page) return;
   const keys = [
-    ["holds", /Triage['’]s order first, then most stopped work, then nearest deadline, then newest\./i],
-    ["due", /Triage['’]s order first, then nearest deadline, then newest\./i],
-    ["calm", /Triage['’]s order first, then decisions, then newest\./i],
+    ["holds", /Triage['’]s order first, then most stopped work, then nearest deadline, then latest activity\./i],
+    ["due", /Triage['’]s order first, then nearest deadline, then latest activity\./i],
+    ["calm", /Triage['’]s order first, then decisions, then latest activity\./i],
   ];
   for (const [k] of keys) assert.equal(await page.locator(`#tier-${k}`).count(), 1, `no tier-${k} section on the page`);
   // Each section names its own key first, so a tier that draws another tier's line fails by its name, not by a repeat on the page.
