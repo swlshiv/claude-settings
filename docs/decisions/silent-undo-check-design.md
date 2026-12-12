@@ -24,7 +24,7 @@
   line of that record is in no place that stays. Owner quote: a span in straight or curly double quotes, outside
   code spans and fences, in a unit (a paragraph, list item or table row) that the owner-date readers match
   (`_OWNER_DATE` in `hooks/question_form.py`, `OWNER_CITE` in `hooks/answered_claims.py`, imported, never copied).
-  Mistake and harm unit (rule `building-guard-needs-incident`): a unit that holds a `Mistake` or `Harm` label (`Mistake:`,
+  Mistake and harm unit (rule `building-guard-needs-mistake-or-grant`): a unit that holds a `Mistake` or `Harm` label (`Mistake:`,
   `Mistake it stops:`, `**Mistake**:`, also after a sentence), or sits under a heading that names one. A fence that never
   closes hides nothing after it, and a stray quote mark opens no span.
   A unit survives when its text, whitespace collapsed and curly quotes made straight, is in a record that stays
