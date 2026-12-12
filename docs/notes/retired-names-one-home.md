@@ -1,0 +1,1 @@
+- retired-names-one-home: the retired names sit in `RETIRED` in `lint/test_retired_names.py`, not in `GLOSSARY.md`. The owner, 14:18 CST Dec 12, 2026: "there should just be one place for "verbiage" like this?" The glossary becomes their home and the check reads them there. Only 1 of the 32 is in the glossary now. Seen: 2026-12-12 x1

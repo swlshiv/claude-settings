@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The one home of the all-jobs-passed wiring rules. lint/test_all_jobs_passed.py runs them on checks.yml.
+"""The one home of the all-jobs-passed wiring rules. lint/check_all_jobs_passed.py runs the cs rules on checks.yml, and
+lint/test_all_jobs_passed.py holds their fixture cases.
 
 The cs rules (all_problems) check .github/workflows/checks.yml. The child rules (child_problems) check a child
 repo's workflow that pins the shared action. They need no scope job, no ci-done and no checkout step.
@@ -435,15 +436,16 @@ def child_problems(text):
     return child_if_problems(block) + needs_problems(text) + child_action_problems(block)
 
 
-def check_workflow(path):
-    """Print each child problem. Exit 1 on any, 0 when clean, 2 when the file cannot be read."""
+def check_workflow(path, rules=child_problems):
+    """Print each problem `rules` finds in the file's text (the child rules, or all_problems for this repo's own checks.yml).
+    Exit 1 on any, 0 when clean, 2 when the file cannot be read."""
     try:
         with open(path, encoding="utf-8") as handle:
             text = handle.read()
     except (OSError, UnicodeDecodeError) as ex:
         print(f"cannot read {path}: {ex}")
         sys.exit(2)
-    problems = child_problems(text)
+    problems = rules(text)
     for problem in problems:
         print(problem)
     sys.exit(1 if problems else 0)

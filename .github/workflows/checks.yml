@@ -358,7 +358,7 @@ jobs:
 
       - name: Retired names, one word per meaning
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python3 lint/test_retired_names.py
+        run: python3 lint/check_retired_names.py && python3 lint/test_retired_names.py
       # No scope condition: the suite reads the skill's .md templates, and a .md-only change must run it too.
       - name: Mod version bump
         if: ${{ !cancelled() }}
@@ -514,6 +514,10 @@ jobs:
         run: python3 lint/test_check_python_floor.py
 
       - name: No-window spawn check
+        if: ${{ !cancelled() }}
+        run: python3 lint/check_no_window_spawn.py
+
+      - name: No-window spawn fixture suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_no_window_spawn.py
 
@@ -868,6 +872,10 @@ jobs:
         run: python3 lint/rule_audit.py
 
       - name: all-jobs-passed job list check
+        if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
+        run: python3 lint/check_all_jobs_passed.py --workflow .github/workflows/checks.yml
+
+      - name: all-jobs-passed job list fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_all_jobs_passed.py
 
