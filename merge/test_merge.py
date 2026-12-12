@@ -30709,15 +30709,15 @@ class ProseJudge(ProseJudgeFixture):
 
     def test_two_files_with_the_same_line_number_each_get_their_own_verdict(self):
         # Packed: line 3 of LANE_A and line 3 of LANE_B share one call. Each verdict reads for its own file: A's line 3 is stale. B's line 3 cites
-        # src/gone.py, which is not at head, so the tool leaves that source out and B's unbacked verdict reads unknown, with the reason.
+        # src/gone.py, which is not at head: a dead cite, not a source the tool left out, so B's unbacked verdict stays unbacked.
         self.setup_range({"docs/notes/base.md": PLAIN_DOC}, {LANE_A: CITE_DOC, LANE_B: GONE_DOC, BACKING: BACKING_TEXT})
         by_file = {LANE_A: ("stale", "the cited file says otherwise"), LANE_B: ("unbacked", "no cited file backs it")}
         stub, rc, out = self.judge(answering(lambda path, number: by_file[path] if number == 3 else None), cap=None)
         self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the two files share one call (%s)" % (len(stub.prompts), PACK_PICK))
         lines = out.splitlines()
         self.assertIn("merge: #7 prose judge, %s:3 stale: the cited file says otherwise" % LANE_A, lines, "A's line 3 does not carry its own verdict\n" + out)
-        self.assertEqual(judged_row(out, LANE_B, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file src/gone.py cannot be read" % LANE_B],
-                         "B's line 3 does not read unknown for the cited file that is not at head\n" + out)
+        self.assertEqual(judged_row(out, LANE_B, 3), ["merge: #7 prose judge, %s:3 unbacked: no cited file backs it" % LANE_B],
+                         "B's line 3 does not stay unbacked for the cited file that is not at head\n" + out)
         self.assertEqual(rc, 0, out)
 
     def test_a_file_past_one_call_budget_splits_across_two_calls_with_each_line_once(self):
