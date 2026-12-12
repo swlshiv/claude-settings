@@ -21,7 +21,7 @@ Rule index:
 import re
 
 import guard_core
-from send_text import SEND_FIELDS, SHELL_TOOLS, send_texts
+from send_text import BODY_LIMIT, SEND_FIELDS, SHELL_TOOLS, body_unreadable, send_texts
 from shared_names import LANE_GRANT_MARKER
 
 
@@ -34,11 +34,11 @@ from shared_names import LANE_GRANT_MARKER
 # UNGUARDED GAPS (pass or refuse wrongly): the time in the line is not compared with the log heading's stamp, and the act
 # is not compared with what the words cover. A relay of a relay is always refused, since the forwarder holds the words
 # in no log of its own.
-# Also unguarded, each failing open: (1) a `mail send` body the shared reader marks unreadable (written and sent in one
-# command, piped through another producer, oversize or rewritten; hooks/send_text.py body_unreadable) gives hit no text,
-# so a Grant line in it passes unjudged. Why only: failing closed would refuse about 140 of 250 real sends until the
-# reader fix in docs/debts/send-text-written-body.md lands, nearly all of them false alarms. (2) A lane start through create_session whose brief carries a `Grant: <words>, <time>` form is not
-# judged; an owner pick is pending.
+# A `mail send` body the shared reader cannot give whole (piped from a producer it cannot read, a file another command
+# copies from elsewhere, a missing or oversize file; hooks/send_text.py body_unreadable) is refused: the guard cannot judge
+# what it says. A body that the same command writes by cat, printf or echo is read, so it is judged, not refused.
+# Also unguarded, failing open: a lane start through create_session whose brief carries a `Grant: <words>, <time>` form is
+# not judged; an owner pick is pending.
 # Why the words only: the owner's exact words are the part of a grant a relay can fake, and the log holds them. A check
 # of the time against the log block's stamp needs a read of the block heading, and the act has no source to compare with.
 # A time check is easy to add: one comparison in relay_hit, which every send route already passes through.
@@ -60,6 +60,13 @@ RELAY_REASON = (
     "owner message, or one whole line of it, from this session's own chat, with the time of that message. Put the "
     "quoted words on one line. The line starts exactly `Grant:`, with no list lead and in that case. A Grant line that "
     "quotes no words, names no owner and holds no time is a status line and is not judged."
+)
+UNREADABLE_REASON = (
+    "Rule relay-grant-words (decision relayed-grant-read-from-page, what a relay message carries): the body of this "
+    "`mail send` cannot be read whole here (it is piped from a command whose output is not known, copied from another "
+    "file, held in a variable, missing, or over {limit} bytes), so a Grant line in it cannot be judged. Send it "
+    "readably: write the body file in an earlier call, then run `mail send --body-file <file>` in this one, with a file "
+    "under {limit} bytes. A body that one command writes with a heredoc, printf or echo and sends is read."
 )
 NOT_IN_FORM = "This Grant line is not in that form."
 LEAD_NOT_IN_FORM = ("This Grant line does not start exactly `Grant:`: the receiver reads no list lead, markdown lead or "
@@ -153,6 +160,9 @@ def hit(call):
     found = relay_hit(send_texts(call.payload), call.session_id)
     if found:
         guard_core.refuse(call.tool, "deny", "relay-grant-words", found[1], found[0])
+    if call.tool in SHELL_TOOLS and body_unreadable(call.payload):
+        guard_core.refuse(call.tool, "deny", "relay-grant-words", UNREADABLE_REASON.format(limit=BODY_LIMIT),
+                          "mail send body that cannot be read")
 
 
 # INSTALL_ID = "uninstalled"
