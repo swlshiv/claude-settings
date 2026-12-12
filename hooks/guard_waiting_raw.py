@@ -27,8 +27,8 @@ from guard_merge import _add_shape, _commit_shape, git_call_of
 
 # A hand-made change to the record branch's waiting store (rule waiting-raw-commit).
 # Mistake: a session hand-edits or hand-commits the store (for example a `git rm` of one item), which skips the hit list
-# and leaves the generated view stale (decision page-moves-off-claude-artifacts, rulings own-565-a-poll-30s).
-# Harm: the waiting page's copy and its view disagree, and the owner reads a stale page.
+# and leaves the generated view stale (decision waiting-raw-commit).
+# Harm: the store's copy and its view disagree, and the owner reads a stale page.
 # A commit that names a store path is refused with or without -a: it commits the same hand-made change.
 # UNGUARDED GAP (passes): `git add .` or `-A` that reaches the store without naming it, a `bash -c` string, and a magic pathspec.
 # Cost: one path match per Write, Edit or Bash call (a substring test first, a stat walk only for a path that holds the word),
@@ -37,10 +37,10 @@ STORE = "waiting"
 STORE_VERBS = ("add", "rm", "mv", "commit")
 GLOB_MARK = re.compile(r"[*?\[]")
 WAITING_RAW_REASON = (
-    "Rule (waiting store): the record branch's waiting copy is made by its writer, and a hand-made change skips the hit "
+    "Rule (waiting store): the store's writer makes the record branch's copy, and a hand-made change skips the hit "
     "list and leaves the generated view stale. "
-    "Remedy: run the store writer, skills/waiting-page/export_page.py; it writes the copy, its view and its commit together. "
-    "(decision page-moves-off-claude-artifacts, a hand-made commit to the waiting store is refused)"
+    "Remedy: run the store writer, export_page.py; it writes the copy, its view and its commit together. "
+    "(decision waiting-raw-commit, a hand-made change to the waiting store is refused)"
 )
 
 
