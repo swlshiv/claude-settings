@@ -32,7 +32,7 @@ Cause: pull request 4394 (closed, archived as `archive/review-record-foreground-
 ## Mechanism
 
 - Role file: `agents/refuter.md`.
-- Rule line: `roles-plan-gets-refuter` in `CLAUDE.md`. The role is also in the role list of
+- Rule line: `roles-plan-gets-refuter` in the `shiv-stylisms` output style. The role is also in the role list of
   `roles-one-role-per-agent` and the Opus list of `roles-sonnet-is-the-ceiling`.
 - Model: the refuter row of decision `agent-model-cap`, the model-per-role table.
 - Guard: the Opus spawn guard (`hooks/guard.py`, the standing Opus roles) lets a refuter spawn on Opus.

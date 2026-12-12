@@ -185,7 +185,7 @@ any, bumps them is set per repo.
    Monitor tool (decision `agents-wait-with-monitor`, agents wait with the Monitor tool). See
    `snippets.md`, section 9.
    A cloud session waits on its PR subscription, with a `send_later` check-in (`git-ci-wait-checks-in`).
-   A red run's `ci-done-comment`, from the last job, wakes it (`git-ci-done-comment-wakes`).
+   A red run's `ci-done-comment` posts from the last job. In the desktop app a plain comment woke nothing, so the check-in and Auto-fix stay (`git-ci-wait-checks-in`).
 10. **Prove each new check red once** (`verification-trust-guard-after-red`; recipe: skill `fresh-prose`,
     Proof). A pipe hides a check's
     exit code. `lint | tail -1` exits 0 when lint fails. So a commit after it runs on a red check.

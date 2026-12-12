@@ -6,7 +6,7 @@ description: >
   base cannot be read, the step is red, never green. A run with no pull request base is skipped.
   The caller needs actions/checkout with fetch-depth 0 so the diff can reach the base. The step
   uses the local origin/<base> when it exists and fetches only when it is missing. A Home:
-  rule:<id> resolves against the caller's CLAUDE.md and this action's own CLAUDE.md.
+  rule:<id> resolves against the caller's rule files (CLAUDE.md and the output style) and this action's own.
 inputs:
   records-dir:
     description: >

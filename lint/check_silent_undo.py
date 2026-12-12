@@ -38,7 +38,7 @@ Four reads, one verdict. Design: docs/decisions/silent-undo-check-design.md.
               time, so at most two texts are held; each side whose tree lacks the file adds one `git ls-tree`. The
               process is closed when check() ends.
   lost quote  The range deletes a decision record whole, and an owner quote of it (a double-quoted span in a unit that
-              the owner-date readers match) or a `Mistake:`/`Harm:` unit is in no kept record, CLAUDE.md, concept page
+              the owner-date readers match) or a `Mistake:`/`Harm:` unit is in no kept record, rule file, concept page
               (outside its generated block) or `Home:` file. A plain Drops-lines reason does not excuse it: only
               `Drops-lines: <path> -- superseded by <slug>` does, for a later record. Runs only when a record is deleted.
 
@@ -1028,18 +1028,18 @@ def survives(item, places, readers):
 
 
 def home_paths(text):
-    """The paths a record's `Home:` line names. `rule:<id>` and prose name no file: CLAUDE.md is always read."""
+    """The paths a record's `Home:` line names. `rule:<id>` and prose name no file: each rule file (CLAUDE.md and the output style) is always read."""
     line = re.search(r"^Home:[ \t]*(.*)$", text, re.M)
     toks = re.findall(r"[^\s,;`()]+", line.group(1)) if line else []
     return [t for t in toks if ("/" in t or "." in t) and not t.startswith("rule:")][:8]
 
 
 def shared_places(cwd, new, blobs, listing):
-    """Places any record may survive in: the records still on the tree (notes file excluded), CLAUDE.md, and each concept
+    """Places any record may survive in: the records still on the tree (notes file excluded), each rule file (CLAUDE.md and the output style), and each concept
     page outside its generated block."""
     import hook_catalog  # lazy, as layout is: the one home of the concept pages and their block markers
     places = [Place(blobs.get(new, p)) for p in listing]
-    places.append(Place(blobs.get(new, "CLAUDE.md")))
+    places += [Place(blobs.get(new, rule_file.replace(os.sep, "/"))) for rule_file in hook_catalog.RULE_FILES]  # a rule moved to the output style survives there
     _, out = git(cwd, "ls-tree", "-r", "--name-only", "-z", new, "--", hook_catalog.CONCEPTS_DIR)
     for p in (x for x in out.split("\0") if x.endswith(".md")):
         text = blobs.get(new, p)
@@ -1097,7 +1097,7 @@ def lost_quotes(cwd, old, new, files, ok, blobs=None):
             lost = [i for i in items if not survives(i, places, readers)]
             if lost:
                 shown = "".join("\n      - " + (i[1] and '"%s"' % i[1] or i[0])[:100] for i in lost[:CAP_SHOWN])
-                problems.append("%s: deleted record loses %d owner quote(s) or Mistake/Harm line(s) that no kept record, CLAUDE.md, "
+                problems.append("%s: deleted record loses %d owner quote(s) or Mistake/Harm line(s) that no kept record, rule file, "
                                 "concept page or Home file holds. A plain Drops-lines reason does not excuse this. Move the text to one of "
                                 "those, or excuse the record with `Drops-lines: %s -- superseded by <slug>` (a later record)%s%s%s"
                                 % (path, len(lost), path, " [%s]" % why if why else "", shown,

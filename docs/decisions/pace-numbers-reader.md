@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Numbers two and three of the pace-numbers rule (`reports-batch-pace-numbers`, root CLAUDE.md) come from the session transcript. `lint/pace_numbers.py` reads the transcript on demand, at report time. It prints two lines:
+Numbers two and three of the pace-numbers rule (`reports-batch-pace-numbers`, in the `shiv-stylisms` output style) come from the session transcript. `lint/pace_numbers.py` reads the transcript on demand, at report time. It prints two lines:
 
 ```
 agents run: N, most at once: M[ (P still running)]
