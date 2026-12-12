@@ -1879,9 +1879,6 @@ class UnstartedItemsTests(unittest.TestCase):
             # Catches: the word "file" alone names no file, so the turn passes.
             (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679, which touches the report file",
              "the word file names no file"),
-            # Catches: a wait until the merge names a merge, and "your word" is no person, so the turn is refused.
-            (self.DONE + "> **Next** Unstarted: lint-stub waits on your word until the merge used a full run",
-             "a wait until the merge, on your word"),
             # Catches: a wait with no parenthesis around the PR after it reaches that PR, so a paren-free wait is refused.
             (self.DONE + "> **Next** Unstarted: lint-stub undo after stop saving and PR #3679 held for weekly usage",
              "a wait with no parenthesis reaches the PR after it"),
@@ -2501,6 +2498,10 @@ class UnstartedItemsTests(unittest.TestCase):
             # Catches: "every merge" names no merge, so a wait until it is no wait on a merge, and the turn passes.
             (self.DONE + "> **Next** Unstarted: lint-stub waits on your word until every merge used a full run",
              "a wait until every merge used a full run, on your word"),
+            # Catches: "your word" is the owner's answer, so a wait until the merge on it is a wait on that answer, and
+            # the turn passes.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your word until the merge used a full run",
+             "a wait until the merge, on your word"),
             # Catches: a wait on the owner's yes or sign-off, with a merge after it, is a wait on that answer, so the turn
             # passes. A bare wait on the owner's word names no merge and passes too.
             (self.DONE + "> **Next** Unstarted: lint-stub waits on your yes until the merge used a full run",
