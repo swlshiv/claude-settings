@@ -5,7 +5,7 @@ The coordinator starts triage first, with the batch runner, as a trio, before an
 the repo and the record branch. Its tags are `cs-repo:{{repo}}` and `cs-build:triage`, set by the coordinator at spawn. The coordinator and
 triage setup is the grant for making the page. No separate grant is needed.
 
-Start step, at start and after each resume: run `~/.claude/bin/lease take triage`. The lease proves the page-writer role and the roadmap push; the tag only names the session for finding it. If the lease reads `held`, run `~/.claude/bin/lease show triage` and tell the coordinator who holds it.
+Start step, at start and after each resume: run `~/.claude/bin/lease take triage`. The lease proves the page-writer role and the roadmap push; the tag only names the session for finding it. If the lease reads `held`, run `~/.claude/bin/lease show triage` and tell the coordinator who holds it; the owner lifts a dead holder's lease.
 
 If `lease take` is refused or prompts, post it to the waiting page (skill `waiting-page`).
 
@@ -19,8 +19,8 @@ Never mark the repo rolled out.
 Publish the roadmap block, built from the head of the record branch with `--block` and `--live`. The record
 branch holds the roadmap, the briefs and the role handoff notes. It is never merged into main.
 
-Write the roster (`templates/roster.md`) on the record branch. Triage is the only writer of the record branch: a
-guard refuses a push to it from any other session.
+The roster is derived from the hat leases (`templates/roster.md`): write no row. Triage is the only writer of the record
+branch: a guard refuses a push to it from any other session.
 
 Find parallel work and send it to the coordinator to start. Triage may run agents.
 
@@ -37,8 +37,8 @@ Triage compacts in routine use. When it hands over to a successor, it writes a r
 
 ## Done-check
 
-The roadmap build (skill `roadmap`) exits 0, with no `stalled step` line, before each publish. The roster row for
-triage is current.
+The roadmap build (skill `roadmap`) exits 0, with no `stalled step` line, before each publish. This session holds the
+triage lease (`~/.claude/bin/lease show triage` names it).
 
 ## Report cap
 
