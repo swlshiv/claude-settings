@@ -154,7 +154,7 @@ The upkeep row "open debts" (debts_summary) counts the debt files of the checkou
 `lint/check_record_slugs.py --next-debt` names (open_debts and next_debt). It never changes the exit code. Cost: one folder
 listing and one file read per debt, inside the build; no process start, no file written.
 
-The last upkeep row, "done without check", names each done step that closed without showing its Done check green on
+The upkeep row "done without check" names each done step that closed without showing its Done check green on
 main (step done-needs-check). Only a done step whose updatedAt is on or after DONE_CHECK_SINCE (an ISO UTC time) is read.
 Its note, why and ask are searched for the whole phrase `Done check` (any case; `Done checks` does not count). With no
 such phrase the entry is `<step id>`. With the phrase, one of the three texts must hold exactly `Done check green on
@@ -163,6 +163,13 @@ main:` (any case, single spaces), then optional spaces, then a ref that DONE_REF
 With none the entry is `<step id> (not shown green on main)`. A missing or
 unparsable updatedAt gives `<step id> (updatedAt unreadable)`. The row reads the step files only, so it needs no live
 file. It adds no process, file, timer or log: it reads the notes already loaded.
+
+The last upkeep row, "test spot check" (spot_check_summary, decision test-spot-check), shows only in a checkout that holds
+lint/spot_check_labelled.json. It reads roadmap/data/meta/test-spot-check.json, which lint/spot_check_pack.py writes in
+score mode. Over 7 days old with every pack trusted it reads `due` and prints the pack command for the commit judged. A
+missing or malformed stamp, a pack missing from it or a pack not trusted reads `unknown (<why>)`. A malformed meta file is
+skipped with a line on stderr and never stops the build. It adds no process, file, timer or log: the stamp is read with the
+other meta files.
 
 Before it builds, it refuses a record branch with git conflict markers (step c72) in any file under
 SCANNED, and writes no page.
@@ -493,8 +500,16 @@ def load(source):
     for folder in folders:
         data[folder] = {}
         for name in names[folder]:
-            if name in texts:
+            if name not in texts:
+                continue
+            try:
                 data[folder][pathlib.PurePosixPath(name).stem] = json.loads(texts[name])
+            except ValueError as err:
+                # A stamp in meta is written by a script and may be cut off. It reads as missing, so a bad one never stops
+                # the build; a step or a topic stays a hard error, since the whole page rests on it.
+                if folder != "meta":
+                    raise
+                print("%s: unreadable, skipped (%s)" % (name, err), file=sys.stderr)
     return data
 
 
@@ -1316,7 +1331,8 @@ def main(argv=None):
     for sid, mid, why in unread_files:
         print("%s: %s %s (%s)" % (MOCKUP_UNREAD_LINE, sid, mid, why))
     upkeep(data["steps"], added_at(source), marks, strays if not unread else ["unknown (%s)" % unread], info["live"],
-           slug, repo, args.main_branch, unread, ref, source.ref if source is not None else None, args.sessions_source)
+           slug, repo, args.main_branch, unread, ref, source.ref if source is not None else None, args.sessions_source,
+           data["meta"])
     lines = stalled_lines(info["stalled"])
     if lines:
         print("\n".join(lines))
@@ -2148,6 +2164,42 @@ def debts_summary(repo):
         return 1, "unknown (the debt folder could not be read)"
 
 
+SPOT_CHECK_ROW = "test spot check"
+SPOT_CHECK_PLANTS = "lint/spot_check_labelled.json"
+SPOT_CHECK_STAMP = "test-spot-check"  # the stem of roadmap/data/meta/test-spot-check.json
+SPOT_CHECK_DAYS = 7  # the cadence the owner set (14:18 CST Dec 12, 2026): once a week
+COMMIT_WORD = re.compile(r"[0-9a-fA-F]{7,40}")
+
+
+def spot_check_summary(repo, meta):
+    """(count, detail) of the upkeep row SPOT_CHECK_ROW, or None when the checkout holds no plants file (a repo that does
+    not run the spot check shows no row, never a permanent unknown). The stamp is meta[SPOT_CHECK_STAMP]:
+    {"commit", "time", "packCount", "packs": [{"pack", "score", "trusted"}]}, written by lint/spot_check_pack.py's score
+    mode. A missing or malformed stamp, a pack the run wrote that the stamp lacks, or a pack not trusted reads unknown.
+    Over SPOT_CHECK_DAYS old with every pack trusted: due, with the pack command for the commit the run judged. No process,
+    no file written: the stamp is read by load()."""
+    if repo is None or not (pathlib.Path(repo) / SPOT_CHECK_PLANTS).is_file():
+        return None
+    stamp = (meta or {}).get(SPOT_CHECK_STAMP)
+    at = zoned_time(stamp.get("time")) if isinstance(stamp, dict) else None
+    packs = stamp.get("packs") if isinstance(stamp, dict) else None
+    commit = stamp.get("commit") if isinstance(stamp, dict) else None
+    count = stamp.get("packCount") if isinstance(stamp, dict) else None
+    if (at is None or not isinstance(packs, list) or not all(isinstance(p, dict) for p in packs)
+            or not isinstance(commit, str) or not COMMIT_WORD.fullmatch(commit)
+            or isinstance(count, bool) or not isinstance(count, int)):
+        return 1, "unknown (no readable stamp at roadmap/data/meta/%s.json)" % SPOT_CHECK_STAMP
+    if len(packs) != count:
+        return 1, "unknown (the run wrote %d packs, the stamp holds %d)" % (count, len(packs))
+    untrusted = [str(p.get("pack")) for p in packs if p.get("trusted") is not True]
+    if untrusted:
+        return 1, "unknown (not trusted: %s)" % ", ".join(untrusted)
+    age = datetime.datetime.now(datetime.timezone.utc) - at
+    if age <= datetime.timedelta(days=SPOT_CHECK_DAYS):
+        return 0, ""
+    return 1, "due (judged %d days ago): python3 lint/spot_check_pack.py --since %s --out <dir>" % (age.days, commit)
+
+
 def shown_green(text):
     """True when the text holds `Done check green on main:` (GREEN_PHRASE) and then, with no word between, a ref
     that DONE_REF_RE accepts. A URL holds its ref inside the word, and `PR 12` holds a space, so a ref counts when only
@@ -2635,7 +2687,7 @@ def status_drift(steps, work, repo, main_branch, ref):
 
 
 def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_branch="main", unread=None, ref=None,
-           record_ref=None, sessions_source=LIVE_FILE_SOURCE):
+           record_ref=None, sessions_source=LIVE_FILE_SOURCE, meta=None):
     now = datetime.datetime.now(datetime.timezone.utc)
     open_ = open_steps(steps)
     live = {d.get("phase") for _, d in open_ if d.get("status") in LIVE_STATUS and d.get("phase")}
@@ -2693,6 +2745,9 @@ def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_br
             (NOTES_ROW, summary_row(*notes_summary(repo))),  # summary rows name no item per line
             (DEBTS_ROW, summary_row(*debts_summary(repo))),
             ("done without check", done_without_check(steps))]
+    spot = spot_check_summary(repo, meta)
+    if spot is not None:  # only a checkout that holds the plants file runs the spot check
+        rows.append((SPOT_CHECK_ROW, summary_row(*spot)))
     stale_lines = stale_by_phase(stale, stale_age, steps) if len(stale) > STALE_LIST_MAX else None
     # A hold line is shown, never counted as a lane to archive.
     print("upkeep: " + "; ".join(
