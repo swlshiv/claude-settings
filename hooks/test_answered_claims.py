@@ -15,7 +15,8 @@ Fixtures are throwaway git repos under this run's folder. Each holds the registr
 <export>/answers/<id>.json, written as the export writes them (two-space indent). One fixture holds its store on
 origin's ref alone, with no local branch. The record branch and the export
 folder are not the defaults, so a hard-coded name fails. A fixture is built once per run and read by every case
-that names it. The judge never writes to a fixture.
+that names it. The judge never writes to a fixture. The refusal store also holds a standing lease on the coordinator
+hat, whose holder is SESSION: the send id the guard's roster reads from the hat leases (testing/lease_fixture.py).
 
 The guard-level case runs hooks/guard.py as a child, with one JSON payload on stdin as the harness sends it, and
 reads the decision off stdout. Its refusals are logged to a folder of this run, never the real config folder.
@@ -42,6 +43,8 @@ sys.path.insert(0, os.path.join(ROOT, "testing"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import cost_probe  # noqa: E402  the shared child-start counter (testing/cost_probe.py)
 import layout  # noqa: E402  the one home of the registry read (lint/layout.py), for the fixture's scope check
+import lease_fixture  # noqa: E402  the lease record fixtures (testing/lease_fixture.py), for the store's lease
+import own_session  # noqa: E402  the roster reader the guard's target check reads (hooks/own_session.py)
 
 RUN_FOLDER = _test_temp.run_folder()
 HELPER_REL = "hooks/answered_claims.py"
@@ -50,7 +53,8 @@ GUARD = os.path.join(HERE, "guard.py")
 RULE = "brief-checks-answered-claims-match-page"
 TOOL = "mcp__claude-code-remote__send_message"
 CREATE_TOOL = "mcp__claude-code-remote__create_session"
-SESSION = "session_fixture0001"
+SESSION = "session_01AnswerFixture0001"  # a roster id: a lease holder the guard's target check reads as a send id
+STANDING_HAT = "coordinator"  # the hat whose live lease holds SESSION in the refusal store
 RECORD_BRANCH = "page-records"  # not the default record branch, so a hard-coded default fails the cases
 EXPORT = "waiting"  # the registry entry's export folder, not the default one
 PAGE_URL = "https://claude.ai/artifact/fixture-page"
@@ -140,13 +144,28 @@ def write_store(folder, items=(), answers=()):
         write_json(os.path.join(folder, EXPORT, "answers", row["id"] + ".json"), body)
 
 
+def lease_commit(folder, hat, holder):
+    """A standing lease on `hat`, as a fetched lease ref holds it: the record as a commit's message with the empty tree,
+    at refs/remotes/origin/lease/<hat>. The record text is testing/lease_fixture.py's."""
+    made = git(folder, "commit-tree", lease_fixture.EMPTY_TREE, "-m", lease_fixture.lease_text(hat, holder)).strip()
+    git(folder, "update-ref", lease_fixture.lease_ref(hat), made)
+
+
+def roster_ids(repo):
+    """The send ids the guard's roster reads from the repo's live hat leases, in hat order."""
+    return [sid for _role, _title, sid in own_session.lease_roster_rows(repo)]
+
+
 def make_store(folder, items=(), answers=(), origin_answers=(), extras=True, record=True, branch=RECORD_BRANCH,
-               origin_only=False):
+               origin_only=False, leases=()):
     """A fixture repo. The default branch holds the registry entry. The record branch holds the store. Each
     origin answer is committed only on refs/remotes/origin/<record branch>, so the local record branch lacks it.
-    origin_only commits the whole store on refs/remotes/origin/<record branch> and leaves no local branch of that name."""
+    origin_only commits the whole store on refs/remotes/origin/<record branch> and leaves no local branch of that name.
+    Each (hat, holder) in leases is a standing lease ref the roster reads."""
     os.makedirs(folder)
     git(folder, "init", "-q")
+    for hat, holder in leases:
+        lease_commit(folder, hat, holder)
     if extras:
         write_json(os.path.join(folder, ".claude", "layout-extras.json"), dict(EXTRAS, **{"record-branch": branch}))
     write_text(os.path.join(folder, "README.md"), "fixture\n")
@@ -183,8 +202,9 @@ def shared(label, **kwargs):
 
 
 def refusing():
-    """The store every refusal case reads: items 131, 806 and 874 exist and hold no owner answer."""
-    return shared("refusing", items=[item(131), item(806), item(874)])
+    """The store every refusal case reads: items 131, 806 and 874 exist and hold no owner answer, and SESSION holds
+    the standing coordinator lease, so the guard's roster knows it as a send id."""
+    return shared("refusing", items=[item(131), item(806), item(874)], leases=[(STANDING_HAT, SESSION)])
 
 
 def load_helper(case):
@@ -633,6 +653,8 @@ class CostTests(unittest.TestCase):
 
 class GuardTests(unittest.TestCase):
     def test_guard_refuses_a_claim_with_no_owner_answer(self):
+        # Scope first: the send id is a live lease in the store, so the roster lets the send through to the claim check.
+        self.assertIn(SESSION, roster_ids(refusing()), "the store's leases do not name %s as a send id" % SESSION)
         decision = guard_decision(self, run_guard(refusing(), CLAIM))
         self.assertIsNotNone(decision, "guard.py allowed a send_message that says item 874 is answered, and the "
                                        "page holds no owner answer for it")
@@ -644,6 +666,7 @@ class GuardTests(unittest.TestCase):
         self.assertIn("874", reason, "the guard's refusal does not name item 874: %r" % reason[:160])
 
     def test_guard_passes_a_message_with_no_claim(self):
+        self.assertIn(SESSION, roster_ids(refusing()), "the store's leases do not name %s as a send id" % SESSION)
         done = run_guard(refusing(), NO_CLAIM)
         decision = guard_decision(self, done)
         self.assertIsNone(decision, "guard.py refused a message with no claim: %r" % (decision,))
