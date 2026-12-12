@@ -55,6 +55,7 @@ class FlagTests(unittest.TestCase):
     JOIN_ROWS = [
         ("a slice joined by a text separator", 'rows = []\nprint(", ".join(rows[:20]))\n', 2),
         ("a cut through map(str, ...)", 'rows = []\nprint(", ".join(map(str, rows[:20])))\n', 2),
+        ("a cut that its own function joins", 'def f(names):\n    top = names[:3]\n    print(", ".join(top))\n', 2),
         ("a cut through sorted()", 'rows = []\nprint(", ".join(sorted(rows[:20])))\n', 2),
         ("one assignment, then a join", 'rows = []\nshown = rows[:20]\nprint(", ".join(shown))\n', 2),
         ("an args.limit bound", 'rows = []\nprint(", ".join(rows[:args.limit]))\n', 2),
@@ -124,10 +125,12 @@ class GreenTests(unittest.TestCase):
     def test_string_slice_inside_a_percent_format_is_green(self):
         self.assertGreen('sha = "abc1234def"\nmsg = "commit %s" % sha[:9]\n', "sha_percent.py")
 
-    # A slice that feeds logic and no text: a comparison, a sum, and a loop over enumerate that prints nothing.
+    # A slice that feeds logic and no text: a comparison, a sum, and a loop over enumerate that prints nothing. A
+    # module-level name that a def's parameter shares is a different name: the def's join reads its own parameter.
     LOGIC_ROWS = [
         ("a comparison and a sum", 'rows = []\nif rows[:2] == ["a", "b"]:\n    total = sum(len(r) for r in rows[:3])\n'),
         ("enumerate of a cut in a loop that does not print", "rows = []\ntotal = 0\nfor i, r in enumerate(rows[:5]):\n    total += len(r) + i\n"),
+        ("a module name a def's parameter shares, joined in the def", 'names = []\ntop = names[:3]\ndef f(top):\n    print(", ".join(top))\n'),
     ]
 
     def test_slice_that_only_feeds_logic_is_green(self):
