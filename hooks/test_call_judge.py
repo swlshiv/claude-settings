@@ -1386,11 +1386,13 @@ def case_reask_refusal_denies():
 # ------------------------------------------------------------------ the page reply judge (page-reply-in-proportion)
 #
 # A reply write (a page item's `reply`) is read beside the owner's latest note on the item (lastAnswer), in one model
-# call. Its rule text is read at judge time from output-styles/shiv-stylisms.md, under the anchor page-reply-in-proportion.
-# reply_hook() runs the hook in a copy of the hook family, beside a fixture style file with one anchored sentence, so a
-# prompt that holds that sentence read it, and a prompt that holds a copy of the rule does not. The pairs are the owner's
-# real comments and the replies the page gave (hooks/test_reply_pairs.json).
-REPLY_RULE = "page-reply-in-proportion"
+# call. Its rule text is read at judge time from output-styles/shiv-stylisms.md, under the judge's REPLY_ANCHOR.
+# reply_hook() runs the hook under test in a copy of the hook family, beside a fixture style file with one anchored
+# sentence, so a prompt that holds that sentence read it, and a prompt that holds a copy of the rule does not. The pairs
+# are the owner's real comments and the replies the page gave (hooks/test_reply_pairs.json).
+REPLY_RULE = "page-reply-in-proportion"  # the rule a deny names (decision page-reply-in-proportion)
+REPLY_ANCHOR = "style-simple-answer-short"  # the anchor of the real style file the judge reads, and of the fixture
+REAL_STYLE = os.path.join(REPO, "output-styles", "shiv-stylisms.md")
 REPLY_SENTENCE = "PROPORTION-FIXTURE-6b1e: Answer in proportion to what was asked, the answer first."
 REPLY_FLAG = '{"ok": false, "reason": "the reply runs past what the comment asked for."}'
 REPLY_OLD = "REPLYOLD-9e4d"
@@ -1414,13 +1416,14 @@ def reply_marker(text):
     return json.dumps(text.split("\n")[0].split(". ")[0])[1:-1]
 
 
-def reply_hook(anchor=REPLY_RULE):
-    """The call judge in a copy of the hook family, beside a fixture output-styles/shiv-stylisms.md whose one sentence is
-    REPLY_SENTENCE, under `anchor`. One copy per anchor. The repo's files are never touched."""
+def reply_hook(anchor=REPLY_ANCHOR):
+    """The hook under test in a copy of the hook family, beside a fixture output-styles/shiv-stylisms.md whose one sentence
+    is REPLY_SENTENCE, under `anchor`. One copy per anchor. The repo's files are never touched."""
     if anchor not in REPLY_HOOKS:
         root = os.path.join(tempfile.mkdtemp(dir=ROOT), "root")  # hooks/, lint/ and output-styles/ side by side
         tree = os.path.join(root, "hooks")
         mutate_shared.guard_tree(tree)
+        shutil.copy(HOOK, os.path.join(tree, "call_judge.py"))  # the hook under test, never the repo's copy beside it
         shutil.copytree(os.path.join(REPO, "lint"), os.path.join(root, "lint"),
                         ignore=shutil.ignore_patterns("__pycache__", "test_*"))
         os.makedirs(os.path.join(root, "output-styles"))
@@ -1509,8 +1512,8 @@ def case_reask_reply_with_a_question_is_one_call():
 
 
 def case_reask_reply_renamed_anchor_fails_open():
-    # The style file no longer holds the anchor page-reply-in-proportion, so the judge reads no rule. It makes no call,
-    # allows the write, and writes one stderr line that names the anchor. That line is its only effect.
+    # The fixture style file holds no anchor the judge reads, so the judge reads no rule. It makes no call, allows the
+    # write, and writes one stderr line that names the anchor. That line is its only effect.
     r = run_hook(page_input("update", reply_update(reply_pair("P04")["reply"], "why up to 100")), answer=REPLY_FLAG,
                  hook=reply_hook("proportion-renamed"))
     lines = [line for line in r.err.splitlines() if line.strip()]
@@ -1519,6 +1522,18 @@ def case_reask_reply_renamed_anchor_fails_open():
     check("reply renamed anchor: no model call", r.calls == [], detail(r))
     check("reply renamed anchor: one stderr line, and it names the anchor",
           len(lines) == 1 and REPLY_RULE in lines[0], r.err[-300:])
+
+
+def case_reply_anchor_is_in_the_real_style_file():
+    # The judge reads one anchor of the real style file. When the file lacks it, every reply write is allowed unjudged, and
+    # the one stderr line is the only sign. So this reads the real file, and the anchor the judge under test reads, and
+    # fails at once when the file lacks it.
+    import rule_audit  # the one home of the anchor reader (lint/rule_audit.py)
+    judge_anchor = load_file_module(HOOK, "call_judge_under_test").REPLY_ANCHOR
+    with open(REAL_STYLE, encoding="utf-8") as handle:
+        found = rule_audit.anchor_sentences(handle.read(), None)
+    check("reply anchor: the anchor the judge reads is in the real style file",
+          judge_anchor in found, "the judge reads %s, which the real style file does not hold" % judge_anchor)
 
 
 def case_picked_choice_with_note_lacks_rule():
@@ -2880,7 +2895,7 @@ def main():
                  case_reask_reply_refusal_names_the_rule, case_reask_reply_explain_in_full_passes,
                  case_reask_reply_prompt_holds_the_style_sentence, case_reask_reply_close_batch_is_judged,
                  case_reask_reply_str_replace_is_judged, case_reask_reply_with_a_question_is_one_call,
-                 case_reask_reply_renamed_anchor_fails_open,
+                 case_reask_reply_renamed_anchor_fails_open, case_reply_anchor_is_in_the_real_style_file,
                  case_picked_choice_with_note_lacks_rule, case_none_choice_with_note_holds_rule_once,
                  case_done_answer_is_not_reask,
                  case_widening_set_holds_rule_once, case_widening_batch_holds_rule_once,
