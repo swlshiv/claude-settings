@@ -1,7 +1,7 @@
 # Operating model
 
-Paste this into the project instructions. Replace each `<placeholder>`. The roster is not pasted: it lives on the record branch
-(`roster.md` is its form; ruling R22).
+Paste this into the project instructions. Replace each `<placeholder>`. The roster is not pasted: it is derived from the hat leases
+(`roster.md` is its form; decision `lease`, owner pick 15:41 CST Dec 11, 2026).
 
 ## Session tiers
 
@@ -51,8 +51,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   publishes it (skill `roadmap`). Triage reviews the whole roadmap at each batch merge and when the owner
   asks. At each review, triage reads standing sessions' `Recovered:` lines, counts their `Handoff gave:` lines, and brings the no-limit
   rotation ruling (claude-settings decision `session-tiers`) back to the owner if losses repeat.
-  Triage also writes the roster on the record branch (ruling R22, a respawn rewrites every session id at once)
-  and the rulings store, one file per owner ruling, from the owner's quoted words with their time (ruling R59,
+  Triage also writes the rulings store, one file per owner ruling, from the owner's quoted words with their time (ruling R59,
   a ruling governs at once; `lint/ruled_store.py` checks the store). It sends the coordinator the ready list.
   It closes the build's stale drafts once, then at each batch (decision `stalled-steps`; step
   `stale-draft-joint-pass`). It keeps the list of the sessions the coordinator starts.
@@ -159,10 +158,12 @@ parent, or miss a message while busy.
      `role-handoff.md`, with that time. The file names each wait it handed over, the home of
      the open waiting-page items (the items collection, by URL, never each item), and each page to watch. It runs
      `python3 ~/.claude/skills/project-ops/scripts/check_handoff.py <file>` on the file and
-     fixes each problem before the successor starts.
+     fixes each problem before the successor starts. It then gives back its hat lease (`lease give <hat>`), so the successor can take it.
   4. The coordinator archives the old session, then the coordinator starts the successor from the hand-off file
-     and sends triage the new id in the same turn. Triage rewrites the roster line on the record
-     branch (ruling R22). The coordinator sends no broadcast. Sessions read the roster.
+     and sends triage the new id in the same turn. The successor takes its hat lease (`lease take <hat>`) at its
+     start. If the take reads `held` (the dead holder never gave back its lease), the coordinator asks the owner to
+     lift it (`lease lift <hat>`): only give back or the owner's lift ends a standing lease. No roster row is written;
+     the roster is the leases. The coordinator sends no broadcast. Sessions read the roster.
   5. The successor watches each page at once (`ArtifactComments` action `watch`, on each `Watch:` URL),
      before any other act. It reads each page's comments since the time in the hand-off file.
      It rewrites `owner` on each inherited open item to itself. An item's `owner` is the session

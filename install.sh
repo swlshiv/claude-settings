@@ -404,15 +404,16 @@ cloud_git() {
 }
 
 # fetch_roadmap DIR [FETCH ARGS]: cloud only. Brings origin's roadmap branch into refs/remotes/origin/roadmap of the checkout DIR,
-# the ref hooks/own_session.py (ROSTER_REF, the other copy of this name) reads the session roster from; the start hook never
-# fetches, so this refresh does, beside the stable fetch. One bounded fetch through cloud_git. A failed fetch keeps the old
-# ref, logs one WARN and never fails the install: the hook then records no role for a row it cannot see (fails closed).
+# the ref the roadmap record is read from (hooks/override.py STEP_REF); the start hook never fetches it, so this refresh does,
+# beside the stable fetch. The session roster is not read from it: it comes from the hat lease records on origin
+# (refs/remotes/origin/lease/<hat>, fetched by hooks/session_start.sh and read by hooks/own_session.py lease_roster_rows).
+# One bounded fetch through cloud_git. A failed fetch keeps the old ref, logs one WARN and never fails the install.
 # A checkout with no origin url has nothing to fetch and logs nothing.
 fetch_roadmap() {
   fr_dir="$1"; shift
   [ -n "$(git -C "$fr_dir" config --get remote.origin.url 2>/dev/null)" ] || return 0
   if ! cloud_git -C "$fr_dir" fetch -q "$@" origin "+refs/heads/roadmap:refs/remotes/origin/roadmap" 2>/dev/null; then
-    log "WARN: could not fetch roadmap into $fr_dir; its old refs/remotes/origin/roadmap stays, so a session start records no merge role from a roster it cannot see"
+    log "WARN: could not fetch roadmap into $fr_dir; its old refs/remotes/origin/roadmap stays, so a read of the record branch sees its old copy"
   fi
 }
 

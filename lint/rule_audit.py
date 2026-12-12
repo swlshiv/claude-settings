@@ -300,7 +300,7 @@ def _label_template(arg):
     return None
 
 
-def _registers_label(node, cites) -> bool:
+def _registers_label(node, cites, wrappers=()) -> bool:
     """True when `node` is a registrar call whose label is one of `cites`, literally or as a rendered template.
 
     A cite whose slot opens with a %-spec shows the template unrendered, not a rendered label, and
@@ -311,7 +311,7 @@ def _registers_label(node, cites) -> bool:
     if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.args):
         return False
     fn = node.func.id
-    if fn not in CASE_REGISTRARS and fn != LB_ADD:
+    if fn not in CASE_REGISTRARS and fn != LB_ADD and fn not in wrappers:
         return False
     cites = {c for c in cites if isinstance(c, str)}
     arg = node.args[0]
@@ -401,7 +401,8 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
     matches = [(c, n) for c, n in _defs(tree)
                if n.name == func and (not cls_name or (c is not None and c.name == cls_name))]
     if exists_only:
-        registered = any(_registers_label(n, (name, raw)) for n in ast.walk(tree))
+        wrappers = _label_wrappers(tree)
+        registered = any(_registers_label(n, (name, raw), wrappers) for n in ast.walk(tree))
         if matches or registered or (not cls_name and func in _loop_tables(tree)):
             return None
         return f"`{path}` has no test, case function, or registered case named {name!r}."
@@ -419,12 +420,29 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
                    for n in _live_nodes(tree)):
             return f"`{name}` in `{path}` is never named by code that runs, so no run calls it."
         return None
+    wrappers = _label_wrappers(tree)
     for n in _live_nodes(tree):
         if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
-                and n.func.id in CASE_REGISTRARS and n.args
+                and (n.func.id in CASE_REGISTRARS or n.func.id in wrappers) and n.args
                 and isinstance(n.args[0], ast.Constant) and n.args[0].value == name):
             return None
     return f"`{path}` has no test, case function, or live registered case named {name!r}."
+
+
+def _label_wrappers(tree):
+    """Names of module-level defs that pass their own first parameter to a registrar as its label: a section file's
+    `def tgt_send(name, ...): add(name, ...)`. A call to one with a literal label registers a case of that label.
+    A def that registers a fixed label, takes the label and registers nothing, or binds its first parameter anywhere (a normalizing wrapper reads as none: the safe side), is no wrapper."""
+    found = set()
+    for fn in tree.body:
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or not fn.args.args:
+            continue
+        first = fn.args.args[0].arg
+        rebound = any(isinstance(n, ast.Name) and n.id == first and isinstance(n.ctx, ast.Store) for n in ast.walk(fn))
+        if not rebound and any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in CASE_REGISTRARS and n.args
+               and isinstance(n.args[0], ast.Name) and n.args[0].id == first for n in ast.walk(fn)):
+            found.add(fn.name)
+    return found
 
 
 def link_problem(test_id: str, ref: str, root: str = ROOT):
