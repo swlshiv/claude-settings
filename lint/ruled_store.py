@@ -259,7 +259,7 @@ def is_shallow(repo_dir):
 
 def _path_batches(repo_dir, args, paths):
     """`paths` split into lists whose git start (`git -C repo_dir <args> <batch>`) stays under COMMAND_LINE_LIMIT. git
-    log and git status take no pathspec file, so a long list cannot ride on stdin. The count is the exact Windows
+    status takes no pathspec file, so a long list cannot ride on stdin. The count is the exact Windows
     command line (subprocess.list2cmdline, the string Python hands CreateProcess) and the limit includes the
     terminating NUL, so a line of at most COMMAND_LINE_LIMIT - 1 characters fits. A path too long to fit alone still
     gets its own batch: git fails on it, as one call always did."""
@@ -280,35 +280,18 @@ def _path_batches(repo_dir, args, paths):
 def last_commit_touching(repo_dir, ref, paths):
     """(commit, state) for the newest commit reachable from `ref` that touched one of `paths` in repo_dir. The commit is
     the 40-hex sha, or None when no commit touched any of them (an empty `paths` is no filter: it gives the newest
-    commit on `ref`). The state is "unreadable" when git cannot answer. Each
-    path is literal: a `*` in it is no glob. A path that was deleted counts: the deleting commit touched it. A long list
-    goes in batches (_path_batches); the answer is the newest of the batches' answers."""
-    args = ["--literal-pathspecs", "log", "-1", "--format=%H", ref, "--"]
-    found = []
-    for batch in _path_batches(repo_dir, args, list(paths)) or [[]]:
-        code, out = _git(repo_dir, args + batch)
-        if code != 0:
-            return None, "unreadable"
-        commit = out.decode("utf-8", "replace").strip()
-        if SHA.fullmatch(commit) and commit not in found:
-            found.append(commit)
-    if len(found) > 1:
-        # One call returns the first touching commit in git's newest-first walk. That walk visits a child before its
-        # parent, but committer dates tie within one second, so date order alone can put the parent first. Date order
-        # decides between unrelated commits; a candidate that descends from the leader takes its place.
-        code, out = _git(repo_dir, ["rev-list", "--no-walk=sorted"] + found)
-        if code != 0:
-            return None, "unreadable"
-        ordered = [line for line in out.decode("utf-8", "replace").split() if SHA.fullmatch(line)] or found
-        newest = ordered[0]
-        for other in ordered[1:]:
-            code, _out = _git(repo_dir, ["merge-base", "--is-ancestor", newest, other])
-            if code not in (0, 1):  # 1 is the answer "no"; any other code is a failed start
-                return None, "unreadable"
-            if code == 0:
-                newest = other
-        found = [newest]
-    return (found[0] if found else None), "ok"
+    commit on `ref`). The state is "unreadable" when git cannot answer. Each path is literal: a `*` in it is no glob. A
+    path that was deleted counts: the deleting commit touched it. One git start answers for any list length."""
+    # The revision and paths go on stdin, not argv: a long list passes the Windows command-line limit. One call also
+    # keeps history simplification whole; run per batch of paths, it hides a merge commit that touches paths of
+    # several batches. Stdin carries one path per line, so a path with a newline would read as two paths; record paths
+    # have none.
+    text = ("\n".join([ref, "--"] + list(paths)) + "\n").encode("utf-8")
+    code, out = _git(repo_dir, ["--literal-pathspecs", "log", "-1", "--format=%H", "--stdin"], text)
+    if code != 0:
+        return None, "unreadable"
+    found = out.decode("utf-8", "replace").strip()
+    return (found if SHA.fullmatch(found) else None), "ok"
 
 
 def uncommitted_paths(repo_dir, paths):
