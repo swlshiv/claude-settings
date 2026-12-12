@@ -44,11 +44,42 @@ class FlagTests(unittest.TestCase):
         self.assertEqual(rc, 1, "a hand-cut list is not flagged: exit %d, output %r" % (rc, out))
         self.assertIn(":%d:" % line, out, "the flag does not name line %d: %r" % (line, out))
 
+    def assertRows(self, rows, prefix):
+        """Each (case, source, line) row is flagged on its line. A failed row names its case, so a red reads one cause."""
+        for i, (case, source, line) in enumerate(rows):
+            with self.subTest(case=case):
+                self.assertFlagged(source, line, "%s_%02d.py" % (prefix, i))
+
+    # A cut of a list, printed or joined by a text separator, reached by one of the ways the check follows a cut.
+    JOIN_ROWS = [
+        ("a slice joined by a text separator", 'rows = []\nprint(", ".join(rows[:20]))\n', 2),
+        ("a cut through map(str, ...)", 'rows = []\nprint(", ".join(map(str, rows[:20])))\n', 2),
+        ("a cut through sorted()", 'rows = []\nprint(", ".join(sorted(rows[:20])))\n', 2),
+        ("one assignment, then a join", 'rows = []\nshown = rows[:20]\nprint(", ".join(shown))\n', 2),
+        ("an args.limit bound", 'rows = []\nprint(", ".join(rows[:args.limit]))\n', 2),
+        ("an n + 1 bound", 'rows = []\nn = 2\nprint(", ".join(rows[:n + 1]))\n', 3),
+        ("a join by the empty string", 'rows = []\nprint("".join(rows[:20]))\n', 2),
+    ]
+
+    # A hand-written count of the rows left out, in any of the forms the check reads.
+    MORE_ROWS = [
+        ("and %d more", 'n = 3\nout = "x and %d more" % n\n', 2),
+        ("... %d more", 'n = 3\nout = "x ... %d more" % n\n', 2),
+        ("+5 more", 'out = "x +5 more"\n', 1),
+        ("+%d more", 'n = 3\nout = "x +%d more" % n\n', 2),
+    ]
+
+    # A cut loop body that prints, directly or through one assignment.
+    LOOP_ROWS = [
+        ("a for over a cut, printed", "lines = []\nfor line in lines[:10]:\n    print(line)\n", 2),
+        ("one assignment, then a printed loop", "lines = []\nshown = lines[:10]\nfor line in shown:\n    print(line)\n", 2),
+    ]
+
     def test_cut_slice_printed_through_join_is_flagged(self):
-        self.assertFlagged('rows = []\nprint(", ".join(rows[:20]))\n', 2, "join_print.py")
+        self.assertRows(self.JOIN_ROWS, "join")
 
     def test_hand_written_and_n_more_is_flagged(self):
-        self.assertFlagged('n = 3\nout = "x and %d more" % n\n', 2, "percent_more.py")
+        self.assertRows(self.MORE_ROWS, "more")
 
     def test_and_n_more_in_an_fstring_is_flagged(self):
         self.assertFlagged('items = []\nout = f"x and {len(items) - 5} more"\n', 2, "fstring_more.py")
@@ -57,7 +88,7 @@ class FlagTests(unittest.TestCase):
         self.assertFlagged('items = []\nmsg = "; ".join(items[:LIMIT])\n', 2, "named_limit.py")
 
     def test_for_loop_that_prints_a_cut_list_is_flagged(self):
-        self.assertFlagged("lines = []\nfor line in lines[:10]:\n    print(line)\n", 2, "for_print.py")
+        self.assertRows(self.LOOP_ROWS, "loop")
 
     def test_marker_inside_a_string_is_not_a_marker(self):
         # The comment opener sits inside a string, so the line has no comment and the cut is flagged.
