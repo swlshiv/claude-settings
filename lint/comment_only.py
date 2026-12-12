@@ -92,30 +92,32 @@ def sh_code(path, data):
     return lines
 
 
-def blob(ref, path):
-    r = _nowindow.run(["git", "cat-file", "blob", "%s:%s" % (ref, path)], capture_output=True)
+def blob(ref, path, root=None):
+    """The bytes of `path` at `ref` in the repo at `root` (the current directory when None)."""
+    r = _nowindow.run(["git", "cat-file", "blob", "%s:%s" % (ref, path)], cwd=root, capture_output=True)
     if r.returncode:
         raise narration.Unread("%s:%s is not readable" % (ref, path))
     return r.stdout
 
 
-def mode(ref, path):
+def mode(ref, path, root=None):
     """The file mode git records for `path` at `ref` (100644, 100755, 120000). The exec bit decides whether a .sh runs, so a mode change is code."""
-    r = _nowindow.run(["git", "ls-tree", ref, "--", path], capture_output=True)
+    r = _nowindow.run(["git", "ls-tree", ref, "--", path], cwd=root, capture_output=True)
     fields = r.stdout.split(b"\t", 1)[0].split()
     if r.returncode or not fields:
         raise narration.Unread("%s:%s has no mode" % (ref, path))
     return fields[0]
 
 
-def comment_only(old_ref, new_ref, path):
-    """True when `path` differs between the refs in comments only (a docstring is code, for Python). A mode change is not comment-only."""
+def comment_only(old_ref, new_ref, path, root=None):
+    """True when `path` differs between the refs in comments only (a docstring is code, for Python). A mode change is not comment-only.
+    `root` is the repo to read (the current directory when None); a path missing at a ref raises narration.Unread."""
     ext = os.path.splitext(path)[1]
     if ext not in (".py", ".sh"):
         return False
-    if mode(old_ref, path) != mode(new_ref, path):
+    if mode(old_ref, path, root) != mode(new_ref, path, root):
         return False
-    old, new = blob(old_ref, path), blob(new_ref, path)
+    old, new = blob(old_ref, path, root), blob(new_ref, path, root)
     if ext == ".py":
         return py_code(old) == py_code(new)
     return sh_code(path, old) == sh_code(path, new)

@@ -56,13 +56,17 @@ definition), so a commit from before the marker landed is not judged, and a repo
 judges nothing. `gaps` and `judge` never read a Case trailer.
 
 Changed check (the CLI only): each non-merge, non-revert commit that adds, modifies or renames a `lint/check_*.py` file (a
-test path, such as `check_x_test.py`, is not a check) names that check's suite, as a whole word, in a real Red-run line (a red run of 1 or more failures; `Red-run: none` does not count):
+test path, such as `check_x_test.py`, is not a check) passes in one of two ways. Either any non-merge commit of the range
+base..head, not only that one, carries a real Red-run line (a red run of 1 or more failures) that names the check's suite as a whole word:
 
     Red-run: python3 lint/test_<name>.py -> 2 failed on <sha>       <name> is the check's file name, with or without `check_`
 
+or the commit has its own `Red-run: none: <reason>` line (the reason need not name the suite) and its diff to every check file it
+changes is comment-only, as `comment_only.comment_only` in lint/comment_only.py reads it (a docstring is code; a path the parent lacks,
+such as a rename's new path, is code). A `none:` line anywhere else names no run of the suite.
+
 The suite is `lint/test_<stem>.py` or `lint/test_<stem without check_>.py`, as the commit's own tree holds it (git's tree,
-never the disk); naming either one passes when both are there. A commit with no real Red-run line, or none that names the
-suite, is one FAIL line per check and sets exit 1. A tree with no suite, or a read git cannot finish, is one OBSERVE line
+never the disk); naming either one passes when both are there. A check that passes neither way is one FAIL line and sets exit 1. A tree with no suite, or a read git cannot finish, is one OBSERVE line
 and sets no exit code. Like the Case read it judges a commit only when its parent's check file and <head>'s check file
 both hold CHANGED_CHECK_ROLLOUT (the marker, held by that constant's own definition). `changed_check_gaps` is the one home
 of the read. `gaps` and `judge` never read it, so the push guard does not.
@@ -108,8 +112,9 @@ REMEDY = (
     "`git cherry-pick <sha>..<old head>`, `git push -u origin <new branch>`, "
     "then open a replacement PR.",
 )
-CHANGED_REMEDY = ("check_red_run: a commit that changes lint/check_<name>.py names that check's suite, lint/test_<name>.py or "
-                  "lint/test_check_<name>.py, in a valid `Red-run:` line: `Red-run: <command that runs the suite> -> <N> failed on <sha>`.")
+CHANGED_REMEDY = ("check_red_run: a commit that changes lint/check_<name>.py needs a real `Red-run: <command that runs the suite> -> <N> failed on <sha>` "
+                  "line, from any commit in the PR, that names its suite (lint/test_<name>.py or lint/test_check_<name>.py), "
+                  "or a `Red-run: none: <reason>` line on its own commit when the change touches comments only.")
 CASE_REMEDY = ("check_red_run: a Case trailer names a case that exists in the commit's parent, or a table a loop there registers cases from: "
                "`Case: extended <path>::<case-or-table>`, "
                "or `Case: new: none covers <behaviour>` with a real Red-run line.")
@@ -351,18 +356,20 @@ def case_gaps(root, rows, head="HEAD"):
 
 def _check_rows(root, base, head, is_test_rel):
     """The non-merge commits of base..head that add, modify or rename a lint/check_*.py file, oldest first, as (sha, parent,
-    subject, message, check stems). A rename reads as a delete and an add, so the new path is the changed one. A deletion
-    is not a change. Raises Unknown when git cannot read the range."""
+    subject, message, check stems), and the message of every non-merge commit of the range, which the Red-run lines are read
+    from. A rename reads as a delete and an add, so the new path is the changed one. A deletion is not a change. Raises
+    Unknown when git cannot read the range."""
     if base.startswith("-") or head.startswith("-"):
         raise Unknown("a revision starts with a dash: %s..%s" % (base, head))
     out = git(root, "log", "--no-merges", "--topo-order", "--reverse", "-z", "--name-status", "--no-renames",
               "--format=" + START + "%H" + FIELD + "%P" + FIELD + "%B", base + ".." + head)
-    found = []
+    found, messages = [], []
     for chunk in out.split(START):
         if not chunk.strip("\0\n"):
             continue
         header, *entries = chunk.split("\0")
         sha, parents, message = header.lstrip("\n").split(FIELD, 2)
+        messages.append(message)
         tokens = [entry.strip("\n") for entry in entries if entry.strip("\n")]
         stems = []
         for status, path in zip(tokens[::2], tokens[1::2]):  # -z lists a status and a path as two fields
@@ -371,7 +378,7 @@ def _check_rows(root, base, head, is_test_rel):
                 stems.append(hit.group(1))
         if stems:
             found.append((sha, parents.split()[0] if parents.split() else None, message.strip().split("\n", 1)[0], message, stems))
-    return found
+    return found, messages
 
 
 def _suite_candidates(stem):
@@ -386,32 +393,53 @@ def _names_suite(red_lines, suite):
     return any(pattern.search(line) for line in red_lines)
 
 
+def _comment_only_commit(root, parent, sha, stems):
+    """True when the commit's diff to every check file it changes is comment-only. A check file the parent lacks (a rename's new
+    path, an add) cannot be compared, so it is code; so is any file git cannot read from a tree."""
+    import comment_only  # beside this file; imported on the first none: line over an unnamed suite
+    for stem in stems:
+        try:
+            if not comment_only.comment_only(parent, sha, "lint/%s.py" % stem, root=root):
+                return False
+        except comment_only.narration.Unread:
+            return False
+    return True
+
+
 def changed_check_gaps(root, base, head="HEAD"):
     """(fails, observes) from the commits of base..head that add, modify or rename a lint/check_*.py file (the CLI only: `gaps`
-    and `judge` never read it). Each such commit names the check's suite in a real Red-run line; the suite is the file the
-    commit's own tree holds, never the disk. A fail is one line per check whose suite no real Red-run line names, or a commit with no
-    real Red-run line. An observe is a check whose commit tree holds no suite, or a read that cannot run. Judges nothing
+    and `judge` never read it). A check passes when any commit of the range carries a real Red-run line (a red run of 1 or more
+    failures) that names its suite, or, failing that, when its commit has its own `Red-run: none:` line and its diff to every
+    check file the commit changes is comment-only (`comment_only.comment_only`; a docstring is code). The suite is the file the
+    commit's own tree holds, never the disk. A fail is one line per check that neither way passes. An observe is a check whose
+    commit tree holds no suite, or a read that cannot run. Judges nothing
     when head's check file lacks CHANGED_CHECK_ROLLOUT, and skips a commit whose parent's check file lacks it, and a revert. A read git cannot finish stops the loop with
     one OBSERVE line, and the fails found so far stay. It raises nothing."""
     fails, observes = [], []
     try:
         import guard  # is_test_rel is the one home of what a test path is (hooks/guard.py)
-        rows = _check_rows(root, base, head, guard.is_test_rel)
+        rows, messages = _check_rows(root, base, head, guard.is_test_rel)
         if not rows or not rollout_landed(root, head, CHANGED_CHECK_ROLLOUT):  # no changed check: no marker grep, so a range without one costs no extra start
             return fails, observes
+        range_red = [line for message in messages for line in red_run_lines(message, real_only=True)]  # `Red-run: none` names no run of the suite
         for sha, parent, subject, message, stems in rows:
             if parent is None or REVERT.search(message) or not rollout_landed(root, parent, CHANGED_CHECK_ROLLOUT):
                 continue
-            red_lines = red_run_lines(message, real_only=True)  # `Red-run: none` is no red run of the suite
             held = set(git(root, "ls-tree", "--name-only", sha, "--", *[s for stem in stems for s in _suite_candidates(stem)]).split("\n"))
+            tidy = None  # whether this commit's own none: line stands over comment-only changes, read once and only when a suite is unnamed
             for stem in stems:
                 present = [suite for suite in _suite_candidates(stem) if suite in held]
                 check = "lint/%s.py" % stem
                 if not present:
                     observes.append("check_red_run: OBSERVE: %s %s: %s has no suite in the commit's tree (%s), so its Red-run line is not checked"
                                     % (sha[:7], subject, check, " or ".join(_suite_candidates(stem))))
-                elif not any(_names_suite(red_lines, suite) for suite in present):
-                    fails.append("check_red_run: FAIL: %s %s: changes %s but no real Red-run line names its suite %s"
+                    continue
+                if any(_names_suite(range_red, suite) for suite in present):
+                    continue
+                if tidy is None:
+                    tidy = any(NONE.match(line.rstrip()) for line in message.splitlines()) and _comment_only_commit(root, parent, sha, stems)
+                if not tidy:
+                    fails.append("check_red_run: FAIL: %s %s: changes %s but no real Red-run line in the range names its suite %s"
                                  % (sha[:7], subject, check, " or ".join(suite[len("lint/"):-len(".py")] for suite in present)))
     except (Unknown, ImportError, OSError) as err:  # an unread changed-check read fails nothing, as with Verified; Reported is one of these
         observes.append("check_red_run: OBSERVE: the changed-check read could not run, so it is unknown: " + str(err))
