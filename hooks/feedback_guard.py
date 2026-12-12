@@ -5,7 +5,8 @@ It also blocks a chat answer to a page item with no send to the page writer, a g
 Reads <config dir>/handoffs/<session_id>.inbox.md, which local_time.py writes for every owner message,
 and the session's handoff beside it. A burst is the messages saved since the last Stop when they are
 two or more, or one message of three or more non-blank lines or two or more bullet lines (BULLET).
-Only a burst's messages need items: a lone short message never triggers the guard. The turn state file
+Only a burst's messages need items: a lone short message never triggers the guard, except a message the owner typed
+while the session ran: local_time.py leaves its key in <session_id>.inbox.mid, and it needs items like a burst's. The turn state file
 <session_id>.inbox.turns (local_time.inbox_paths) holds how many messages earlier Stops saw and which
 were bursts. Each Stop updates it, even with stop_hook_active, so a message is classed once, in the
 turn it arrived. A missing or damaged state file counts every saved message as this turn's. It blocks
@@ -353,11 +354,25 @@ def read_state(turns, count):
     return seen, burst, judged
 
 
-def burst_indexes(blocks, seen, burst):
+def read_mid_keys(session_id):
+    """The keys (local_time.mid_key) of the messages the owner typed while the session ran, from the file capture
+    writes beside the inbox: the empty set when the file is missing, unreadable or the id has no path."""
+    path = local_time.mid_turn_path(session_id)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return {ln.strip() for ln in f if ln.strip()}
+    except (OSError, TypeError, UnicodeDecodeError):
+        return set()
+
+
+def burst_indexes(blocks, seen, burst, mid=()):
     """Classes the messages saved since the last Stop (those from index `seen`) and returns the
-    indexes of every burst message so far."""
+    indexes of every burst message so far. A message typed mid-turn (its key is in `mid`) needs items
+    whatever its length or its Stop window, so it joins the burst."""
     if is_burst([b["text"] for b in blocks[seen:]]):
         burst = burst | set(range(seen, len(blocks)))
+    elif mid:
+        burst = burst | {i for i in range(seen, len(blocks)) if local_time.mid_key(blocks[i]["stamp"], blocks[i]["text"]) in mid}
     return burst
 
 
@@ -2136,7 +2151,7 @@ def inbox_stop(hook):
         homes, flags, note = Homes(hook.get("cwd"), session_repo(hook.get("session_id"))), [], None
         if blocks is not None:
             seen, burst, judged = read_state(turns, len(blocks))
-            burst = burst_indexes(blocks, seen, burst)
+            burst = burst_indexes(blocks, seen, burst, read_mid_keys(hook.get("session_id")))
             flags, note = judge_stop(homes, inbox, blocks, judged)
             ids = [it[0] for b in blocks for it in map(item, b["items"]) if it is not None and it[2]]
             write_state(turns, len(blocks), burst, list(dict.fromkeys((judged or []) + ids)))

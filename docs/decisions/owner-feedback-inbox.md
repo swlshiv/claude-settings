@@ -103,7 +103,20 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   inbox-capture-app-block-drop holds it, routed to triage.
 - **Burst.** A turn's messages are the ones captured since the last Stop. They are a burst when there
   are two or more, or when one message has three or more non-blank lines or two or more bullet lines.
-  Only a burst's messages need items. A lone message of one or two plain lines never triggers the guard.
+  Only a burst's messages need items. A lone message of one or two plain lines never triggers the guard,
+  except a message the owner typed while the session ran (owner, 16:17 CST Dec 12, 2026, ruling relayed
+  through the handoff-audit lane). Capture sees it as a `queued_command` attachment
+  that `override._owner_text` accepts, and leaves its key (`local_time.mid_key`: the stamp and a hash of its
+  words) in `<session_id>.inbox.mid`. The guard adds each message whose key is there to the burst
+  (`feedback_guard.burst_indexes`, argument `mid`). Cause of the old gap, read Dec 12, 2026 in one
+  session's transcript: capture was never the loss. Of its 54 saved messages, 2 owner messages and 3 saved check-ins had no item. Each of 29 queued owner messages in it has an inbox block,
+  and each one's UserPromptSubmit hook record follows the attachment. The loss was the burst test. A Stop
+  between two messages leaves each alone in its own window, and a lone short message needs no item. Cost: no
+  added read, since the record comes from the tail read the check-in skip makes. One line written per mid-turn
+  message. One read of the small file per Stop that has an inbox. No timer, no process, no new hook.
+  Known limits: a record not on disk when the hook runs leaves no key, and the message is judged as before.
+  A typed message that opens a turn and stands alone is still a lone message (Departs from: the owner named
+  mid-turn messages only).
   The guard keeps its turn count in `<session_id>.inbox.turns`, beside the inbox. A missing or damaged
   count makes every saved message this turn's, so it fails toward asking.
 - **Jot, not solve.** For each burst message, the session writes one or more items: an id, one kind,

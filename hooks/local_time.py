@@ -34,6 +34,10 @@ word of the owner's own. A session's own timed check-in (is_harness_prompt): its
 transcript_path) is not an owner's typed turn, and no user or assistant record follows it. A paste-only prompt is saved,
 since the owner may send a paste as the message. A tag quoted in owner words, or owner words beside a record, keep the whole
 prompt (decision owner-feedback-inbox). A prompt whose record cannot be found or read is saved.
+A prompt that reached the session while it ran (its own record is a `queued_command` attachment, the owner's words
+typed mid-turn) leaves one key in `<session_id>.inbox.mid` (mid_key). The Stop guard reads the file and asks for an item
+for each such message, burst or not (decision owner-feedback-inbox, "Burst"). It adds no read: the record comes from the
+tail read the check-in skip already makes. A record not on disk yet leaves no key.
 After a save, capture writes `<session_id>.inbox.repo` once, when the payload cwd is inside a git
 repo (a `.git` found by walking up; no process starts): the real path of the cwd. The Stop guard reads
 it to find other sessions' inboxes of the same repo (decision owner-feedback-inbox, "Repeats"). Cost:
@@ -59,6 +63,7 @@ save prints a PostToolUse `additionalContext` saying the note was not saved. Cos
 per ArtifactData call. Files are written only when a read of `answers` returns a new note: the inbox
 and the pagenotes file.
 """
+import hashlib
 import json
 import os
 import re
@@ -257,6 +262,19 @@ def bind_repo(session_id, cwd):
         pass
 
 
+def mid_turn_path(session_id):
+    """The file of mid-turn message keys of a session, or None. Beside the inbox: feedback_guard.py reads it."""
+    base = _session_base(session_id)
+    return None if base is None else base + ".inbox.mid"
+
+
+def mid_key(stamp, text):
+    """The key of one saved message in the mid-turn file: its stamp and a hash of its words with white space folded, so
+    the writer's text and the guard's parsed block text give the same key. The one home of the key."""
+    words = re.sub(r"\s+", " ", re.sub("[\ud800-\udfff]", "\ufffd", text or "")).strip()
+    return "%s %s" % (stamp, hashlib.sha1(words.encode("utf-8", "replace")).hexdigest()[:16])
+
+
 def page_notes_path(session_id):
     """The file of page-note keys already saved for a session, or None. Beside the inbox."""
     base = _session_base(session_id)
@@ -311,23 +329,62 @@ def is_bash_input_echo(prompt):
     return _only_blocks("bash-input|bash-stdout|bash-stderr", prompt)
 
 
-def is_harness_prompt(prompt, transcript):
-    """True when the prompt is a session's own timed check-in (or other harness turn): its own record in the transcript at
-    path `transcript` is not an owner's typed turn (override._owner_text: isMeta, promptSource "system", turnOrigin
-    "scheduled"), and no user or assistant record follows it. The record is the last one in the transcript's tail whose
-    words equal the prompt (override._own_record). A later conversation record means the hook is running for another
-    prompt whose own record is not on disk yet, and the match is an old record: that prompt is the owner's, so it is saved.
-    Attachment, queue-operation and hook records after the check-in do not count. Unknown is False, so the owner's words
-    are saved: no path, an unreadable transcript, no matching record, or any error. Cost: one read of the transcript's
-    last MiB (override._tail_scan gives the records and the last conversation offset from that one read)."""
+def own_prompt_record(prompt, transcript):
+    """(the prompt's own record, whether it is the last user or assistant record in the transcript's tail), or
+    (None, False) when none is found. The record is the last one in the transcript's tail whose words equal the prompt
+    (override._own_record). Unknown is (None, False): no path, an unreadable transcript, no matching record, or any error.
+    Cost: one read of the transcript's last MiB (override._tail_scan gives the records and the last conversation offset
+    from that one read)."""
     try:
         import override  # imported here, as grant_override does: the module loads only for an ordinary prompt
         found, last = override._tail_scan(transcript)
         at = override._own_record(found, override._typed(prompt))
         rec = next((r for pos, r in found if pos == at), None) if at is not None else None
-        return rec is not None and last == at and override._owner_text(rec) is None
+        return rec, rec is not None and last == at
+    except Exception:
+        return None, False
+
+
+def is_harness_record(rec, is_last):
+    """True when the prompt's own record (own_prompt_record) is a session's own timed check-in or other harness turn: it
+    is not an owner's typed turn (override._owner_text: isMeta, promptSource "system", turnOrigin "scheduled"), and no user
+    or assistant record follows it. A later conversation record means the hook is running for another prompt whose own
+    record is not on disk yet, and the match is an old record: that prompt is the owner's, so it is saved. Attachment,
+    queue-operation and hook records after the check-in do not count. Unknown is False, so the owner's words are saved."""
+    try:
+        import override
+        return rec is not None and is_last and override._owner_text(rec) is None
     except Exception:
         return False
+
+
+def is_harness_prompt(prompt, transcript):
+    """True when the prompt is a session's own timed check-in (or other harness turn): see is_harness_record."""
+    return is_harness_record(*own_prompt_record(prompt, transcript))
+
+
+def is_mid_turn_record(rec):
+    """True when the prompt's own record is the owner's words that reached the session while it ran: a queued_command
+    attachment (lint/_transcript.py queued_prompt) that override._owner_text accepts, so a notice or a peer's note is not
+    one. Unknown is False."""
+    try:
+        import override
+        return isinstance(rec, dict) and rec.get("type") == "attachment" and override._owner_text(rec) is not None
+    except Exception:
+        return False
+
+
+def mark_mid_turn(session_id, stamp, text):
+    """Leaves the key of a saved mid-turn message in the mid-turn file. A failure goes to stderr: the message stays
+    saved, and the guard then treats it as an ordinary one."""
+    path = mid_turn_path(session_id)
+    if path is None:
+        return
+    try:
+        with open(path, "ab") as f:
+            f.write((mid_key(stamp, text) + "\n").encode("utf-8"))
+    except OSError as e:
+        print("local_time: mid-turn key not saved: %s" % e, file=sys.stderr)
 
 
 def capture(raw, stamp):
@@ -345,12 +402,15 @@ def capture(raw, stamp):
         return  # a notice is not an owner message
     if is_bash_input_echo(prompt):
         return
-    if is_harness_prompt(prompt, hook.get("transcript_path")):
+    rec, is_last = own_prompt_record(prompt, hook.get("transcript_path"))
+    if is_harness_record(rec, is_last):
         return  # a session's own timed check-in is no owner message
     err = save_message(paths[0], stamp, prompt)
     if err is not None:
         print(not_saved("message", err))
         return
+    if is_mid_turn_record(rec):
+        mark_mid_turn(hook.get("session_id"), stamp, prompt)
     try:
         bind_repo(hook.get("session_id"), hook.get("cwd"))
     except (OSError, ValueError) as e:  # the message is saved; only the repeat check loses this inbox
