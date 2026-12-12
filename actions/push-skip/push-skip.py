@@ -15,11 +15,16 @@ with no usable run gives none and says "unknown". A skip=true push, and any even
 on a skip, and a schedule or dispatch run never scopes.
 
 skip=true only when the push commit's tree equals the head tree of a pull request the push commit belongs to, and that pull request's
-run passed, narrowed or full, in one of two forms. Main then runs none of its suites for that merge:
+run passed, narrowed or full, in one of two forms, or when a merge queue run of the push commit itself passed (form 3). Main then runs none
+of its suites for that merge:
   1. a batch-* head (an integration pull request): its all-jobs-passed check run concluded success and so did every suite job.
   2. any other merged pull request head (a lone lane): its newest checks run is a completed pull request run, concluded success or cancelled (the
      cancel-on-close workflow cancels the whole run after a merge), in which all-jobs-passed and every suite job succeeded. A suite step that scope skipped (a narrowed run) does not stop the skip: the
      suites the diff left out are not re-run on main until a later change touches them.
+  3. the push commit itself: a merge queue ran it as a group's head before main moved to it. Its newest checks run of the calling workflow
+     is a completed merge_group run that concluded success, in which all-jobs-passed and every suite job succeeded, judged as form 2 judges
+     a pull request run. A cancelled merge_group run proves nothing (form 2's cancelled run is the cancel-on-close workflow's, which never
+     cancels a queue run). PROOF_EVENTS names the events whose run proves a commit, and every runs read of a proof run takes its events from it.
 A suite job that the run skipped (conclusion skipped) is proven, never a gap, only when all three hold: its name is a key of the
 calling workflow's all-jobs-passed scope-skips input, the same run's scope job succeeded, and the same run's all-jobs-passed
 succeeded. The map is read from the caller's workflow file with the rules reader (scope_skips_map), never from testing/, since a
@@ -40,8 +45,9 @@ Input (env): PUSH_TREE (the push commit's tree sha), REPO (owner/name), GH_TOKEN
 GITHUB_WORKSPACE (the calling checkout; unset reads this repo), WORKFLOW (the calling workflow's path, default
 .github/workflows/checks.yml). PRS_JSON is a stand-in for the read: a JSON list of integration PR heads, each {"head_branch",
 "tree", "status", "conclusion"} (lint/test_push_skip.py). Cost per push: one pull request list read; per batch head its commit and
-one page of its check runs; per merged lone-lane head its commit, and, only when its tree is the push's tree, one runs read and one
-jobs read; plus one read of the workflow file (the suite jobs and the scope-skips map come from the same text). A push that does not
+one page of its check runs; per merged lone-lane head its commit, and, only when its tree is the push's tree, one runs read per
+PROOF_EVENTS event and one jobs read; a push that no pull request proved adds one runs read per PROOF_EVENTS event on the push commit, and one
+jobs read when the commit has such a run; plus one read of the workflow file (the suite jobs and the scope-skips map come from the same text). A push that does not
 skip adds the base search: one push runs read, then one jobs read per completed green push run it walks past (a run skipped whole is
 walked past) until it finds one whose suites ran. No file written, no process kept.
 """
@@ -57,6 +63,8 @@ BATCH_PREFIX = "batch-"
 MAIN = "main"
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 ROLLUP = "all-jobs-passed"
+PROOF_EVENTS = ("pull_request", "merge_group")  # the events whose full run of the workflow proves a commit; every runs read of a proof run takes its events from here
+CANCEL_PROOF_EVENTS = ("pull_request",)  # only a pull request run is cancelled after its merge (cancel-on-close), so only its cancelled run still proves the head; a merge group run is in no such group, so a cancelled one means the queue dropped the group
 DEFAULT_WORKFLOW = ".github/workflows/checks.yml"
 PAGE = 100
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -206,25 +214,31 @@ def skipped_only(runs, name):
     return bool(rows) and all(r.get("conclusion") == "skipped" for r in rows)
 
 
-def pull_request_run_gap(env, sha):
-    """None when the newest checks run of the pull request head `sha` is a green pull request run. Else the reason it proves
-    nothing. Raises Unknown on a read that cannot be judged. Green: the run, all-jobs-passed and every suite job succeeded. A step
-    that scope skipped inside a succeeded job is no gap (a narrowed run). So is a records-only run: scope and all-jobs-passed
-    succeeded and every suite job was skipped. A newest run that concluded cancelled counts too when those job checks pass: the
-    cancel-on-close workflow cancels the whole run after a merge, which leaves the run cancelled and its jobs green."""
-    body = get("actions/runs", {"head_sha": sha, "event": "pull_request", "per_page": str(PAGE)}, env)
-    page = body.get("workflow_runs") if isinstance(body, dict) else None
-    if not isinstance(page, list):
-        raise Unknown("the runs read has no workflow_runs list")
-    if len(page) >= PAGE:
-        raise Unknown("the runs read is a full page, so a newer run may be missing")
+def proof_run_gap(env, sha):
+    """(run, gap) for the newest checks run of the commit `sha`: gap is None when it is a green run of a PROOF_EVENTS event, else the
+    reason it proves nothing. run is None when the commit has no such run. Raises Unknown on a read that cannot be judged. `sha` is a pull request head, or the push commit itself, which a merge
+    queue group ran as its head. Green: the run, all-jobs-passed and every suite job succeeded. A step that scope skipped inside a
+    succeeded job is no gap (a narrowed run). So is a records-only run: scope and all-jobs-passed succeeded and every suite job was
+    skipped. A newest run that concluded cancelled counts too when those job checks pass, for a pull request run only (CANCEL_PROOF_EVENTS):
+    the cancel-on-close workflow cancels the whole run after a merge, which leaves the run cancelled and its jobs green. A merge group
+    run that was cancelled proves nothing. One runs read per event, so the page of each is judged on its own."""
+    page = []
+    for event in PROOF_EVENTS:
+        body = get("actions/runs", {"head_sha": sha, "event": event, "per_page": str(PAGE)}, env)
+        part = body.get("workflow_runs") if isinstance(body, dict) else None
+        if not isinstance(part, list):
+            raise Unknown("the runs read has no workflow_runs list")
+        if len(part) >= PAGE:
+            raise Unknown("the runs read is a full page, so a newer run may be missing")
+        page.extend(part)
     workflow = workflow_path(env)
     mine = [r for r in page if isinstance(r, dict) and r.get("head_sha") == sha and str(r.get("path") or "").split("@")[0] == workflow]
     if not mine:
-        return "no %s pull request run on the head" % workflow
+        return None, "no %s %s run on the head" % (workflow, " or ".join(PROOF_EVENTS))
     newest = max(mine, key=lambda r: (str(r.get("run_started_at") or r.get("created_at") or ""), r.get("id") or 0))
-    if (newest.get("status"), newest.get("conclusion")) not in (("completed", "success"), ("completed", "cancelled")):
-        return "its newest run is %s/%s" % (newest.get("status"), newest.get("conclusion"))
+    allowed = [("completed", "success")] + [("completed", "cancelled")] * (newest.get("event") in CANCEL_PROOF_EVENTS)
+    if (newest.get("status"), newest.get("conclusion")) not in allowed:
+        return newest, "its newest run is %s/%s" % (newest.get("status"), newest.get("conclusion"))
     jobs_body = get("actions/runs/%s/jobs" % newest.get("id"), {"per_page": str(PAGE)}, env)
     jobs = jobs_body.get("jobs") if isinstance(jobs_body, dict) else None
     if not isinstance(jobs, list) or not all(isinstance(j, dict) for j in jobs):
@@ -241,7 +255,7 @@ def pull_request_run_gap(env, sha):
         return bool(conclusions(name)) and all(c == ("completed", "skipped") for c in conclusions(name))
 
     if succeeded("scope") and succeeded(ROLLUP) and records_only_run(suite_jobs(env), skipped):
-        return None  # a records-only run: every suite job skipped, and the rollup's success is the proof
+        return newest, None  # a records-only run: every suite job skipped, and the rollup's success is the proof
     skippable = scope_skips(env) if succeeded("scope") else frozenset()
     gaps = []
     for name in (ROLLUP,) + suite_jobs(env):
@@ -249,7 +263,7 @@ def pull_request_run_gap(env, sha):
         proven_skip = name in skippable and name != ROLLUP and skipped(name)
         if not succeeded(name) and not proven_skip:
             gaps.append("%s did not succeed" % name)
-    return "; ".join(gaps) if gaps else None
+    return newest, "; ".join(gaps) if gaps else None
 
 
 def read_heads(env):
@@ -292,7 +306,7 @@ def read_heads(env):
                 print("push-skip: pull request #%s (%s) head tree %s is not the push tree %s, so no run proved the push tree"
                       % (pr.get("number"), branch, tree[:7], str(env.get("PUSH_TREE"))[:7]))
                 continue  # another tree covers nothing, so its run is not read
-            gap = pull_request_run_gap(env, head["sha"])
+            _run, gap = proof_run_gap(env, head["sha"])
             if gap:
                 print("push-skip: merged pull request head %s is not covered, %s" % (branch, gap))
             else:
@@ -313,6 +327,19 @@ def read_heads(env):
             print("push-skip: batch head %s is not covered, all-jobs-passed is %s" % (branch, conclusion if status == "completed" else status))
         heads.append({"head_branch": branch, "tree": tree, "status": status, "conclusion": conclusion})
     return heads
+
+
+def push_commit_proof(env):
+    """The head record a green PROOF_EVENTS run of the push commit itself gives, or none. A merge queue runs a group's head commit
+    before main moves to it, so that run is the same commit on the same workflow as the push: its tree is the push's tree, and it is judged
+    as a pull request run is (proof_run_gap). A commit with no such run is the usual push and prints nothing."""
+    run, gap = proof_run_gap(env, env["HEAD_SHA"])
+    if gap:
+        if run is not None:
+            print("push-skip: the %s run %s of the push commit is not covered, %s" % (run.get("event"), run.get("id"), gap))
+        return []
+    print("push-skip: the %s run %s of the push commit passed in full, so it proves the push" % (run.get("event"), run.get("id")))
+    return [{"head_branch": str(run.get("head_branch") or ""), "tree": env.get("PUSH_TREE"), "status": "completed", "conclusion": "success", "full_run": True}]
 
 
 def decide(heads, push_tree):
@@ -400,6 +427,9 @@ def main(env=None):
         else:
             heads = read_heads(env)
             skip = decide(heads, env.get("PUSH_TREE"))
+            if not skip and env.get("PRS_JSON") is None:  # the stand-in is the whole read: it names no run of the push commit
+                heads += push_commit_proof(env)
+                skip = decide(heads, env.get("PUSH_TREE"))
             if not skip and not heads:
                 print("push-skip: no pull request covers the push tree %s" % str(env.get("PUSH_TREE"))[:7])
             print("push-skip: skip=%s" % str(skip).lower())
