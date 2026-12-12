@@ -127,6 +127,22 @@ def fresh_cache():
     return os.path.join(tempfile.mkdtemp(prefix="cache_", dir=RUN_FOLDER), "vermin")
 
 
+def default_user_cache(home, local):
+    """The user's cache folder with no XDG_CACHE_HOME, as the check's cache_dir() names it: macOS ~/Library/Caches,
+    Windows %LOCALAPPDATA%, else ~/.cache. A case that must name the folder it expects writes the rule out here."""
+    if sys.platform == "darwin":
+        return os.path.join(home, "Library", "Caches")
+    if os.name == "nt":
+        return local
+    return os.path.join(home, ".cache")
+
+
+def under(path, folder):
+    """True when path is folder or lies inside it, compared as text with no symlink resolution."""
+    path, folder = os.path.abspath(path), os.path.abspath(folder)
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+
+
 def cache_python(cache):
     """The python inside a cache venv, for fixtures that change what the cache holds."""
     parts = ("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")
@@ -700,6 +716,46 @@ class Bootstrap(unittest.TestCase):
         self.assertTrue(any("iglob" in line for line in naming(out, "x.py")),
                         "the rebuilt check did not flag hooks/x.py's iglob: %r" % out)
         self.assertTrue(os.path.isfile(self.marker(cache)), "the rebuilt cache has no .ok marker")
+
+
+class UserCacheFolder(unittest.TestCase):
+    """With no FLOOR_VENV_DIR, the cache sits in the user's cache folder and never in the temp folder. macOS deletes old
+    files from the temp folder, which left a cache holding only a venv's bin, include and lib."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="home_", dir=RUN_FOLDER)
+        self.local = os.path.join(self.home, "AppData", "Local")
+        self.temp = tempfile.mkdtemp(prefix="tmp_", dir=RUN_FOLDER)
+
+    def hosts(self):
+        """(label, env, expected folder) rows: one per branch of the rule that this host can reach."""
+        if sys.platform == "darwin":
+            return [("macOS", {"XDG_CACHE_HOME": None}, default_user_cache(self.home, self.local))]
+        if os.name == "nt":
+            return [("Windows", {"XDG_CACHE_HOME": None}, default_user_cache(self.home, self.local))]
+        xdg = os.path.join(self.home, "xdg-cache")
+        return [("XDG_CACHE_HOME set", {"XDG_CACHE_HOME": xdg}, xdg),
+                ("XDG_CACHE_HOME unset", {"XDG_CACHE_HOME": None}, default_user_cache(self.home, self.local))]
+
+    def test_default_cache_is_under_the_users_cache_folder_not_the_temp_folder(self):
+        need_check()
+        module = load_check_module()
+        for label, env, root in self.hosts():
+            with self.subTest(host=label):
+                changes = {"FLOOR_VENV_DIR": None, "HOME": self.home, "USERPROFILE": self.home,
+                           "LOCALAPPDATA": self.local}
+                changes.update(env)
+                saved = tempfile.tempdir
+                tempfile.tempdir = self.temp  # the folder gettempdir() names for the check
+                try:
+                    with check_env(changes):
+                        cache = module.cache_dir()
+                finally:
+                    tempfile.tempdir = saved
+                self.assertFalse(under(cache, self.temp), "cache_dir() is under the temp folder %s: %s"
+                                 % (self.temp, cache))
+                self.assertTrue(under(cache, root), "cache_dir() %s is not under the user's cache folder %s"
+                                % (cache, root))
 
 
 class OneHome(unittest.TestCase):
