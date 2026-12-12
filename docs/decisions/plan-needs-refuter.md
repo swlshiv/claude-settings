@@ -27,7 +27,14 @@ Check: `lint/check_plan_refuter.py`, run in CI on pull requests.
 
 A record that the range only modifies, such as one rewritten in place, is not judged. Only an added record is. A line that opens with a triple-backtick code span, with backticks later on the same line, opens no fence. It never counts as a `Refuter:` line.
 
-The check reads the word, not the writer. An orchestrator can type `Refuter: refuter <model>, <date>, <verdict>` with no refuter spawned, and the check passes it. The role check closes only the gap where any role word passes. Residual: a typed refuter line with no refuter behind it still passes.
+The check reads the word, not the writer. Guard `refuter-line-unread` (`hooks/guard_search_claim.py`, `refuter_line_hit`) closes the rest at commit time.
+
+- Mistake: an orchestrator types or dictates `Refuter: refuter <model>, <date>, <verdict>` with no refuter behind it. On 2026-12-12 a dictated line with the wrong date passed the check.
+- Harm: triage reads the plan as vetted, and a lane builds from it (the harm under Guard need).
+- Rule (owner asked for this fix, 14:10 CST Dec 12, 2026): a Bash `git commit` whose staged change adds a Refuter line to a plan in the plans home is refused unless one refuter run finished in this session whose finish date in US Central time and whose verdict word both match the line. The verdict word is the first word of the report's first line. A foreground run finishes at its result, a background run at its task-notification. An agent's commit reads the parent session's transcript. A run before a compaction counts: the transcript keeps its records.
+- Passes: a line the parent commit already holds, a plan moved with its line (git's rename detection, or a plan the same commit deletes that held the line), a commit that adds no such line, and a missing or unreadable transcript (one stderr line: unknown is not clear). An override lifts it.
+- Not judged: a line that reaches the repo with no `git commit` in a Bash call, a refuter run in another session (it backs no line here), and a plan copied from one the commit keeps (the line then reads as added).
+- Cost: a Bash call with no word `commit` pays one regex and nothing else. A commit pays one layout read per checkout and the checkout and numstat reads the red-run check makes. A commit that adds lines to a plan in the plans home pays two to three `git show` reads per plan, and one read of the session transcript when the plan adds a Refuter line. No file, log or timer.
 
 ## Guard need
 

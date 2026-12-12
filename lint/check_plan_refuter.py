@@ -42,6 +42,7 @@ except Exception as _err:  # hooks/ missing or broken: the role is unread, so ma
 
 REFUTER = re.compile(r"(?:\*\*Refuter:\*\*|Refuter:)(.*)")
 ROLE = re.compile(r"[\s*]*([\w-]+)")  # the first word after the colon, past spaces and any `**`
+FIELDS = re.compile(r",\s*(\d{4}-\d{2}-\d{2})\s*,\s*([A-Za-z][\w-]*)")  # `, <date>, <verdict>` after the model
 FENCE = re.compile(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})")  # CommonMark: a backtick fence's info string holds no backtick
 
 
@@ -59,8 +60,9 @@ def git(root, *args):
     return r.stdout
 
 
-def has_refuter(text):
-    """True when a line outside every fenced block is a Refuter line whose role is REFUTER_ROLE."""
+def refuter_lines(text):
+    """The lines outside every fenced block that are a Refuter line whose role is REFUTER_ROLE, in order. The one reader of
+    that form: has_refuter here and the commit-time guard refuter-line-unread (hooks/guard_search_claim.py) both read it."""
     fence = None  # the opening run of the fence we are inside, or None
     for line in text.splitlines():
         mark = FENCE.match(line)
@@ -71,10 +73,27 @@ def has_refuter(text):
             found = REFUTER.match(line)
             role = ROLE.match(found.group(1)) if found else None
             if role and role.group(1).casefold() == REFUTER_ROLE.casefold():
-                return True
+                yield line
         elif mark and mark.group(1)[0] == fence[0] and len(mark.group(1)) >= len(fence) and not line.strip().strip(fence[0]):
             fence = None
-    return False
+
+
+def has_refuter(text):
+    """True when a line outside every fenced block is a Refuter line whose role is REFUTER_ROLE."""
+    return any(True for _ in refuter_lines(text))
+
+
+def date_and_verdict(line):
+    """(date, verdict word) of a Refuter line `Refuter: <role> <model>, <date>, <verdict>`, each lower-cased, or None when
+    the line holds no `, <date>, <verdict>` after its label. The date is YYYY-MM-DD."""
+    found = FIELDS.search(REFUTER.match(line).group(1))
+    return (found.group(1), found.group(2).casefold()) if found else None
+
+
+def in_plans_home(path, home):
+    """True when `path` is a .md file directly in the plans folder `home` (a subfolder's file is not)."""
+    prefix = home.rstrip("/") + "/"
+    return path.startswith(prefix) and "/" not in path[len(prefix):] and path.endswith(".md")
 
 
 def added_plans(root, base):
@@ -85,9 +104,7 @@ def added_plans(root, base):
     except layout.LayoutError as err:
         raise Unknown("layout unreadable: %s" % err) from err
     out = git(root, "diff", "--no-renames", "--diff-filter=A", "--name-only", "-z", base + "...HEAD")
-    prefix = home.rstrip("/") + "/"
-    return sorted(path for path in out.split("\0")
-                  if path.startswith(prefix) and "/" not in path[len(prefix):] and path.endswith(".md"))
+    return sorted(path for path in out.split("\0") if in_plans_home(path, home))
 
 
 def gaps(root, base):

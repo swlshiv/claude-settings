@@ -2230,6 +2230,73 @@ def _made_folders(segments, number, cwd, ends):
     return frozenset(made)
 
 
+def _git_segment_dir(segments, number, cwd, ends):
+    """The folder a git segment runs in: where the shell stands before it (a failed `cd` stays put), moved by `git -C` and
+    `--work-tree`; None when that is no absolute folder."""
+    segment = segments[number]
+    c_target = _segment_git_c_target(segment_tokens(segment) or [])
+    where = dir_before_segment(segments, number, cwd, ends, failed_cd_stays=True)
+    if c_target is not None:
+        where = _absolute(c_target, where or "")
+        where = where if os.path.isabs(where) else None
+    tree = GIT_WORK_TREE_RE.search(segment)
+    if tree and where:
+        where = _absolute(tree.group(2), where)
+    return where
+
+
+def _taken_adds(taken, repos):
+    """`(wholes, adds)` of the earlier adds one commit takes: `wholes` the tops an add stages whole, `adds` the
+    (where, top, specs) of the adds that name paths. `taken` holds (where, specs) with specs None for a whole add."""
+    wholes, adds = set(), []
+    for add_where, add_paths in taken:
+        add_repo = _repo_of(repos, add_where)
+        if add_repo is None:
+            continue
+        if add_paths is None:
+            wholes.add(add_repo[0])
+        else:
+            adds.append((add_where, add_repo[0], add_paths))
+    return wholes, adds
+
+
+def commit_plan_changes(stripped, cwd, wanted_rel):
+    """For each `git commit` of a call, `(top, ref, paths)`: the checkout's top folder, the diff base its change is read
+    against (`--cached` for a plain commit, `HEAD` when `-a`, a pathspec or an earlier add widens it) and the paths on which
+    the commit adds lines and `wanted_rel(top, path)` holds. It reads the same tree the red-run read of a commit reads
+    (`_commit_test_adds`, the one reader of what a commit takes) and no message. A commit with no such path, no HEAD or
+    no checkout adds no row."""
+    rows, pending, repos, ends = [], [], {}, []
+    segments = split_segments(stripped, ends)
+    for number, segment in enumerate(segments):
+        call = git_call_of(segment) if segment.strip() else None
+        if call is None or call[0] not in ("add", "commit"):
+            continue
+        where = _git_segment_dir(segments, number, cwd, ends)
+        if call[0] == "add":
+            whole, specs = _add_shape(call[1])
+            if whole or _unresolved(specs):
+                pending.append((where, None))
+            elif specs:
+                pending.append((where, specs))
+            continue
+        repo = _repo_of(repos, where)
+        taken, pending = pending, []
+        if repo is None:
+            continue
+        top, has_head = repo
+        wholes, adds = _taken_adds(taken, repos)
+        repos.clear()
+        if not has_head:
+            continue
+        all_flag, specs = _commit_shape(call[1])
+        paths = _commit_test_adds(where, top, all_flag, specs, wholes, adds, lambda rel, top=top: wanted_rel(top, rel))
+        if paths:
+            plain = not (all_flag or specs or wholes or adds)
+            rows.append((top, "--cached" if plain else "HEAD", paths))
+    return rows
+
+
 def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, written_test=None):
     """Return `(kind, file)` for the first commit or push that would carry all three conflict markers
     in one file, else `('', '')`. The kind is `commit`, `push`, `chain` (a push after a commit the
@@ -2274,14 +2341,7 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
             readable = readable and _chain_safe(segment)
             conflict_step = conflict_step or (call is not None and _makes_conflict(call))
             continue
-        c_target = _segment_git_c_target(segment_tokens(segment) or [])
-        where = dir_before_segment(segments, number, cwd, ends, failed_cd_stays=True)   # this segment's own folder
-        if c_target is not None:
-            where = _absolute(c_target, where or "")
-            where = where if os.path.isabs(where) else None
-        tree = GIT_WORK_TREE_RE.search(segment)
-        if tree and where:
-            where = _absolute(tree.group(2), where)
+        where = _git_segment_dir(segments, number, cwd, ends)   # this segment's own folder
         if call[0] == "add":   # an add reads nothing here: a commit that takes it reads its top folder
             whole, specs = _add_shape(call[1])
             if whole or _unresolved(specs):
@@ -2294,15 +2354,7 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
             continue
         top, has_head = repo
         taken, pending = pending, []   # this commit takes the adds so far; the next starts clean
-        wholes, adds = set(), []   # tops an add stages whole / (where, top, specs) of adds that name paths
-        for add_where, add_paths in taken:
-            add_repo = _repo_of(repos, add_where)
-            if add_repo is None:
-                continue
-            if add_paths is None:
-                wholes.add(add_repo[0])
-            else:
-                adds.append((add_where, add_repo[0], add_paths))
+        wholes, adds = _taken_adds(taken, repos)
         repos.clear()   # a commit moves HEAD: the next segment reads afresh
         all_flag, specs = _commit_shape(call[1]) if call[0] == "commit" else (False, [])
         red_hit = None
