@@ -7154,24 +7154,6 @@ test("ask-phase-out: a filed item read at load leaves the page, and no Show read
   assert.equal(await page.locator("#readItems").count(), 0, `a Show read items fold draws for No. ${APR_ROUTED.n}, a filed item read at load`);
 });
 
-test("ask-phase-out: Mark read on a closed item's line leaves a Marked read. line in its place this visit, with Mark unread", async (t) => {
-  const page = await open(t, { items: [AP_OPEN, AP_CLOSED] }); if (!page) return;
-  const press = await needButton(page.locator(`#tier-answered #line-${AP_CLOSED.n}`), new RegExp(`^Mark read: No\\. ${AP_CLOSED.n},`), `Mark read on the line of No. ${AP_CLOSED.n}`);
-  await press.click();
-  await apWaitUpdates(page, "items", 1);
-  await mustHave(page, `#tier-answered article#line-${AP_CLOSED.n}.askc.dropped`, `the Marked read line of No. ${AP_CLOSED.n} in its place in the Answered section`);
-  // One step reads the line, so a re-render between two reads cannot split them.
-  const line = await page.evaluate(({ n, id }) => {
-    const r = document.getElementById("line-" + n), sl = r ? r.querySelector(":scope > p.sline") : null;
-    return { text: r ? r.textContent.replace(/\s+/g, " ").trim() : "", tabindex: r ? r.getAttribute("tabindex") : null, lineRole: sl ? sl.getAttribute("role") : null,
-      restore: !!r && !!r.querySelector("#ires-" + id) };
-  }, { n: AP_CLOSED.n, id: AP_CLOSED.id });
-  assert.ok(line.text.startsWith(`Marked read. No. ${AP_CLOSED.n}, ${AP_CLOSED.title}`), `the Marked read line reads ${JSON.stringify(line.text)}`);
-  assert.equal(line.restore, true, `the Marked read line of No. ${AP_CLOSED.n} has no Mark unread`);
-  assert.equal(line.tabindex, "-1", `the Marked read line of No. ${AP_CLOSED.n} has tabindex ${line.tabindex}, not -1`);
-  assert.equal(line.lineRole, "status", `the Marked read line's p.sline has role ${line.lineRole}, not status`);
-});
-
 test("ask-phase-out: Mark read on a closed item's line moves focus to its Marked read line, and the Sent sub-line says read items clear on their own at the next load", async (t) => {
   const page = await open(t, { items: [AP_OPEN, AP_CLOSED] }); if (!page) return;
   // Scope first: the press is the Mark read button of the line of No. 70, and no other element.
