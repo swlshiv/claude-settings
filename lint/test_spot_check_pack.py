@@ -640,6 +640,20 @@ class PackModeTests(unittest.TestCase):
                                     "no such block has a first neighbour with the twin's group and marker %s"
                                     % (lists[a][0][1:],))
 
+    def test_every_id_shows_one_marker_and_one_group_in_all_its_appearances(self):
+        repo, base = history(self.root)
+        rc, text = pack_cli(repo, base, self.out)
+        self.assertEqual(rc, 0, text)
+        packs, _ = load_packs(self.out)
+        self.assertTrue(packs, "the fixture made no pack")
+        for p in packs:
+            appear, _ = pack_shape(p["text"])
+            self.assertTrue(appear, "pack %s shows no id" % p["id"])
+            for tid in sorted(appear):
+                with self.subTest(pack=p["id"], id=tid):
+                    self.assertEqual(len(appear[tid]), 1, "%s shows %s, not one marker and one group"
+                                     % (tid, sorted(appear[tid])))
+
     def test_an_unreadable_commit_stops_with_exit_2_and_no_pack(self):
         repo, _ = history(self.root)
         rc, text = pack_cli(repo, "0" * 40, self.out)
