@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-# red-run <commit> [--add <path>]... [--replace <path> <old> <new>]... -- <test cmd>: run a test command in a copy of an old commit.
+# red-run <commit> [--add <path>]... [--replace <path> <old> <new>]... [--cwd <path>] -- <test cmd>: run a test command in a copy of an old commit.
 # A test-author shows a case red on the old code with it, and a mutant of a file runs in the same copy. The copy is the commit's
 # tree from this repo, with no .git in it or above it, in a run folder of the test temp root (<temp>/claude-settings-test-temp/<pid>-<uuid>,
 # lint/_test_temp.py). --add puts this checkout's file (or folder) at the same path in the copy; --replace swaps the one literal text
 # <old> for <new> in a copy's file (a text that is not there, or is there twice, is STALE: exit 2). Paths are read from this
-# checkout's cwd and must lie inside this repo. The test command runs in the copy, and its output is printed as it stands, then one line
+# checkout's cwd and must lie inside this repo. The test command runs in the copy's root, or in --cwd, a folder of the copy (given once,
+# repo-relative, `.` for the root; a folder the copy lacks after --add and --replace is a bad call: exit 2). Its output is printed as it stands, then one line
 # names the class of the run: pass, assert (a FAIL line, the red that counts), crash (red with no FAIL line) or timeout (hooks/mutate_shared.py
 # classify_run). The copy goes at the end of the run, whichever way it ends, and on TERM, HUP or INT, which stop the test command and the
 # processes below it first. A run folder that a live process holds is kept by the sweep (lint/_test_temp.py), so a long run keeps its copy.
@@ -24,7 +25,7 @@ from mutate_shared import AmbiguousMutant, CLASSIFIERS, StaleMutant, apply_mutan
 from tree_export import export_tree, manifest_add  # noqa: E402  the one home of the export of a commit's tree (hooks/tree_export.py)
 import _test_temp  # noqa: E402  the one home of the run folder and its sweep (lint/_test_temp.py)
 
-USAGE = "usage: red-run <commit> [--add <path>]... [--replace <path> <old> <new>]... -- <test cmd>"
+USAGE = "usage: red-run <commit> [--add <path>]... [--replace <path> <old> <new>]... [--cwd <path>] -- <test cmd>"
 STOP_GRACE = 5  # seconds the test command has to end on TERM before it is killed
 
 
@@ -33,7 +34,7 @@ class BadCall(Exception):
 
 
 def parse(argv):
-    """(commit, ops, cmd): ops is [("add", path) or ("replace", path, old, new)] in the order given."""
+    """(commit, ops, cmd): ops is [("add", path), ("replace", path, old, new) or ("cwd", path)] in the order given."""
     if "--" not in argv:
         raise BadCall("no `--` before the test command\n" + USAGE)
     split = argv.index("--")
@@ -45,11 +46,13 @@ def parse(argv):
     ops, i = [], 1
     while i < len(head):
         flag = head[i]
-        need = {"--add": 1, "--replace": 3}.get(flag)
+        need = {"--add": 1, "--replace": 3, "--cwd": 1}.get(flag)
         if need is None:
             raise BadCall("%s is not a flag of red-run\n%s" % (flag, USAGE))
         if len(head) - i - 1 < need:
             raise BadCall("%s needs %d argument(s) before `--`\n%s" % (flag, need, USAGE))
+        if flag == "--cwd" and any(op[0] == "cwd" for op in ops):
+            raise BadCall("--cwd is given once\n" + USAGE)
         ops.append((flag[2:],) + tuple(head[i + 1:i + 1 + need]))
         i += 1 + need
     return head[0], ops, cmd
@@ -66,6 +69,11 @@ def repo_path(top, arg):
     if rel == os.curdir or rel == os.pardir or rel.startswith(os.pardir + os.sep) or os.path.isabs(rel):
         raise BadCall("%s is not a path inside the repo at %s" % (arg, top))
     return rel
+
+
+def cwd_path(top, arg):
+    """`arg` of --cwd as a path relative to the repo at `top`: `.` is the root of the copy, which repo_path refuses."""
+    return os.curdir if os.path.realpath(os.path.abspath(arg)) == os.path.realpath(top) else repo_path(top, arg)
 
 
 def stop_child(proc):
@@ -89,7 +97,7 @@ def main(argv, state):
         raise BadCall("%s is not a commit of the repo in the current folder" % commit)
     prepared = []
     for op in ops:  # every path is read before any folder is made, so a bad call leaves no copy
-        rel = repo_path(top, op[1])
+        rel = cwd_path(top, op[1]) if op[0] == "cwd" else repo_path(top, op[1])
         if op[0] == "add" and not os.path.exists(os.path.join(top, rel)):
             raise BadCall("--add: %s is not in this checkout" % op[1])
         prepared.append((op[0], rel) + op[2:])
@@ -98,8 +106,11 @@ def main(argv, state):
     if error:
         print("red-run: the export of %s failed: %s" % (sha[:7], error), file=sys.stderr)
         return 2
+    cwd = folder
     for op in prepared:
-        if op[0] == "add":
+        if op[0] == "cwd":
+            cwd = os.path.normpath(os.path.join(folder, op[1]))
+        elif op[0] == "add":
             src, dest = os.path.join(top, op[1]), os.path.join(folder, op[1])
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             if os.path.isdir(src):
@@ -118,9 +129,11 @@ def main(argv, state):
                 apply_mutant(folder, op[2], op[3], files=[op[1]])
             except (StaleMutant, AmbiguousMutant) as exc:
                 raise BadCall(str(exc))
+    if not os.path.isdir(cwd):
+        raise BadCall("--cwd: %s is not a folder of the copy of %s" % (os.path.relpath(cwd, folder), sha[:7]))
     with tempfile.TemporaryFile() as out:  # outside the copy, so the copy holds the commit's tree and what was added
         try:
-            state["proc"] = proc = _nowindow.Popen(cmd, cwd=folder, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+            state["proc"] = proc = _nowindow.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         except OSError as exc:  # no such program, not executable: no test ran, so no red either; exit 2 apart from a test that went red
             print("red-run: the test command cannot start: %s" % exc, file=sys.stderr)
             print("red-run %s: %s" % (sha[:7], CLASSIFIERS["fail_line"](1, "", False)))
