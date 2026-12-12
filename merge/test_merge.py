@@ -31438,24 +31438,31 @@ class ProseJudge(ProseJudgeFixture):
         self.assert_total(out, stale=21, unbacked=0, unknown=0, not_judged=1)  # the 21 stale lines all count, the 20 printed and the one past the cap; the skipped line is not judged
         self.assertEqual(rc, 0, out)
 
-    def test_an_unknown_row_takes_a_finding_slot_after_the_stale_rows(self):
-        # An unknown row takes a finding slot after the stale rows. LANE_A cites a file that is not at head, so its unbacked line reads
-        # unknown, and LANE_A sorts first, so that row leads the file order. The 20 stale lines of LANE_B fill the 20 finding slots, and
-        # the unknown row is the one past the cap, counted in the total.
-        self.setup_range({"docs/notes/base.md": PLAIN_DOC}, {LANE_A: GONE_DOC, LANE_B: cited_lines(20), BACKING: BACKING_TEXT})
+    def test_past_the_cap_the_unknown_row_drops_and_the_unbacked_row_stays(self):
+        # The cap drops an unknown row before an unbacked one. LANE_A's line names hooks/x.py, which is over 256 KB, so the tool leaves that file
+        # out, and the line's unbacked verdict reads unknown. LANE_A sorts first. LANE_C's line cites the shown src/widget.py, so its unbacked
+        # verdict stays unbacked, and LANE_C sorts last. The 19 stale lines of LANE_B fill 19 of the 20 finding slots: 21 rows, one over the cap.
+        same = "The runner is `%s` `run_all` and returns 3.\n" % NAMED
+        self.setup_range({"docs/notes/base.md": PLAIN_DOC},
+                         {LANE_A: "# Named notes\n\n" + same, LANE_B: cited_lines(19), LANE_C: CITE_DOC, BACKING: BACKING_TEXT,
+                          NAMED: "run_all " + "y" * (256 * 1024)})
 
         def reply(path, number):
             if path == LANE_B:
                 return ("stale", "the cited file says otherwise")
             return ("unbacked", "no cited file backs it")
         stub, rc, out = self.judge(answering(reply), cap=None)
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the two files pack into one call (%s)" % (len(stub.prompts), PACK_PICK))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the three files pack into one call (%s)" % (len(stub.prompts), PACK_PICK))
+        self.assertIn("named path: %s skipped for size" % NAMED, stub.prompts[0], "scope: the prompt does not say %s was skipped for size" % NAMED)
         lines = out.splitlines()
         stale = [line for line in lines if line.startswith("merge: #7 prose judge, %s:" % LANE_B)]
-        self.assertEqual(len(stale), 20, "stale finding lines: %d, want all 20: an earlier row took a finding slot ahead of a stale line\n%s" % (len(stale), out))
+        self.assertEqual(len(stale), 19, "stale finding lines: %d, want all 19: a row past the cap took a slot ahead of a stale line\n%s" % (len(stale), out))
+        self.assertEqual(judged_row(out, LANE_C, 3), ["merge: #7 prose judge, %s:3 unbacked: no cited file backs it" % LANE_C],
+                         "the unbacked row is cut, so the cap did not drop the unknown row first, or the row reads some other way\n" + out)
+        self.assertEqual(judged_row(out, LANE_A, 3), [], "the unknown row is printed beside an unbacked row the cap should keep\n" + out)
         counts = [line for line in lines if re.match(r"^merge: #7 prose judge: \d+ more lines not shown$", line)]
-        self.assertEqual(counts, ["merge: #7 prose judge: 1 more lines not shown"], "the cap does not cut exactly the unknown row\n" + out)
-        self.assert_total(out, stale=20, unbacked=0, unknown=1, not_judged=0)  # the cut unknown row still counts
+        self.assertEqual(counts, ["merge: #7 prose judge: 1 more lines not shown"], "the cap does not cut exactly one row\n" + out)
+        self.assert_total(out, stale=19, unbacked=1, unknown=1, not_judged=0)  # the cut unknown row still counts
         self.assertEqual(rc, 0, out)
 
     def test_unknown_lines_never_take_a_finding_slot(self):
