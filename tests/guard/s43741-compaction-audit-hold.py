@@ -852,7 +852,8 @@ AH_PREFIX = "a7f3c9e10b2d4e5"   # the audit agent's id less its last character: 
 def _ah_task_stop_pauses():
     """RED: a TaskStop of the audit agent, written into the transcript, pauses the hold: the next call is refused, the flag
     reads paused, Stop names the override. A TaskStop of an id that only starts with the audit agent's id leaves the hold
-    running, so the pause is the named agent's. Red on the old code, which never reads a TaskStop from the transcript."""
+    running, so the pause is the named agent's. A killed or completed notice of the agent after the stop, with no reply,
+    leaves the pause too. Red on the old code, which never reads a TaskStop from the transcript."""
     folder, cfg, where, flag, why = ah_agent_setup("stop", 1, 1)
     if why:
         return False, why
@@ -868,10 +869,29 @@ def _ah_task_stop_pauses():
         return False, "a TaskStop of a prefix id changed the audit flag to %r, want 'sent'" % ah_flag_text(flag)
     ah_write_transcript(where, base + ah_stop_lines(AH_PREFIX, "t2", 0) + ah_stop_lines(AH_AGENT, "t3", 0))
     why = ah_paused(folder, cfg, where, flag)
-    return (False, "after a TaskStop of the audit agent: " + why) if why \
-        else (True, "a TaskStop of the audit agent pauses the hold, and a TaskStop of a prefix id does not")
+    if why:
+        return False, "after a TaskStop of the audit agent: " + why
+    for status in ("killed", "completed"):
+        ok, msg = _ah_stop_then_notice_pauses(status)
+        if not ok:
+            return False, msg
+    return True, "a TaskStop of the audit agent pauses the hold, a killed or completed notice after it does not clear the pause, and a TaskStop of a prefix id does not"
 
 
+def _ah_stop_then_notice_pauses(status):
+    """A TaskStop of the audit agent pauses the hold, and the agent's own notice after it, with no reply, does not clear the
+    pause: the next call is refused and the flag reads paused. Red on the old code, whose notice read clears the hold."""
+    base = [ah_spawn("t1", AH_RUNNING), ah_launch("t1", AH_AGENT, AH_RUNNING)]
+    folder, cfg, where, flag, why = ah_setup("stop-" + status, base)
+    if why:
+        return False, why
+    why = ah_spawn_held(folder, cfg, where, flag)
+    if why:
+        return False, why
+    ah_write_transcript(where, base + ah_stop_lines(AH_AGENT, "t2", 0) + [ah_notice_status(AH_AGENT, 0, status)])
+    why = ah_paused(folder, cfg, where, flag)
+    return (False, "after a TaskStop of the audit agent and its %s notice: %s" % (status, why)) if why \
+        else (True, "a %s notice after a TaskStop of the audit agent leaves the hold paused" % status)
 
 
 @ah_timed
@@ -1009,7 +1029,7 @@ AH_CHECKS = (
      _ah_quiet_agent_stays_held),
     ("compaction-audit hold: a spawn past the old cap still holds while its agent wrote a minute ago",
      _ah_fresh_agent_write_keeps_old_spawn_held),
-    ("compaction-audit hold: a TaskStop of the audit agent pauses the hold, and a prefix id does not",
+    ("compaction-audit hold: a TaskStop of the audit agent pauses the hold, a killed or completed notice after it does not clear the pause, and a prefix id does not",
      _ah_task_stop_pauses),
     ("compaction-audit hold: a failed audit agent's notice with no reply pauses the hold, and the pause holds",
      _ah_failed_notice_pauses),
