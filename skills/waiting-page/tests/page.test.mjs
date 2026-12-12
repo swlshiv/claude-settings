@@ -2337,25 +2337,34 @@ test("inside a tier, the latest activity comes first, and rank still leads", asy
   assert.deepEqual(by["tier-holds"], ["hold-new", "hold-old"]);
 });
 
-// A group sits at its latest member's activity: the reply on grp-reply (its older member, after the last Send) makes the group new and lifts it above
-// the seen solos, which an `added` time alone would not. An item with no valid time (garbage added, replied and lastAnswer, or no time at all) counts
-// as nothing, so it is seen with the others once a Send is in, comes last, and throws nothing.
-test("inside a tier, a group sits at its latest member, and an undated item comes last, among the seen ones", async (t) => {
-  const items = [
-    mk("solo-mid", 1, { added: at(5) }), mk("solo-old", 2, { added: at(1) }),
-    mk("undated", 3, { added: "garbage", reply: "Red, not grey.", replied: "soon", lastAnswer: { choice: "a", at: "soon", messages: [{ text: "Blue would also do.", at: "soon" }] } }),
-    mk("undated-none", 6, { added: undefined }),
-    mk("grp-reply", 4, { added: at(1), reply: "Red, not grey.", replied: at(12), group: "g" }), mk("grp-added", 5, { added: at(4), group: "g" }),
-    sentItem(),
-  ];
+// An item with no valid time (an `added` that does not parse, or none) has no activity, so it is never seen, even once a Send exists: main's rule, kept by
+// page.html's freezeSeen. It counts as new, so it sorts among the new items, ahead of the seen ones. The dated solo is the control: it is seen.
+test("an undated item is never seen once a Send exists, and sorts among the new ones, ahead of the seen ones", async (t) => {
+  const solo = [mk("solo-mid", 1, { added: at(5) }), mk("solo-old", 2, { added: at(1) })];
+  const undated = [mk("undated", 3, { added: "garbage" }), mk("undated-none", 6, { added: undefined })];
+  const items = [...solo, ...undated, sentItem()];
   const errors = [];
   const page = await open(t, { items, errors }); if (!page) return;
   assert.deepEqual(errors, [], "the page threw an error on an item with no valid time");
   const calm = orderIds(await order(page), "tier-calm");
-  const openItems = items.filter((it) => it.status !== "closed");
-  assert.deepEqual([...calm].sort(), openItems.map((it) => it.id).sort(), "the Whenever tier does not hold all six open items");
-  // The two items with no valid time (garbage in one, missing in the other) come last, in either order: their activity is the same, so only their place matters.
-  assert.deepEqual(calm.slice(-2).sort(), ["undated", "undated-none"], "an item with no valid time did not come last");
+  assert.deepEqual([...calm].sort(), items.filter((it) => it.status !== "closed").map((it) => it.id).sort(), "the Whenever tier does not hold all four open items");
+  assert.equal(await seenOf(page, solo[1]), "true", "control: the dated item added before the last Send is not marked seen");
+  for (const it of undated) assert.notEqual(await seenOf(page, it), "true", `${it.id}, with no valid time, is marked seen once a Send exists`);
+  assert.deepEqual(calm.slice(0, 2).sort(), ["undated", "undated-none"], "the undated items did not sort among the new ones, ahead of the seen ones");
+  assert.deepEqual(calm.slice(2), ["solo-mid", "solo-old"], "the seen solos did not keep their order");
+});
+
+// A group sits at its latest member's activity: the reply on grp-reply (its older member, after the last Send) makes the group new and lifts it above
+// the seen solos, which an `added` time alone would not.
+test("inside a tier, a group sits at its latest member's activity, so a reply on its older member lifts it above the seen solos", async (t) => {
+  const items = [
+    mk("solo-mid", 1, { added: at(5) }), mk("solo-old", 2, { added: at(1) }),
+    mk("grp-reply", 4, { added: at(1), reply: "Red, not grey.", replied: at(12), group: "g" }), mk("grp-added", 5, { added: at(4), group: "g" }),
+    sentItem(),
+  ];
+  const page = await open(t, { items }); if (!page) return;
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), items.filter((it) => it.status !== "closed").map((it) => it.id).sort(), "the Whenever tier does not hold all four open items");
   assert.deepEqual(calm.slice(0, 2), ["grp-reply", "grp-added"], "the group did not sit at its latest member's activity: the reply on its older member did not count");
   assert.deepEqual(calm.slice(2, 4), ["solo-mid", "solo-old"], "the solo items did not keep their order");
 });
