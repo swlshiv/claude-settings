@@ -11,12 +11,29 @@ def _stamp_line(install_id):
     return 'INSTALL_ID = "%s"\n' % install_id
 
 
+PUT_TRIES = 5      # os.replace tries before the last PermissionError is raised
+PUT_RETRY_S = 0.5  # the wait between two tries: five tries wait at most two seconds
+
+
+def _replace_whole(temp, path):
+    """os.replace, retried on PermissionError: on Windows a rename over a file another process has open is
+    refused for a moment (WinError 5). The last error is raised when every try is refused."""
+    for attempt in range(1, PUT_TRIES + 1):
+        try:
+            os.replace(temp, path)
+            return
+        except PermissionError:
+            if attempt == PUT_TRIES:
+                raise
+            time.sleep(PUT_RETRY_S)
+
+
 def _put_whole(path, text):
     """Writes a file the way the installer does: a temp name, then one rename over the old name."""
     temp = path + ".put-tmp"
     with open(temp, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
-    os.replace(temp, path)
+    _replace_whole(temp, path)
 
 
 def _reload_copy_stamped(name, first_line_for):
@@ -331,3 +348,92 @@ RELOAD_STAMP_CHECKS = (
 )
 for _label, _check in RELOAD_STAMP_CHECKS:
     LOG_CHECKS_EXTRA.append((_label, _check))
+
+
+def _put_whole_stubbed(refuse, text):
+    """Writes `text` over an old file with _put_whole. refuse(n) is called for each rename this thread makes to
+    the file, n counting from 1: it returns the error to raise, or None to let the rename land. The stubs act on
+    this thread only; any other rename or sleep runs for real. Returns (raised, renames, waits, after): raised is
+    the PermissionError _put_whole gave up with, or None; renames counts the tries; waits holds each sleep; after
+    is the file's text once the call ends."""
+    folder = os.path.join(ROOT, "put-whole-retry")
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    path = os.path.join(folder, RELOAD_CORE)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("old\n")
+    me = threading.get_ident()
+    real_replace, real_sleep = os.replace, time.sleep
+    renames, waits = [], []
+
+    def replace(src, dst):
+        if threading.get_ident() != me or dst != path:
+            return real_replace(src, dst)
+        renames.append(dst)
+        error = refuse(len(renames))
+        if error is not None:
+            raise error
+        return real_replace(src, dst)
+
+    def sleep(seconds):
+        if threading.get_ident() != me:
+            return real_sleep(seconds)
+        waits.append(seconds)
+
+    os.replace, time.sleep = replace, sleep
+    raised = None
+    try:
+        _put_whole(path, text)
+    except PermissionError as err:
+        raised = err
+    finally:
+        os.replace, time.sleep = real_replace, real_sleep
+    with open(path, encoding="utf-8") as handle:
+        after = handle.read()
+    return raised, renames, waits, after
+
+
+def put_whole_retry_case():
+    """_put_whole retries a refused rename: the first two renames are refused, the third lands the whole text,
+    and the two waits between the tries are short."""
+    def check():
+        raised, renames, waits, after = _put_whole_stubbed(
+            lambda n: PermissionError(13, "Access is denied") if n <= 2 else None, "new\n")
+        if len(renames) != 3:
+            return False, ("os.replace was tried %d time(s), want 3: two refusals, then the landing try; "
+                           "_put_whole raised %r" % (len(renames), raised))
+        if raised is not None:
+            return False, "_put_whole raised %r after the third try landed, want no error" % raised
+        if len(waits) != 2 or max(waits) > 1.0:
+            return False, "the retries waited %r between tries, want two waits of at most 1 second" % (waits,)
+        if after != "new\n":
+            return False, "after the third try the file holds %r, want the new text" % after
+        return True, "two refused renames, then the third try landed the whole text, with two short waits"
+    return check
+
+
+def put_whole_last_error_case():
+    """_put_whole, with every rename refused, tries five times, raises the last PermissionError, and leaves the
+    old file in place."""
+    def check():
+        raised, renames, waits, after = _put_whole_stubbed(
+            lambda n: PermissionError("denied %d" % n), "new\n")
+        if len(renames) != 5:
+            return False, "os.replace was tried %d time(s), want 5 before the error is raised" % len(renames)
+        if raised is None:
+            return False, "_put_whole returned with every rename refused, want the PermissionError raised"
+        if str(raised) != "denied 5":
+            return False, "_put_whole raised %r, want the last try's error 'denied 5'" % str(raised)
+        if after != "old\n":
+            return False, "the refused write changed the file to %r, want the old text kept" % after
+        return True, "every try refused: os.replace was tried 5 times, and the last PermissionError is raised"
+    return check
+
+
+for _label, _check in (
+        ("reload-stamp: _put_whole retries a refused os.replace: the first two are refused, the third lands the whole text",
+         put_whole_retry_case()),
+        ("reload-stamp: _put_whole, with every os.replace refused, tries five times and raises the last PermissionError",
+         put_whole_last_error_case())):
+    LOG_CHECKS_EXTRA.append((_label, _check))
+    FIXTURELESS_CHECKS.add(_check)  # builds only its own folder under ROOT and reads no lazy fixture
