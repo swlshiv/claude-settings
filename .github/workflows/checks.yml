@@ -9,6 +9,8 @@ on:
   # push skips (the Windows jobs, the mutation jobs, the macOS jobs). 08:47 UTC, off the hour, so it avoids the top-of-hour load.
   schedule:
     - cron: "47 8 * * *"
+  # The one-day merge queue trial (step merge-queue-one-day-trial-for-ev): a queued merge runs this file as a full run with no daily-only job.
+  merge_group:
   workflow_dispatch:
     inputs:
       full_ste_audit:
@@ -2213,7 +2215,7 @@ jobs:
   shell-macos:
     runs-on: macos-latest
     needs: scope
-    if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') }}
+    if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') }}
     # A push to main and a pull_request start no macOS runner (owner, 01:33 CST Nov 16: "turn off all mac runs for now").
     # It runs on a dispatch, and on a daily that runs (nightly-skip may skip the daily). all-jobs-passed does not need it.
     # 75 (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps). Newest 29 completed push runs on main, latest attempt of each (run 42445434802 to run 43184587111):
@@ -2269,7 +2271,7 @@ jobs:
   shell-macos-2:
     runs-on: macos-latest
     needs: scope
-    if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') }}
+    if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') }}
     # A push to main and a pull_request start no macOS runner (owner, 01:33 CST Nov 16: "turn off all mac runs for now").
     # It runs on a dispatch, and on a daily that runs (nightly-skip may skip the daily). all-jobs-passed does not need it.
     # 75, the cap of the job it was split from (provisional: unmeasured until a full run has gone green five times).
@@ -2322,7 +2324,7 @@ jobs:
   checks-macos:
     runs-on: macos-latest
     needs: scope
-    if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && (needs.scope.outputs.checks_macos == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request') }}
+    if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && (needs.scope.outputs.checks_macos == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request') }}
     # A push to main and a pull_request start no macOS runner (owner, 01:33 CST Nov 16: "turn off all mac runs for now").
     # It runs on a dispatch, and on a daily that runs (nightly-skip may skip the daily). all-jobs-passed does not need it.
     # Cap 75 min, a stopgap under the owner's 2026-11-01 18:44 CST ruling in decision ci-job-caps: slowest 30.5 min
@@ -2576,7 +2578,7 @@ jobs:
   checks-macos-b:
     runs-on: macos-latest
     needs: scope
-    if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') }}
+    if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') }}
     # A push to main and a pull_request start no macOS runner (owner, 01:33 CST Nov 16: "turn off all mac runs for now").
     # It runs on a dispatch, and on a daily that runs (nightly-skip may skip the daily). all-jobs-passed does not need it.
     # 75 (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps). The newest 29 completed push runs on main, latest attempt of each (run 42522167511 to run 43206612905):
@@ -2656,7 +2658,7 @@ jobs:
   checks-macos-sweep:
     runs-on: macos-latest
     needs: scope
-    if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && (needs.scope.outputs.checks_macos == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request') }}
+    if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && (needs.scope.outputs.checks_macos == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request') }}
     # A push to main and a pull_request start no macOS runner (owner, 01:33 CST Nov 16: "turn off all mac runs for now").
     # It runs on a dispatch, and on a daily that runs (nightly-skip may skip the daily). all-jobs-passed does not need it.
     # 75, above the 3600 s suite cap that the janitor sweep mutation test runs under (provisional: unmeasured until a full run has gone green five times; stopgap per decision ci-job-caps).
@@ -3135,7 +3137,7 @@ jobs:
   checks-windows-guard-2:
     runs-on: windows-latest
     needs: scope
-    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' }}
+    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
     # A shard of checks-windows-guard: its figures and cap are there.
     timeout-minutes: 75
     permissions:
@@ -3169,7 +3171,7 @@ jobs:
   checks-windows-guard-3:
     runs-on: windows-latest
     needs: scope
-    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' }}
+    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
     # A shard of checks-windows-guard: its figures and cap are there.
     timeout-minutes: 75
     permissions:
@@ -3203,7 +3205,7 @@ jobs:
   checks-windows-guard-4:
     runs-on: windows-latest
     needs: scope
-    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' }}
+    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
     # A shard of checks-windows-guard: its figures and cap are there.
     timeout-minutes: 75
     permissions:
@@ -3237,7 +3239,7 @@ jobs:
   checks-windows-guard-5:
     runs-on: windows-latest
     needs: scope
-    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' }}
+    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
     # A shard of checks-windows-guard: its figures and cap are there.
     timeout-minutes: 75
     permissions:
@@ -3323,7 +3325,7 @@ jobs:
   checks-windows-merge-2:
     runs-on: windows-latest
     needs: scope
-    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' }}
+    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
     # A shard of checks-windows-merge, with the same cap.
     # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
     timeout-minutes: 75
@@ -3358,7 +3360,7 @@ jobs:
   checks-windows-merge-3:
     runs-on: windows-latest
     needs: scope
-    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' }}
+    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
     # A shard of checks-windows-merge, with the same cap.
     # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
     timeout-minutes: 75
@@ -3393,7 +3395,7 @@ jobs:
   checks-windows-merge-4:
     runs-on: windows-latest
     needs: scope
-    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' }}
+    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
     # A shard of checks-windows-merge, with the same cap.
     # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
     timeout-minutes: 75
@@ -3428,7 +3430,7 @@ jobs:
   checks-windows-merge-5:
     runs-on: windows-latest
     needs: scope
-    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' }}
+    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
     # A shard of checks-windows-merge, with the same cap.
     # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
     timeout-minutes: 75
@@ -3463,7 +3465,7 @@ jobs:
   checks-windows-merge-6:
     runs-on: windows-latest
     needs: scope
-    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' }}
+    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
     # A shard of checks-windows-merge, with the same cap.
     # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
     timeout-minutes: 75
@@ -3498,7 +3500,7 @@ jobs:
   checks-windows-merge-7:
     runs-on: windows-latest
     needs: scope
-    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' }}
+    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
     # A shard of checks-windows-merge, with the same cap.
     # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
     timeout-minutes: 75
@@ -3533,7 +3535,7 @@ jobs:
   checks-windows-merge-8:
     runs-on: windows-latest
     needs: scope
-    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' }}
+    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
     # A shard of checks-windows-merge, with the same cap.
     # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
     timeout-minutes: 75
@@ -3568,7 +3570,7 @@ jobs:
   checks-windows-merge-9:
     runs-on: windows-latest
     needs: scope
-    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' }}
+    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
     # A shard of checks-windows-merge, with the same cap.
     # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
     timeout-minutes: 75
@@ -3603,7 +3605,7 @@ jobs:
   checks-windows-merge-10:
     runs-on: windows-latest
     needs: scope
-    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' }}
+    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
     # A shard of checks-windows-merge, with the same cap.
     # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
     timeout-minutes: 75
@@ -4046,7 +4048,7 @@ jobs:
       - checks-windows-rest-2
       - checks-windows-rest-3
       - checks-windows-sweep
-    if: ${{ always() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}
+    if: ${{ always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
