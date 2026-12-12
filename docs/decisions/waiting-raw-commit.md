@@ -1,12 +1,12 @@
 # A hand-made change to the waiting store is refused
 
-Status: built, as of 2026-12-11 18:18 CST, on branch `raw-commit-guard`.
+Status: built, as of 2026-12-11 19:13 CST, on branch `raw-commit-guard`.
 
 ## The question
 
 Should a hand-made change to the waiting store be refused, and which changes pass?
 
-The waiting store is the record branch's `waiting/` folder. It holds the waiting page's copy.
+The waiting store is the record branch's `waiting/` folder. It holds the page's copy.
 
 ## The ruling
 
@@ -20,43 +20,53 @@ Mistake: a session hand-edits or hand-commits the waiting store.
 
 Incident: commit `2c1a483799` removed one waiting item file by hand. It was made 2026-11-18 20:39 CST (2026-11-19 02:39 UTC).
 
-Harm: the store writer's hit list is skipped, and the generated view goes stale. The waiting page's copy and its view then disagree, and the owner reads a stale page.
+Harm: the store writer's hit list is skipped, and the generated view goes stale. The page's copy and its view then disagree, and the owner reads a stale page.
 
 ## What it refuses
 
-- A Write or Edit to a path under `waiting/`, in a checkout whose tree holds a `waiting/` folder.
-- A Bash `git add`, `git rm`, `git mv` or `git commit` that names a path under `waiting/`. A commit that names one is refused with or without `-a`.
-- A bare `git commit -a` (no path), as set in the lane's picks below.
+The rule reads a store path as `waiting/` or anything under it, in any letter case. It acts only in a checkout whose tree holds a `waiting/` folder. On a case-folding disk (the macOS default) that folder matches in any letter case. On a case-sensitive disk only `waiting/` counts.
 
-The refusal names no path. Its remedy names the store writer, `skills/waiting-page/export_page.py`, which writes the copy, its view and its commit together.
+It refuses, in such a checkout:
+
+- A Write or Edit to a path under the store.
+- A Bash shell write to a store path, by any verb: a remove, a move, `sed -i`, a redirect, or a `git checkout` or `git restore` of a path, from any revision or the index. A `git checkout` that makes a branch (`-b`, `-B`, `--orphan`) passes, and so does a `git restore --staged` alone, which rewrites the index only.
+- A Bash `git add`, `git rm`, `git mv` or `git commit` that names a store path. A commit that names one is refused with or without `-a`.
+- A `git commit -a` that names no store path, when the store holds a tracked change that `-a` would take. See The lane's picks below.
+
+The refusal names no path. Its remedy names the store writer, `export_page.py`, which writes the copy, its view and its commit together.
 
 ## What it passes
 
-- Reads: any git verb other than `add`, `rm`, `mv` and `commit`.
+- Reads: any call that is not one of the refused forms above, such as `cat` or `git status` on a store path.
 - A path outside `waiting/`.
 - A checkout with no `waiting/` folder in its tree.
-- A Bash call with no `git` word, such as a run of the store writer. The writer makes its commits inside its own process, which this check does not read.
-- A string or comment that holds a git line.
+- A run of the store writer. Its writes happen inside its own process, which this check does not read.
+- A quoted string or comment that holds a git line, such as `echo "git add waiting/x"`. A `bash -c` script is a named limit below.
 - A call that an owner override lifts. An owner override lifts the refusal.
 
 ## The lane's picks, open to the owner
 
 These two picks are the lane's, not the owner's.
 
-- A bare `git commit -a` is refused only when `git status --porcelain --untracked-files=no -- waiting/` lists a tracked change, because `-a` would commit it.
+- A `git commit -a` that names no store path is refused only when one `git status --porcelain --untracked-files=no` over the commit's pathspec (else over `waiting/`) lists a tracked change under the store, since `-a` would commit it. A failed status passes.
 - A checkout counts as holding the store only when its tree has a `waiting/` folder.
 
 ## Named limits
 
-- Passes unguarded: `git add .` or `git add -A` that reaches the store without naming it, a `bash -c` string, and a magic pathspec (`:(...)`), which the check does not read.
+- Passes unguarded: `git add .` or `git add -A` that reaches the store without naming it.
+- Passes unguarded: a git call whose glob reaches the store without naming it. The rule reads a glob only up to its first glob character, so `git add w*` names nothing it reads.
+- Passes unguarded: `git commit` with no `-a` and a pathspec that reaches the store without naming it, such as `.`. Git commits the working-tree state of the pathspec, so a store change in the tree goes in. Recorded as note `commit-pathspec-reaches-store`, not a debt: judged rare in normal work.
+- Passes unguarded: a `bash -c` script that runs `git add` or `git commit` on a store path. Shell writes inside a `bash -c` script are read.
+- Passes unguarded: a magic pathspec (`:(...)`), which the check does not read.
 - A failed `git status` passes. The sibling record `agent-tree-scratch` refuses on a failed read. Decision `guard-hooks-fail-closed` covers a guard that crashes or times out. It does not name a failed read.
 - Scope is wider than the ruling. The ruled scope is `waiting/answers/**`, per decision `page-moves-off-claude-artifacts`. The built guard covers all of `waiting/`. The incident's item file is outside `answers/**`, so the ruled scope alone would not have stopped it. This record cites no ruling for the wider scope.
 
 ## Cost
 
-- One substring test on each Write, Edit and Bash call: the path for a Write or Edit, the word `git` for a Bash call.
-- A stat walk runs only for a path that holds `waiting`, or for a `git add`, `rm`, `mv` or `commit` segment.
-- One `git status` runs only for a bare `git commit -a` in a checkout with a `waiting/` folder, pinned by `hooks/test_guard_waiting_raw.py`.
+- At most one substring test runs per call, on the path of a Write or Edit, or on the command of a Bash call. That count is unmeasured.
+- A stat walk runs only for a path that holds `waiting`, or for a git `add`, `rm`, `mv` or `commit` segment.
+- At most one `git status --porcelain --untracked-files=no` runs per call, and only for a `git commit -a` that names no store path, in a checkout with a `waiting/` folder. It runs over the commit's pathspec, else over `waiting/`.
+- `hooks/test_guard_waiting_raw.py` pins the bare `git commit -a` case only: refused with a changed store, allowed with a clean one. No test pins a `git commit -a` with a pathspec.
 - No log, timer or process.
 
 ## Home
