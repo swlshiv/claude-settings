@@ -1,7 +1,7 @@
 """Bake a repo's roadmap into one read-only page that opens straight from disk.
 
     python3 ~/.claude/skills/roadmap/build.py --repo <checkout> [--record-branch NAME] [--out FILE] [--block]
-        [--sessions-source NAME]
+        [--status-json FILE] [--sessions-source NAME]
 
 --sessions-source NAME (default live-file) names where the stale-draft row reads the live sessions. live-file is the
 live file's own sessions list. A name in SESSION_SOURCES replaces it for the lane check (live_lane_holds): its reader
@@ -21,6 +21,10 @@ branch is the one the checkout's extras file names ("record-branch", a fork work
 With --block this script writes only the marked data block (window.ROADMAP_DATA and window.ROADMAP_BUILD,
 never ROADMAP_DB) to --out. The one page of a repo is the waiting page: its writer splices that block into
 the live page and alone publishes (skills/waiting-page/splice.py). This script publishes nothing.
+
+With --status-json FILE this script also writes the same data ROADMAP_DATA holds, as canonical JSON (sorted keys, a
+trailing newline, no build time), to FILE. Without --out or --block it writes only that file, and needs no --out.
+The folder of FILE must exist: a missing folder stops the build before anything is written.
 
 The viewer in page/index.html reads its data through the artifact database (window.claude.use('db')).
 This script puts a small read-only stand-in for that database (window.ROADMAP_DB), holding every JSON
@@ -1196,6 +1200,12 @@ def render_block(data, info):
         MARK_OPEN, as_script(data), as_script(info), MARK_CLOSE)
 
 
+def status_json(data):
+    """The data render_block embeds as ROADMAP_DATA, as canonical JSON: sorted keys at every level, a trailing newline.
+    It carries no build info, so two runs on one store write the same bytes."""
+    return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Bake a repo's roadmap into one read-only page.")
     ap.add_argument("--repo", default=".", help="the checkout to read (default: the current folder)")
@@ -1209,7 +1219,15 @@ def main(argv=None):
     ap.add_argument("--out", help="the page to write; needed unless the checkout stands on the record branch")
     ap.add_argument("--block", action="store_true",
                     help="write only the roadmap data block (needs --out), for the page writer to splice in")
+    ap.add_argument("--status-json", metavar="FILE",
+                    help="write the roadmap data as canonical JSON to FILE; with no --out it writes only FILE")
     args = ap.parse_args(argv)
+    status_path = pathlib.Path(args.status_json) if args.status_json else None
+    if status_path is not None and not status_path.resolve().parent.is_dir():
+        print("--status-json: the folder %s does not exist, so nothing was written. Make it, or name a file in a folder that exists."
+              % status_path.resolve().parent, file=sys.stderr)
+        raise SystemExit(1)
+    page_wanted = not status_path or bool(args.out) or args.block
     repo = pathlib.Path(args.repo).resolve()
     if args.record_branch is None:
         args.record_branch = default_record_branch(repo)
@@ -1218,6 +1236,8 @@ def main(argv=None):
         raise SystemExit("--block writes the data block to a file, so name it with --out FILE.")
     if args.out:
         out = pathlib.Path(args.out)
+    elif not page_wanted:
+        out = status_path
     elif isinstance(source, Tree):
         out = repo / OUTPUT
     else:
@@ -1250,7 +1270,10 @@ def main(argv=None):
                               "read": "unknown (%s)" % unread if unread else short(repo, ref) or "unknown (git could not name the commit)"})
     info["ready"] = (ready_steps(data["steps"], info["live"], marks, unread) if data else
                      {"why": "unknown (steps unknown)", "steps": None, "unknown": []})
-    out.write_text(render_block(data, info) if args.block else render(data, info), encoding="utf-8")
+    if page_wanted:
+        out.write_text(render_block(data, info) if args.block else render(data, info), encoding="utf-8")
+    if status_path is not None:
+        status_path.write_text(status_json(data), encoding="utf-8")
     if data is None:
         print(f"{out.name}: steps unknown ({why})")
         print("%s: unknown (steps unknown)" % PAIR_LINE)
