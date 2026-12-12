@@ -1100,9 +1100,8 @@ def lost_quotes(cwd, old, new, files, ok, blobs=None):
                 shown = cut_list.bulleted([(i[1] and '"%s"' % i[1] or i[0])[:100] for i in lost], CAP_SHOWN, "      ")
                 problems.append("%s: deleted record loses %d owner quote(s) or Mistake/Harm line(s) that no kept record, CLAUDE.md, "
                                 "concept page or Home file holds. A plain Drops-lines reason does not excuse this. Move the text to one of "
-                                "those, or excuse the record with `Drops-lines: %s -- superseded by <slug>` (a later record)%s%s%s"
-                                % (path, len(lost), path, " [%s]" % why if why else "", shown,
-                                   "\n      (+%d more)" % (len(lost) - CAP_SHOWN) if len(lost) > CAP_SHOWN else ""))
+                                "those, or excuse the record with `Drops-lines: %s -- superseded by <slug>` (a later record)%s%s"
+                                % (path, len(lost), path, " [%s]" % why if why else "", shown))
     return problems, notes
 
 

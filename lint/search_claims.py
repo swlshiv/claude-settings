@@ -1189,7 +1189,7 @@ def _git_base(word):
 
 def _shown(lines):
     """(shown lines, total): up to PRIOR_HITS_MAX of `lines`, the most a --prior-work run prints; _print_prior cuts the whole."""
-    return lines[:PRIOR_HITS_MAX], len(lines)
+    return cut_list.render(lines, PRIOR_HITS_MAX)[:-1], len(lines)  # the home's cut, without its total line: _print_prior ends the list
 
 
 def _prior_pull_requests(words, repo):

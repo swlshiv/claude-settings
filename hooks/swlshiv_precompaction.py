@@ -2049,12 +2049,14 @@ def _cc_show(value):
 
 
 def _cc_line(head, changes):
-    """One line of at most CC_MAX_LINE characters. Each change is "name old -> new"."""
+    """One line of at most CC_MAX_LINE characters. Each change is "name old -> new". A line that cuts the changes ends
+    with cut_list's `showing K of N`."""
+    import cut_list  # inside the function: a hook that lands before its sibling still builds its digest, and the caller fails open
     shown = []
     for i, change in enumerate(changes):
-        if shown and len(head + "; ".join(shown + [change, "+%d more" % len(changes)])
+        if shown and len(head + "; ".join(shown + [change, cut_list.total_line(len(shown) + 1, len(changes))])
                          + CC_TAIL) > CC_MAX_LINE:
-            shown.append("+%d more" % (len(changes) - i))
+            shown.append(cut_list.total_line(len(shown), len(changes)))
             break
         shown.append(change)
     return (head + "; ".join(shown) + CC_TAIL)[:CC_MAX_LINE]

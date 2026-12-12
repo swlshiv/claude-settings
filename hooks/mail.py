@@ -602,7 +602,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
                         print(_wake_line(env, now_tip, message, run_git))
                     if len(fresh) > WAKE_MAX_NAMED:
                         # Plain `mail read`: the extras may sit at either of the waiter's addresses.
-                        print("mail: new messages, %s; read: `mail read`" % total)
+                        print("mail wait: %s new messages; read: `mail read`" % total)
                     # An uncut list prints no total line: a waiter reads one wake line per new message.
                     return 0
             except MailError:
