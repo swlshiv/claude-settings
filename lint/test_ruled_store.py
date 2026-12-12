@@ -1616,10 +1616,10 @@ def paths_at_the_limit(prefix):
 
 
 class LongPathListTests(RepoCase):
-    """uncommitted_paths and last_commit_touching split a long path list into batches, one git start each, and combine
-    the batches' answers. Each case states the answer for the short list first, then requires the long list to match
-    it. over_limit refuses each start at or over the Windows limit with the error CreateProcess raises, so the cases
-    mean the same on every platform."""
+    """uncommitted_paths splits a long path list into batches, one git start each, and combines their answers.
+    last_commit_touching sends its paths on stdin, so one git start answers for any length. Each case states the answer
+    for the short list first, then requires the long list to match it. over_limit refuses each start at or over the
+    Windows limit with the error CreateProcess raises, so the cases mean the same on every platform."""
 
     def over_limit(self):
         """(refused, stub): refuses each git start at or over the Windows command-line limit."""
@@ -1724,7 +1724,7 @@ class LongPathListTests(RepoCase):
         self.assertEqual(listed, [listed_path(0)], "uncommitted_paths over a list at the limit gave %r, want the dirty record"
                          % (listed,))
 
-    def test_last_commit_touching_of_a_list_at_the_limit_is_split(self):
+    def test_last_commit_touching_of_a_list_at_the_limit_is_one_call(self):
         repo = self.make_repo("at-limit-touched")
         self.write_files(repo, {listed_path(0): "first\n"})
         touched = self.commit_all(repo, "fixture: a listed record")
@@ -1732,12 +1732,14 @@ class LongPathListTests(RepoCase):
         full = paths_at_the_limit(prefix)
         self.assertEqual(len(subprocess.list2cmdline(prefix + full)), WINDOWS_COMMAND_LINE_LIMIT,
                          "scope: the listed paths do not make one command line of exactly the limit")
-        _refused, stub = self.over_limit()
+        refused, stub = self.over_limit()
         with mock.patch.object(ruled_store._nowindow, "run", new=stub):
             short_answer = ruled_store.last_commit_touching(repo, "HEAD", [listed_path(0)])
             listed = ruled_store.last_commit_touching(repo, "HEAD", full)
         self.assertEqual(short_answer, (touched, "ok"), "scope: the one listed path read %r, want the commit %s"
                          % (short_answer, touched))
+        self.assertEqual(refused, [], "last_commit_touching sent a start at the limit: git refused %d start(s), so the list "
+                         "did not go on stdin" % len(refused))
         self.assertEqual(listed, (touched, "ok"), "last_commit_touching over a list at the limit read %r, want the commit %s"
                          % (listed, touched))
 
@@ -1772,32 +1774,21 @@ class LongPathListTests(RepoCase):
         self.assertEqual(listed, (merge, "ok"), "last_commit_touching over %d listed paths read %r, want the merge %s, the "
                          "newest touch" % (LONG_LIST, listed, merge))
 
-    def test_a_failed_ancestry_start_never_names_the_older_of_two_batch_answers(self):
-        repo = self.make_repo("ancestry")
+    def test_a_failed_git_start_of_last_commit_touching_is_unreadable_not_a_commit(self):
+        repo = self.make_repo("failed-start")
         self.write_files(repo, {listed_path(0): "first\n"})
-        # The parent is dated after the child, so date order would name the parent. Only the ancestry check corrects that.
-        parent = self.commit_all(repo, "fixture: the parent touches the first listed record", when="2026-12-01T09:00:05-06:00")
-        self.write_files(repo, {listed_path(LONG_LIST - 1): "second\n"})
-        child = self.commit_all(repo, "fixture: the child touches the last listed record", when="2026-12-01T09:00:00-06:00")
+        self.commit_all(repo, "fixture: a listed record")
         full = [listed_path(i) for i in range(LONG_LIST)]
-        self.assertEqual(git(repo, "rev-parse", child + "^"), parent, "scope: the child is not the parent's child")
-        self.assertGreater(int(git(repo, "show", "-s", "--format=%ct", parent)), int(git(repo, "show", "-s", "--format=%ct", child)),
-                           "scope: the parent is not dated after the child, so date order does not name the parent")
-        self.assertTrue(at_windows_limit(["git", "-C", repo, "--literal-pathspecs", "log", "-1", "--format=%H", "HEAD", "--"]
-                                         + full),
-                        "scope: the listed paths fit one command line, so this case does not reach the limit")
 
         def answer(argv):
-            if "merge-base" in argv:
-                return subprocess.CompletedProcess(argv, 128, b"", b"fatal: the ancestry check failed")
-            return OSError(errno.ENAMETOOLONG, "The filename or extension is too long")
+            return subprocess.CompletedProcess(argv, 128, b"", b"fatal: the log start failed")
 
-        _refused, stub = git_start_stub(lambda argv: at_windows_limit(argv) or "merge-base" in argv, answer)
+        refused, stub = git_start_stub(lambda argv: "log" in argv, answer)
         with mock.patch.object(ruled_store._nowindow, "run", new=stub):
             listed = ruled_store.last_commit_touching(repo, "HEAD", full)
-        self.assertIn(listed, [(child, "ok"), (None, "unreadable")],
-                      "last_commit_touching over %d listed paths with its ancestry start refused read %r: want the child %s, "
-                      "or unreadable, and never the parent %s" % (LONG_LIST, listed, child, parent))
+        self.assertTrue(refused, "scope: no git start was refused, so the case never reached the failed call")
+        self.assertEqual(listed, (None, "unreadable"), "last_commit_touching over %d listed paths whose one git start failed "
+                         "read %r, want (None, 'unreadable')" % (LONG_LIST, listed))
 
 
 def tearDownModule():
