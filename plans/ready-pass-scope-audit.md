@@ -1,0 +1,23 @@
+# What a ready pass runs, and why it takes an hour on Windows (Explore audit, Sonnet, 14:04 CST Nov 30, 2026)
+
+Owner's question, 13:53 CST Nov 30: "but what kind of test needs 60 minutes just to increase the time limit? tha tmakes no sense that such exhaustive tests run for a simple pr?"
+
+One agent's read of main d161a76ce6; no test was run. R = the claude-settings checkout.
+
+## Answer
+No single test needs an hour. The ready pass is a fixed list of 17 named steps, run in full for every PR; it does not shrink for a small diff. On Windows one step, the Windows split guard (class `ChecksShardCases` in lint/test_windows_split.py), took about 35 min alone.
+
+## Facts
+1. `merge N --ready` runs `merge.readyChecks` (.github/stamp.json:10-28) through `run_ready_checks` (merge/merge.py:5850) and `pre_ready_rows` (:5814): one `ci-job <job> --pinned --step NAME` per job. Job `checks`: 16 steps in series (STE lint, Comment narration, Record slug length, Glossary homes, Windows split guard, Cost line pins, Prompt rule-id lint, Mutant anchor census, Rules and records move together, Hook catalog, Retired names, Silent undo, Ruling kind, Skill model rows suite, Project-ops roles suite, Code check). Job `checks-rest`: 1 step. Then a debt-close lint and an open-PR clash read (:5846).
+2. Recorded step times (merge.py:5821; checks.yml:614): Hook catalog 1.4 s, Retired names 3.9 s, Silent undo 2.4 s, Ruling kind 0.3 s, Skill model rows 7.1 s, Project-ops roles 14.9 s, Code check 13.6 s, Mutant anchor census about 1 s. The rest: unmeasured.
+3. Each `ci_job_run` call has its own 3600 s cap (:3846); on a timeout every row of that job reads "ci-job printed no line" (:5713): the 16 unknown rows of 13:39.
+4. It does not scale with the diff. `--step` is a plain run (bin/ci-job:114); scope flags are read only under `--lint` with a base (:103, :1734, :1741). So a docs-only PR, a one-constant PR and a test-file PR all run the same 17 rows. CI does narrow: its Windows split guard step needs `code == 'true'` (checks.yml:423); a docs-only PR run skips about 100 of 159 steps, median 26.0 min (group-plans/checks-job-measure-nov29.md:7).
+5. Narrowing paths that exist, none of which can mark a PR ready: `--express` (confirm only; skips no ready row), `--fast-checks` (same rows, read-only), `--lane-lint` (the only diff-scoped path), `run_touched_tests` (with `--lane-lint --touched-tests`), push-skip (main runs only), the rerun cache (same tree, head and base only). There is no docs-only kind (`kinds` is `[]`, stamp.json:3). The ready mark needs a ready pass on the head (decision ready-mcp-mark-guard:3).
+6. Windows cost: the 11:03 pass took 3062 s; `ChecksShardCases` ran 2094.6 s alone. The class builds 1,779 cases per call (4^4 x 6 + 3^4 x 3), at nine call sites (lint/test_windows_split.py:4341, :4531-4539); three tests start `bash` (the WSL stub cause, fixed in PR 4110). Why the class is slow here: unmeasured. A failing row adds one more run of itself on the merge base (merge.py:5770-5812).
+7. Mac: no recorded figure for the ready pass. Nearest, not like for like: the whole test_windows_split.py took 18.2 s on the Mac at an older commit, before `ChecksShardCases` existed (group-plans/lint-suites.md:78); a lane lint took 475 to 607 s at idle (decision draft-until-reviewed:15).
+8. Purpose (decision lanes-run-no-full-ci-job:60): incidents 2026-11-07 and 2026-11-23: PRs went ready, failed a check only CI ran, and each paid a second CI run of about 42 min. "Ready now runs that check first, so such a PR stays a draft."
+9. CI cannot stand in: the `scope` job skips a draft (decision draft-until-reviewed:25); the ready mark is what starts full CI. A manual dispatch run exists; whether the merge tool counts it as proof is unknown.
+10. Merge queue trial: keeps `--ready` unchanged (merge-queue-plan-2-outcome.md:71); it defers A2, the only part that moves heavy suites out of the PR run (merge-queue-stage2-plan.md:173). Its waits (probes P10 to P12, lint-no-pushed-merge, PR 4037, branch batch-verdict) all look done from the ledger; the sheet line says "READY TO PLAN after the restart". Inference: its lanes need `merge --ready`, which is blocked on Windows today.
+
+## Option the agent named (not a recommendation)
+Let the ready pass read the same scope flags CI reads: add the `--lint` base scope read to `--step` runs (bin/ci-job:1734) and treat a scope-skipped row as a pass-with-skip, as `step_skip` does (merge.py:5694). A docs-only PR would then skip what CI skips; CI still runs every check on the PR, so nothing that guards main is dropped. A code PR on Windows would still pay the 35-min class.
