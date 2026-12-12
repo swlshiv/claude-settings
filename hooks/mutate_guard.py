@@ -3243,8 +3243,8 @@ MUTATIONS = [
      'guard_core.set_override_context(payload.get("session_id"), None, hook="call_judge.py")',
      "calljudge", "agent: one blanket one-act override, an agent's call leaves the deny"),
     ("call judge: the question judge runs on Sonnet",
-     'QUESTION_MODEL = "claude-opus-5-5"  # at the model\'s default effort',
-     'QUESTION_MODEL = "claude-sonnet-5-5"  # at the model\'s default effort',
+     'shape=OK_SHAPE, row="question reviewer", log_as=log_as)',
+     'shape=OK_SHAPE, row="agent spawn judge", log_as=log_as)',
      "calljudge", 'question: one model call, claude-opus-5-5'),
 
     # ---- lane-repo-tag. Each mutant breaks one clause of the lane repo tag check, or of git_reads.github_repo and
