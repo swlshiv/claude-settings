@@ -850,8 +850,8 @@ def case_question_box_incident_none_naming_the_sheet_is_refused():
 PW_RESULT = "sources searched: 11/11\n%s\nsources searched: 11/11\n%d hits in docs/decisions for %s"
 PW_BACKING = ("ship change today guard touches needs word", PW_RESULT % ("pull request #1 (merged): ship the change", 1, "ship change today guard"))
 PW_LABELS_ONLY = ("goal problem gain lose departs", PW_RESULT % ("", 0, "goal problem gain lose departs"))
-PW_PARTIAL = ("ship change today guard touches needs word", "sources searched: 9/11\nunknown: pull requests (gh failed)\n"
-              "sources searched: 9/11\n0 hits in docs/decisions for ship change today guard")
+PW_PARTIAL = ("ship change today guard touches needs word", "sources searched: 10/11\nunknown: pull requests (gh failed)\n"
+              "sources searched: 10/11\n0 hits in docs/decisions for ship change today guard")
 
 
 def pw_transcript(name, runs, with_zero_sheet=False):
@@ -877,6 +877,19 @@ def case_question_box_prior_work():
         r = run_hook(question_input(transcript=transcript), answer=ALLOW)
         check("question box prior work: %s is %s" % (label, "refused on prior-work-at-answer" if refused else "allowed"),
               pw_refused(r) if refused else (r.code == 0 and not (r.deny() or {})), detail(r))
+    # Catches: one backed question covering an unbacked one in the same box (the check joined every question's words).
+    two = {"questions": [good_box()["questions"][0], good_box(goal="Goal: rename the merge queue reader",
+                                                               problem="Problem (risk): the rename moves the queue reader across every lane",
+                                                               based=("Based on (read): the reader has two callers (lib/queue.py:9)",),
+                                                               departs="Departs from: lib/queue.py:read_queue — the reader gets a new name",
+                                                               options=[{"label": "Rename it", "description": "Gain: one name for the reader. Lose: old links break."},
+                                                                        {"label": "Keep it", "description": "Gain: links stay. Lose: two names for the reader."}])["questions"][0]]}
+    r = run_hook(question_input(box=two, transcript=pw_transcript("pw-two", [PW_BACKING])), answer=ALLOW)
+    check("question box prior work: a run that backs one question of two refuses the box", pw_refused(r), detail(r))
+    # Catches: a run with a source left unknown backing no box, though the box names that source (the spawn guard passes `named`).
+    named = good_box(problem=PROBLEM_LINE + ", and the pull requests hold nothing on it")
+    r = run_hook(question_input(box=named, transcript=pw_transcript("pw-named", [PW_PARTIAL])), answer=ALLOW)
+    check("question box prior work: a run whose unknown source the box names backs it", r.code == 0 and not (r.deny() or {}), detail(r))
     r = run_hook(question_input(), answer=ALLOW)  # no transcript path: unknown is not refused
     check("question box prior work: no transcript path is allowed", r.code == 0 and not (r.deny() or {}), detail(r))
 
@@ -895,7 +908,7 @@ def case_question_box_prior_work_reads_the_transcript_once():
         return real(path, session)
     search_claims.prior_run_searches = counting
     try:
-        why = guard_search_claim.prior_box_refusal(GOAL_LINE + "\n" + PROBLEM_LINE, transcript)
+        why = guard_search_claim.prior_box_refusal([GOAL_LINE + "\n" + PROBLEM_LINE], transcript)
     finally:
         search_claims.prior_run_searches = real
     check("question box prior work: the check opens the session transcript once and finds it backed",

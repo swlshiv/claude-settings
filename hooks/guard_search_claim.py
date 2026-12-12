@@ -142,22 +142,29 @@ PRIOR_BOX_REASON = ("This question box rests on no prior-work run this session o
                     "read every source. Missing:")
 
 
-def prior_box_refusal(text, transcript, session=""):
-    """The refusal text when the session transcript holds no --prior-work run that backs the question box `text`, else ''.
-    The one reader is search_claims.prior_run_gap, the spawn guard's own: a box and a spawn stand on the same run. Cost: one
-    read of the transcript from its end, which stops at the first run that backs (the agents' transcripts only when the
-    session's own leave it unbacked). A missing or unreadable transcript allows, with one stderr line: unknown is not clear."""
+def prior_box_refusal(texts, transcript, session=""):
+    """The refusal text when the session transcript holds no --prior-work run that backs one of the questions of a box, else ''.
+    `texts` is the words of each question (a string is one question): each is checked alone, so a run that backs one question
+    covers no other. The one reader is search_claims.prior_run_gap, the spawn guard's own, with the question's text as `named`,
+    so a run that left a source unknown backs a question that names that source. Cost: one read of the transcript from its end
+    per question, each stopping at the first run that backs (the agents' transcripts only when the session's own leave it
+    unbacked). A missing or unreadable transcript allows, with one stderr line: unknown is not clear."""
+    texts = [texts] if isinstance(texts, str) else list(texts)
     if not isinstance(transcript, str) or not os.path.isfile(transcript):
+        print("prior-work box check skipped (unknown, not refused): no readable session transcript", file=sys.stderr)
         return ""
     try:
         search_claims = _search_claims()
-        words = search_claims.without_form_labels(text)
-        gap = search_claims.prior_gap_in_transcript(transcript, lambda runs: search_claims.prior_run_gap(runs, [words]), session)
+        for text in texts:
+            words = search_claims.without_form_labels(text)
+            gap = search_claims.prior_gap_in_transcript(
+                transcript, lambda runs: search_claims.prior_run_gap(runs, [words], text), session)
+            if gap:
+                return "%s %s. %s" % (PRIOR_BOX_REASON, gap, PRIOR_BOX_CITE)
     except Exception as error:
         print("prior-work box check failed open (unknown, not refused): %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
               file=sys.stderr)
-        return ""
-    return "%s %s. %s" % (PRIOR_BOX_REASON, gap, PRIOR_BOX_CITE) if gap else ""
+    return ""
 
 
 GRIPE_TOOLS = ("Edit", "MultiEdit", "Write")

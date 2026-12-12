@@ -529,7 +529,7 @@ def main():
                 why = guard_search_claim.box_refusal("\n".join(words for _, words in units), payload.get("transcript_path"))
                 if why:
                     return refuse(payload, tool, args, guard_search_claim.RULE, why)
-                why = guard_search_claim.prior_box_refusal("\n".join(words for _, words in units), payload.get("transcript_path"))
+                why = guard_search_claim.prior_box_refusal([words for _, words in units], payload.get("transcript_path"))
                 if why:
                     return refuse(payload, tool, args, guard_search_claim.PRIOR_BOX_RULE, why)
         elif tool == DATA_TOOL:
