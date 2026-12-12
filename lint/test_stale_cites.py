@@ -607,6 +607,17 @@ class IgnoredPathTests(StaleCase):
         with self.subTest("--tree at HEAD ignores an uncommitted listing"):
             self.assert_tree_flags(rng, [(NOTES, 3, "STALE003")])
 
+    def test_range_check_reads_the_head_ignore_file_not_an_uncommitted_working_copy(self):
+        """The range reads the ignore file that its head commits. An uncommitted edit to the working copy moves no verdict."""
+        with self.subTest("HEAD lists the deleted page, the working copy does not"):
+            rng = self.ignored_range("node_modules/\n%s\n" % GENERATED)
+            write(rng.repo, ".gitignore", "node_modules/\n")
+            self.assert_passes(rng)
+        with self.subTest("HEAD does not list the deleted page, the working copy does"):
+            rng = self.ignored_range("node_modules/\n")
+            write(rng.repo, ".gitignore", "node_modules/\n%s\n" % GENERATED)
+            self.assert_flags(rng, [(NOTES, 3, "STALE001")])
+
 
 class ScanTests(StaleCase):
     def test_comment_openers_in_strings_and_a_multi_line_block_do_not_hide_later_lines(self):
