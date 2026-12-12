@@ -1490,7 +1490,7 @@ const ranksLive = () => {
 // (ux-order-holds-still). A reload works them out again. The tier stays live, as an item that gains `holds` must still change tier.
 // `rank` is kept only when live at that moment, so a clock tick that ages a rank out moves no card, and the tier key reads the same value.
 // `activity` is the item's last activity: the latest of `added`, the owner's answer and each of his messages, the writer's reply, and each earlier exchange's reply and answer.
-// The item's `replied` counts only beside reply text: a waits change sets it with no comment, and that moves no card.
+// The item's `replied` counts only beside reply text: a bare one (a waits change on an item with no reply sets it) moves no card.
 // A time that is missing or unparseable counts as nothing; an item with none sorts oldest.
 const activityOf = (it) => {
   const la = lastOf(it), times = [it.added, replyOf(it) ? it.replied : undefined, ...(la ? [la.at, ...(Array.isArray(la.messages) ? la.messages : []).map((m) => m && m.at)] : []),
