@@ -1,0 +1,11 @@
+{
+  "id": "own-1160-a-start-four-shared-savings-lanes",
+  "at": "2026-12-11T18:57:12-06:00",
+  "title": "Start the four remaining shared-savings lanes, one each (his page pick a)",
+  "ruling": "Owner, page item 1160 (start-four-shared-savings-lanes), option a, saved 18:55:36 CST Dec 11 with no note: start all four remaining shared-savings lanes, one lane each: S3 (a guard that refuses a ruling kept only in a handoff; step handoff-ruling-guard), S5 (the past-ruling check also reads the global instructions' rule sentences and standing grants; step grant-asks-read-claude-md), S2b (a saved prior-work index; step prior-work-search-depth) and S4 (the question box reads the prior-work search; step prior-work-at-answer). This is the grant line for starting those lanes. A fifth slice, routing a box question to the page writer, is not included (lane question-to-writer owns it). Triage read none of the lane work.",
+  "quote": "A: Start all four, one lane each",
+  "source": "Owner page save 18:55:36 CST Dec 11 (00:55:36Z Dec 12), comment thread 2813ab51, 'Items: 1163 comment, 1160 a, 1157 note'; waiting/answers/start-four-shared-savings-lanes.json choice a. Owner. Filed by triage at 18:57 CST Dec 11.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "shared-savings-routes"
+}
