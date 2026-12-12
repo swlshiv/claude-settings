@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-05T21:58:00-06:00",
+  "updatedAt": "2026-12-11T18:38:32-06:00",
   "id": "group-plans-to-record-branch",
   "title": "The group plans move from the old ledger branch to the record branch",
   "why": "Windows is done writing sheet rows. The folder ledger/group-plans/ sits on the public ledger branch that the old sheets leave.",
   "source": "Windows' pick (mail 9ba824449e74), relayed by the Mac lane at 21:55 CST Dec 5. The owner has not ruled; he may overrule.",
-  "note": "Windows' pick: move ledger/group-plans/ to plans/ on the record branch (roadmap), and archive handoff/ with the sheets. Timing is triage's call. Read the folder first: files only, no secrets (public repo). Windows pushed its final ledger state to ledger/sim-manager and archive/ledger-sim-manager (811a72459a); delete nothing. Not started."
+  "note": "Windows' pick: move ledger/group-plans/ to plans/ on the record branch (roadmap), and archive handoff/ with the sheets. Timing is triage's call. Read the folder first: files only, no secrets (public repo). Windows pushed its final ledger state to ledger/sim-manager and archive/ledger-sim-manager (811a72459a); delete nothing. Not started. 18:38 CST Dec 11 (Lucidity lane's relay of his typed words in its chat, 18:36; the question put to him is not quoted): on the slice 5 blocker he typed 'isnt that part of ur work to land then?'. The Lucidity lane takes this step: claimed by lane Lucidity. Triage read nothing of the slice 5 blocker."
 }

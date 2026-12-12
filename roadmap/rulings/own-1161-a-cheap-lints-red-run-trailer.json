@@ -1,0 +1,11 @@
+{
+  "id": "own-1161-a-cheap-lints-red-run-trailer",
+  "at": "2026-12-11T18:38:32-06:00",
+  "title": "Add the Red-run trailer check to the cheap lints on a diff (his yes, relayed)",
+  "ruling": "Owner, 18:36 CST Dec 11, typed in the Lucidity lane's chat and relayed by that lane (message 18:38 CST): on page item 1161 (whether the cheap lints on a diff also check the Red-run commit trailer) he typed 'yes'. The lane reads it as option a: add the check, one line in .github/stamp.json. The lane builds on branch cheap-lints-red-run (a refuter on Opus chose a first; a Sonnet builder is writing it). Triage read none of the code.",
+  "quote": "yes",
+  "source": "Owner, 18:36 CST Dec 11, typed in the Lucidity lane's chat (local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5), relayed by that lane at 18:38 CST.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "cheap-lints-red-run-trailer"
+}

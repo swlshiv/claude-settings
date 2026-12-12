@@ -2,11 +2,11 @@
   "repo": "swlshiv/claude-settings",
   "phase": "next",
   "blockedBy": [],
-  "status": "todo",
-  "updatedAt": "2026-12-11T18:33:23-06:00",
+  "status": "doing",
+  "updatedAt": "2026-12-11T18:38:32-06:00",
   "id": "cheap-lints-red-run-trailer",
   "title": "The cheap lints on a diff catch a bad Red-run commit trailer before a lane pushes",
   "why": "Lane Lucidity's question, asked in its chat at 18:24 CST Dec 11 and relayed (triage read none): a bad commit trailer is caught today only at the ready pass, after PR 4629 (step ready-runs-check-red-run, done). Proposal: add 'Red-run trailer' to merge.readyDiffChecks in .github/stamp.json so `cheap-lints --diff` runs it. One-line change; the lane leans yes.",
-  "note": "Filed 18:33 CST Dec 11 by triage; page item 1161 asks him. Not started; the lane waits for his answer and does nothing else meanwhile. Triage read neither .github/stamp.json nor cheap-lints.",
+  "note": "Filed 18:33 CST Dec 11 by triage; page item 1161 asks him. Not started; the lane waits for his answer and does nothing else meanwhile. Triage read neither .github/stamp.json nor cheap-lints. 18:38 CST Dec 11: his typed 'yes' (relayed by the Lucidity lane 18:38) is a pick of option a on page item 1161; ruling own-1161-a-cheap-lints-red-run-trailer. Claimed by lane Lucidity (local_0a80cf52); builder on branch cheap-lints-red-run, with the two docs that list the four rows. Refuter (Opus) chose a: no bound in lanes-run-no-full-ci-job is broken and the base ref reaches the step (lane report; triage read none).",
   "source": "lane Lucidity (local_0a80cf52), message 18:33 CST Dec 11"
 }
