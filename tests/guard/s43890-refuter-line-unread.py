@@ -12,6 +12,7 @@ FAMILY = "refuter-line-unread"
 RU_RULE = "refuter-line-unread"
 RU_REMEDY_NONE = "spawn a refuter on the plan"  # the remedy when no refuter run of the session has finished
 RU_REMEDY_COPY = "copy the line of the run that vetted this plan"  # the remedy when the refusal prints a finished run's line
+RU_REMEDY_SILENT = "A finished run whose report gives no verdict word"  # the remedy when the finished runs give no verdict word to copy
 RU_NO_ID = "it names no run"  # the cause of a Refuter line with no `(run <agent id>)`
 RU_FAIL_OPEN = "refuter-line-unread check failed open"  # the stderr start of an unknown read, as case-new-searched prints it
 RU_NO_TRANSCRIPT = "the call has no session transcript to read"
@@ -159,8 +160,13 @@ RU_SHAPES = (
 for _key, _report, _verdict, _honest, _wrong, _shape in RU_SHAPES:
     RU_TRANSCRIPTS[_key] = ru_run("r1", "refuter", _report, RU_START_DAY, RU_END_DAY)
 
+# The one finished refuter run gives a report with no verdict word: its first line is a date, and no verdict word is in its head.
+RU_TRANSCRIPTS["silent"] = ru_run("r1", "refuter", "2026-12-12\n\nThe steps are in order. No step needs a second read.",
+                                  RU_START_DAY, RU_END_DAY)
 RU_TRANSCRIPT_PATHS = {key: os.path.join(RU_ROOT, "transcript", key + ".jsonl")
                        for key in list(RU_TRANSCRIPTS) + ["bad"]}
+# The transcripts whose finished runs give no verdict word: a refusal names their runs and briefs, and prints no copy line.
+RU_SILENT = ("silent",)
 # The transcripts that finish at least one refuter run, so a refusal prints a line to copy.
 RU_WITH_RUNS = ("day", "eve", "cdt", "refuted", "body", "two", "many", "resumed") + tuple(row[0] for row in RU_SHAPES)
 
@@ -281,7 +287,7 @@ def ru_refuse(name, repo, transcript, cause, agent_id=None, more=(), lacks=(), c
     """A commit the rule refuses. `cause` is the one reason the refusal names; the remedy follows the transcript: a finished
     refuter run whose line it prints, or none to spawn. `more` are fragments the refusal must carry, such as the copy lines,
     and `lacks` fragments it must not."""
-    remedy = RU_REMEDY_COPY if transcript in RU_WITH_RUNS else RU_REMEDY_NONE
+    remedy = RU_REMEDY_SILENT if transcript in RU_SILENT else RU_REMEDY_COPY if transcript in RU_WITH_RUNS else RU_REMEDY_NONE
     add("refuter-line-unread: " + name, "deny", rule=RU_RULE, carries=(cause, remedy) + tuple(more), lacks=lacks, tool="Bash",
         cwd=RU_REPOS[repo], transcript=RU_TRANSCRIPT_PATHS[transcript], agent_id=agent_id, command=command)
 
@@ -357,6 +363,16 @@ for _key, _report, _verdict, _honest, _wrong, _shape in RU_SHAPES:
     ru_allow("%s: the honest line passes" % _shape, _honest, _key)
     ru_refuse("%s: a wrong date is refused, and the line to copy is printed" % _shape, _wrong, _key,
               ru_gives("2026-12-12, %s" % _verdict), more=("- " + ru_line("2026-12-12", _verdict) + "\n    brief: " + RU_PROMPT,))
+# A report with no verdict word: its run backs a line that names it with any date and verdict word. A refusal lists the run and its
+# brief, never a copy line with an empty verdict, and a line that names no finished run is still refused.
+ru_allow("a report with no readable verdict: a line that names its run passes", "1212-holds", "silent")
+ru_refuse("a report with no readable verdict: a refusal lists its run and brief, and prints no line with an empty verdict",
+          "1212-holds-none", "silent", ru_none(RU_RUN_NONE), more=("- run " + RU_RUN_A + "\n    brief: " + RU_PROMPT,),
+          lacks=("\n- Refuter: refuter",))
+# A control: the refusal names the cause only, so it stays green on a reader that names no remedy for a silent run.
+add("refuter-line-unread: a report with no readable verdict: a line naming a run no finished refuter holds is still refused", "deny",
+    rule=RU_RULE, carries=(ru_none(RU_RUN_X),), tool="Bash", cwd=RU_REPOS["1212-holds-x"],
+    transcript=RU_TRANSCRIPT_PATHS["silent"], command=RU_COMMIT)
 
 ru_unknown("a commit with no session transcript allows, with one stderr line", "1212-holds", None,
            (RU_FAIL_OPEN, RU_NO_TRANSCRIPT))
