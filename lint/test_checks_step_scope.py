@@ -1901,6 +1901,8 @@ READY_LIST_SKIPS = {
     ("ci-done", "Comment when a job ended red"): "posts a PR comment from the CI run's job results",
     ("checks", "Code-check action suite"): "installs the pinned tools into this Mac's pipx on each run, which changes the owner's "
                                            "machine; CI runs it on its own runner",
+    ("checks-rest", "Mod and map-skill tests"): "a test suite with an install step, about 62 s here; CI runs it on the ready pull request",
+    ("checks-windows", "Mod and map-skill tests"): "a test suite with an install step, about 62 s here; CI runs it on the ready pull request",
 }
 SETUP_USES = ("actions/checkout", "actions/setup-", "actions/cache/")  # setup, and the CI cache steps that keep state between runs
 INSTALL_PART = re.compile(r"(?:npm|pnpm|yarn)\s+(?:ci|install)\b|(?:pip3?|pipx)\s+install\b")  # matched at the start of one command
