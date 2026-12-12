@@ -13,7 +13,7 @@ import git_reads  # noqa: E402
 import guard  # noqa: E402  the lane-start rules, so the helper checks with what the guard applies
 from shared_names import (  # noqa: E402  the one home of the lane start's values
     CREATE_SESSION_TOOL, LANE_BRIEF_MARKER, LANE_EFFORT, LANE_GRANT_MARKER, LANE_MODEL, LANE_SOURCE_HOST,
-    lane_brief_line, lane_start_tags, lane_title,
+    lane_brief_line, lane_start_tags, lane_switch_line, lane_title,
 )
 USAGE = "usage: lane-start <slug> <topic> <grant-line> <brief-file> [--repo owner/name] [--transcript <file>]"
 
@@ -63,7 +63,7 @@ def main(argv):
         "model": LANE_MODEL,
         "effort": LANE_EFFORT,
         "source_url": LANE_SOURCE_HOST + repo,
-        "prompt": "\n".join([grant, lane_brief_line(slug, topic)] + ([body] if body else [])),
+        "prompt": "\n".join([grant, lane_brief_line(slug, topic), lane_switch_line(slug)] + ([body] if body else [])),
     }
     # An explicit --repo may name a repo other than the checkout's, which the repo-tag rule compares to; the guard judges
     # that on the real call. The checkout is passed only when the repo came from it, where the tag matches by build.
