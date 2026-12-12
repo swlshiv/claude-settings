@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T18:36:07-06:00",
+  "context": "Goal: sessions and lanes agree on whether tags exist, and no guard breaks.\nProblem (rule): your 17:52 CST \"approved\" retired session tags everywhere, but the guards that refuse a message or a lane start by lane labels read those tags and run only on cloud tool names, and no Desktop tool sets or reads a peer's tag, so only you can say how far the retirement goes.\nBased on (ruling): own-tags-retired-leases-only (2026-12-07, widened 17:52 CST Dec 11), may be stale: you may not have known the cloud guards still need the tags; your 17:52 word was a bare \"approved\".\nBased on (notes): the session-tags lane's code reads on main at 18:34 CST Dec 11, relayed by the Coordinator, which I did not read: the tag names live in the shared names file, the guards that read them are the wrong-lane message guard, the duplicate-step guard, the roster guard, the archive guard and the guard that refuses a lane start without its tags, and each fires only on cloud tool names.\nBased on (notes): the coordinator-role lane withdrew its claim that lane tags work: it read 87 session rows at 16:03 CST and found no tag field and no tool to set or read one, so whether any live lane carries tags is unmeasured.\nDeparts from: main \u2014 tags are named in code and read by cloud-only guards, and Desktop has no way to set them; this decides whether any retirement text lands.\nWaiting on: the session-tags lane keeps its rewrite a draft and nothing merges on tags; the Coordinator acts next on your pick.",
+  "home": "step session-tags-retired-readers-rest",
+  "kind": "decision",
+  "n": 1163,
+  "options": [
+    {
+      "gain": "The Desktop text stops promising what it cannot do, and no cloud guard changes.",
+      "how": "Desktop text stops promising a tag it cannot set; the cloud guards keep reading tags until someone measures whether any live lane carries them.",
+      "id": "retire-tags-for",
+      "key": "a",
+      "label": "Retire tags for Desktop only, keep them for cloud",
+      "lose": "Two rules to keep apart."
+    },
+    {
+      "gain": "No guard changes.",
+      "how": "No retirement text lands; your 17:52 approval is read as not covering this.",
+      "id": "keep-tags-everywhere",
+      "key": "b",
+      "label": "Keep tags everywhere, rewrite nothing",
+      "lose": "Desktop rules still promise a tag no Desktop tool sets."
+    },
+    {
+      "gain": "One rule, matching your 17:52 word.",
+      "how": "Tags go everywhere; the cloud guards that read them move to leases in the same step.",
+      "id": "retire-everywhere-and",
+      "key": "c",
+      "label": "Retire everywhere and change the cloud guards in the same step",
+      "lose": "Guard changes with no measure of how often they matter."
+    }
+  ],
+  "owner": "local_072434c6-b316-4775-a642-90bebfd0e80a",
+  "port": false,
+  "rank": 92,
+  "rankWhy": "A rewrite of the rules waits on it.",
+  "recommended": "a",
+  "ref": "step session-tags-retired-readers-rest (how far tags retire)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Session tags: how far",
+  "shown": [
+    {
+      "id": "retire-tags-for",
+      "key": "a",
+      "label": "Retire tags for Desktop only, keep them for cloud"
+    },
+    {
+      "id": "keep-tags-everywhere",
+      "key": "b",
+      "label": "Keep tags everywhere, rewrite nothing"
+    },
+    {
+      "id": "retire-everywhere-and",
+      "key": "c",
+      "label": "Retire everywhere and change the cloud guards in the same step"
+    }
+  ],
+  "status": "open",
+  "title": "Do session tags retire on Desktop only, stay everywhere, or retire everywhere with the cloud guards changed?",
+  "why": "The lane's pick and the Coordinator's lean: it removes the false promise with no guard change."
+}
