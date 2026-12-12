@@ -15,7 +15,7 @@ Owner, 14:18 and 14:53 CST Dec 12, 2026. The mechanical checks miss repeated tes
 
 ## How the agent is checked
 
-`lint/spot_check_labelled.json` holds known pairs: repeats and look-alikes, each with its source (a past fold, or hand-written and marked). The file states how many of each go in a pack. Each pack carries those under neutral ids; the answers sit in `key.json` beside the packs and in no pack. Give an agent its one pack file only.
+`lint/spot_check_labelled.json` holds known pairs: repeats and look-alikes, each with its source (a past fold, or hand-written and marked). A plant must have one sure answer, so each look-alike is two cases that assert opposite sides of one rule (allowed against refused) and names the code change that tells them apart; the two past folds 884f95a198 and d40b09d0c3 are no plants, because their own commits call them repeats and a reviewer named a change that tells them apart. The file states how many of each go in a pack. Each pack carries those under neutral ids; the answers sit in `key.json` beside the packs and in no pack. Give an agent its one pack file only.
 
 The agent replies with `{"repeats": [[id, id], ...]}`. `--score` reads the answers against the key. A pack that missed a planted repeat is read once more by a second agent (`--retry`); it never loops, and a pack still missing a plant is not trusted. A look-alike named as a repeat is counted in the score and does not distrust the pack. The stamp, `roadmap/data/meta/test-spot-check.json` on the record branch, holds the commit judged, the time, the pack count and each pack's score and trust. A run with a pack not trusted keeps the old commit, so no test is skipped.
 
@@ -25,7 +25,7 @@ Triage, from the upkeep row "test spot check" in the roadmap build (`skills/road
 
 ## Cost
 
-Measured Dec 12, 2026 over 0ec9ecb7dd..7fb12714f9 (the last 7 days of main): 1,377 tests added, 404 edited, 35 packs, about 809,000 tokens of pack text (estimate), and 21 raw files. The refuter measured about 600,000 tokens for the tests alone; the nearest 5 and the plants add the rest. Each pack is one agent read; a missed plant adds one more read of that pack. The agents' own total spend is unmeasured; the first run's usage replaces this line. The script is git reads and file reads, once per run (about 40 s). It adds no timer, log or long-lived process.
+Measured Dec 12, 2026 over 0ec9ecb7dd..7fb12714f9 (the last 7 days of main): 1,377 tests added, 404 edited, 35 packs, about 809,000 tokens of pack text (estimate), and 21 raw files. The refuter measured about 600,000 tokens for the tests alone; the nearest 5 and the plants add the rest. Each pack is one agent read; a missed plant adds one more read of that pack. The agents' own total spend is unmeasured; the first run's usage replaces this line. The owner, 15:22 CST Dec 12, 2026, on "about 809,000 tokens a week": "that's ok". The script is git reads and file reads, once per run (about 40 s). It adds no timer, log or long-lived process.
 
 ## What it gives up
 

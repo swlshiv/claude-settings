@@ -1,5 +1,5 @@
 {
- "about": "Known pairs the weekly test spot check plants in each pack (lint/spot_check_pack.py). A repeat plant is a pair no change to the code can tell apart; a look-alike plant looks alike but a change could tell the pair apart, or was filed as a look-alike by the owner's side (see why). Text is stored here so a shallow checkout still reads it. handWritten marks the plants made for this file; the rest are read from the commit's parent (source).",
+ "about": "Known pairs the weekly test spot check plants in each pack (lint/spot_check_pack.py). A repeat plant is a pair no change to the code can tell apart; a look-alike plant looks alike but a change could tell the pair apart (one case allowed, the other refused, each with its named change in why). Text is stored here so a shallow checkout still reads it. handWritten marks the plants made for this file; the rest are read from the source commit (a fold's parent, or the named tree).",
  "perPack": {
   "repeat": 2,
   "lookAlike": 1
@@ -44,41 +44,41 @@
    }
   },
   {
-   "id": "fold-884f95a198-two-pages",
+   "id": "rows-kill-lsof",
    "kind": "look-alike",
    "handWritten": false,
-   "source": "884f95a198",
-   "why": "Brief: look-alike. The commit folded the two cases; it says they repeated each other.",
+   "source": "7fb12714f9 (tree)",
+   "why": "One rule, opposite sides: the first row is allowed, the second refused. A change that refuses every `lsof -t` fails only the first; a change that lets `xargs kill` pass fails only the second.",
    "a": {
-    "file": "lint/test_hook_catalog.py",
-    "group": "ConceptPage",
-    "name": "test_concept_check_names_only_the_decision_on_no_page_beside_one_on_two_pages",
-    "text": "def test_concept_check_names_only_the_decision_on_no_page_beside_one_on_two_pages(self):\n    pages = {self.FIXTURE_PAGE: concept_page([\"record: shared-decision\"]),\n             \"docs/concepts/second-page.md\": concept_page([\"record: shared-decision\"])}\n    root = self.decisions_store(pages, {\"shared-decision\": concept_decision([MERGE_BULLET]),\n                                        \"orphan-decision\": concept_decision([GREEN_BULLET])})\n    code, out = self.cli(root, \"--check\")\n    self.assertNotIn(\"is stale\", out, \"scope: the pages are fresh, so the check fails on the decision alone (stdout %r)\" % out)\n    self.assertEqual(code, 1, \"--concepts --check with a decision on no page should exit 1, got %d (stdout %r)\" % (code, out))\n    self.assertIn(\"orphan-decision\", out, \"--concepts --check should name the decision on no page, got %r\" % out)\n    self.assertNotIn(\"shared-decision\", out, \"a decision on two pages is on a page, so the check should not name it (stdout %r)\" % out)"
+    "file": "tests/guard/s05163-kill.py",
+    "group": "rows",
+    "name": "kill: lsof -t lists the pids on a port, kills nothing",
+    "text": "sh(\"kill: lsof -t lists the pids on a port, kills nothing\", \"lsof -t -i :3000\", \"allow\", cwd=NOGIT)"
    },
    "b": {
-    "file": "lint/test_hook_catalog.py",
-    "group": "ConceptPage",
-    "name": "test_concept_check_exits_1_and_names_a_decision_on_no_page",
-    "text": "def test_concept_check_exits_1_and_names_a_decision_on_no_page(self):\n    root = self.decisions_store({self.FIXTURE_PAGE: concept_page([\"ruling: r-one\"])},\n                                {\"orphan-decision\": concept_decision([MERGE_BULLET])})\n    code, out = self.cli(root, \"--check\")\n    self.assertNotIn(\"is stale\", out, \"scope: the page is fresh, so the check fails on the decision alone (stdout %r)\" % out)\n    self.assertEqual(code, 1, \"--concepts --check with a decision on no page should exit 1, got %d (stdout %r)\" % (code, out))\n    self.assertIn(\"orphan-decision\", out, \"--concepts --check should name the decision on no page, got %r\" % out)"
+    "file": "tests/guard/s05163-kill.py",
+    "group": "rows",
+    "name": "kill: lsof -ti piped into xargs kill is the pid list of a kill",
+    "text": "sh(\"kill: lsof -ti piped into xargs kill is the pid list of a kill\", \"lsof -ti :3000 | xargs kill\",\n   \"deny\", \"machine-wide-kill\", cwd=NOGIT)"
    }
   },
   {
-   "id": "fold-d40b09d0c3-bounds",
+   "id": "rows-delete-build",
    "kind": "look-alike",
    "handWritten": false,
-   "source": "d40b09d0c3",
-   "why": "Brief: look-alike. The commit dropped the first case as a duplicate of the turn-start cases.",
+   "source": "7fb12714f9 (tree)",
+   "why": "One rule, opposite sides: `rm -rf .` is refused, `rm -rf build/` is allowed. A change that refuses every `rm -rf` target fails only the second; a change that lets `.` pass fails only the first.",
    "a": {
-    "file": "hooks/test_mail.py",
-    "group": "TurnBound",
-    "name": "test_mail_bounds_are_the_values_of_their_rows",
-    "text": "def test_mail_bounds_are_the_values_of_their_rows(self):\n    # Each module constant equals its row's value. The row is read first, so a missing row fails by name.\n    for name, row in ((\"REMOTE_BOUND\", REMOTE_ROW), (\"FETCH_BOUND\", FETCH_ROW),\n                      (\"GREP_BOUND\", GREP_ROW), (\"LOG_BOUND\", LOG_ROW)):\n        with self.subTest(constant=name):\n            want = self.bound_row(row)\n            self.assertEqual(getattr(MAIL_MODULE, name), want, \"hooks/mail.py %s is %r, not the %s row's %r s\"\n                             % (name, getattr(MAIL_MODULE, name), row, want))"
+    "file": "tests/guard/s08727-push-delete.py",
+    "group": "rows",
+    "name": "delete: the working directory",
+    "text": "sh(\"delete: the working directory\", \"rm -rf .\", \"deny\", \"destructive-delete\", cwd=NOGIT)"
    },
    "b": {
-    "file": "hooks/test_mail.py",
-    "group": "TurnBound",
-    "name": "test_turn_start_grep_and_log_keep_their_row_bounds",
-    "text": "def test_turn_start_grep_and_log_keep_their_row_bounds(self):\n    receiver = self.seeded_receiver()\n    with Starts() as turning:\n        lines = turn(receiver)\n    self.assertTrue(listed_with(lines, \"0a1b2c3d4e71\"), \"control: the turn does not list the message: %r\" % lines)\n    grep, log = turning.bounds_of(\"grep\"), turning.bounds_of(\"log\")\n    self.assertTrue(grep, \"control: the turn made no git grep, so its grep bound is not measured: %r\" % turning.calls)\n    self.assertTrue(log, \"control: the turn made no git log, so its log bound is not measured: %r\" % turning.calls)\n    # The values of the GREP and LOG rows (hooks/mail.py GREP_BOUND and LOG_BOUND). The prompt waits on both.\n    want_grep, want_log = self.bound_row(GREP_ROW), self.bound_row(LOG_ROW)\n    with self.subTest(git=\"grep\"):\n        self.assertEqual(grep, [want_grep] * len(grep), \"turn start's git grep got timeouts %r, not the %s s %s row\"\n                         % (grep, want_grep, GREP_ROW))\n    with self.subTest(git=\"log\"):\n        self.assertEqual(log, [want_log] * len(log), \"turn start's git log got timeouts %r, not the %s s %s row\"\n                         % (log, want_log, LOG_ROW))"
+    "file": "tests/guard/s08727-push-delete.py",
+    "group": "rows",
+    "name": "delete: a named build folder",
+    "text": "sh(\"delete: a named build folder\", \"rm -rf build/\", \"allow\", cwd=NOGIT)"
    }
   },
   {
@@ -124,18 +124,18 @@
    "kind": "look-alike",
    "handWritten": true,
    "source": "hand-written",
-   "why": "Two rows that each guard one flag of a list: a change to one flag fails one row only.",
+   "why": "One rule, opposite sides: --retry with a number is accepted, --retry with none is refused. A change that accepts a missing value fails only the second; a change that refuses every --retry fails only the first.",
    "a": {
     "file": "hooks/test_lease.py",
     "group": "LeaseSweep",
-    "name": "test_retry_flag_without_a_value_is_refused",
-    "text": "def test_retry_flag_without_a_value_is_refused(self):\n    code, out = run_cli(\"--retry\")\n    self.assertEqual(code, 2)\n    self.assertIn(\"--retry needs a number\", out)"
+    "name": "test_retry_flag_with_a_number_is_accepted",
+    "text": "def test_retry_flag_with_a_number_is_accepted(self):\n    code, out = run_cli(\"--retry\", \"3\")\n    self.assertEqual(code, 0)\n    self.assertIn(\"retries: 3\", out)"
    },
    "b": {
     "file": "hooks/test_lease.py",
     "group": "LeaseSweep",
-    "name": "test_timeout_flag_without_a_value_is_refused",
-    "text": "def test_timeout_flag_without_a_value_is_refused(self):\n    code, out = run_cli(\"--timeout\")\n    self.assertEqual(code, 2)\n    self.assertIn(\"--timeout needs a number of seconds\", out)"
+    "name": "test_retry_flag_without_a_value_is_refused",
+    "text": "def test_retry_flag_without_a_value_is_refused(self):\n    code, out = run_cli(\"--retry\")\n    self.assertEqual(code, 2)\n    self.assertIn(\"--retry needs a number\", out)"
    }
   }
  ]
