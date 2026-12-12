@@ -1032,8 +1032,8 @@ class JudgeModelRows(unittest.TestCase):
 
 class PermissionsAllow(unittest.TestCase):
     """permissions.allow in settings.json holds the page-tool names that cloud page writes need, so the writes do
-    not ask. ArtifactComments posts visible text, so it stays off the list. Each name is a literal here. The list
-    itself is read from SETTINGS, never copied."""
+    not ask. ArtifactComments posts visible text, so it stays off the list. The desktop archive tool is listed too.
+    Each name is a literal here. The list itself is read from SETTINGS, never copied."""
 
     def allow_list(self):
         # Scope first: a moved key or an empty list must fail here, or the absence case would pass on nothing.
@@ -1056,6 +1056,12 @@ class PermissionsAllow(unittest.TestCase):
     def test_read_artifact_is_allowed(self):
         self.assertIn("mcp__claude-artifacts__read_artifact", self.allow_list(),
                       "read_artifact is missing from permissions.allow, so its page write would ask")
+
+    def test_desktop_archive_session_is_allowed(self):
+        # The owner's archive grant names the remote tool. The desktop app's archive tool is the same act, so it is listed
+        # by exact name beside it: the archive guard judges both, and neither asks when its checks pass.
+        self.assertIn("mcp__ccd_session_mgmt__archive_session", self.allow_list(),
+                      "the desktop archive tool is missing from permissions.allow, so each of its calls would ask")
 
     def test_artifactcomments_is_not_allowed(self):
         # ArtifactComments posts visible text, so it stays asking. A scoped form such as ArtifactComments(...)
@@ -1091,6 +1097,7 @@ class PermissionsAllow(unittest.TestCase):
 # mcp__* instead (decision agent-no-remote-tools). start_session stays off every PreToolUse matcher (StartSessionNotPreToolUse).
 MCP_TOOLS = (
     "mcp__claude-code-remote__create_session",
+    "mcp__ccd_session_mgmt__archive_session",  # the desktop app's archive tool: lane-closes-after-records judges it too
 )
 
 
@@ -1101,7 +1108,7 @@ class McpToolMatcher(unittest.TestCase):
         for tool in MCP_TOOLS:
             with self.subTest(tool=tool):
                 self.assertTrue(any(pre_tool_covers(matcher, tool) for matcher in matchers),
-                                "no guard matcher covers %s, so an agent's call to it is never judged" % tool)
+                                "no guard matcher covers %s, so the guard never judges its calls" % tool)
 
     def test_guard_matcher_still_leaves_start_session_out(self):
         # A control for the exception: the guard entry's matcher must not cover start_session.
