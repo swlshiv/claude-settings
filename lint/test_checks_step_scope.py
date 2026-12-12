@@ -61,6 +61,7 @@ ROOT = os.path.normpath(os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(ROOT, "merge"))
 sys.path.insert(0, os.path.join(ROOT, "hooks"))
 import merge  # noqa: E402  the one home of the ready pass's job split (merge.ready_job_groups, READY_JOB_PREFIX)
+from guard_paths import WORKFLOW_COMMAND_SPLIT  # noqa: E402  the one home of a shell command split (hooks/guard_paths.py)
 WORKFLOW = ".github/workflows/checks.yml"
 JOB = "checks"
 # The old checks job split into the lint family and the two suite jobs. The lint family is read from merge.lintJobs, so a job
@@ -1868,18 +1869,20 @@ class MutateVerdictCache(unittest.TestCase):
 
 
 # The ready pass runs merge.readyChecks in .github/stamp.json. Each quick check of the lint family is named there, or in READY_LIST_SKIPS
-# with its reason. A quick check is a lint-family step that is none of: a setup or install step, a mutation test, a step that runs only
-# after a failure, or a test suite. The first three are read from the step's uses:, run: and if:. A step that runs a test file is a
-# suite only when its name says so: a whole-tree check can live in a test file (lint/test_no_window_spawn.py), and its name says check.
-# A test-file step whose name says neither is reported, so no step is skipped in silence.
+# with its reason, keyed by (job, step name) so a step of the same name in another job is not skipped. A quick check is a lint-family
+# step that is none of: a setup or install step, a mutation test, a step that runs only after a failure, or a test suite. The first
+# three are read from the step's uses:, run: and if:. A step that runs a test file is a suite only when its name ends in suite or
+# suites: a whole-tree check can live in a test file (lint/test_no_window_spawn.py), and its name says check. A test-file step whose
+# name says neither is reported, so no step is skipped in silence.
 READY_LIST_SKIPS = {
-    "Python 3.9 floor check": "macOS deletes old files from its cache in the temp folder, and the check then exits 2 on every ready run "
-                              "(debt floor-cache-purged-on-mac)",
+    ("checks", "Python 3.9 floor check"): "macOS deletes old files from its cache in the temp folder, and the check then exits 2 on every "
+                                          "ready run (debt floor-cache-purged-on-mac)",
 }
 SETUP_USES = ("actions/checkout", "actions/setup-")
-INSTALL_LINE = re.compile(r"\b(?:npm|pnpm|yarn)\s+(?:ci|install)\b|\b(?:pip3?|pipx)\s+install\b")
+INSTALL_PART = re.compile(r"(?:npm|pnpm|yarn)\s+(?:ci|install)\b|(?:pip3?|pipx)\s+install\b")  # matched at the start of one command
+PATH_ECHO = re.compile(r"echo\b.*>>\s*\"?\$\{?GITHUB_PATH\b")  # puts an installed tool on PATH: setup beside an install, not a check
 AFTER_FAILURE_IF = re.compile(r"(?<![!\w])failure\(\)")  # failure() as a call; !failure() is not after a failure
-SUITE_LAST = ("suite", "suites", "fixture", "fixtures", "test", "tests")  # the last word of a suite's name
+SUITE_LAST = ("suite", "suites")  # the last word of a suite's name
 CHECK_LAST = ("check", "checks", "lint", "lints", "audit", "bump", "census")  # the last word of a check's name
 
 
@@ -1915,14 +1918,27 @@ def name_kind(name):
     return "suite" if last in SUITE_LAST else "check" if last in CHECK_LAST else None
 
 
+def commands(st):
+    """The commands a step runs: each run line that is no comment, split where a shell joins commands (guard_paths' one home), stripped."""
+    return [part.strip() for line in run_lines(st) if not line.startswith("#") for part in WORKFLOW_COMMAND_SPLIT.split(line)
+            if part.strip()]
+
+
+def is_install(st):
+    """True when every command the step runs installs or puts an installed tool on PATH, and at least one installs. A check after an
+    install (`pip install ruff && ruff check .`) makes the step no install step."""
+    cmds = commands(st)
+    return any(INSTALL_PART.match(c) for c in cmds) and all(INSTALL_PART.match(c) or PATH_ECHO.match(c) for c in cmds)
+
+
 def step_kind(st):
     """What a lint-family step is: 'setup', 'install', 'mutation', 'after-failure' or 'suite', or None for a quick check, or 'unclear'
     for a test-file step whose name says neither suite nor check. Setup, install, mutation and after-failure come from the step's own
     uses:, run: and if:; a test-file step takes its kind from its name."""
     if (value(st, "uses") or "").startswith(SETUP_USES):
         return "setup"
-    if any(INSTALL_LINE.search(line) for line in run_lines(st)) and not entries(st):
-        return "install"  # an install command and no file run; a PATH echo beside it is part of the setup
+    if is_install(st):
+        return "install"
     if any(os.path.basename(e).startswith("mutate") for e in entries(st)):
         return "mutation"
     if AFTER_FAILURE_IF.search(value(st, "if") or ""):
@@ -1940,12 +1956,12 @@ def family_kinds(text, jobs=LINT_FAMILY):
 
 def ready_problems(text, names, skips, jobs=LINT_FAMILY):
     """The steps of `jobs` that the ready list gets wrong, as (job, step name, cause). 'missing': a quick check named neither in `names`
-    (readyChecks) nor in `skips` (READY_LIST_SKIPS). 'unclear': a test-file step whose name says neither suite nor check, and that
-    `names` does not name either (a name that is listed is run by the ready pass already)."""
+    (readyChecks) nor in `skips` (READY_LIST_SKIPS, keyed by (job, step name)). 'unclear': a test-file step whose name says neither suite
+    nor check, and that `names` does not name either (a name that is listed is run by the ready pass already)."""
     named = set(ready_pairs(names))
     problems = []
     for job, name, kind in family_kinds(text, jobs):
-        if kind is None and (job, name) not in named and name not in skips:
+        if kind is None and (job, name) not in named and (job, name) not in skips:
             problems.append((job, name, "missing"))
         elif kind == "unclear" and (job, name) not in named:
             problems.append((job, name, "unclear"))
@@ -1955,8 +1971,8 @@ def ready_problems(text, names, skips, jobs=LINT_FAMILY):
 def problem_message(job, name, cause):
     """The failure text of one ready_problems row: it names the step, the exact readyChecks name to add, and the other route."""
     if cause == "unclear":
-        return ("step %r of job %s runs a test file, and its name says neither suite (suite, fixture, test) nor check (check, lint, audit, "
-                "bump, census). Rename it to say which, or add its name to merge.readyChecks" % (name, job))
+        return ("step %r of job %s runs a test file, and its name says neither suite (a name ending in suite or suites) nor check (check, "
+                "lint, audit, bump, census). Rename it to say which, or add its name to merge.readyChecks" % (name, job))
     if name is None:
         return "an unnamed quick check in job %s: give the step a name, then add that name to merge.readyChecks" % job
     return ("step %r of job %s is a quick check, and is in neither merge.readyChecks nor READY_LIST_SKIPS. Add \"%s\" to merge.readyChecks "
@@ -1987,13 +2003,13 @@ class ReadyListMatchesCi(unittest.TestCase):
         text = read_repo(WORKFLOW)
         kinds = family_kinds(text)
         named = set(ready_pairs(ready_entries()))
-        for name, reason in READY_LIST_SKIPS.items():
-            with self.subTest(step=name):
-                self.assertTrue(reason.strip(), "READY_LIST_SKIPS[%r] has no reason" % name)
-                jobs = [job for job, step, kind in kinds if step == name and kind is None]
-                self.assertTrue(jobs, "READY_LIST_SKIPS names %r, which is no quick check of the lint family" % name)
-                for job in jobs:
-                    self.assertNotIn((job, name), named, "%r is in merge.readyChecks too: drop its READY_LIST_SKIPS entry" % name)
+        for (job, name), reason in READY_LIST_SKIPS.items():
+            with self.subTest(job=job, step=name):
+                self.assertTrue(reason.strip(), "READY_LIST_SKIPS[%r] has no reason" % ((job, name),))
+                self.assertIn((job, name, None), kinds, "READY_LIST_SKIPS names step %r of job %s, which is no quick check of that job"
+                              % (name, job))
+                self.assertNotIn((job, name), named, "%r of job %s is in merge.readyChecks too: drop its READY_LIST_SKIPS entry"
+                                 % (name, job))
 
 
 # A made-up workflow: a quick check, a suite, a check that runs a test file, a step whose name says neither, a `#` inside quotes in a
