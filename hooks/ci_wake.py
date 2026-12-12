@@ -41,13 +41,14 @@ A checkout with no workflow file starts none either (a local read). The merge co
 second watcher on it exits at once. It lists that commit's runs with the ready watch's poll schedule and deadline, and
 ends when every push run of the commit has completed (a failed job in a run that goes on ends nothing: the merge tool
 reads no verdict from an incomplete run). The rollup job (`all-jobs-passed`) is skipped on a push, so `settled` never ends
-this watch. It then calls the merge tool's `main_run_verdict` in this process and exits 2 with its
+this watch. It then calls the merge tool's `main_run_judged` (`main_run_verdict` on a Host that carries the stamp's
+merge.ignoreChecks, so a green pages run never stands in for the checks run) in this process and exits 2 with its
 line (`main run <sha9>: <outcome>. <detail>`) for every outcome but green, no verdict, carried and superseded, which exit
 0 with no output. An unknown that says a run is still going (the judged run, its covering run when a newer push cancelled
 it, or the run before it) is read again on the `pauses` schedule until the deadline; any other unknown wakes at once.
 The deadline wakes `main run <sha9>: unknown`. Cost: one REST read of the PR, the run list (on the
 `pauses` schedule until a push run shows, then once more at once), one status read and one view per push run, then the
-verdict's own reads (merge.py `main_run_verdict`), made once, and again on each pause while a run it reads is still going
+verdict's own reads (merge.py `main_run_verdict`, after one fetch of main for the stamp), made once, and again on each pause while a run it reads is still going
 (at most one per pause up to the deadline: 8 at 30 s, then gaps growing to 120 s, about 35 reads in 3300 s). It reads no
 job log itself. The process is the one a ready watch is.
 
@@ -794,8 +795,8 @@ def watch_merge(number, repo, cwd, deadline, lock_dir):
         gaps = pauses()
         while True:
             # A fresh Host each read: Host memoizes its GETs, so a kept one would answer the same run state again.
-            # Host(cwd=cwd) is how `merge --main-run` builds it (merge.py main): the folder's repo, no ignore list.
-            outcome, line = merge.main_run_verdict(merge.Host(cwd=cwd), sha)
+            # main_run_judged is how `merge --main-run` reads it: the folder's repo, with the stamp's merge.ignoreChecks, so a green pages run never stands in for the checks run.
+            outcome, line = merge.main_run_judged(sha, cwd)
             left = deadline - time.monotonic()
             if outcome != merge.RUN_UNKNOWN or not RUN_STILL_GOING.search(line) or left <= 0:
                 break   # any other unknown (a refused read, no run on the page) wakes at once

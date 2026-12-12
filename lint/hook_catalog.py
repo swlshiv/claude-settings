@@ -68,6 +68,7 @@ import ast
 import hashlib
 import json
 import os
+import posixpath
 import re
 import sys
 
@@ -817,9 +818,33 @@ def collect_records():
     return rows, problems
 
 
+GIST_LINK = re.compile(r'(\]\()([^()\s<>]+)((?:\s+"[^"]*")?\))')
+URL_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|//")
+
+
+def absolute_links(gist, record, link_base):
+    """`gist` with each relative inline link made absolute: the target resolves against the folder of `record` (its path from the repo
+    root) and is then written after `link_base`. A link inside a code span, a link with a scheme and a target that leaves the repo root stay as written."""
+    masked = mask_code(gist)
+    out, last = [], 0
+    for found in GIST_LINK.finditer(masked):
+        target = gist[found.start(2):found.end(2)]
+        path, suffix = re.match(r"([^#?]*)(.*)", target, re.S).groups()
+        if URL_SCHEME.match(target):
+            continue
+        joined = path.lstrip("/") if path.startswith("/") else posixpath.join(posixpath.dirname(record), path) if path else record
+        resolved = posixpath.normpath(joined)
+        if resolved == ".." or resolved.startswith("../"):
+            continue
+        out += [gist[last:found.start(2)], link_base + resolved + suffix]
+        last = found.end(2)
+    return "".join(out) + gist[last:]
+
+
 def render_records(link_base=None):
     """(page text, problems). The page is "" for a repo with no records: it gets none. With `link_base`, each row links to link_base and the
-    record's path from the repo root, not to `../` and that path: the form for a page that lives where those paths do not (--link-base)."""
+    record's path from the repo root, not to `../` and that path: the form for a page that lives where those paths do not (--link-base).
+    Each relative link in a gist is made absolute the same way, resolved against its record's own folder."""
     rows, problems = collect_records()
     if not any(rows.values()):
         return "", problems
@@ -829,7 +854,7 @@ def render_records(link_base=None):
         found = rows[name] if name == "Mandates" else sorted(rows[name])
         if found:
             page += "## %s\n\n| Slug | Gist | Link |\n|---|---|---|\n" % name
-            page += "".join("| `%s` | %s | [`%s`](%s) |\n" % (slug, gist.replace("|", "\\|"), text, link_base + text if link_base else link) for slug, gist, text, link in found)
+            page += "".join("| `%s` | %s | [`%s`](%s) |\n" % (slug, (absolute_links(gist, text, link_base) if link_base else gist).replace("|", "\\|"), text, link_base + text if link_base else link) for slug, gist, text, link in found)
             page += "\n"
     return page.rstrip("\n") + "\n", problems
 

@@ -5,23 +5,24 @@ Run in a clone of the repo (origin is the repo) whose HEAD is the commit to desc
 of the base branch, so a re-run of an old run builds the newest pages, never older ones. The generator (lint/hook_catalog.py
 of the checkout) writes the pages under a folder outside the tree with `--link-base` and `--built-from`: each link of the
 records page then points at the base branch, and each page names the commit it was built from. One commit holds exactly those
-pages. Its parent is the branch's tip, and the first commit has none. The commit message carries the line
+pages, so a page that the generator no longer writes is gone from the branch in the same commit. Its parent is the branch's tip, and the first commit has none. The commit message carries the line
 `Pages-source: <sha>`.
 
 A run commits only when the pages differ from the tip's. The pages name their commit, so every new commit of the base branch
 gives a new page, and only a re-run of the same commit changes nothing. The push is never forced. A push that origin rejects
 is a red run: one workflow group runs one writer at a time, so a rejection means something else moved the branch, and the next
-run builds on the new tip. A read that cannot run is UNKNOWN (exit 2), never a pass.
+run builds on the new tip. A read that cannot run is UNKNOWN (exit 2), never a pass. So are a missing LINK_BASE, a generator that exits 2, and a generator that
+writes no page while the pages branch stands: an empty output is more likely a fault than a fact.
 
 Environment:
-  LINK_BASE     the URL a link is made absolute against: the base branch's file view, such as https://host/owner/repo/blob/main/ (required)
+  LINK_BASE     the URL a link is made absolute against: the base branch's file view, such as https://host/owner/repo/blob/main/ (required; missing is UNKNOWN)
   PAGES_BRANCH  the branch to write (default pages); never the base branch
   BASE_BRANCH   the branch the links point to (default main)
   GENERATOR     the generator to run (default lint/hook_catalog.py of the checkout)
   GH_TOKEN      a token that can push; none is needed for a local origin
 
 Output lines start `pages: pushed`, `pages: nothing changed`, `pages: nothing to publish`, `pages: refused:` or `pages: UNKNOWN:`.
-Exit 0: pushed, nothing changed, or nothing to publish. Exit 1: refused, or the push failed. Exit 2: UNKNOWN.
+Exit 0: pushed, nothing changed, or nothing to publish with no pages branch. Exit 1: refused, or the push failed. Exit 2: UNKNOWN.
 """
 import os
 import re
@@ -81,7 +82,8 @@ def generate(root, generator, out, cfg, sha):
                          capture_output=True, text=True, check=False)
     sys.stdout.write(run.stdout)
     if run.returncode != 0:
-        raise Stop(2 if run.returncode == 2 else 1, "pages: the generator failed (exit %d): %s" % (run.returncode, (run.stderr or run.stdout).strip()))
+        why = "the generator failed (exit %d): %s" % (run.returncode, (run.stderr or run.stdout).strip())
+        raise unknown(why) if run.returncode == 2 else Stop(1, "pages: " + why)
 
 
 def tree_of(repo, out, scratch):
@@ -94,12 +96,17 @@ def tree_of(repo, out, scratch):
     return done.stdout.strip()
 
 
-def publish(repo, branch, sha, tree):
+def stands(repo, branch):
+    """True when origin holds the branch. A read that cannot run is UNKNOWN."""
     listed = repo.git("ls-remote", "--heads", "origin", "refs/heads/" + branch, net=True)
     if listed.returncode != 0:
         raise unknown("cannot read origin's %s: %s" % (branch, listed.stderr.strip()))
+    return bool(listed.stdout.strip())
+
+
+def publish(repo, branch, sha, tree):
     parent = None
-    if listed.stdout.strip():
+    if stands(repo, branch):
         fetched = repo.git("fetch", "--no-tags", "origin", "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch), net=True)
         if fetched.returncode != 0:
             raise unknown("fetch of %s failed: %s" % (branch, fetched.stderr.strip()))
@@ -132,7 +139,10 @@ def run(cfg):
         os.makedirs(out)
         generate(root, cfg["generator"] or os.path.join(root, "lint", "hook_catalog.py"), out, cfg, sha)
         if not any(files for _folder, _dirs, files in os.walk(out)):
-            print("pages: nothing to publish (the generator wrote no page)")
+            # A generator that writes no page is more likely a fault than a fact. With the branch standing, the old pages would stay as if current.
+            if stands(repo, branch):
+                raise unknown("the generator wrote no page, and %s still holds the pages of an older commit" % branch)
+            print("pages: nothing to publish (the generator wrote no page, and %s has none)" % branch)
             return 0
         return publish(repo, branch, sha, tree_of(repo, out, scratch))
     finally:
@@ -143,7 +153,7 @@ def main():
     link_base = os.environ.get("LINK_BASE", "")
     try:
         if not link_base:
-            raise refused("LINK_BASE is not set")
+            raise unknown("LINK_BASE is not set, so no link can be made absolute")
         return run({
             "link_base": link_base,
             "pages": os.environ.get("PAGES_BRANCH", "pages"),
