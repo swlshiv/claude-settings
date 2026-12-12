@@ -30,7 +30,10 @@ const DECISION = {
   ],
   pick: "a", why: "Red is bold.",
 };
-const mk = (id, n, over = {}) => ({ ...DECISION, id, n, title: "Question " + n, ...over });
+// A writer's rank carries the time it was written (rankAt). A ranked item with no rankAt set gets RANK_WRITTEN, after every activity these
+// fixtures give. This file keeps its own copy of page.test.mjs's rule: it cannot import that file's helpers (see its header). `rankAt: null` is no rankAt.
+const RANK_WRITTEN = "2026-11-01T00:00:00Z";
+const mk = (id, n, over = {}) => ({ ...DECISION, id, n, title: "Question " + n, ...over, ...(Number.isFinite(over.rank) && over.rankAt === undefined ? { rankAt: RANK_WRITTEN } : {}) });
 // A Blocking item: `holds` names what waits. A case adds `stops` when it counts it.
 const blk = (id, n, over = {}) => mk(id, n, { holds: "Lane " + id + " waits on your word.", ...over });
 const at = (day) => `2026-10-${String(day).padStart(2, "0")}T00:00:00Z`;
@@ -38,8 +41,8 @@ const SENT_AT = at(10);
 const ASKED_AFTER_SEND = "2026-10-30T00:00:00Z";
 const LATER = "2026-11-20T00:00:00Z";
 const sentItem = () => mk("sent-closed", 90, { status: "closed", lastAnswer: { choice: "a", at: SENT_AT, note: "" } });
-// A rank lifts its item only while meta/page.woke is under 12 hours before the page's clock (page.html RANK_LIVE_HOURS). The clock is fixed,
-// so no case reads the real date (P5). WOKE_LIVE is 9 hours before RANK_AT.
+// A rank lifts its item when its rankAt is not earlier than the item's latest activity; no woke and no clock gate it. The woke here is live,
+// so a case that expects a rank to lift shows that rankAt alone decides. The clock is fixed, so no case reads the real date (P5).
 const RANK_AT = "2026-11-06T18:00:00Z", WOKE_LIVE = "2026-11-06T09:00:00Z";
 const LIVE_RANK = { fixedAt: RANK_AT, meta: { woke: WOKE_LIVE } };
 
@@ -87,7 +90,7 @@ function stubDb({ items, answers, groups, meta, holdMeta, failMeta, metaFirst })
 
 // Loads the page with these items and waits until the first one is drawn. Each case gets its own browser page. `clock` puts the page's timers on
 // Playwright's fake clock before it loads, so a case advances them with page.clock.runFor and never waits on the wall clock. `fixedAt` pins the
-// page's Date to one ISO time, so a rank's woke is judged against a fixed clock.
+// page's Date to one ISO time, so no case reads the real clock.
 async function open(t, { items, answers = {}, groups = {}, meta, holdMeta = false, failMeta = false, metaFirst = false, clock = false, fixedAt = null }) {
   browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch());
   if (!browser) return null;
@@ -133,17 +136,26 @@ test("Blocking: the item that stops more work sits above an older one that stops
 });
 
 test("Blocking: the most stops comes before the writer's rank", async (t) => {
-  const ranked = blk("rank-first", 1, { added: at(1), rank: 0, stops: ["lane a"] });
-  const stopping = blk("rank-last", 2, { added: at(2), rank: 5, stops: ["lane a", "lane b"] });
+  const ranked = blk("rank-first", 1, { added: at(1), rank: 0, rankAt: null, stops: ["lane a"] });
+  const stopping = blk("rank-last", 2, { added: at(2), rank: 5, rankAt: null, stops: ["lane a", "lane b"] });
   const page = await open(t, { items: [ranked, stopping] }); if (!page) return;
   assert.deepEqual(await sectionIds(page, "holds"), [stopping.id, ranked.id]);
 });
 
-test("Blocking: rank breaks a tie in stops", async (t) => {
-  const older = blk("tie-old", 1, { added: at(1), rank: 3, stops: ["lane a", "lane b"] });
-  const newer = blk("tie-new", 2, { added: at(5), rank: 1, stops: ["lane c", "lane d"] });
+// The ranks point against age: the older item holds the lower rank, so rank decides, and age would put the newer item first.
+test("Blocking: rank breaks a tie in stops, against age, with no woke", async (t) => {
+  const older = blk("tie-old", 1, { added: at(1), rank: 1, stops: ["lane a", "lane b"] });
+  const newer = blk("tie-new", 2, { added: at(5), rank: 3, stops: ["lane c", "lane d"] });
   const page = await open(t, { items: [older, newer] }); if (!page) return;
-  assert.deepEqual(await sectionIds(page, "holds"), [newer.id, older.id]);
+  assert.deepEqual(await sectionIds(page, "holds"), [older.id, newer.id], "the lower rank did not break the tie in stops: age put the newer item first");
+});
+
+// A rank with no rankAt is dead, so it does not lift its item even with a live woke: the newer item's trusted rank lifts it above the older one.
+test("Blocking: a rank with no rankAt does not lift its item, even with a live woke", async (t) => {
+  const older = blk("dead-rank-old", 1, { added: at(1), rank: 0, rankAt: null, stops: ["lane a", "lane b"] });
+  const newer = blk("dead-rank-new", 2, { added: at(5), rank: 1, stops: ["lane c", "lane d"] });
+  const page = await open(t, { items: [older, newer], ...LIVE_RANK }); if (!page) return;
+  assert.deepEqual(await sectionIds(page, "holds"), [newer.id, older.id], "a rank with no rankAt lifted its item above one with a trusted rank");
 });
 
 test("Blocking: age breaks a tie in stops and rank", async (t) => {

@@ -1238,7 +1238,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
      Add a field here when the page draws it. A key inside options or steps is not listed.
      The one exception is holdsLane, a machine flag the page does not draw (owner ruling own-773-a-machine-flag-field).
      `stands` is inert: the page never reads it, but 54 closed items carry it and the guard must still pass their writes. -->
-<script type="application/json" id="itemFields">["id", "n", "kind", "status", "added", "ref", "title", "short", "owner", "home", "context", "holds", "holdsLane", "stops", "by", "stands", "arbiter", "ruled", "rank", "rankWhy", "alone", "group", "port", "look", "designs", "options", "recommended", "pick", "why", "multi", "ranked", "steps", "links", "command", "minutes", "reply", "replied", "lastAnswer", "earlier", "lane", "waits", "repo", "checked_with", "closed", "dismissed", "shown"]</script>
+<script type="application/json" id="itemFields">["id", "n", "kind", "status", "added", "ref", "title", "short", "owner", "home", "context", "holds", "holdsLane", "stops", "by", "stands", "arbiter", "ruled", "rank", "rankWhy", "rankAt", "alone", "group", "port", "look", "designs", "options", "recommended", "pick", "why", "multi", "ranked", "steps", "links", "command", "minutes", "reply", "replied", "lastAnswer", "earlier", "lane", "waits", "repo", "checked_with", "closed", "dismissed", "shown"]</script>
 
 <!-- The forms that place an open item, each {field: "number" or "text" (not blank)}. The guard (rule item-placed) reads
      this block; placementProblem below is the page's copy, tied to it by tests/placement_cases.json. -->
@@ -1514,18 +1514,9 @@ const unsinkSent = (w) => { if (w.sank && state.sunk) state.sunk.delete(w.it.id)
 // What an answer stops: the entries of `stops`, each counted once. A group counts the union of its members' lists, so its head shows the number it sorts by.
 const stopsOf = (it) => (Array.isArray(it.stops) ? [...new Set(it.stops.filter((s) => typeof s === "string" && s.trim()).map((s) => s.trim()))] : []);
 const stopsUnion = (it, read) => [...new Set(mates(it).flatMap((x) => stopsOf(read(x))))];
-// A rank lifts its item only while the writer's last wake (meta/page `woke`) is under this many hours before the page's clock: a rank the writer has not
-// refreshed since is a guess about a list that may have changed. Read through splitMeta, so a meta that failed or came late lifts nothing.
-const RANK_LIVE_HOURS = 12;
-// A woke counts only as an ISO string with an explicit offset: an offset-less one would read as the viewer's local time. A woke ahead of the clock is live (clock skew).
-const WOKE_FORM = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/;
-const ranksLive = () => {
-  const m = splitMeta(), w = m && typeof m.woke === "string" && WOKE_FORM.test(m.woke) ? Date.parse(m.woke) : NaN;
-  return Number.isFinite(w) && Date.now() - w < RANK_LIVE_HOURS * 3600000;
-};
 // The sort inputs of an item, kept from the first render after load (an arrival: from its first render), so a writer's update on the open page moves no card
 // (ux-order-holds-still). A reload works them out again. The tier stays live, as an item that gains `holds` must still change tier.
-// `rank` is kept only when live at that moment, so a clock tick that ages a rank out moves no card, and the tier key reads the same value.
+// `rank` is kept only when trusted at that moment (rankTrusted), and the tier key reads the same value.
 // `activity` is the item's last activity: the latest of `added`, the owner's answer and each of his messages, the writer's reply, and each earlier exchange's reply and answer.
 // The item's `replied` counts only beside reply text: a bare one (a waits change on an item with no reply sets it) moves no card.
 // A time that is missing or unparseable counts as nothing; an item with none sorts oldest.
@@ -1534,14 +1525,20 @@ const activityOf = (it) => {
     ...earlierOf(it).flatMap((r) => [r.replied, r.answer && r.answer.at])].map((x) => Date.parse(x)).filter(Number.isFinite);
   return times.length ? Math.max(...times) : -Infinity;
 };
-const keysOf = (it, live) => ({ rank: live && Number.isFinite(it.rank) ? it.rank : undefined, stops: stopsOf(it), activity: activityOf(it), by: it.by, repo: it.repo });
+// A rank is trusted unless the item's latest activity is later than `rankAt`, the time the writer wrote the rank. No clock and no number of hours count.
+// `rankAt` counts only as an ISO string with an explicit offset: an offset-less one would read as the viewer's local time. With no such `rankAt` the rank is not trusted.
+const RANK_AT_FORM = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/;
+const rankTrusted = (it) => {
+  const w = typeof it.rankAt === "string" && RANK_AT_FORM.test(it.rankAt) ? Date.parse(it.rankAt) : NaN;
+  return Number.isFinite(w) && activityOf(it) <= w;
+};
+const keysOf = (it) => ({ rank: rankTrusted(it) && Number.isFinite(it.rank) ? it.rank : undefined, stops: stopsOf(it), activity: activityOf(it), by: it.by, repo: it.repo });
 const sortKeys = {};
 function freezeKeys() {
   if (!state.known) return;
-  const live = ranksLive();
-  state.items.forEach((it) => { if (!(it.id in sortKeys)) sortKeys[it.id] = keysOf(it, live); });
+  state.items.forEach((it) => { if (!(it.id in sortKeys)) sortKeys[it.id] = keysOf(it); });
 }
-const K = (it) => sortKeys[it.id] || keysOf(it, ranksLive());
+const K = (it) => sortKeys[it.id] || keysOf(it);
 // This repo: meta/page `repo` (owner/name) when set, else the repo whose name part is the page's identity name. An item with no `repo` is this repo's.
 const repoSlug = (s) => (typeof s === "string" && /^[\w.-]+\/[\w.-]+$/.test(s.trim()) ? s.trim() : "");
 const nameOfRepo = (r) => String(r).split("/").pop();
@@ -1616,7 +1613,7 @@ const byKind = (a, b) => (a.kind === b.kind ? 0 : a.kind === "decision" ? -1 : 1
 // The line under a tier head that names its key. It says "This repo first" only when the tier holds this repo and another.
 // "This repo first. " heads a line only when the list holds this repo and another.
 const repoFirst = (plan) => (plan.length > 1 && plan.some((g) => g.key === "") ? "This repo first. " : "");
-// Each tier's floor, worded for the key. A tier with no live ranked item has no triage order to name, so its key says only the floor (ux-statements-are-true).
+// Each tier's floor, worded for the key. A tier with no trusted rank has no triage order to name, so its key says only the floor (ux-statements-are-true).
 const TIER_KEY = { holds: "Triage's order first, then most stopped work, then nearest deadline, then latest activity.", due: "Triage's order first, then nearest deadline, then latest activity.", calm: "Triage's order first, then decisions, then latest activity." };
 const TIER_KEY_PLAIN = { holds: "Most stopped work first, then nearest deadline, then latest activity.", due: "Nearest deadline first, then latest activity.", calm: "Decisions first, then latest activity." };
 const tierKey = (k, plan, ranked) => repoFirst(plan) + (ranked ? TIER_KEY : TIER_KEY_PLAIN)[k];
@@ -1644,13 +1641,13 @@ function sorted() {
   const dl = (it) => Math.min(...mates(it).map((x) => ts(K(x).by)));
   // Newest last activity first inside a tier (ruling page-newest-first). `age` reads K(x).activity, kept at first sight by freezeKeys, so the order holds still; the writer's reply, the owner's answers and his comments all count. The tier and the keys in `keys` below (arrival, seen, rank, then stops, deadline or kind) come before it.
   const byAge = (a, b) => age(b) - age(a) || byMember(a, b);
-  // A live `rank` (lower first) lifts an item above the floor of its tier; an item with none follows the ranked ones. A group takes its best member's rank.
+  // A trusted `rank` (lower first) lifts an item above the floor of its tier; an item with none follows the ranked ones. A group takes its best member's rank.
   // Equal ranks, and items with none, fall to the floor.
   const rk = (it) => Math.min(...mates(it).map((x) => (Number.isFinite(K(x).rank) ? K(x).rank : Infinity)));
   const byRank = (a, b) => { const x = rk(a), y = rk(b); return x === y ? 0 : x < y ? -1 : 1; };
   // Blocking puts what stops the most work first; the number is the group's union, the same one its head shows.
   const byStops = (a, b) => stopsUnion(b, K).length - stopsUnion(a, K).length;
-  // The floor, with no live rank. Blocking: most stopped work (a `stops` entry needs `holds`, so only Blocking counts it), the nearer deadline (a dated item before
+  // The floor, with no trusted rank. Blocking: most stopped work (a `stops` entry needs `holds`, so only Blocking counts it), the nearer deadline (a dated item before
   // an undated one), then last activity. Upcoming: the nearer deadline, then last activity. Whenever: decisions first, then last activity.
   const byDeadline = (a, b) => { const x = dl(a), y = dl(b); return x === y ? 0 : x < y ? -1 : 1; };
   // Inside a tier, an arrival after load comes first, then new items before seen ones; each part keeps the order above.
@@ -2258,7 +2255,7 @@ function replyMark(it) {
     : h("span", { class: "newmark dot", title: full }, h("span", { class: "sr" }, full));
 }
 // The words "Why here:" and "Stands alone" show on the first such card of the page; each later one is a glyph with the words for a screen reader (ux-label-once).
-// Why here names triage's place for the item, so it shows only while the item's rank is live (K holds the live rank, frozen like the sort).
+// Why here names triage's place for the item, so it shows only while the item's rank is trusted (K holds the trusted rank, frozen like the sort).
 const showsWhy = (it) => !isAnswered(it) && !placementProblem(it).length && Number.isFinite(K(it).rank);
 const showsAlone = (it) => !isAnswered(it) && it.alone === true;
 function placeFirst(it, shows) {
@@ -2421,7 +2418,7 @@ function buildCard(it) {
   let why = null;
   if (!saved) {
     const miss = placementProblem(it);
-    // A placed item with a dead rank draws no Why here and no warning: the floor places it.
+    // A placed item with an untrusted rank draws no Why here and no warning: the floor places it.
     if (!miss.length) { if (Number.isFinite(K(it).rank)) why = h("p", { class: "whyhere" }, svgEl(ORDER_SVG), h("span", {}, placeFirst(it, showsWhy) ? [h("span", { class: "w" }, "Why here:"), " "] : h("span", { class: "sr" }, "Why here: "), it.rankWhy.trim())); }
     else card.append(h("div", { class: "status unplaced" }, h("span", {}, "Not placed. Its place in this list is a guess until the page writer adds:"), h("ul", {}, miss.map((m) => h("li", {}, m)))));
   }

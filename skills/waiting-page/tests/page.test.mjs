@@ -34,7 +34,10 @@ const TASK = {
   ref: "c2, a test task", title: "Plug in the Mac", owner: "test thread", home: "c2", context: "Plug it in.",
   steps: ["Find the cable", "Plug it in"], links: [], minutes: 1,
 };
-const mk = (id, n, over = {}) => ({ ...DECISION, id, n, title: "Question " + n, ...over });
+// A writer's rank carries the time it was written (rankAt). A ranked item with no rankAt set gets RANK_WRITTEN, which is after every activity the
+// fixtures give, so the ordering cases keep their lift. A case that needs an absent or dead rankAt sets it: `rankAt: null` is no rankAt.
+const RANK_WRITTEN = "2026-11-01T00:00:00Z";
+const mk = (id, n, over = {}) => ({ ...DECISION, id, n, title: "Question " + n, ...over, ...(Number.isFinite(over.rank) && over.rankAt === undefined ? { rankAt: RANK_WRITTEN } : {}) });
 const LONG = "A long context that runs past three lines on a phone. ".repeat(8);
 // Later than the sends these cases use (the latest is LA_AT, 2026-10-29T19:05Z). An item added then is new, not seen, so its parts stay unfolded.
 const ASKED_AFTER_SEND = "2026-10-30T00:00:00Z";
@@ -2439,8 +2442,8 @@ test("a note typed on a stands item sends the note with no pick", async (t) => {
 
 const order = (page) => page.evaluate(() => [...document.querySelectorAll("section.tier")].map((sec) => [sec.id, [...sec.querySelectorAll("article.card")].map((c) => c.id.slice(5))]));
 const at = (day) => `2026-10-${String(day).padStart(2, "0")}T00:00:00Z`;
-// A rank lifts an item only while meta/page.woke (the writer's last wake) is within 12 hours of the page's clock. The clock is LOAD_AT (a fixed
-// time, set in open's clock option), so no case reads the real one. WOKE_LIVE is 9 hours before it, WOKE_STALE 13 hours before it; neither sits on the 12-hour line.
+// meta/page.woke (the writer's last wake) does not gate a rank: rankAt does (see the rankAt block below). WOKE_LIVE and WOKE_STALE are two
+// woke values the ordering and the rankAt cases use to show the rank holds either way. The clock is LOAD_AT (a fixed time, set in open's clock option).
 const WOKE_LIVE = "2026-11-06T09:00:00Z", WOKE_STALE = "2026-11-06T05:00:00Z";
 // open's options for a rank case: the fixed clock and a meta/page holding woke (and the meta the case already passes, if any). Pass woke undefined for no woke.
 const rankClock = (woke, meta = {}) => ({ clock: LOAD_AT, meta: { ...meta, woke } });
@@ -2525,12 +2528,12 @@ test("rank never moves an item across tiers", async (t) => {
   assert.deepEqual(sections.map((x) => x[1]), [["hold-rank9"], ["due-rank0"], ["calm-rank0"]]);
 });
 
-// ---------------------------------------------------------------- list order: the floor, and the live rank that lifts above it
-// With no live rank, each tier has its own floor. Blocking: the item that stops more work first, then the nearer deadline (a dated item before an
+// ---------------------------------------------------------------- list order: the floor, and the trusted rank that lifts above it
+// With no trusted rank, each tier has its own floor. Blocking: the item that stops more work first, then the nearer deadline (a dated item before an
 // undated one), then the latest activity. Upcoming: the nearer deadline, then the latest activity; what an item stops does not count. Whenever: decisions
 // first, then the latest activity; what an item stops does not count. An item's activity is the latest of its own times: `added`, the owner's answer
 // `lastAnswer.at`, each owner message `lastAnswer.messages[].at`, the writer's `replied`, and each earlier exchange's `replied` and `answer.at`. A missing or
-// unparseable time counts as nothing. A live rank sorts above the floor in its own tier, in rank order.
+// unparseable time counts as nothing. A trusted rank (one its rankAt trusts) sorts above the floor in its own tier, in rank order.
 // Each claim has its own case, so a red names one cause. Membership is asserted before the order (P7).
 // EARLY is the owner's answer time where a case needs one. It sits before every `added` here, so it moves no last Send (freezeSeen reads lastAnswer.at) and
 // no card is seen: every item of a tier sorts in the same new-or-seen part, and only the activity time decides.
@@ -2690,8 +2693,8 @@ test("a live rank lifts an item above the floor: in Blocking, a ranked item that
   assert.deepEqual(blocking, ["hold-ranked", "hold-stops3"], "a live rank did not lift its item above the item that stops more work");
 });
 
-// A rank whose woke is stale, or missing, lifts nothing: the floor orders the tier, so the nearer deadline leads.
-test("a stale woke lifts no rank: in Upcoming, a rank from more than 12 hours before the page's clock does not lift its item above the nearer deadline", async (t) => {
+// A rank that its rankAt trusts lifts above the floor whatever the woke says: a stale woke and a missing woke both leave the nearer deadline behind it.
+test("rankAt: a stale woke does not stop a trusted rank: in Upcoming, a rank with its rankAt lifts its item above the nearer deadline with a woke 13 h old", async (t) => {
   const items = [
     mk("due-ranked", 1, { by: "2030-06-01T00:00:00Z", added: at(1), rank: 0 }),
     mk("due-stops", 2, { by: "2030-01-01T00:00:00Z", added: at(9), stops: ["a merge"] }),
@@ -2699,10 +2702,10 @@ test("a stale woke lifts no rank: in Upcoming, a rank from more than 12 hours be
   const page = await open(t, { items, ...rankClock(WOKE_STALE) }); if (!page) return;
   const due = orderIds(await order(page),"tier-due");
   assert.deepEqual([...due].sort(), ["due-ranked", "due-stops"], "the Upcoming tier does not hold both items");
-  assert.deepEqual(due, ["due-stops", "due-ranked"], "a rank from a stale woke still lifted its item above the floor");
+  assert.deepEqual(due, ["due-ranked", "due-stops"], "a trusted rank did not lift its item above the nearer deadline when the woke was stale");
 });
 
-test("a missing woke lifts no rank: in Upcoming, a rank with no woke does not lift its item above the nearer deadline", async (t) => {
+test("rankAt: a missing woke does not stop a trusted rank: in Upcoming, a rank with its rankAt lifts its item above the nearer deadline with no woke", async (t) => {
   const items = [
     mk("due-ranked", 1, { by: "2030-06-01T00:00:00Z", added: at(1), rank: 0 }),
     mk("due-stops", 2, { by: "2030-01-01T00:00:00Z", added: at(9), stops: ["a merge"] }),
@@ -2710,7 +2713,7 @@ test("a missing woke lifts no rank: in Upcoming, a rank with no woke does not li
   const page = await open(t, { items, ...rankClock(undefined) }); if (!page) return;
   const due = orderIds(await order(page),"tier-due");
   assert.deepEqual([...due].sort(), ["due-ranked", "due-stops"], "the Upcoming tier does not hold both items");
-  assert.deepEqual(due, ["due-stops", "due-ranked"], "a rank with no woke still lifted its item above the floor");
+  assert.deepEqual(due, ["due-ranked", "due-stops"], "a trusted rank did not lift its item above the nearer deadline with no woke");
 });
 
 // Equal live ranks fall to the floor, which in Upcoming is the nearer deadline. The nearest item is listed second, is the oldest, and has the
@@ -2741,13 +2744,14 @@ test("a group with a live-ranked member sits above a newer solo, and stays whole
   assert.deepEqual(calm.slice(0, 2).sort(), ["grp-plain", "grp-ranked"], "the group is split: its members are not together above the solo");
 });
 
-// ---------------------------------------------------------------- woke liveness: the 12-hour line, the woke's form, Why here, and the freeze
-// A rank is live while the writer's woke is less than 12 hours before the page's clock; a woke ahead of the clock is live (clock skew). The clock is
-// LOAD_AT (rankClock), and each woke below is written against it, so no case reads the real date (P5).
-// A lift pair: a stops-heavy item with no rank and a one-stop item with a rank, both in Blocking. The ranked one leads only while its rank is live.
-const liftPair = () => [
+// ---------------------------------------------------------------- rankAt: a rank is trusted by its own time, never by the writer's wake or a clock
+// A rank carries the time it was written (rankAt, ISO with an offset). The page trusts it unless the item's latest activity is later than rankAt.
+// No woke and no clock count, so no number of hours governs a rank. An item with no rankAt falls to the floor order. Each case below names what it
+// checks, and each dead case carries a live woke, so the woke cannot be what makes it dead. The clock is LOAD_AT (rankClock), so no case reads the real date (P5).
+// A lift pair: a stops-heavy item with no rank and a one-stop item with a rank, both in Blocking. The ranked one leads only while its rank is trusted.
+const liftPair = (over = {}) => [
   mk("hold-heavy", 1, { holds: "A lane waits.", added: at(9), stops: ["a", "b", "c"] }),
-  mk("hold-ranked", 2, { holds: "A lane waits.", added: at(1), stops: ["a"], rank: 0 }),
+  mk("hold-ranked", 2, { holds: "A lane waits.", added: at(1), stops: ["a"], rank: 0, ...over }),
 ];
 const LIFTED = ["hold-ranked", "hold-heavy"], NOT_LIFTED = ["hold-heavy", "hold-ranked"];
 // The Blocking order under open's options, with membership asserted first (P7). Null when no browser runs.
@@ -2760,64 +2764,81 @@ async function liftOrder(t, options, items = liftPair()) {
 // A card the page draws after any write made before it: the page draws writes in the order they arrive.
 const SYNC_CARD = mk("sync-card", 30, { added: at(20) });
 
-test("woke liveness: a woke 11 h 59 min before the clock is live, so its rank lifts", async (t) => {
-  const got = await liftOrder(t, rankClock("2026-11-06T06:01:00Z")); if (!got) return;
-  assert.deepEqual(got.blocking, LIFTED, "a woke 11 h 59 min old did not lift its rank");
+// A rank that its rankAt trusts lifts with no woke at all: the woke is not what lifts it.
+test("rankAt: a rank with its rankAt lifts with no woke at all", async (t) => {
+  const got = await liftOrder(t, rankClock(undefined)); if (!got) return;
+  assert.deepEqual(got.blocking, LIFTED, "a rank with a rankAt and no woke did not lift its item above the item that stops more work");
 });
 
-test("woke liveness: a woke exactly 12 h before the clock is dead, so its rank does not lift", async (t) => {
-  const got = await liftOrder(t, rankClock("2026-11-06T06:00:00Z")); if (!got) return;
-  assert.deepEqual(got.blocking, NOT_LIFTED, "a woke exactly 12 h old still lifted its rank: the line is under 12 hours");
+test("rankAt: a stale woke, 13 h before the clock, does not stop a rank its rankAt trusts", async (t) => {
+  const got = await liftOrder(t, rankClock(WOKE_STALE)); if (!got) return;
+  assert.deepEqual(got.blocking, LIFTED, "a rank with a rankAt lost its lift to a woke 13 h old");
 });
 
-test("woke liveness: a woke 12 h 1 min before the clock is dead, so its rank does not lift", async (t) => {
-  const got = await liftOrder(t, rankClock("2026-11-06T05:59:00Z")); if (!got) return;
-  assert.deepEqual(got.blocking, NOT_LIFTED, "a woke 12 h 1 min old still lifted its rank");
+// The rankAt is trusted when the item's latest activity is not later than it, so equal is trusted: a rank written in the same instant as its item.
+test("rankAt: a rankAt equal to the item's latest activity is trusted, so the rank lifts", async (t) => {
+  const got = await liftOrder(t, rankClock(undefined), liftPair({ rankAt: at(1) })); if (!got) return;
+  assert.deepEqual(got.blocking, LIFTED, "a rankAt equal to the item's latest activity was not trusted: later is the only dead case");
 });
 
-test("woke liveness: a woke 6 h after the clock is live, so its rank lifts", async (t) => {
-  const got = await liftOrder(t, rankClock("2026-11-07T00:00:00Z")); if (!got) return;
-  assert.deepEqual(got.blocking, LIFTED, "a woke 6 h ahead of the clock did not lift its rank: clock skew is live");
+// A reply one minute after the rankAt is activity later than it, so the rank is dead, even with a live woke.
+test("rankAt: a reply one minute after the rankAt makes the rank dead, so it does not lift even with a live woke", async (t) => {
+  const got = await liftOrder(t, rankClock(WOKE_LIVE), liftPair({ rankAt: "2026-10-02T00:00:00Z", reply: "Blue, not red.", replied: "2026-10-02T00:01:00Z" })); if (!got) return;
+  assert.deepEqual(got.blocking, NOT_LIFTED, "a rank whose item got a reply after its rankAt still lifted: the later activity did not kill it");
 });
 
-test("woke liveness: a woke 13 h after the clock is live, so its rank lifts", async (t) => {
-  const got = await liftOrder(t, rankClock("2026-11-07T07:00:00Z")); if (!got) return;
-  assert.deepEqual(got.blocking, LIFTED, "a woke 13 h ahead of the clock did not lift its rank: any woke ahead of the clock is live");
+// No hours: a rank written 35 days before the clock, with no activity since, is still trusted.
+test("rankAt: a rank written 35 days before the clock, with no activity since, still lifts", async (t) => {
+  const got = await liftOrder(t, rankClock(undefined), liftPair({ rankAt: "2026-10-02T00:00:00Z" })); if (!got) return;
+  assert.deepEqual(got.blocking, LIFTED, "a rank 35 days old, with no activity since, did not lift: no number of hours applies");
 });
 
-// The woke's form: only a string with an explicit offset that parses counts. Any other value is dead, so its rank does not lift.
-const NOT_A_WOKE = [
-  ["a number", Date.parse("2026-11-06T09:00:00Z")],
-  ["an array that holds an ISO string", ["2026-11-06T09:00:00Z"]],
-  ["an object", { at: "2026-11-06T09:00:00Z" }],
+// Clock skew does not matter either: a rankAt ahead of the page's clock is trusted when no activity is later than it.
+test("rankAt: a rankAt 13 h ahead of the clock is trusted, so the rank lifts", async (t) => {
+  const got = await liftOrder(t, rankClock(undefined), liftPair({ rankAt: "2026-11-07T07:00:00Z" })); if (!got) return;
+  assert.deepEqual(got.blocking, LIFTED, "a rankAt ahead of the clock did not lift its rank: no clock applies to a rankAt");
+});
+
+// An item with no rankAt is not trusted, whatever the woke says: the floor orders it.
+test("rankAt: a rank with no rankAt falls to the floor, so it does not lift even with a live woke", async (t) => {
+  const got = await liftOrder(t, rankClock(WOKE_LIVE), liftPair({ rankAt: null })); if (!got) return;
+  assert.deepEqual(got.blocking, NOT_LIFTED, "a rank with no rankAt lifted its item: only a rankAt makes a rank trusted");
+});
+
+// The rankAt's form: only a string with an explicit offset that parses counts. Any other value is dead, so its rank does not lift, with a live woke.
+const NOT_A_RANK_AT = [
+  ["a number", Date.parse("2026-10-02T00:00:00Z")],
+  ["an array that holds an ISO string", ["2026-10-02T00:00:00Z"]],
+  ["an object", { at: "2026-10-02T00:00:00Z" }],
   ["an empty string", ""],
   ["an unparsable string", "soon"],
 ];
-for (const [what, woke] of NOT_A_WOKE) {
-  test(`woke format: ${what} is not a woke, so its rank does not lift`, async (t) => {
-    const got = await liftOrder(t, rankClock(woke)); if (!got) return;
-    assert.deepEqual(got.blocking, NOT_LIFTED, `a woke that is ${what} still lifted its rank`);
+for (const [what, rankAt] of NOT_A_RANK_AT) {
+  test(`rankAt format: ${what} is not a rankAt, so its rank does not lift, even with a live woke`, async (t) => {
+    const got = await liftOrder(t, rankClock(WOKE_LIVE), liftPair({ rankAt })); if (!got) return;
+    assert.deepEqual(got.blocking, NOT_LIFTED, `a rankAt that is ${what} still lifted its rank`);
   });
 }
 
-// An offset-less string is dead. In America/Chicago, 03:00 with no offset would mean 09:00Z, 9 h before the clock: live if the page read it as local time.
-// Read as UTC it is 15 h before the clock: dead.
-test("woke format: an offset-less string is dead, even in America/Chicago where it would read as local time", async (t) => {
-  const got = await liftOrder(t, { ...rankClock("2026-11-06T03:00:00"), timezone: "America/Chicago" }); if (!got) return;
-  assert.deepEqual(got.blocking, NOT_LIFTED, "an offset-less woke read as Chicago local time lifted its rank");
+// An offset-less string is dead. Read in America/Chicago it would be a local time, and the page must not trust it either way: any read that
+// accepts it lifts the rank, so this case fails on any accepting read.
+test("rankAt format: an offset-less string is dead, even in America/Chicago where it would read as local time", async (t) => {
+  const got = await liftOrder(t, { ...rankClock(WOKE_LIVE), timezone: "America/Chicago" }, liftPair({ rankAt: "2026-10-02T03:00:00" })); if (!got) return;
+  assert.deepEqual(got.blocking, NOT_LIFTED, "an offset-less rankAt read as Chicago local time lifted its rank");
 });
 
-// A string with an explicit offset parses to its instant: 03:00 at -06:00 is 09:00Z, 9 h before the clock, so live.
-test("woke format: a string with a -06:00 offset is read at that offset, and its rank lifts", async (t) => {
-  const got = await liftOrder(t, rankClock("2026-11-06T03:00:00-06:00")); if (!got) return;
-  assert.deepEqual(got.blocking, LIFTED, "a woke with a -06:00 offset did not read as that offset");
+// A string with an explicit offset parses to its instant: 03:00 at -06:00 is 09:00Z. The item's activity is 05:00Z, which is before 09:00Z and after 03:00Z,
+// so only a read that honours the offset trusts it. With no woke, the case is red on a base that gates the rank by the woke.
+test("rankAt format: a string with a -06:00 offset is read at that offset, and its rank lifts", async (t) => {
+  const got = await liftOrder(t, rankClock(undefined), liftPair({ rankAt: "2026-10-01T03:00:00-06:00", added: "2026-10-01T05:00:00Z" })); if (!got) return;
+  assert.deepEqual(got.blocking, LIFTED, "a rankAt with a -06:00 offset did not read as that offset");
 });
 
-// Why here shows only while the item's rank is live. The words come from rankWhy; a dead rank shows the item with no Why here.
+// Why here shows only while the item's rank is trusted. The words come from rankWhy; a rank with no rankAt shows the item with no Why here.
 const WHY_CARD = () => mk("why-card", 1, { rank: 1, rankWhy: "Blocks the release." });
-test("why here: with no woke, a rank 1 card with a reason shows no Why here", async (t) => {
-  const it = WHY_CARD(); const page = await open(t, { items: [it] }); if (!page) return;
-  assert.equal(await card(page, it).locator(".whyhere").count(), 0, `No. ${it.n} shows Why here with no live woke`);
+test("why here: a rank with its rankAt shows Why here with no woke at all", async (t) => {
+  const it = WHY_CARD(); const page = await open(t, { items: [it], ...rankClock(undefined) }); if (!page) return;
+  assert.equal(await card(page, it).locator(".whyhere").count(), 1, `No. ${it.n} shows no Why here for a rank its rankAt trusts`);
 });
 
 test("why here: with a live woke, the same card shows Why here with its reason", async (t) => {
@@ -2826,75 +2847,78 @@ test("why here: with a live woke, the same card shows Why here with its reason",
   assert.match(await card(page, it).locator(".whyhere").textContent(), /Blocks the release\./, `No. ${it.n}'s Why here does not carry its reason`);
 });
 
-test("why here: a rank the writer adds mid-visit, with no live woke, shows no Why here and the card stays put", async (t) => {
+test("why here: a rank with no rankAt shows no Why here, even with a live woke", async (t) => {
+  const it = { ...WHY_CARD(), rankAt: null }; const page = await open(t, { items: [it], ...rankClock(WOKE_LIVE) }); if (!page) return;
+  assert.equal(await card(page, it).locator(".whyhere").count(), 0, `No. ${it.n} shows Why here for a rank with no rankAt`);
+});
+
+test("why here: a rank the writer adds mid-visit, with its rankAt, shows no Why here and the card stays put", async (t) => {
   const A = mk("why-mid-a", 1, { added: at(2) }), B = mk("why-mid-b", 2, { added: at(1) });
   const page = await open(t, { items: [A, B] }); if (!page) return;
   const before = orderIds(await order(page), "tier-calm");
   assert.deepEqual([...before].sort(), ["why-mid-a", "why-mid-b"], "the Whenever tier does not hold both items");
-  await page.evaluate((it) => window.__putItem(it), { ...B, rank: 0, rankWhy: "Blocks the release." });
+  await page.evaluate((it) => window.__putItem(it), { ...B, rank: 0, rankAt: RANK_WRITTEN, rankWhy: "Blocks the release." });
   await page.evaluate((it) => window.__putItem(it), SYNC_CARD);
   await card(page, SYNC_CARD).waitFor();
   const after = orderIds(await order(page), "tier-calm").filter((id) => id !== SYNC_CARD.id);
   assert.deepEqual(after, before, "the card moved when the writer added its rank");
-  assert.equal(await card(page, B).locator(".whyhere").count(), 0, `No. ${B.n} shows Why here for a rank with no live woke`);
+  assert.equal(await card(page, B).locator(".whyhere").count(), 0, `No. ${B.n} shows Why here for a rank the page did not see at load`);
 });
 
-// A dead rank with a reason is placed by the floor: no Not placed warning.
+// A rank with no rankAt is dead, so a rank with a reason is placed by the floor: no Not placed warning.
 test("not placed: a dead-rank item with a reason draws no Not placed warning", async (t) => {
-  const it = WHY_CARD(); const page = await open(t, { items: [it] }); if (!page) return;
-  assert.doesNotMatch(await card(page, it).textContent(), /Not placed/, `No. ${it.n} has a rank and a reason and draws Not placed with no live woke`);
+  const it = { ...WHY_CARD(), rankAt: null }; const page = await open(t, { items: [it] }); if (!page) return;
+  assert.doesNotMatch(await card(page, it).textContent(), /Not placed/, `No. ${it.n} has a rank and a reason and draws Not placed with no rankAt`);
 });
 
 // A dead rank with no reason is told only what it lacks: the reason. It is not told a rank is missing.
 test("not placed: a dead-rank item with no reason names only the reason, never a rank", async (t) => {
-  const it = mk("dead-noreason", 4, { rank: 1 }); const page = await open(t, { items: [it] }); if (!page) return;
+  const it = mk("dead-noreason", 4, { rank: 1, rankAt: null }); const page = await open(t, { items: [it] }); if (!page) return;
   const named = await card(page, it).locator(".unplaced li").allTextContents();
   assert.deepEqual(named, ["a one-line reason"], `No. ${it.n} is told it lacks something other than its reason: ${JSON.stringify(named)}`);
 });
 
-// The freeze: a rank live at load keeps its lift after the clock passes the 12-hour line and the page re-renders on a meta write.
-test("freeze: a rank live at load keeps its lift after the clock passes the 12-hour line and a meta write re-renders", async (t) => {
-  const got = await liftOrder(t, rankClock(WOKE_LIVE)); if (!got) return;
-  assert.deepEqual(got.blocking, LIFTED, "the rank was not live at load");
-  await jump(got.page, 4 * 3600e3); // the clock is now 13 h past the woke
+// The freeze: a rank trusted at load keeps its lift when the writer's woke is written later and the page re-renders on a meta write.
+test("freeze: a rank trusted at load keeps its lift after a meta write with a woke re-renders the page", async (t) => {
+  const got = await liftOrder(t, rankClock(undefined)); if (!got) return;
+  assert.deepEqual(got.blocking, LIFTED, "the rank with its rankAt was not trusted at load, with no woke");
   await got.page.evaluate(() => window.__putDoc("meta", "page", { woke: "2026-11-06T09:00:00Z" }));
   await got.page.evaluate((it) => window.__putItem(it), SYNC_CARD);
   await card(got.page, SYNC_CARD).waitFor();
-  assert.deepEqual(orderIds(await order(got.page), "tier-holds"), LIFTED, "the lift did not hold after the clock passed the 12-hour line and the page re-rendered");
+  assert.deepEqual(orderIds(await order(got.page), "tier-holds"), LIFTED, "the lift did not hold after the page re-rendered on a meta write");
 });
 
-// An arrival gets its liveness at its own first sight and keeps it. Two arrivals are both first in Blocking, so their own ranks decide between them.
+// An arrival gets its trust at its own first sight and keeps it. Two arrivals are both first in Blocking, so their own ranks decide between them.
 const ANCHOR = () => mk("anchor-calm", 10, { added: at(1) });
-test("arrival: an arrival first seen while its woke is live keeps its lift after the clock passes the 12-hour line", async (t) => {
-  const page = await open(t, { items: [ANCHOR()], ...rankClock(WOKE_LIVE) }); if (!page) return;
+test("arrival: an arrival with a trusted rank lifts at its first sight, with no woke, and keeps the lift when the page re-renders", async (t) => {
+  const page = await open(t, { items: [ANCHOR()], ...rankClock(undefined) }); if (!page) return;
   const [heavy, ranked] = liftPair();
   await page.evaluate((it) => window.__putItem(it), heavy); await card(page, heavy).waitFor();
   await page.evaluate((it) => window.__putItem(it), ranked); await card(page, ranked).waitFor();
-  assert.deepEqual(orderIds(await order(page), "tier-holds"), LIFTED, "the arrival with a live rank was not lifted at its first sight");
-  await jump(page, 4 * 3600e3);
+  assert.deepEqual(orderIds(await order(page), "tier-holds"), LIFTED, "the arrival with a trusted rank was not lifted at its first sight");
   await page.evaluate((it) => window.__putItem(it), SYNC_CARD); await card(page, SYNC_CARD).waitFor();
-  assert.deepEqual(orderIds(await order(page), "tier-holds"), LIFTED, "the arrival lost its lift when the clock passed the 12-hour line: an arrival keeps its first sight's liveness");
+  assert.deepEqual(orderIds(await order(page), "tier-holds"), LIFTED, "the arrival lost its lift when the page re-rendered: an arrival keeps its first sight's trust");
 });
 
-test("arrival: an arrival first seen while its woke is dead gets no lift when the writer's woke turns live", async (t) => {
-  const page = await open(t, { items: [ANCHOR()], ...rankClock(WOKE_STALE) }); if (!page) return;
-  const [heavy, ranked] = liftPair();
+// An arrival whose rankAt is older than its activity is dead at its first sight, with a live woke. A later rankAt the writer sends does not move it.
+test("arrival: an arrival whose rankAt is older than its activity gets no lift at its first sight, and a later rankAt does not move it", async (t) => {
+  const page = await open(t, { items: [ANCHOR()], ...rankClock(WOKE_LIVE) }); if (!page) return;
+  const [heavy, ranked] = liftPair({ rankAt: "2026-09-30T00:00:00Z" });
   await page.evaluate((it) => window.__putItem(it), heavy); await card(page, heavy).waitFor();
   await page.evaluate((it) => window.__putItem(it), ranked); await card(page, ranked).waitFor();
-  assert.deepEqual(orderIds(await order(page), "tier-holds"), NOT_LIFTED, "a dead arrival was lifted at its first sight");
-  await page.evaluate(() => window.__putDoc("meta", "page", { woke: "2026-11-06T09:00:00Z" }));
+  assert.deepEqual(orderIds(await order(page), "tier-holds"), NOT_LIFTED, "a dead arrival was lifted at its first sight with a live woke");
+  await page.evaluate((it) => window.__putItem(it), { ...ranked, rankAt: RANK_WRITTEN });
   await page.evaluate((it) => window.__putItem(it), SYNC_CARD); await card(page, SYNC_CARD).waitFor();
-  assert.deepEqual(orderIds(await order(page), "tier-holds"), NOT_LIFTED, "the arrival's rank lifted when the writer's woke turned live: an arrival keeps the liveness of its first sight");
+  assert.deepEqual(orderIds(await order(page), "tier-holds"), NOT_LIFTED, "the arrival's rank lifted when the writer re-sent it with a newer rankAt: an arrival keeps the trust of its first sight");
 });
 
 // A loaded card with a live rank keeps its visible Why here when a dead-rank arrival sorts first in its tier. The arrival draws no Why here, so the
 // words belong to the loaded card: only showsWhy's rank clause keeps the arrival from taking them.
 test("why here: a loaded card with a live rank keeps its visible words when a dead-rank arrival sorts first in its tier", async (t) => {
   const LOADED = mk("mix-loaded", 1, { added: at(1), rank: 1, rankWhy: "Blocks the release." });
-  const ARRIVAL = mk("mix-arrival", 2, { added: at(28), rank: 0, rankWhy: "Holds the lane." });
+  const ARRIVAL = mk("mix-arrival", 2, { added: at(28), rank: 0, rankWhy: "Holds the lane.", rankAt: null }); // no rankAt: a dead rank
   const page = await open(t, { items: [LOADED], ...rankClock(WOKE_LIVE) }); if (!page) return;
   assert.equal(await card(page, LOADED).locator(".whyhere .w").count(), 1, `No. ${LOADED.n} shows no visible Why here at load with a live woke`);
-  await jump(page, 4 * 3600e3); // the clock is now 13 h past the woke
   await page.evaluate((it) => window.__putItem(it), ARRIVAL);
   await card(page, ARRIVAL).waitFor();
   assert.equal((await cardsIn(page, "#tier-calm"))[0], ARRIVAL.id, `No. ${ARRIVAL.n} is not first in its tier, so the mixed page is not set up`);
@@ -13743,12 +13767,12 @@ test("page-tier-key: a tier holding a ranked item names triage's order, and a ti
   }
 });
 
-// A rank that does not lift (its woke is stale) puts no triage's order in the tier key: the key names only the order the page shows.
-test("page-tier-key: a tier whose only rank is not live does not name triage's order", async (t) => {
-  const RANKED = mk("key-stale", 95, { rank: 1, rankWhy: "Blocks the release." });
-  const page = await open(t, { items: [RANKED], ...rankClock(WOKE_STALE) }); if (!page) return;
+// A rank with no rankAt does not lift, so it puts no triage's order in the tier key, even with a live woke: the key names only the order the page shows.
+test("page-tier-key: a tier whose only rank has no rankAt does not name triage's order, even with a live woke", async (t) => {
+  const RANKED = mk("key-stale", 95, { rank: 1, rankWhy: "Blocks the release.", rankAt: null });
+  const page = await open(t, { items: [RANKED], ...rankClock(WOKE_LIVE) }); if (!page) return;
   await need(page.locator("#tier-calm"), "the tier holding the item is not drawn");
-  assert.doesNotMatch(await page.locator("#tier-calm .tsub").textContent(), /triage['’]s order/i, "a tier whose rank is not live names triage's order");
+  assert.doesNotMatch(await page.locator("#tier-calm .tsub").textContent(), /triage['’]s order/i, "a tier whose only rank has no rankAt names triage's order");
 });
 
 // The lucidity cases build seven-item pages: their claim items, then FILLER (added before any placing time, so never an arrival) to seven.
