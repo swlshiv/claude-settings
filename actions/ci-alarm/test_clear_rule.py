@@ -151,6 +151,25 @@ class OtherEventOnly(unittest.TestCase):
         self.assertFalse(clear_rule.other_event_only(expr, "push"),
                          "a push test two parenthesized groups down can be true in a push run, so the || stays needed")
 
+    def test_a_quoted_or_and_paren_is_text_not_structure(self):
+        # The quotes make `||`, `&&`, `(` and `)` text. Each case has one real operator or group beside the quoted text, so a reader that
+        # does not track the quotes reads the wrong structure there. Each subtest names its own failure.
+        for expr, want, named in (
+            ("github.head_ref == 'x || y' && github.event_name == 'pull_request'", True,
+             "a quoted || is text, so the && pull_request conjunct leaves the job out of a push run; a reader that splits on the quoted || "
+             "reads an arm with no event test and keeps the job"),
+            ("github.event_name == 'pull_request' || github.head_ref == ')'", False,
+             "a quoted ) is text, so the arm github.head_ref == ')' names no event and the reader cannot read it: the job stays needed"),
+            ("github.head_ref == '(' && github.event_name == 'pull_request'", True,
+             "a quoted ( is text, so the && pull_request conjunct leaves the job out of a push run; a reader that counts the quoted ( "
+             "never closes its group and keeps the job"),
+            ("github.event_name == 'pull_request' && github.head_ref == ')'", True,
+             "a quoted ) is text, so the && pull_request conjunct leaves the job out of a push run; a reader that counts the quoted ) "
+             "loses that conjunct and keeps the job"),
+        ):
+            with self.subTest(expr=expr):
+                self.assertEqual(clear_rule.other_event_only(expr, "push"), want, named)
+
 
 class ClearRuleScanner(unittest.TestCase):
     """The job-level if: and name: reads of clear_rule.parse_jobs, and the rule that uses them. Each case asserts the read first, then the
