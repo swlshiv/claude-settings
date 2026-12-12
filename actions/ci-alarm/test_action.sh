@@ -6,6 +6,7 @@
 # The dropped-start cases (dropped.sh, the alarm for a pull request whose all-jobs-passed run never started)
 # come last. They use their own fake routes and fixtures, so the cases above read nothing new.
 set -u
+unset READER # the reader the action passes to alarm.sh: a case sets it by name, so no caller's value leaks into the others
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 # One run folder per test run (test-temp-standard): lint/_test_temp.py makes it under the repo's one temp root.
@@ -84,6 +85,8 @@ contents_api() {
   if printf '%s\n' "$@" | grep -q 'vnd.github.raw'; then cat "$file"; else printf '{"encoding":"base64","content":"%s"}\n' "$(base64 -w0 < "$file")"; fi
   exit 0
 }
+# body_of "$@": the --body value of an issue call, written verbatim to $BODY_LOG when a case sets it (the body the issue holds).
+body_of() { local prev="" a; for a in "$@"; do if [ "$prev" = --body ] && [ -n "${BODY_LOG:-}" ]; then printf '%s' "$a" > "$BODY_LOG"; fi; prev="$a"; done; }
 if [ "$1" = api ]; then classify "$@" >> "${DROP_READS:-/dev/null}"; fi
 if [ "$1" = issue ]; then echo "$1 $2" >> "${ISSUES:-/dev/null}"; fi
 if [ -n "${FAIL:-}" ] && [[ "$1 $2" == $FAIL ]]; then echo "gh: HTTP 500 (fake)" >&2; exit 1; fi
@@ -105,8 +108,8 @@ case "$1 $2" in
       *) cat "$WORKFLOWS" ;;
     esac ;;
   "issue list") echo "${OPEN:-}" ;;
-  "issue create") echo "ISSUE $*" >> "$LOG" ;;
-  "issue comment") echo "COMMENT $*" >> "$LOG" ;;
+  "issue create") echo "ISSUE $*" >> "$LOG"; body_of "$@" ;;
+  "issue comment") echo "COMMENT $*" >> "$LOG"; body_of "$@" ;;
 esac
 SH
 chmod +x "$tmp/bin/gh"
@@ -161,10 +164,11 @@ t() { # want label [FAIL glob] [EMPTY glob] [text the issue must name] [jobs rea
   # whose clear_rule.py is the stub below), JUDGES (the judge calls the run must make), RUN_ARGS_HAS (text the run list call must carry),
   # ISSUE_CALLS (`none`: no issue call of any kind; else one call such as `issue create` that the calls must include), WARN_HAS (text
   # the ::warning:: line must carry, so an unknown names its cause), WARN_NOT (text no ::warning:: line may carry: alarm.sh's
-  # "clear_rule.py failed" is the warning a crash of clear_rule.py leaves, and a crash must not pass as an answer).
-  : > "$tmp/log"; : > "$tmp/reads"; : > "$tmp/judge"; : > "$tmp/runargs"; : > "$tmp/issues"
-  out="$(PATH="$tmp/bin:$PATH" RUNS="$tmp/runs" WORKFLOWS="$tmp/workflows" JOBS="$tmp/jobs" READS="$tmp/reads" LOG="$tmp/log" ISSUES="$tmp/issues" \
-    FAIL="${3:-}" EMPTY="${4:-}" CONTENTS="$tmp/contents" CONTENTS_DEFAULT="$tmp/no-if.yml" GITHUB_REPOSITORY=o/r SELF=alarm \
+  # "clear_rule.py failed" is the warning a crash of clear_rule.py leaves, and a crash must not pass as an answer), BODY_IS (the exact body
+  # the issue or its comment holds), BODY_STARTS (the body's first line). READER is the reader the action passes, empty when the caller sets none.
+  : > "$tmp/log"; : > "$tmp/reads"; : > "$tmp/judge"; : > "$tmp/runargs"; : > "$tmp/issues"; : > "$tmp/body"
+  out="$(PATH="$tmp/bin:$PATH" RUNS="$tmp/runs" WORKFLOWS="$tmp/workflows" JOBS="$tmp/jobs" READS="$tmp/reads" LOG="$tmp/log" ISSUES="$tmp/issues" BODY_LOG="$tmp/body" \
+    READER="${READER-}" FAIL="${3:-}" EMPTY="${4:-}" CONTENTS="$tmp/contents" CONTENTS_DEFAULT="$tmp/no-if.yml" GITHUB_REPOSITORY=o/r SELF=alarm \
     RUN_ARGS="$tmp/runargs" STUB_LOG="$tmp/judge" STUB_REAL="$here/clear_rule.py" bash "${ALARM_DIR:-$here}/alarm.sh" 2>"$tmp/err")"
   code=$?
   shown="$(grep -v '^::warning::' <<<"$out")" # the verdict, without annotations
@@ -190,12 +194,17 @@ t() { # want label [FAIL glob] [EMPTY glob] [text the issue must name] [jobs rea
     if [ "$ISSUE_CALLS" = none ]; then [ -s "$tmp/issues" ] && { ok=0; extra="$extra; issue calls: $(tr '\n' ' ' < "$tmp/issues")"; }
     elif ! grep -qxF -- "$ISSUE_CALLS" "$tmp/issues"; then ok=0; extra="$extra; no issue call '$ISSUE_CALLS'"; fi
   fi
+  if [ -n "${BODY_IS:-}" ] && [ "$(cat "$tmp/body")" != "$BODY_IS" ]; then ok=0; extra="$extra; body is '$(cat "$tmp/body")'"; fi
+  if [ -n "${BODY_STARTS:-}" ] && [ "$(head -n 1 "$tmp/body")" != "$BODY_STARTS" ]; then ok=0; extra="$extra; body starts '$(head -n 1 "$tmp/body")'"; fi
   if [ -n "${WARN_HAS:-}" ] && ! grep -qF -- "$WARN_HAS" <<<"$out"; then ok=0; extra="$extra; no ::warning:: with '$WARN_HAS'"; fi
   if [ -n "${WARN_NOT:-}" ] && grep -qF -- "$WARN_NOT" <<<"$out"; then ok=0; extra="$extra; a ::warning:: with '$WARN_NOT', so clear_rule.py crashed (stderr: $(head -c 300 "$tmp/err"))"; fi
   if [ "$ok" = 1 ]; then echo "ok   $2"; else echo "FAIL $2 (exit $code, got: $out; jobs reads: $(tr '\n' ' ' < "$tmp/reads"))$extra"; bad=1; fi
 }
 runs_are "$(gh_run ci failure 2026-01-02 u1 push 1)" "$(gh_run ci success 2026-01-01 u0 push 2)"
-t red latest-red-opens-issue
+READER='' BODY_IS="$(printf 'Latest run is red on main:\n\n- ci (failure): u1')" t red latest-red-opens-issue
+# A red main with a reader set: the body's first line names the reader, and the rest is the body the unset case holds.
+runs_are "$(gh_run ci failure 2026-01-02 u1 push 1)" "$(gh_run ci success 2026-01-01 u0 push 2)"
+READER='claude-settings Coordinator' BODY_IS="$(printf 'Reader: claude-settings Coordinator.\nLatest run is red on main:\n\n- ci (failure): u1')" t red red-with-a-reader-body-starts-with-the-reader-line
 runs_are "$(gh_run ci success 2026-01-02 u1 push 1)" "$(gh_run ci failure 2026-01-01 u0 push 2)"
 jobs_of 1 checks:success
 t green red-then-fixed-is-quiet
@@ -578,7 +587,7 @@ else echo "FAIL dropped-check-default-is-draft-skip-check: default '$got_check',
 merge_check="$(python3 -I -c 'import sys; sys.path[:0] = [sys.argv[1], sys.argv[2]]; import merge; print(merge.DRAFT_SKIP_CHECK)' "$root/merge" "$root/hooks")" || merge_check=""
 if [ -n "$merge_check" ] && [ "$merge_check" = "$want_check" ]; then echo "ok   dropped-check-merge-draft-skip-check-is-required"
 else echo "FAIL dropped-check-merge-draft-skip-check-is-required: merge.DRAFT_SKIP_CHECK '$merge_check', want REQUIRED_CHECK '$want_check'"; bad=1; fi
-cause="$(python3 -I - "$here/action.yml" <<'PY'
+res="$(python3 -I - "$here/action.yml" <<'PY'
 import re, sys
 lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
 
@@ -613,11 +622,27 @@ elif not dropped_steps: cause = "no step runs dropped.sh"
 elif not ifs: cause = "the dropped step has no if"
 elif not re.search(r"inputs\.dropped-start\s*==\s*'true'", ifs[0]): cause = "the dropped step's if does not test dropped-start == 'true'"
 else: cause = "ok"
+# The reader input (ruling own-1155-b): optional, empty by default, and passed to alarm.sh as READER by the alarm step.
+rd = under(under(lines, "inputs:", 0), "  reader:", 2)
+rdefault = [m.group(1).strip("'\"") for m in (re.match(r"^    default:\s*(.*?)\s*$", ln) for ln in rd) if m]
+rrequired = [m.group(1) for m in (re.match(r"^    required:\s*(\S+)", ln) for ln in rd) if m]
+envs = [ln.strip() for ln in alarm[0]] if alarm else []
+if not rd: rcause = "no reader input under inputs"
+elif rrequired != ["false"]: rcause = "reader is not required: false"
+elif rdefault != [""]: rcause = "reader default is %r, want empty" % (rdefault,)
+elif not alarm: rcause = "no alarm step"
+elif "READER: ${{ inputs.reader }}" not in envs: rcause = "the alarm step does not pass READER: ${{ inputs.reader }} in env"
+else: rcause = "ok"
 print(cause)
+print(rcause)
 PY
-)" || cause="python could not read action.yml"
+)" || res="$(printf 'python could not read action.yml\npython could not read action.yml')"
+cause="$(sed -n 1p <<<"$res")"
 if [ "$cause" = ok ]; then echo "ok   action-yml-dropped-start-defaults-false-and-gates-only-its-step"
 else echo "FAIL action-yml-dropped-start-defaults-false-and-gates-only-its-step: $cause"; bad=1; fi
+rcause="$(sed -n 2p <<<"$res")"
+if [ "$rcause" = ok ]; then echo "ok   action-yml-reader-input-is-optional-and-empty-and-reaches-the-alarm"
+else echo "FAIL action-yml-reader-input-is-optional-and-empty-and-reaches-the-alarm: $rcause"; bad=1; fi
 dnew
 td green dropped-no-open-pull-requests-is-green "" 1 0 0 0
 dnew
@@ -647,7 +672,7 @@ td green dropped-marker-on-page-two-of-comments-is-green-with-no-post "" 1 1 1 0
 # --- the full-run alarm is its own workflow (ruling own-1155-b). A scheduled or dispatched full run that ends red is judged by
 # full-run-alarm.yml, after its rerun. A job in checks.yml would judge its own run, which has not finished, so checks.yml wires
 # no alarm. Each if: is read as the one plain form the alarm uses (condition), so the case reads what the file does per run kind.
-cause="$(python3 -I - "$root/.github/workflows/full-run-alarm.yml" "$root/lint" <<'PY'
+res="$(python3 -I - "$root/.github/workflows/full-run-alarm.yml" "$root/lint" <<'PY'
 import re, sys
 sys.path.insert(0, sys.argv[2])
 import workflow_steps as ws
@@ -664,20 +689,26 @@ class Attempt(int):
     __hash__ = int.__hash__
 
 
-WORDS = {"True", "False", "not", "and", "or", "wr_event", "wr_conclusion", "wr_run_attempt", "wr_head_branch"}
+WORDS = {"True", "False", "not", "and", "or", "wr_event", "wr_conclusion", "wr_run_attempt", "wr_head_branch", "rerun_failed"}
 PUNCT = {"==", "!=", "(", ")", "''"}
 
 
-def ctx(event="schedule", branch="main", conclusion="failure", attempt=1):
-    return {"event": event, "branch": branch, "conclusion": conclusion, "attempt": attempt}
+def ctx(event="schedule", branch="main", conclusion="failure", attempt=1, rerun=None):
+    """One run's facts. rerun is the outcome of the rerun step (not its conclusion: continue-on-error turns a failed rerun's
+    conclusion into success). The step runs only for a failure at attempt 1, where it succeeds unless the rerun failed; else it is skipped."""
+    if rerun is None:
+        rerun = "success" if conclusion == "failure" and attempt == 1 else "skipped"
+    return {"event": event, "branch": branch, "conclusion": conclusion, "attempt": attempt, "rerun": rerun}
 
 
 def condition(expr, c):
     """The truth of an if: in the one form the alarm uses: ==, !=, &&, ||, ! and parentheses over github.event.workflow_run
-    fields. always(), success() and !cancelled() read as true. None for any other form, such as a function call."""
+    fields, and steps.rerun.outcome == 'failure' (the token rerun_failed: true only when the rerun step failed). always(),
+    success() and !cancelled() read as true. None for any other form, such as a function call or steps.rerun.conclusion."""
     e = re.sub(r"^\$\{\{(.*)\}\}$", r"\1", (expr or "").strip(), flags=re.S).strip()
     if not e:
         return None
+    e = re.sub(r"steps\.rerun\.outcome\s*==\s*'failure'", " rerun_failed ", e)
     e = re.sub(r"!\s*cancelled\(\)", "True", e)
     e = re.sub(r"\b(?:always|success)\(\)", "True", e)
     e = re.sub(r"github\.event\.workflow_run\.(\w+)", r"wr_\1", e)
@@ -687,7 +718,7 @@ def condition(expr, c):
         if not (tok.isdigit() or tok in WORDS or tok in PUNCT):
             return None
     names = {"wr_event": c["event"], "wr_head_branch": c["branch"], "wr_conclusion": c["conclusion"],
-             "wr_run_attempt": Attempt(c["attempt"])}
+             "wr_run_attempt": Attempt(c["attempt"]), "rerun_failed": c["rerun"] == "failure"}
     try:
         return bool(eval(e, {"__builtins__": {}}, names))
     except (NameError, SyntaxError, TypeError):
@@ -728,11 +759,13 @@ def uses(step):
     return (field(step, "uses") or "").strip("'\" ")
 
 
-def cause_of(path):
-    try:
-        text = open(path, encoding="utf-8").read()
-    except (OSError, UnicodeError):
-        return "no .github/workflows/full-run-alarm.yml"
+PINS = ("full-run-alarm-workflow-reruns-then-alarms-after-the-rerun",
+        "full-run-alarm-rerun-step-has-id-rerun-and-continues-on-error",
+        "full-run-alarm-workflow-passes-the-reader")
+
+
+def trigger_cause(text):
+    """When the alarm runs and what it may use: on:, the job's if:, its permissions and its timeout."""
     on = "\n".join(lines_under(text, "on", 0))
     if re.findall(r"^  ([\w-]+):", on, re.M) != ["workflow_run"]:
         return "on: is not only workflow_run"
@@ -765,38 +798,85 @@ def cause_of(path):
         return "the alarm job's permissions are not exactly actions: write, contents: read, issues: write"
     if not re.search(r"^    timeout-minutes:[ \t]*\d+[ \t]*(#.*)?$", job, re.M):
         return "the alarm job has no timeout-minutes"
-    steps = ws.step_blocks(job)
+    return None
+
+
+def locate(text):
+    """The job's steps, the rerun step's index and the alarm step's index, and the first thing the rerun or alarm step lacks.
+    An index is None when its step is not there once, or when the check before it failed."""
+    steps = ws.step_blocks(ws.job_block(text, "alarm"))
     reruns = [i for i, s in enumerate(steps) if "gh run rerun" in (ws.run_body(s) or "")]
     if len(reruns) != 1:
-        return "no single step runs gh run rerun"
+        return steps, None, None, "no single step runs gh run rerun"
     r = reruns[0]
     rerun = ws.run_body(steps[r]) or ""
     if not (re.search(r"gh run rerun[^\n]*--failed", rerun) and "github.event.workflow_run.id" in rerun):
-        return "the rerun step does not rerun the triggering run with --failed"
+        return steps, r, None, "the rerun step does not rerun the triggering run with --failed"
     rif = field(steps[r], "if")
     if rif is None or [condition(rif, ctx()), condition(rif, ctx(attempt=2)),
-                        condition(rif, ctx(conclusion="success"))] != [True, False, False]:
-        return "the rerun step is not guarded to a failure at attempt 1"
+                       condition(rif, ctx(conclusion="success"))] != [True, False, False]:
+        return steps, r, None, "the rerun step is not guarded to a failure at attempt 1"
     alarms = [i for i, s in enumerate(steps) if uses(s).endswith("actions/ci-alarm")]
     if len(alarms) != 1:
-        return "no single step uses actions/ci-alarm"
+        return steps, r, None, "no single step uses actions/ci-alarm"
     a = alarms[0]
     if r > a:
-        return "the rerun step does not sit before the alarm step"
+        return steps, r, a, "the rerun step does not sit before the alarm step"
     if not any(uses(s).startswith("actions/checkout@") for s in steps[:a]):
-        return "the alarm step has no checkout before it"
+        return steps, r, a, "the alarm step has no checkout before it"
+    return steps, r, a, None
+
+
+def alarm_if_cause(steps, a):
+    """The alarm step skips a failure at attempt 1 whose rerun ok, and runs for a success, a failure at attempt 2, and a
+    failure at attempt 1 whose rerun failed (the rerun's own outcome, not its conclusion)."""
     aif = field(steps[a], "if")
-    if aif is None or [condition(aif, ctx()), condition(aif, ctx(conclusion="success")),
-                       condition(aif, ctx(attempt=2))] != [False, True, True]:
-        return "the alarm step is not guarded to skip only a failure at attempt 1"
-    return "ok"
+    if aif is None:
+        return "the alarm step has no if:"
+    got = [condition(aif, c) for c in (ctx(), ctx(conclusion="success"), ctx(attempt=2), ctx(rerun="failure"))]
+    if got != [False, True, True, True]:
+        return ("the alarm step's if: reads %s for (failure, attempt 1, rerun ok), success, (failure, attempt 2) and "
+                "(failure, attempt 1, rerun failed), want [False, True, True, True]" % (got,))
+    return None
 
 
-print(cause_of(sys.argv[1]))
+def rerun_id_cause(steps, r):
+    """The rerun step has id rerun, which the alarm step reads, and continues on error, so a failed rerun does not end the job first."""
+    if field(steps[r], "id") != "rerun":
+        return "the rerun step has no id: rerun"
+    if field(steps[r], "continue-on-error") != "true":
+        return "the rerun step does not set continue-on-error: true"
+    return None
+
+
+def reader_cause(steps, a):
+    """The alarm step passes the reader that the action names on its issue body."""
+    reader = ws.step_with(steps[a]).get("reader")
+    if reader is None:
+        return "the alarm step passes no reader in with:"
+    if reader.strip("'\"") != "claude-settings Coordinator":
+        return "the alarm step passes reader %s, want claude-settings Coordinator" % reader
+    return None
+
+
+def pins(path):
+    """One line per pin of the full-run alarm's workflow: `ok   <pin>`, or `FAIL <pin>: <cause>` with the first thing it lacks."""
+    try:
+        text = open(path, encoding="utf-8").read()
+    except (OSError, UnicodeError):
+        return ["FAIL %s: no .github/workflows/full-run-alarm.yml" % p for p in PINS]
+    steps, r, a, cause = locate(text)
+    causes = [trigger_cause(text) or cause or alarm_if_cause(steps, a),
+              rerun_id_cause(steps, r) if r is not None else cause,
+              reader_cause(steps, a) if a is not None else cause]
+    return ["ok   %s" % p if c is None else "FAIL %s: %s" % (p, c) for p, c in zip(PINS, causes)]
+
+
+print("\n".join(pins(sys.argv[1])))
 PY
-)" || cause="python could not run the workflow check"
-if [ "$cause" = ok ]; then echo "ok   full-run-alarm-workflow-reruns-then-alarms-after-the-rerun"
-else echo "FAIL full-run-alarm-workflow-reruns-then-alarms-after-the-rerun: $cause"; bad=1; fi
+)" || res="FAIL full-run-alarm workflow pins: python could not run the workflow check"
+printf '%s\n' "$res"
+if grep -q '^FAIL' <<<"$res"; then bad=1; fi
 cause="$(python3 -I - "$root/.github/workflows/checks.yml" <<'PY'
 import re, sys
 try:
