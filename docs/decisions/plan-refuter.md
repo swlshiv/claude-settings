@@ -15,7 +15,7 @@ Nothing argued back against a Plan agent.
 - A clash, a `revise` or `refuted` verdict the orchestrator does not take, goes to the orchestrator first.
   When the clash stakes a rule, money or an act that cannot be undone, it goes to the owner as a question
   (rule `questions-go-to-owner`).
-- The verdict goes on the plan record's `Refuter:` line. Lane step-done-needs-check, pending, adds that line.
+- The verdict goes on the plan record's `Refuter:` line, which names the run: `Refuter: refuter <model>, <date>, <verdict> (run <agent id>)` (decision `plan-needs-refuter`). Lane step-done-needs-check, pending, adds that line.
   This record adds no second line.
 
 ## A pick gets a refuter

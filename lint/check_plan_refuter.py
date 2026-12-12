@@ -43,6 +43,7 @@ except Exception as _err:  # hooks/ missing or broken: the role is unread, so ma
 REFUTER = re.compile(r"(?:\*\*Refuter:\*\*|Refuter:)(.*)")
 ROLE = re.compile(r"[\s*]*([\w-]+)")  # the first word after the colon, past spaces and any `**`
 FIELDS = re.compile(r",\s*(\d{4}-\d{2}-\d{2})\s*,\s*([A-Za-z][\w-]*)")  # `, <date>, <verdict>` after the model
+RUN = re.compile(r"\(run\s+([\w-]+)(?![\w-])")  # `(run <agent id>` anywhere after the label: the refuter run the line rests on
 FENCE = re.compile(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})")  # CommonMark: a backtick fence's info string holds no backtick
 
 
@@ -88,6 +89,12 @@ def date_and_verdict(line):
     the line holds no `, <date>, <verdict>` after its label. The date is YYYY-MM-DD."""
     found = FIELDS.search(REFUTER.match(line).group(1))
     return (found.group(1), found.group(2).casefold()) if found else None
+
+
+def run_id(line):
+    """The agent id a Refuter line names after `(run `, or None when it names none."""
+    found = RUN.search(line)
+    return found.group(1) if found else None
 
 
 def in_plans_home(path, home):
