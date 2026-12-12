@@ -155,6 +155,7 @@ NO_MD = [
     'Time-pinned finder fixture suite',
     'Hook dup-name check',
     'Label once fixture suite',
+    'Spot check pack fixture suite',  # reads lint/spot_check_pack.py and its own fixtures only: no .md at run time
     'Repo colour fixture suite',
     'Waiting page staleness fixture suite',
     'Waiting page splice fixture suite',
@@ -498,6 +499,7 @@ MAIN_STEPS = [
     'Map check',
     'Layout fixture suite',
     'Label once fixture suite',
+    'Spot check pack fixture suite',
     'Repo colour fixture suite',
     'Retired repo fixture suite',
     'Waiting page staleness fixture suite',
