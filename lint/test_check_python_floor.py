@@ -156,6 +156,25 @@ def folder_listing(folder):
     return found
 
 
+def fake_home_env(home, local, temp):
+    """The environment that puts the default cache under a fake home: HOME and the Windows names point there,
+    XDG_CACHE_HOME is unset, and the temp folder is `temp`. No case reads the real home."""
+    return {"FLOOR_VENV_DIR": None, "HOME": home, "USERPROFILE": home, "LOCALAPPDATA": local,
+            "XDG_CACHE_HOME": None, "TMPDIR": temp, "TEMP": temp, "TMP": temp}
+
+
+def default_cache_path(env, temp):
+    """The folder cache_dir() names under env, read in this process with the temp folder at `temp`."""
+    module = load_check_module()
+    saved = tempfile.tempdir
+    tempfile.tempdir = temp
+    try:
+        with check_env(env):
+            return module.cache_dir()
+    finally:
+        tempfile.tempdir = saved
+
+
 def cache_python(cache):
     """The python inside a cache venv, for fixtures that change what the cache holds."""
     parts = ("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")
@@ -775,6 +794,28 @@ class UserCacheFolder(unittest.TestCase):
                 self.assertTrue(under(cache, root), "cache_dir() %s is not under the user's cache folder %s"
                                 % (cache, root))
 
+    def test_a_default_folder_holding_only_venv_leftovers_is_rebuilt(self):
+        python = bare_python()
+        for names in (("bin",), ("include",), ("lib",), ("bin", "include", "lib")):
+            with self.subTest(holds=" ".join(names)):
+                home = tempfile.mkdtemp(prefix="home_", dir=RUN_FOLDER)
+                local = os.path.join(home, "AppData", "Local")
+                temp = tempfile.mkdtemp(prefix="tmp_", dir=RUN_FOLDER)
+                env = fake_home_env(home, local, temp)
+                folder = default_cache_path(env, temp)
+                os.makedirs(folder)
+                for name in names:
+                    os.makedirs(os.path.join(folder, name))
+                    with open(os.path.join(folder, name, "cut-short"), "w", encoding="utf-8") as handle:
+                        handle.write("an install cut short\n")
+                code, out = run_check(tree({"hooks/x.py": IGLOB}), env=env, python=python)
+                self.assertEqual(code, 1, "the default folder %s holding %s was not rebuilt: exit %d, output %r"
+                                 % (folder, " ".join(names), code, out))
+                self.assertTrue(any("iglob" in line for line in naming(out, "x.py")),
+                                "the rebuilt check did not flag hooks/x.py's iglob: %r" % out)
+                self.assertTrue(os.path.isfile(os.path.join(folder, ".ok")),
+                                "the rebuilt default folder has no .ok marker")
+
 
 class OneHome(unittest.TestCase):
     """The pin is written in one place, and CI installs no vermin of its own."""
@@ -835,27 +876,15 @@ class CacheFolder(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(folder, ".ok")),
                         "the empty folder has no .ok marker after the build")
 
-    def test_a_folder_holding_only_what_is_left_of_a_venv_is_rebuilt(self):
+    def test_a_folder_with_an_old_pyvenv_cfg_is_rebuilt(self):
         python = bare_python()
-        leftovers = (("pyvenv.cfg",), ("bin",), ("include",), ("lib",), ("bin", "include", "lib"))
-        for names in leftovers:
-            with self.subTest(holds=" ".join(names)):
-                folder = self.fixture_folder()
-                os.makedirs(folder)
-                for name in names:
-                    if name == "pyvenv.cfg":
-                        with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
-                            handle.write("home = /nowhere\n")
-                    else:
-                        os.makedirs(os.path.join(folder, name))
-                        with open(os.path.join(folder, name, "cut-short"), "w", encoding="utf-8") as handle:
-                            handle.write("an install cut short\n")
-                code, out = run_check(tree({"hooks/x.py": IGLOB}), env={"FLOOR_VENV_DIR": folder}, python=python)
-                self.assertEqual(code, 1, "a folder holding %s was not rebuilt: exit %d, output %r"
-                                 % (" ".join(names), code, out))
-                self.assertTrue(any("iglob" in line for line in naming(out, "x.py")),
-                                "the rebuilt check did not flag hooks/x.py's iglob: %r" % out)
-                self.assertTrue(os.path.isfile(os.path.join(folder, ".ok")), "the rebuilt folder has no .ok marker")
+        folder = self.fixture_folder()
+        os.makedirs(folder)
+        with open(os.path.join(folder, "pyvenv.cfg"), "w", encoding="utf-8") as handle:
+            handle.write("home = /nowhere\n")
+        code, out = run_check(tree({"hooks/x.py": IGLOB}), env={"FLOOR_VENV_DIR": folder}, python=python)
+        self.assertEqual(code, 1, "a folder holding an old venv was not rebuilt: exit %d, output %r" % (code, out))
+        self.assertTrue(os.path.isfile(os.path.join(folder, ".ok")), "the rebuilt folder has no .ok marker")
 
     def test_a_missing_folder_is_built(self):
         python = bare_python()
