@@ -1,1 +1,0 @@
-- subbullet-rides-parent-proof: From PR 4274. A sub-bullet under a proven bullet rides that bullet's proof in lint/check_ledger.py. Decision `gripe-loop` lists this as unguarded. Seen: 2026-12-04 x1
