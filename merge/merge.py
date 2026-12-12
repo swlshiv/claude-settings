@@ -6131,6 +6131,7 @@ READY_RECORDS_CURRENT_FMT = "merge: the records page on {branch} at {sha} is cur
 READY_RECORDS_PUSHED_FMT = "merge: the records page pushed to {branch} at {sha}."
 READY_PAGE_FIRST_FMT = ("only the rebuilt records page was pushed, to {branch} at {sha}, before the checks ran. Next: dispatch a run on that head, and cite it in the PR body as "
                         "`Retire-run: <slug> -- <run URL>` once it is green (decision debt-close-runs-retire)")
+# No step prints READY_MERGED_FMT now. It stays as a read-side form: bin/verdict, hooks/guard_merge.py and lint/test_verdict.py read it.
 READY_MERGED_FMT = "merge: {base} is merged into {branch} at {sha}, here only. Nothing is pushed yet."
 READY_CLAIM_STOP_FMT = "{sha} on {branch} holds a Record-claim ({claim}), so the draft step adds no page commit on top of it."  # the head of a Record-claim stop; the stop prints it first, after "merge: "
 READY_LINE_FIELDS = {"sha": r"[0-9a-f]{7,40}", "head": r"[0-9a-f]{7,40}", "dry": r"[0-9a-f]{7,40}", "n": r"\d+", "checks": r"[^)\n]*", "skipped": r"\d+", "base": r"\S+", "branch": r"\S+", "claim": r"[^)\n]*"}
@@ -6630,8 +6631,8 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     """`merge <pr> --confirm` on a draft: rebuild the generated pages on the head (the records page, the catalog, the concept pages: rebuild_pages), push the one commit, mark the pull request ready, and
     stop. So the branch is final at ready, and the ready confirm pushes nothing (decision records-index-at-merge).
     merge_main (only `merge <pr> --ready` passes it): the step merges main into no head. A head that lacks the tip but merges cleanly with it keeps its head and the green draft run stands; the page is rebuilt on that head, a stale page is one more commit, the ready checks run once on it, and one plain push sends any page commit. The flag also turns on the queue hint after the ready mark. A conflict stops, as holds_base reads it.
-    A conflict, a Record-claim head and a base other than the default push no merge. A failed merge, check or push leaves the pull request a draft.
-    First check: draft_run_verdict must read pass for the head, before any merge of main moves it; any other state stops, and the pull request stays a draft.
+    On the default base, a conflict (holds_base) or a Record-claim head stops the step. On another base the step pushes nothing, never reads the claim, and marks the pull request ready once any readyChecks pass on the dry merge of the head into the base; a conflict stops it there only when readyChecks are declared (open_merge_worktree). A failed check or push leaves the pull request a draft. The step moves the head only by its own page commit.
+    Order of the gates, before any push: the head's checks (head_state: red or unread stops), the head's config (head_config_refusal), then draft_run_verdict, which must read pass for the head as the PR holds it. An unknown run on a head that holds no draft workflow counts as a pass; any other state stops and the pull request stays a draft.
     Takes no lock, claims no number and merges no pull request: a claim stays at the ready confirm.
     A repo that declares merge.readyChecks also runs them first, on the tree the step would push, before any push and before the
     ready mark, on every path (the ready checks, decision lanes-run-no-full-ci-job). One ci-job run per job, and a second for a job that lists a suite check, in one worktree; the no-suite checks run first."""
@@ -6648,7 +6649,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     refused = head_config_refusal(root, info["head"], base)
     if refused:
         raise Stop(f"{refused} #{n} stays a draft and nothing was pushed. {HEAD_CONFIG_CITE}")
-    # The draft run's test legs (Windows, macOS, Linux) must have passed on this head, judged before any merge of main moves it.
+    # The draft run's test legs (Windows, macOS, Linux) must have passed on this head. The step moves the head only by its own page commit, so the run judged here is the run of the head it pushes from.
     draft, draft_lines = draft_run_verdict(root, host, info, base, info["head"], exempt=lambda value: value == "none")
     # A failed or unfinished run is a run on the head. No run at all is owed only where the head holds the draft workflow: a repo without it has no draft run to wait for.
     if draft == "unknown" and not head_has_draft_workflow(root, info["head"]):

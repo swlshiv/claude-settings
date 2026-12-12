@@ -40,9 +40,9 @@ Child repos covers what child repos inherit from claude-settings and how they sy
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 2031dfc01b85f9d56c559cb0f2b4e01dcd954807
+Built from store commit aba128a0168e03196caf16a719c4db973f3facaf
 
-Built from records commit 960f74cbe86767786fed239fbb3d43dbf4ec69ba
+Built from records commit 351430f7388bf5a8307a9cc8dde016ad90d401ba
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T19:23:00-06:00: `"ok ill do that press. and then this means things land faster yea? have the child repos batch runner implement it for them too then too"` — store own-web-merge-3564-child-repos, step merge-on-lint-pass-child-repos
@@ -104,7 +104,7 @@ Built from records commit 960f74cbe86767786fed239fbb3d43dbf4ec69ba
 - record, 2026-11-02: "Lane closes after records" — session-tiers, no step
 - record, 2026-11-03: "Lane one topic" — session-tiers, no step
 - record, 2026-11-08: "Lane step dup" — session-tiers, no step
-- record, 2026-10-22: One layout for every repo, ruling text: `Every repo keeps each kind of file in the same place.` — one-layout-every-repo, no step
+- record, 2026-12-11: One layout for every repo, ruling text: `Every repo keeps each kind of file in the same place.` — one-layout-every-repo, no step
 - record, 2026-10-27: A repo names its app kind and its caution level, ruling text: `Owner, 2026-10-27 00:30 and 00:31 CDT, roadmap step c115: about 1 in 5 home sessions refuse to log in to the owner's own Home Assistant or KEF speakers.` — repo-kind-and-caution, no step
 - record, 2026-10-27: A repo matches a shared format; the shared tool never grows a second form, ruling text: `Owner, 2026-10-27 12:51 CDT, topic t18 (one home, then variants): when a repo differs from a shared format, the repo changes to match it.` — uniform-over-variants, no step
 - record, 2026-10-30: Every repo runs the same kinds of checks, ruling text: `Owner, 2026-10-30 15:03 CDT, waiting item 87: every owner repo runs the same kinds of checks, judged by the same outcomes.` — same-check-kinds, no step
