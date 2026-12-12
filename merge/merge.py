@@ -333,12 +333,7 @@ except Exception as e:  # a missing or broken module: one line, no traceback whe
     raise ImportError(_why) from e  # an importer, such as the merge guard, must see a failed load, not a process exit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))  # required_check, pin_note and git_reads, loaded below
-from shared_names import GH_DEFAULT_LOGIN, SETTINGS_REPO  # noqa: E402  the owner's login (hooks/shared_names.py)
-import shared_names as _shared_names  # noqa: E402
-# The two merged lines (hooks/shared_names.py is their home; lint/report_guard.py reads them). A shared_names that lacks one (an older
-# install) must not break this import, so the merge tool keeps its own text then, and the guard reads UNKNOWN.
-MERGED_AS_LINE = getattr(_shared_names, "MERGED_AS_LINE", "merge: #{n} merged as {commit}.")
-MERGED_BY_QUEUE_LINE = getattr(_shared_names, "MERGED_BY_QUEUE_LINE", "merge: #{n} was merged by the queue as {commit}. Running the after-merge steps only.")
+from shared_names import GH_DEFAULT_LOGIN, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO  # noqa: E402  the owner's login and the two merged lines (hooks/shared_names.py)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
 import stale_cites  # noqa: E402  the one home of the rule dirs (lint/stale_cites.py); the lint dir is on sys.path from the records import above
