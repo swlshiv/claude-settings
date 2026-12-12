@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Cases for lint/check_cut_lists.py: a list cut by hand, printed or joined into a message, fails the check.
+
+Run: python3 lint/test_check_cut_lists.py -v
+
+Exit codes: 0 no flag, 1 a flag, 2 a file that cannot be read. A flag prints `path:line: cause`.
+Flags (only a slice from the start of a list is the cut: a plain upper bound, a name or an int, such as rows[:20]
+or rows[:LIMIT], with no lower bound or step):
+- its result is an argument of join() or print(), or it is the iterable of a for whose body prints;
+- a string literal, not a docstring, holds a hand-written "and N more" (N a placeholder or a number).
+Green: the helper (hooks/cut_list.py); a window (parts[1:3]), an end trim (ids[:-1]) or a computed bound; a slice
+inside an f-string or a % format, which cuts one string; a slice that only feeds logic; a line whose real comment
+says `# cut-ok: <reason>`. A marker with no reason is a flag. The check reads Python with ast, so a comment opener
+inside a string is not a marker. merge/merge.py is HELD: a folder walk skips it, and a named file is still read.
+"""
+import os
+import subprocess
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+
+CHECK = os.path.join(HERE, "check_cut_lists.py")
+ROOT = os.path.dirname(HERE)
+FOLDER = _test_temp.run_folder()
+
+
+def check(source, name):
+    """Run the check on `source` written as `name` in this run's folder: (exit code, output)."""
+    path = os.path.join(FOLDER, name)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(source)
+    proc = subprocess.run([sys.executable, CHECK, path], capture_output=True, text=True)
+    return proc.returncode, proc.stdout + proc.stderr
+
+
+class FlagTests(unittest.TestCase):
+    """A cut list printed, joined or looped over by hand is red, and names its line."""
+
+    def assertFlagged(self, source, line, name):
+        rc, out = check(source, name)
+        self.assertEqual(rc, 1, "a hand-cut list is not flagged: exit %d, output %r" % (rc, out))
+        self.assertIn(":%d:" % line, out, "the flag does not name line %d: %r" % (line, out))
+
+    def test_cut_slice_printed_through_join_is_flagged(self):
+        self.assertFlagged('rows = []\nprint(", ".join(rows[:20]))\n', 2, "join_print.py")
+
+    def test_hand_written_and_n_more_is_flagged(self):
+        self.assertFlagged('n = 3\nout = "x and %d more" % n\n', 2, "percent_more.py")
+
+    def test_and_n_more_in_an_fstring_is_flagged(self):
+        self.assertFlagged('items = []\nout = f"x and {len(items) - 5} more"\n', 2, "fstring_more.py")
+
+    def test_cut_slice_joined_into_a_message_by_a_named_limit_is_flagged(self):
+        self.assertFlagged('items = []\nmsg = "; ".join(items[:LIMIT])\n', 2, "named_limit.py")
+
+    def test_for_loop_that_prints_a_cut_list_is_flagged(self):
+        self.assertFlagged("lines = []\nfor line in lines[:10]:\n    print(line)\n", 2, "for_print.py")
+
+    def test_marker_inside_a_string_is_not_a_marker(self):
+        # The comment opener sits inside a string, so the line has no comment and the cut is flagged.
+        self.assertFlagged('rows = []\nprint(", ".join(rows[:20])); s = "# cut-ok: not a comment"\n', 2,
+                           "marker_in_string.py")
+
+    def test_lone_quote_in_a_comment_does_not_hide_a_flag(self):
+        self.assertFlagged("rows = []\n# don't cut this here\nprint(\", \".join(rows[:20]))\n", 3, "lone_quote.py")
+
+    def test_cut_ok_without_a_reason_is_flagged(self):
+        self.assertFlagged('rows = []\nprint(", ".join(rows[:2]))  # cut-ok:\n', 2, "cut_ok_bare.py")
+
+
+class GreenTests(unittest.TestCase):
+    """The helper, a string cut, a slice that only feeds logic, a docstring, and a marked line pass."""
+
+    def assertGreen(self, source, name):
+        rc, out = check(source, name)
+        self.assertEqual(rc, 0, "a green case is flagged: exit %d, output %r" % (rc, out))
+
+    def test_helper_render_is_green(self):
+        self.assertGreen('import cut_list\nrows = []\nprint(*cut_list.render(rows, 20), sep="\\n")\n',
+                         "helper.py")
+
+    def test_string_slice_inside_an_fstring_is_green(self):
+        self.assertGreen('sha = "abc1234def"\nprint(f"commit {sha[:7]}")\n', "sha_fstring.py")
+
+    def test_string_slice_inside_a_percent_format_is_green(self):
+        self.assertGreen('sha = "abc1234def"\nmsg = "commit %s" % sha[:9]\n', "sha_percent.py")
+
+    def test_slice_that_only_feeds_logic_is_green(self):
+        self.assertGreen('rows = []\nif rows[:2] == ["a", "b"]:\n    total = sum(len(r) for r in rows[:3])\n',
+                         "logic.py")
+
+    def test_docstring_that_names_the_and_n_more_text_is_green(self):
+        self.assertGreen('"""Prints " and %d more" when a list is cut."""\n', "docstring.py")
+
+    def test_cut_ok_with_a_reason_is_green(self):
+        self.assertGreen('rows = []\nprint(", ".join(rows[:2]))  # cut-ok: the caller passes a fixed pair\n',
+                         "cut_ok.py")
+
+    def test_plain_print_with_no_slice_is_green(self):
+        self.assertGreen('print("total: 3")\n', "plain.py")
+
+    def test_window_slice_into_a_join_is_green(self):
+        # A window (a lower bound) shows part of a structure, not the first of a list.
+        self.assertGreen('parts = []\nprint(", ".join(parts[1:3]))\n', "window.py")
+
+    def test_offset_window_into_a_join_is_green(self):
+        self.assertGreen('tokens = []\ni = 0\nprint(", ".join(tokens[i:i + 4]))\n', "offset_window.py")
+
+    def test_end_trim_into_a_join_is_green(self):
+        # ids[:-1] drops the last item and keeps the rest, so the bound is a negative unary, not a name or a count.
+        self.assertGreen('ids = []\nprint(", ".join(ids[:-1]))\n', "end_trim.py")
+
+    def test_computed_bound_into_a_join_is_green(self):
+        # The bound is a call, not a name or an int constant, so the slice is not a plain cut.
+        self.assertGreen('items = []\nn = 2\nprint(", ".join(items[:max(0, n)]))\n', "computed_bound.py")
+
+
+class HeldTests(unittest.TestCase):
+    """merge/merge.py is HELD: a folder walk over merge/ skips it and says so, and a file named on the command line is
+    still read. Both run the check on the repo's own merge folder, which the check reads and does not write."""
+
+    def run_check(self, args):
+        proc = subprocess.run([sys.executable, CHECK] + args, capture_output=True, text=True, cwd=ROOT)
+        return proc.returncode, proc.stdout + proc.stderr
+
+    def test_folder_walk_skips_the_held_file_and_says_so(self):
+        rc, out = self.run_check(["merge"])
+        self.assertIn("held: merge/merge.py (", out, "a folder walk does not say merge/merge.py is held: %r" % out)
+        self.assertNotRegex(out, r"(^|\n)merge/merge\.py:\d+:", "a folder walk flags the held file merge/merge.py")
+
+    def test_named_held_file_is_still_read(self):
+        rc, out = self.run_check([os.path.join(ROOT, "merge", "merge.py")])
+        self.assertEqual(rc, 1, "a named held file is not read to a flag: exit %d, output %r" % (rc, out[-300:]))
+        self.assertRegex(out, r"merge\.py:\d+: ", "a named held file prints no flag line: %r" % out[-300:])
+
+
+class ReadTests(unittest.TestCase):
+    def test_unreadable_file_exits_two(self):
+        rc, out = check("def broken(:\n", "unreadable.py")
+        self.assertEqual(rc, 2, "a file that does not parse does not exit 2: exit %d, output %r" % (rc, out))
+
+
+if __name__ == "__main__":
+    unittest.main()
