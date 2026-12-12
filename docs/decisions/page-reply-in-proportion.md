@@ -6,6 +6,7 @@ Owner, 21:31 CST Dec 11, 2026, waiting-page chat, "approved" on option a: a mode
 
 - In proportion: the reply answers first, uses no list unless the comment asked for steps, and carries no evidence or background the comment did not ask for. A reply is long only when the comment asked for full detail.
 - The owner's ask, 21:26 CST Dec 11: the brevity rule is one shared space, implemented everywhere a front end writes to him, not one rule per surface. The judge's rule-reading function is the one home; each surface (page `reply`, question lines, chat) calls it. Decision `question-form` holds the question lines.
+- Owner, 21:50 CST Dec 11, "approved, shiv-stylisms drops the 1-3 sentences": `output-styles/shiv-stylisms.md` line 22 ("Answer a simple question in 1 to 3 sentences.") becomes "Answer in proportion to what was asked: the answer first, no list unless steps were asked for, no evidence or background nobody asked for." The judge and chat replies then follow one rule with no number; chat replies lose the 3-sentence anchor.
 - Cost the owner accepted: one model call per `reply` write, and a judge that can be inconsistent.
 
 Kind: build
