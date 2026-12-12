@@ -240,7 +240,7 @@ SERVICE_KIND, SERVICE_FOLDER = "service", "service"  # an in service file's kind
 # Names no in service grant may take: the rules and hooks that guard the session's own state or write and end the grants.
 # The pre-compact handoff family goes in by hook file and by rule id, so a grant for guard.py never lifts its rules.
 SERVICE_NEVER = ("load-brake", "guard-crash", "swlshiv_precompaction.py", "precompact_handoff.py", "reread_check.py", "local_time.py",
-                 "rm_prompt_answer.py", "compaction-audit", "handoff-checked-stamp", "handoff-item-desc",  # glossary-ok: the rule's fixed id, listed so the in service veto matches it
+                 "rm_prompt_answer.py", "compaction-audit", "handoff-checked-stamp", "handoff-item-desc", "handoff-ruling-home",  # glossary-ok: the rule's fixed id, listed so the in service veto matches it
                  "handoff-shell-write", "handoff-sections", "handoff-too-big", "handoff-unread", "handoff-plan-unread")
 SERVICE_NAME = re.compile(r"[A-Za-z0-9][\w.-]*")  # a name that may be a file name under service/: no separator
 SERVICE_LINE = re.compile(r"in\s+service(?:\s+(off|here))?(?:\s+(\S+))?", re.I)  # `in service [off|here] [<name>]`

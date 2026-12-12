@@ -537,6 +537,7 @@ Other tools, in `judge` order:
   handoff-checked-stamp
                        deny. Text: hooks/guard_handoff.py
   handoff-item-desc    deny. Text: hooks/guard_handoff.py
+  handoff-ruling-home  deny. Text: hooks/guard_handoff.py
   handoff-shell-write  deny. Text: hooks/guard_handoff.py
   env-file, frozen-path, config-edit, agent-model-cap
                        the write-tool forms of the rules above. Every deny runs over all path
