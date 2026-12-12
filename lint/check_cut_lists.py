@@ -2,15 +2,15 @@
 """Fails when Python code cuts a list by hand for a reader. Stdlib only.
 
     python3 lint/check_cut_lists.py [PATH ...]
-        # a PATH is a .py file or a folder walked for .py files; with none, the repo this file sits in
+        # a PATH is a .py file or a folder walked for .py files and extensionless python scripts; with none, the repo this file sits in
 
 A tool that prints part of a list hides the rest, and a reader takes the part for the whole. A list cut for print
 goes through hooks/cut_list.py, whose last line is the list's total. This check flags, with `path:line: cause`:
 - a slice with an upper bound (rows[:20], rows[:LIMIT], rows[:args.limit], rows[:n + 1]) whose result reaches the text a
-  reader sees: an argument of print(), of a join by a text separator (", ", "; ", "\n": a literal with a space or a
+  reader sees: an argument of print(), of a join by a text separator (", ", "; ", "\\n": a literal with a space or a
   newline), or of map(), list(), sorted() and the like on the way there; the iterable of a for whose body prints; a
   comprehension in such an argument; or a name the slice was assigned to, used in one of those places;
-- a string literal, not a docstring, that holds a hand-written "and N more" or "... N more" (N a number or a placeholder).
+- a string literal, not a docstring, that holds a hand-written "and N more", "... N more" or "+N more" (N a number or a placeholder).
 A slice that feeds logic, or cuts one string inside an f-string or a `%` format, is not flagged. Nor is a join that
 builds a path, an argv, a slug or a key (os.path.join, shlex.join, "-".join, ",".join): its separator is no text separator.
 A line with a real comment `# cut-ok: <reason>` is not flagged: the reason says why the reader is not misled. A marker
