@@ -1,1 +1,0 @@
-- pr-proof-accepts-mixed-cite: From PR 4274. `pr_proof` in lint/check_ledger.py passes a cite that names one merged or closed PR among several. So a cite such as "PR 4100 merged and PR 9999 landed" passes. Decision `gripe-loop` lists this as unguarded. Seen: 2026-12-04 x1

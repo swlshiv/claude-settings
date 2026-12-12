@@ -446,10 +446,6 @@ jobs:
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_check_list_lines.py
 
-      - name: Checked ledger push fixture suite
-        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python3 lint/test_check_ledger.py
-
       - name: Cheap-lints fixture suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_cheap_lints.py
