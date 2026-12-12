@@ -940,11 +940,37 @@ COMPOUND_CASES = (  # (class, test): each is a case the parser yields, whatever 
 )
 
 
+# A match statement is Python 3.10 syntax, so it sits in its own source: the other rows parse on any Python the lint runs on.
+MATCH_SOURCE = """import sys
+import unittest
+
+
+match sys.platform:
+    case "linux":
+        def test_under_case_arm():
+            assert True
+    case _:
+        class ArmTests(unittest.TestCase):
+            def test_in_class_under_case_arm(self):
+                assert True
+"""
+MATCH_CASES = (("", "test_under_case_arm"), ("ArmTests", "test_in_class_under_case_arm"))
+
+
 class CaseSplitTests(unittest.TestCase):
     def test_a_test_under_if_try_or_with_is_a_case(self):
         units = spot_check_pack.py_units("lint/test_compound.py", COMPOUND_SOURCE)
         found = set((u["group"], u["name"]) for u in units)
         for group, name in COMPOUND_CASES:
+            with self.subTest(case=name):
+                self.assertIn((group, name), found, "the parser yields no case %s in class %r" % (name, group))
+
+    def test_a_test_under_a_match_arm_is_a_case(self):
+        if sys.version_info < (3, 10):
+            self.skipTest("the match statement needs Python 3.10")
+        units = spot_check_pack.py_units("lint/test_arms.py", MATCH_SOURCE)
+        found = set((u["group"], u["name"]) for u in units)
+        for group, name in MATCH_CASES:
             with self.subTest(case=name):
                 self.assertIn((group, name), found, "the parser yields no case %s in class %r" % (name, group))
 
