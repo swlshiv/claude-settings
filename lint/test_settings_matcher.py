@@ -1649,6 +1649,7 @@ class GuardCodeNamesListed(unittest.TestCase):
 OUTWARD_MCP = (
     "mcp__ccd_session_mgmt__*", "mcp__ccd_session__*", "mcp__ccd_pr__*", "mcp__github__*", "mcp__claude-artifacts__*",
     "mcp__claude-in-chrome__*", "mcp__computer-use__*", "mcp__d724dd59-4596-4cc7-bfe7-4306516d07ce__*",
+    "mcp__start-lane__*",
 )
 # The built-in browser pane, and the cloud browser pane a linked cloud session reaches on the owner's computer
 # (mcp__remote-devices__Claude_Browser__*). The bare server name counts too, so a deny of the whole server is seen.

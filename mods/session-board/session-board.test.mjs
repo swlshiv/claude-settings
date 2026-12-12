@@ -1451,7 +1451,8 @@ async function callTool(h, tool, answer, input = {}) {
 }
 const STARTED = { result: { content: [{ type: 'text', text: 'session_x started' }] } }
 
-for (const tool of ['mcp__ccd_session__start_session', 'mcp__claude-code-remote__create_session']) {
+const LANE_START_TOOL = 'mcp__start-lane__start_lane' // the start-lane mod's start (mods/start-lane registers this name)
+for (const tool of ['mcp__ccd_session__start_session', LANE_START_TOOL, 'mcp__claude-code-remote__create_session']) {
   await test(`question box: a session that started a session is refused, with nothing running (${tool})`, async () => {
     const h = await start({ liveAgents: [], python: PYOK, env: { HOME: '/home/u' } })
     await fire(h, 'session.start', {})
@@ -1478,6 +1479,20 @@ await test("question box: the desktop start tool is the guard's own SESSION_TOOL
   const guard = readFileSync(fileURLToPath(new URL('../../hooks/guard_rule9.py', import.meta.url)), 'utf8')
   const m = /^SESSION_TOOL = "([^"]+)"$/m.exec(guard)
   assert.ok(m && lib.startsSession(m[1]), `guard_rule9.py SESSION_TOOL ${m && m[1]} is not a start`)
+})
+
+// The start-lane name is one string in two files: hooks/shared_names.py (START_LANE_TOOL, which the Python checks read) and
+// mods/start-lane/hooks/register.mjs (the name the mod registers, and its tool.run hook matches).
+await test('question box: the start-lane tool is the name shared_names.py holds, and the start-lane mod registers the same name', async () => {
+  const { readFileSync } = await import('node:fs')
+  const shared = readFileSync(fileURLToPath(new URL('../../hooks/shared_names.py', import.meta.url)), 'utf8')
+  const mod = readFileSync(fileURLToPath(new URL('../start-lane/hooks/register.mjs', import.meta.url)), 'utf8')
+  const py = /^START_LANE_TOOL = "([^"]+)"$/m.exec(shared)
+  const reg = /tool: "(mcp__start-lane__[^"]+)"/.exec(mod)
+  assert.ok(py, 'shared_names.py has no START_LANE_TOOL line')
+  assert.ok(reg, 'register.mjs has no tool.run tool name')
+  assert.equal(reg[1], py[1], 'the mod registers a different name than START_LANE_TOOL')
+  assert.ok(lib.startsSession(py[1]), `START_LANE_TOOL ${py[1]} is not in SESSION_START_TOOLS`)
 })
 
 await test('question box: a failed or refused session start leaves it open', async () => {
@@ -1668,12 +1683,12 @@ await test('usage brake rows 88 and 90: Workflow is refused from 88%, session st
   expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow at 87%')
   await measure(h, [win('seven_day', 88)])
   expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow at 88%')
-  for (const tool of lib.SESSION_START_TOOLS) expectRuns(await attempt(h, tool, {}), `${tool} at 88%`)
+  for (const tool of [...lib.SESSION_START_TOOLS, LANE_START_TOOL]) expectRuns(await attempt(h, tool, {}), `${tool} at 88%`)
   await measure(h, [win('seven_day', 89)])
-  for (const tool of lib.SESSION_START_TOOLS) expectRuns(await attempt(h, tool, {}), `${tool} at 89%`)
+  for (const tool of [...lib.SESSION_START_TOOLS, LANE_START_TOOL]) expectRuns(await attempt(h, tool, {}), `${tool} at 89%`)
   await measure(h, [win('seven_day', 90)])
   expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow at 90%')
-  for (const tool of lib.SESSION_START_TOOLS) expectRefused(await attempt(h, tool, {}), `${tool} at 90%`)
+  for (const tool of [...lib.SESSION_START_TOOLS, LANE_START_TOOL]) expectRefused(await attempt(h, tool, {}), `${tool} at 90%`)
 })
 
 await test('usage brake rows 90 and 92: every Agent or Task spawn runs at 90% and 91%; at 92% a new-work spawn is refused, but a reviewer, refuter, Explore or a Round 2, Round 3 or Fix check brief runs', async () => {

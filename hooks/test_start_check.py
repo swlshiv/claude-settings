@@ -44,6 +44,8 @@ import start_check  # noqa: E402  the one home of the remedy text the flag emits
 import override  # noqa: E402  the one reader of a model name in an owner turn (model_mentions, latest_owner_text)
 
 START_TOOL = "mcp__ccd_session__start_session"  # the tool a caller starts a session with
+START_LANE_TOOL = "mcp__start-lane__start_lane"  # the tool the start-lane mod starts a session with (mods/start-lane)
+RESTART_LANE_TOOL = "mcp__x__restart_lane"  # a tool whose name only ends in start_lane: no start call
 CALLER = "start-check-caller"  # the session that called start_session to start SESSION
 FABLE = "claude-fable-5-1"
 HOOK_WAIT = 120  # a hang guard for the subprocess; no assert reads it
@@ -370,18 +372,20 @@ def owner_session_transcript(case):
 
 def caller_steps(case, steps):
     """The caller's transcript, one record a step, in order. ("owner", text) is the owner's typed turn. ("start", prompt,
-    model) is the caller's start_session call with that prompt, naming `model` (ABSENT names none)."""
+    model[, tool]) is the caller's start call with that prompt, naming `model` (ABSENT names none), on `tool` (the desktop
+    start_session when no tool is given)."""
     records = []
     for index, step in enumerate(steps):
         if step[0] == "owner":
             records.append({"type": "user", "message": {"role": "user", "content": step[1]}})
             continue
-        _, prompt, model = step
+        _, prompt, model = step[:3]
+        tool = step[3] if len(step) > 3 else START_TOOL
         tool_input = {"initiation": "user_asked", "prompt": prompt}
         if model is not ABSENT:
             tool_input["model"] = model
         records.append({"type": "assistant", "message": {"role": "assistant", "content": [
-            {"type": "tool_use", "id": "toolu_start%02d" % index, "name": START_TOOL, "input": tool_input}]}})
+            {"type": "tool_use", "id": "toolu_start%02d" % index, "name": tool, "input": tool_input}]}})
     return write_lines(os.path.join(case, "home", ".claude", "projects", "caller-project", CALLER + ".jsonl"), records)
 
 
@@ -415,11 +419,12 @@ def prompt_run(case, transcript, prompt="Start the work.", session=SESSION):
     return run_hook(case, prompt_text(case, transcript, prompt, session))
 
 
-def judged_prompts(case, running, named=ABSENT, owner_text=None, prompts=1, owner_session=False, texts=None, wrap=False):
+def judged_prompts(case, running, named=ABSENT, owner_text=None, prompts=1, owner_session=False, texts=None, wrap=False,
+                   tool=START_TOOL):
     """Start SESSION on model `running`, then send it its prompts: `texts` gives each prompt's text (default "Start the work."
     `prompts` times). Unless owner_session, the session is a started one: the caller's transcript holds the owner's turn
-    `owner_text` (when set) and the start call (naming `named`, or none). `wrap` sends each prompt inside HOST_WRAP, the
-    text a host adds around it. Returns the run of each prompt."""
+    `owner_text` (when set) and the start call on `tool` (naming `named`, or none). `wrap` sends each prompt inside HOST_WRAP,
+    the text a host adds around it. Returns the run of each prompt."""
     texts = texts or ["Start the work."] * prompts
     if wrap:
         texts = [HOST_WRAP % text for text in texts]
@@ -428,7 +433,7 @@ def judged_prompts(case, running, named=ABSENT, owner_text=None, prompts=1, owne
         run_hook(case, payload_text(case, model=running, transcript=transcript), {"reading": NORMAL})
     else:
         steps = [("owner", owner_text)] if owner_text is not None else []
-        transcript = start_record(case, running, steps + [("start", "Start the work.", named)])
+        transcript = start_record(case, running, steps + [("start", "Start the work.", named, tool)])
     return [prompt_run(case, transcript, text) for text in texts]
 
 
@@ -795,6 +800,15 @@ class StartedSessionFirstPrompt(unittest.TestCase):
         assert_blocked(self, scope, "scope: an Opus session with no model named")
         subject = judged_prompts(new_case(), OPUS, named=OPUS)[0]
         assert_not_blocked(self, subject, "an Opus session whose caller's start call named opus")
+        # The same two claims for a start made through the start-lane mod: its call is read as the desktop start call is.
+        lane_scope = judged_prompts(new_case(), OPUS, tool=START_LANE_TOOL)[0]
+        assert_blocked(self, lane_scope, "scope: an Opus session whose start-lane call names no model")
+        lane_case = new_case()
+        lane_transcript = start_record(lane_case, OPUS, [("start", "Start the work.", OPUS, START_LANE_TOOL)])
+        lane_before = log_text(lane_case)
+        lane_run = prompt_run(lane_case, lane_transcript)
+        assert_matched_quietly(self, lane_case, lane_run, lane_before,
+                               "an Opus session whose start-lane call named opus: the call is matched, quietly")
         wrapped_scope = judged_prompts(new_case(), OPUS, wrap=True)[0]
         assert_blocked(self, wrapped_scope, "scope: an Opus session, its first prompt wrapped by the host, with no model named")
         case = new_case()
@@ -803,6 +817,19 @@ class StartedSessionFirstPrompt(unittest.TestCase):
         wrapped = prompt_run(case, transcript, HOST_WRAP % "Start the work.")
         assert_matched_quietly(self, case, wrapped, before,
                                "an Opus session, its first prompt wrapped by the host, whose start call named opus")
+
+    def test_a_restart_lane_call_is_no_start_call_while_the_two_start_tools_are(self):
+        # Both start tools are counted by exact name: a start call that names no model blocks the first prompt. A tool
+        # whose name only ends in start_lane is not counted, so the first prompt matches no start and fails open.
+        for tool in (START_TOOL, START_LANE_TOOL):
+            scope = judged_prompts(new_case(), OPUS, tool=tool)[0]
+            assert_blocked(self, scope, "scope: an Opus session whose start call on %s names no model" % tool)
+        case = new_case()
+        transcript = start_record(case, OPUS, [("start", "Start the work.", ABSENT, RESTART_LANE_TOOL)])
+        before = log_text(case)
+        subject = prompt_run(case, transcript)
+        assert_open_and_unknown_logged(self, case, subject, before,
+                                       "a restart_lane call that names no model was counted as a start call")
 
     def test_an_opus_model_the_owner_named_in_the_callers_turn_passes(self):
         turn = owner_transcript(new_case(), "Start it on opus.")

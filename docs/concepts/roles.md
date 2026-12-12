@@ -72,9 +72,9 @@ Roles covers the session roles: coordinator, triage, batch runner, consultant, l
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit f41a37a997f63d793c13c8cbe8a418dbbd91adca
+Built from store commit a14d6a0a9b6b27cd7e83c440f143ebc9c9daea4c
 
-Built from records commit 9eb5ab6c2733399757228f0bcd6e1c24f477aec5
+Built from records commit 6d4976d3d74fd8fe2a38b287c67ef2734a0c7caa
 
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T12:58:00-06:00: `"No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes"` — store own-everyone-merges, step rewrite-merge-decisions-for-lane-merge
@@ -178,7 +178,7 @@ Built from records commit 9eb5ab6c2733399757228f0bcd6e1c24f477aec5
 - record, no date: "The coordinator starts each lane." — lanes-start-as-agents, no step
 - record, no date: "An agent is not a lane." — lanes-start-as-agents, no step
 - record, no date: "A keep-going follow-up." — lanes-start-as-agents, no step
-- record, no date: "A session starts another only on the owner's words." — lanes-start-as-agents, no step
+- record, no date: "A session starts another on the owner's words, via `start_session`." — lanes-start-as-agents, no step
 - record, no date: "A Mac start, until the probe answers." — lanes-start-as-agents, no step
 - record, no date: "The probe." — lanes-start-as-agents, no step
 - record, 2026-11-13: The batch runner's working state lives in one file on the record branch, sent by message to triage, ruling text: `` The batch runner's working state (merge queue order, folds and their members, gos, holds with their end events, archive pass) lives in one file, `plans/runner-s… `` — runner-state-on-record, no step

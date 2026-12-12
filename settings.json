@@ -455,7 +455,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "mcp__ccd_session__start_session",
+        "matcher": "mcp__ccd_session__start_session|mcp__start-lane__start_lane",
         "hooks": [
           {
             "type": "command",
@@ -610,7 +610,8 @@
     "desktop-statusline@claude-settings": true,
     "plain-diff@claude-settings": true,
     "session-board@claude-settings": true,
-    "decision-watch@claude-settings": true
+    "decision-watch@claude-settings": true,
+    "start-lane@claude-settings": true
   },
   "extraKnownMarketplaces": {
     "compass-claude-plugins": {
