@@ -206,7 +206,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
     ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, one_time_checkin, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, replied_after, tool_verb, undelivered_tool_use_ids,
-    read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
+    parse_utc_timestamp, read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
 import search_claims  # noqa: E402  the Sheet check parser and search matcher (one home)
@@ -539,7 +539,92 @@ def _segment_lands_a_git_write(segment):
     return False
 
 
-def turn_landed(records):
+# A queue merge the turn's own tool output shows (rule output-landing-turn-ends-with-report). The merge tool prints these
+# two lines for a pull request the queue merged (merge/merge.py `say(...)` in the after-merge run and in the merge run).
+# They are copied here, not read from a constant: merge.py holds them inline in f-strings, and loading that module costs more
+# than a Stop hook may spend. lint/test_report_guard.py class QueueMergeTurnTests holds each line as the tool prints it.
+QUEUE_MERGED_LINE_RES = (
+    re.compile(r"^merge: #(\d+) was merged by the queue as [0-9a-f]+\.", re.M),
+    re.compile(r"^merge: #(\d+) merged as [0-9a-f]+\.", re.M),
+)
+MERGE_TOOL_CALL_RE = re.compile(r"^\s*(?:\S*/)?merge\s+#?(\d+)\b")
+
+
+def _pr_calls(command):
+    """[(kind, pull request number)] for the segments of a Bash `command`: kind "merge" for a run of the merge tool
+    (`merge 12 --confirm`), kind "view" for `gh pr view 12`. Needs `guard` loaded."""
+    calls = []
+    for segment in guard.split_segments(guard.strip_heredoc_bodies(command)):
+        found = MERGE_TOOL_CALL_RE.match(segment)
+        if found:
+            calls.append(("merge", int(found.group(1))))
+            continue
+        rest = guard.gh_call_of(segment)
+        if rest is not None and rest[:2] == ["pr", "view"] and len(rest) > 2 and rest[2].lstrip("#").isdigit():
+            calls.append(("view", int(rest[2].lstrip("#"))))
+    return calls
+
+
+def _bash_commands(records):
+    """Each main-session Bash call's (tool_use id, command) in `records`. A sidechain's calls are an agent's, not this session's."""
+    for rec in records:
+        if rec.get("isSidechain"):
+            continue
+        for b in tool_uses(rec):
+            cmd = (b.get("input") or {}).get("command")
+            if b.get("name") == "Bash" and isinstance(cmd, str) and cmd.strip():
+                yield b.get("id"), cmd
+
+
+def own_merge_prs(records):
+    """The pull request numbers this session ran the merge tool on, anywhere in `records` (the whole transcript): the pull
+    requests that are this session's own."""
+    if guard is None:
+        _load_guard()
+    if guard is None:
+        return set()
+    return {n for _, cmd in _bash_commands(records) for kind, n in _pr_calls(cmd) if kind == "merge"}
+
+
+def _view_reads_merged(text, since):
+    """True when `text` is a `gh pr view --json state,mergedAt` read that says MERGED at a time at or after `since`
+    (epoch seconds). With no `since` the merge cannot be placed in the turn, so it is False."""
+    try:
+        read = json.loads(text.strip())
+    except ValueError:
+        return False
+    if not isinstance(read, dict) or read.get("state") != "MERGED" or since is None:
+        return False
+    merged_at = parse_utc_timestamp(read.get("mergedAt"))
+    return merged_at is not None and merged_at >= since
+
+
+def _queue_merge_shown(records, since, own):
+    """True when a main-session Bash result in `records` shows this session's own pull request merged in the turn: the
+    merge tool's merged-by-the-queue or merged-as line for the pull request its call named, or a `gh pr view` of a pull
+    request in `own` that reads MERGED with a merge time at or after `since`. A result stamped before `since` is not this
+    turn's. An enqueue line, another session's pull request, and an agent's report read none of these."""
+    calls = {id_: _pr_calls(cmd) for id_, cmd in _bash_commands(records)}
+    for rec in records:
+        stamp = parse_utc_timestamp(rec.get("timestamp"))
+        if rec.get("isSidechain") or (since is not None and stamp is not None and stamp < since):
+            continue
+        for result in tool_results(rec):
+            text = _result_text(result.get("content"))
+            if result.get("is_error") is True or not text:
+                continue
+            for kind, n in calls.get(result.get("tool_use_id"), ()):
+                if kind == "merge" and any(int(m.group(1)) == n for rx in QUEUE_MERGED_LINE_RES for m in rx.finditer(text)):
+                    return True
+                if kind == "view" and n in (own or ()) and _view_reads_merged(text, since):
+                    return True
+    return False
+
+
+def turn_landed(records, since=None, own=None):
+    """True when the turn's `records` landed something: a git or gh write, a landing tool, or a tool result that shows this
+    session's own pull request merged in the turn (_queue_merge_shown). `since` is the turn's start in epoch seconds and
+    `own` the pull requests this session ran the merge tool on (own_merge_prs of the whole transcript)."""
     if not any(b.get("name") == "Bash" or b.get("name") in LANDING_TOOLS
                for rec in records for b in tool_uses(rec)):
         return False
@@ -560,7 +645,14 @@ def turn_landed(records):
                         return True
             elif name in LANDING_TOOLS and guard.merge_tool_merges(name, b.get("input") or {}):
                 return True   # the app's auto-merge switch turned off lands nothing, as `gh pr merge --disable-auto`
-    return False
+    return _queue_merge_shown(records, since, own)
+
+
+def landed_in_turn(records, start):
+    """turn_landed over the turn that the message at index `start` of `records` began: the records after it, from its own
+    timestamp. One merge lands one turn: a merge in an earlier turn is not read again."""
+    return turn_landed(records[start + 1:], since=parse_utc_timestamp(records[start].get("timestamp")),
+                       own=own_merge_prs(records))
 
 
 def find_block_start(lines):
@@ -3495,7 +3587,7 @@ def relay_reply_problem(records, start, text):
     if start is None or not one_line_turn_opened(records[start]):
         return ""
     lines = [line for line in text.splitlines() if line.strip()]
-    if len(lines) <= 1 or turn_landed(records[start + 1:]):
+    if len(lines) <= 1 or landed_in_turn(records, start):
         return ""
     if RELAY_BROKEN_RE.search(text) or has_input_needed(text) or prose_questions(text):
         return ""
@@ -4437,7 +4529,18 @@ def _stop_hook():
     except Exception as exc:  # a read that could not run is UNKNOWN, never a block
         print("search-claim guard: UNKNOWN, the check did not run (%s), so the claims went unchecked."
               % type(exc).__name__, file=sys.stderr)
-    if last_human_idx is None or not turn_landed(after):
+    landed = False
+    if last_human_idx is not None:
+        # A turn a relay frame began lands only on its own records: a merge in an earlier turn is that turn's report, not this one's.
+        turn_start = last_human_idx
+        try:
+            relay_start = last_incoming_index(records, _turn_acks(records, hook), queued=True)
+            if relay_start is not None and one_line_turn_opened(records[relay_start]):
+                turn_start = relay_start
+        except Exception:
+            pass
+        landed = landed_in_turn(records, turn_start)
+    if last_human_idx is None or not landed:
         # An unlanded turn is judged on the question check and the Departs from check alone. An error in
         # either fails open on its own: the Departs from check never drops the question refusal.
         pick = [pick_reason]

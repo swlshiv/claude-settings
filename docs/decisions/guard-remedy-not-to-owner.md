@@ -296,6 +296,7 @@ Text: `RELAY_ONE_LINE_REASON`. A relay frame is a peer note, a task-notification
 - An AskUserQuestion box does not exempt the turn. Only the reply's own text counts (an Input Needed item or a line ending in `?`). Making the box exempt would be a new check on the turn's tool calls; the owner has not asked for it.
 - A message queued while the session ran (a `queued_command` attachment) counts as a message here: the owner's queued prompt makes the turn the owner's, a queued task-notification or peer note begins a relay turn. Only this check counts it; the other turn readers keep their reading (`last_incoming_index`, parameter `queued`).
 - A pure lane (a transcript whose input is peer messages alone) is judged like any relay turn.
+- A relay turn landed when its own tool output shows this session's own pull request merged in that turn (`turn_landed`, `_queue_merge_shown`): the merge tool's merged-by-the-queue or merged-as line, or a `gh pr view` read of a pull request this session ran the merge tool on that reads MERGED with a merge time inside the turn. An enqueue line, another session's pull request, an earlier merge read again, and an agent's report show no landing, and a merge lands only the turn it came in.
 
 ## Shared tails
 
