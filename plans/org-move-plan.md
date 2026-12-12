@@ -12,8 +12,7 @@ The plan comes out as: **move claude-settings to a Team org and keep it public.*
 **1. Plan tier.** Pick Team ($4 a month) with the repo public. That raises the cap from 40 to 60 and adds the merge queue. Enterprise is the only tier with a private merge queue, and its price was not read.
 
 **2. Public vs private** (measured with `gh api /users/shivinate7/settings/billing/usage`)
-- November 1-25 for claude-settings, at list price: Linux 332,349 min ($1,994), Windows 243,662 min ($2,437), macOS 64,328 min ($3,988). That is about $10.1k a month.
-- Team includes $18 of compute (docs: billing for GitHub Actions). A 7-day job sample agrees: about 139k Linux and 158k Windows minutes. That covers at least 5,690 runs; it is a lower bound because two day windows hit the API's 1,000-run cap. Why so many macOS minutes: unmeasured.
+- [Redacted: the account's Actions billing figures for November 1-25.]
 - Private breaks 24 child workflow files in banchi, degen, home, ios-adblock, joyous, mailaudit and q_max. Each uses `shivinate7/claude-settings/actions/*@stable`. A private repo can share actions only with private repos in the same org (docs: share-with-your-organization, step 5). Whether public children could use them at all: unknown.
 - Private also breaks the cloud installer: its raw fetch has no token (`cloud-setup.sh:11`, `README.md:78`). Stars and watchers are erased (docs: setting-repository-visibility).
 

@@ -52,7 +52,7 @@ Earlier plan: `org-move-plan.md` (Nov 25, Team tier). This draft replaces it for
 Each step: where, what to set, why. Pages read live at 01:56 CST unless marked. "Me" steps need only your yes.
 
 **Before the move (tonight or morning)**
-1. **Spending cap. DONE** (owner; read 14:14 CST Nov 26: enterprise budget, Actions, $5.00, $0.00 spent). https://github.com/enterprises/swlshiv/billing/budgets, then New budget, product Actions, $0 or a small amount, with alerts on. Why: the page says "If no budget is set, usage for that product is unlimited". Public repos run free. Private repos draw on the 50,000 included minutes, then bill.
+1. **Spending cap. DONE** (owner, 14:14 CST Nov 26; amounts redacted). The enterprise billing budgets page, then New budget, product Actions, $0 or a small amount, with alerts on. Why: the page says "If no budget is set, usage for that product is unlimited". Public repos run free. Private repos draw on the 50,000 included minutes, then bill.
 2. **Fork PR approval (org default). DONE** (set by API 14:15 CST Nov 26, reads `all_external_contributors`). https://github.com/organizations/swlshiv/settings/actions, under "Approval for running fork pull request workflows", pick **Require approval for all external contributors**, then Save. Why: claude-settings uses that today (read 01:37 CST), but the org default is first-time contributors only. A repo's own setting moves with it (tested), so this only covers new repos.
 3. **Workflow token.** Same page, Workflow permissions: leave **Read repository contents** on. It already matches. Leave "Allow GitHub Actions to create and approve pull requests" off unless a workflow needs it.
 4. **Delete the probe repo. DONE** (owner passkey, 14:22 CST; API reads 404). https://github.com/swlshiv/org-move-probe/settings, Danger zone, Delete.
@@ -60,7 +60,7 @@ Each step: where, what to set, why. Pages read live at 01:56 CST unless marked. 
 
 **During the move**
 6. **Transfers.** Me, one yes per repo (`gh api .../transfer`). Or you, at each repo's Settings, Danger zone, Transfer ownership, to `swlshiv`.
-7. **Renovate on the org.** https://github.com/apps/renovate/installations/new, pick `swlshiv`, **All repositories**. Why: your ruling is a renovate.json in every repo. Repos without one get a setup PR. After that, remove the old personal install: https://github.com/settings/installations/170158781 (Uninstall).
+7. **Renovate on the org.** https://github.com/apps/renovate/installations/new, pick `swlshiv`, **All repositories**. Why: your ruling is a renovate.json in every repo. Repos without one get a setup PR. After that, remove the old personal install from the account's installed apps (Uninstall). [Redacted: installation id.]
 
 **After the move**
 8. **Mac runner.**

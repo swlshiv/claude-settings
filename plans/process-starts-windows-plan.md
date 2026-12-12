@@ -99,7 +99,7 @@ Repo: swlshiv/claude-settings (local checkout C:\Users\ShivamSemwal\Clones\claud
 ## Problem
 The owner's Windows PC (24 cores) runs five claude-settings lanes plus sessions of other repos. Measured Dec 3:
 - 13:20 CST: CPU 100%; a bare `git --version` took 3.47 s (1.04 s at 13:56); a GitHub round trip 0.3 s; a mailbox read (three child starts) 4.8 to 9.8 s.
-- 14:08 CST, 20 s sample by program (processes alive at the end only): 16.8 cores busy; Defender antivirus scanner 3.91; claude 2.04 (28 processes); python 2.03 (50); Windows services 1.23; search indexer 0.90; Excel 0.77; Defender sensor 0.61; rapid7 events monitor 0.41; Sysmon 0.33; data-loss service 0.33. Short bash and git starts are not counted. 192 bash.exe, 73 python.exe, 34 git.exe alive at 13:45.
+- 14:08 CST, 20 s sample by program (processes alive at the end only): 16.8 cores busy; security tools 5.59 in all [redacted: their names]; claude 2.04 (28 processes); python 2.03 (50); Windows services 1.23; search indexer 0.90; Excel 0.77. Short bash and git starts are not counted. 192 bash.exe, 73 python.exe, 34 git.exe alive at 13:45.
 - The security tools are IT's and cannot be changed by us. They scan each process start, so cost scales with starts.
 - Effects: hooks and guards time out (a 40 s page read cap, a 3 s mail bound), agents on small briefs run over an hour, ready passes take 4 to 40 min.
 

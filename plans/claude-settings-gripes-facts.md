@@ -984,7 +984,7 @@ Done:
 2. stamp.json: kinds has one "decision" entry (docs/decisions, prefix D, line 11). merge.requiredChecks: gate, tiers, specimen, repo-checks (line 6). layout-extras.json: absent. settings.json keys: hooks, ultracode.
 3. PR template: absent. Workflows: 4 .yml. Refs: gate.yml:422 ste-lint@21fc00a0c8888077057ac6c2e143227681815c6c; gate.yml:434 and stamp.yml:34 stamp@ef49ddeabee11e3f6d1ddb20091926dfc3c9bc47.
 4. roadmap branch: origin/roadmap present.
-5. Language: TypeScript (397 .ts, 125 .tsx). Purpose (README.md:3): cost analysis tool for Compass Datacenters.
+5. Language: TypeScript (397 .ts, 125 .tsx). Purpose (README.md:3): cost analysis tool. [Redacted: client name.]
 6. Script name matches: none.
 
 **inbox-engine** (/Users/shivinate/Developer/inbox-engine)
@@ -1024,7 +1024,7 @@ Done:
 2. stamp.json: kinds is an empty list (line 3). merge.requiredChecks: "none" (line 6). layout-extras.json keys: kinds (src, tests, public, scripts, migrations, archive, each mapped to its same-named folder), kind: "web", visibility: "private", rolled-out: true. settings.json: absent.
 3. PR template: .github/pull_request_template.md. Workflows: 2 (links.yml, checks.yml). Refs: links.yml:19 readme-links@59bff081c1eb44b99af16016a2a7de93174e2cce; checks.yml: code-check@59bff081c1eb44b99af16016a2a7de93174e2cce (73), zizmor@302a6223ae582de976bf7bc77ab62ee1f65c913b (79), ste-lint@d70ebd14d8e6dbff5e248cf3e4b1e21250228d64 (82), claude-md-cites@b600c126d55c1ba53a3d9d3550e5108fc0e3142f (88), silent-undo@183ede0dd99216f3091cc7563034fa9921814419 (92), playwright-setup@59bff081c1eb44b99af16016a2a7de93174e2cce (123), mutation-report@a781a86c3c693c9fe4d1ea7d30cdbde9d8ca92c6 (164), all-jobs-passed@59bff081c1eb44b99af16016a2a7de93174e2cce (174), ci-done-comment@59bff081c1eb44b99af16016a2a7de93174e2cce (190).
 4. roadmap branch: origin/roadmap present.
-5. Language: TypeScript (58 .ts), Astro (27 .astro). Purpose (README.md:3): public site and school owner assistant for Joyous Montessori, Keller, TX.
+5. Language: TypeScript (58 .ts), Astro (27 .astro). Purpose (README.md:3): public site and school owner assistant. [Redacted: business name and city.]
 6. Script name matches: none.
 
 **advisor** (/Users/shivinate/Developer/advisor)
@@ -1043,7 +1043,7 @@ Done:
 5. Language: Markdown (36 .md), JSON (8), YAML (6), two .py. Purpose (README.md:3): owner's home network and Home Assistant setup.
 6. Script name matches: none.
 
-**Brewer-KYC** (/Users/shivinate/Developer/Brewer-KYC)
+**[redacted: client repo]** (/Users/shivinate/Developer/[redacted: client repo])
 1. CLAUDE.md: absent.
 2. stamp.json, layout-extras.json, settings.json: all absent.
 3. PR template: absent. Workflows: 0.
@@ -1087,7 +1087,7 @@ Deviations:
 - requiredChecks sits under `merge` (q_max stamp.json:6, joyous stamp.json:6), not at top level. merge.readyChecks is absent in both.
 - rea has AGENTS.md, not CLAUDE.md.
 - mailaudit-data's README title does not match its repo name.
-- Brewer-KYC has no tracked files.
+- [redacted: client repo] has no tracked files.
 
 Input Needed: none.
 

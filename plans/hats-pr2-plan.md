@@ -126,4 +126,4 @@ No background task was started, so there was nothing to stop with TaskStop. To c
 
 Files: `C:\Users\ShivamSemwal\Clones\claude-settings\hooks\guard_merge.py`, `C:\Users\ShivamSemwal\Clones\claude-settings\hooks\guard.py`, `C:\Users\ShivamSemwal\Clones\claude-settings\hooks\lease.py`, `C:\Users\ShivamSemwal\Clones\claude-settings\tests\guard\s13410-local-role.py`, `C:\Users\ShivamSemwal\Clones\claude-settings\tests\guard\s13406-merge.py`, `C:\Users\ShivamSemwal\Clones\claude-settings\docs\decisions\session-tiers.md`, `C:\Users\ShivamSemwal\Clones\claude-settings\docs\decisions\lease.md`, `C:\Users\ShivamSemwal\Clones\claude-settings\docs\decisions\merge-confirm-repo.md` (all read at origin/main).
 
-Compass code belongs in a Compass GitHub organization repo. For one, contact IT at https://compassdatacenter.sharepoint.com/sites/IT.
+[Redacted: an employer's internal policy and link.]
