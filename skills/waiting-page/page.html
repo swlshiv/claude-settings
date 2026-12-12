@@ -1658,7 +1658,7 @@ const filedFor = (it, a) => { const f = (state.receipts[it.id] || {}).filed; ret
 const routedTo = (it, a) => !!laneOf(it) && !!lastOf(it) && Number.isFinite(ts(a.at)) && ts(lastOf(it).at) === ts(a.at);
 const repliedSince = (it, a) => { const at = ts(a.at), replied = ts(it.replied); return !!replyOf(it) && Number.isFinite(at) && Number.isFinite(replied) && replied > at; };
 const superseded = (it, a, ignoreFiled) => {
-  if (isRuling(it) || it.status === "closed" || "waits" in it || routedTo(it, a) || (!ignoreFiled && filedFor(it, a)) || !asksBack(it, a)) return false;
+  if (isRuling(it) || it.status === "closed" || "waits" in it || routedTo(it, a) || (!ignoreFiled && a.commentOnly !== true && filedFor(it, a)) || !asksBack(it, a)) return false;
   return repliedSince(it, a);
 };
 const savedOf = (it) => { const a = state.answers[it.id]; return a && (!isRuling(it) || a.choice === OVERTURN) && !staleAnswer(it, a) && !superseded(it, a) ? a : undefined; };
