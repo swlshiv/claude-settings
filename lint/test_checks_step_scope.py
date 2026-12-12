@@ -143,6 +143,7 @@ NO_MD = [
     'Test-run signing opt-out fixture suite',
     'Debt notes union merge fixture suite',
     'all-jobs-passed job list check',
+    'all-jobs-passed job list fixture suite',
     'Scope detector fixture suite',
     'install.sh shard pins suite',
     'Touched-test selector fixture suite',
@@ -459,6 +460,7 @@ MAIN_STEPS = [
     'Rule mechanization audit',
     'Windows split guard',
     'all-jobs-passed job list check',
+    'all-jobs-passed job list fixture suite',
     'Scope detector fixture suite',
     'install.sh shard pins suite',
     'Touched-test selector fixture suite',
@@ -966,6 +968,56 @@ class StepNames(ChecksStepBase):
         listed = NO_MD + NAMES_ONLY + MUST_STAY_UNSCOPED + PR_ONLY + list(DOC_STEPS)
         twice = sorted({n for n in listed if listed.count(n) > 1})
         self.assertEqual(twice, [], "a step is on two pinned lists")
+
+
+# A step's name says what it runs. Read from checks.yml, every job: a step named check runs no test file, and a step that runs a test
+# file says suite. Each exception below names a step that tests something other than a suite, with its reason. Its name stays: it is a
+# ready-list name (merge.readyChecks) or a guard family, and other pins read that name.
+CHECK_WORDS = ("check", "checks")
+SUITE_WORDS = ("suite", "suites")
+SUITE_NAME_EXCEPTIONS = {
+    ("checks", "Retired names, one word per meaning"): "runs a check and then its test file; the name is the ready-list name of the check",
+    ("checks", "Windows split guard"): "the guard's own test file; the name is the ready-list name of that guard",
+    ("checks-rest", "Scanner trap lint"): "a node test file named for the lint it runs; the name is a ready-list name",
+    ("checks-fixtureless", "Guard fixtureless family"): "the guard's test file for one family (GUARD_FAMILY); the family is the name",
+    ("checks-macos", "Load reader against the OS tools"): "a test file that reads the OS load tools; named for what it reads",
+    ("checks-windows", "Load reader against the OS tools"): "a test file that reads the OS load tools on Windows; named for what it reads",
+}
+
+
+def all_job_steps():
+    """(job, step block) for each step of each job of checks.yml, in file order. The pins read every job, not only the checks job."""
+    text = read_repo(WORKFLOW)
+    body = text.split("\njobs:\n", 1)[1]
+    return [(job, st) for job in re.findall(r"^  ([A-Za-z0-9_.-]+):\s*$", body, re.M)
+            for st in ws.step_blocks(ws.job_block(text, job))]
+
+
+def last_word(name):
+    """The last word of a step name, a trailing parenthesised note set aside."""
+    words = re.findall(r"[A-Za-z]+", re.sub(r"\([^()]*\)\s*$", "", name or ""))
+    return words[-1].lower() if words else ""
+
+
+class StepNameSaysWhatItRuns(unittest.TestCase):
+    def test_a_step_named_check_runs_no_test_file(self):
+        bad = ["%s / %s" % (job, identity(st)) for job, st in all_job_steps()
+               if last_word(identity(st)) in CHECK_WORDS and runs_suite(st)]
+        self.assertEqual(bad, [], "a step named check runs a test file, so the ready pass reads it as a suite: %s" % bad)
+
+    def test_a_step_that_runs_a_test_file_says_suite_or_is_an_exception(self):
+        bad = ["%s / %s" % (job, identity(st)) for job, st in all_job_steps()
+               if runs_suite(st) and last_word(identity(st)) not in SUITE_WORDS and (job, identity(st)) not in SUITE_NAME_EXCEPTIONS]
+        self.assertEqual(bad, [], "a step that runs a test file does not say suite, and is no exception: %s" % bad)
+
+    def test_each_exception_names_a_step_that_runs_a_test_file_and_not_suite(self):
+        steps = {(job, identity(st)): st for job, st in all_job_steps()}
+        for key, reason in SUITE_NAME_EXCEPTIONS.items():
+            with self.subTest(step=key):
+                self.assertTrue(reason.strip(), "SUITE_NAME_EXCEPTIONS[%r] has no reason" % (key,))
+                self.assertIn(key, steps, "the exception names a step that no job has")
+                self.assertTrue(runs_suite(steps[key]), "the exception names a step that runs no test file")
+                self.assertNotIn(last_word(key[1]), SUITE_WORDS, "the exception names a step that already says suite")
 
 
 class DocsOnlyPullRequest(ChecksStepBase):
@@ -1870,7 +1922,8 @@ class MutateVerdictCache(unittest.TestCase):
 # The ready pass runs merge.readyChecks in .github/stamp.json. Each quick check of the lint family is named there, or in READY_LIST_SKIPS
 # with its reason. A quick check is a lint-family step that is none of: a setup or install step, a mutation test, a step that runs only
 # after a failure, or a test suite. The first three are read from the step's uses:, run: and if:. A step that runs a test file is a
-# suite only when its name says so: a whole-tree check can live in a test file (lint/test_no_window_spawn.py), and its name says check.
+# suite only when its name says so. A check whose code sits in a test file would read as a suite, so StepNameSaysWhatItRuns pins that
+# no step named check runs one.
 # A test-file step whose name says neither is reported, so no step is skipped in silence.
 READY_LIST_SKIPS = {
     "Python 3.9 floor check": "macOS deletes old files from its cache in the temp folder, and the check then exits 2 on every ready run "
