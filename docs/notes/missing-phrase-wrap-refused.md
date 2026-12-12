@@ -1,0 +1,1 @@
+- missing-phrase-wrap-refused: a multi-word MISSING token that the rewrite wraps onto two lines is refused at Stop, because `_held` in hooks/reread_check.py folds no whitespace. The "wrapped" row of `case_missing_token_is_required` (hooks/test_handoff_wave2.py) pins that refusal, so the fix re-points it. Fix after PR #4687 lands: fold whitespace in `_held`. Seen: 2026-12-12 x1
