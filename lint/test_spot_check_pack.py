@@ -741,5 +741,61 @@ class NeighbourTests(unittest.TestCase):
                          % (len(near), near))
 
 
+# ---- the case splitter ----------------------------------------------------------------------------------------------------
+
+COMPOUND_SOURCE = """import sys
+import unittest
+
+
+def test_plain_top_level():
+    assert True
+
+
+class PlainTests(unittest.TestCase):
+    def test_plain_in_class(self):
+        assert True
+
+
+if sys.platform:
+    def test_under_if():
+        assert True
+
+try:
+    def test_under_try():
+        assert True
+except ImportError:
+    def test_under_except():
+        assert True
+
+with open(__file__) as fh:
+    def test_under_with():
+        assert True
+
+
+class CompoundTests(unittest.TestCase):
+    if sys.platform:
+        def test_in_class_under_if(self):
+            assert True
+"""
+COMPOUND_CASES = (  # (class, test): each is a case the parser yields, whatever block holds it
+    ("", "test_plain_top_level"),  # the control rows: a plain test is a case on the old code too
+    ("PlainTests", "test_plain_in_class"),
+    ("", "test_under_if"),
+    ("", "test_under_try"),
+    ("", "test_under_except"),
+    ("", "test_under_with"),
+    ("CompoundTests", "test_in_class_under_if"),
+)
+
+
+class CaseSplitTests(unittest.TestCase):
+    def test_a_test_under_if_try_or_with_is_a_case(self):
+        units = spot_check_pack.py_units("lint/test_compound.py", COMPOUND_SOURCE)
+        found = set((u["group"], u["name"]) for u in units)
+        for group, name in COMPOUND_CASES:
+            with self.subTest(case=name):
+                self.assertIn((group, name), found, "the parser yields no case %s in class %r" % (name, group))
+
+
 if __name__ == "__main__":
     unittest.main()
