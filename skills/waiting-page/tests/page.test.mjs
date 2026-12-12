@@ -7010,6 +7010,29 @@ test("ask-phase-out: a closed item with a closed time shows as one line in the A
   assert.equal(await line.locator(".opts").count(), 0, `the line of No. ${AP_CLOSED.n} draws options`);
 });
 
+// Real shape (waiting/items/act-env-repo-list-mailbox.json): a closed item whose lastAnswer is a plain string, not an answer object.
+const PLAIN_LAST = "note: sessions can just add it; note to always add it";
+test("lost replies: a plain-text lastAnswer on a closed line is drawn as the owner's answer once the line opens, with no time shown as unknown", async (t) => {
+  const it = mk("lost-last-text", 80, { kind: "task", status: "closed", closed: "2026-12-10T15:00:00Z", home: "step mail-send-cloud-auth", lastAnswer: PLAIN_LAST, reply: "Filed as ruling own-763-add-repo-self." });
+  const page = await open(t, { items: [AP_OPEN, it] }); if (!page) return;
+  // Scope first: the line is drawn folded, with its Show answer control, so the answer below is absent until it opens.
+  await mustHave(page, `#tier-answered #line-${it.n}`, `one line of No. ${it.n} in the Answered section`);
+  await mustHave(page, `#tier-answered #lrow-${it.id}`, `Show answer on the line of No. ${it.n}`);
+  await page.click(`#tier-answered #lrow-${it.id}`);
+  const said = ((await page.locator(`#tier-answered #line-${it.n}`).textContent()) || "").replace(/\s+/g, " ");
+  assert.ok(said.includes(PLAIN_LAST), `the open line of No. ${it.n} does not draw its plain-text last answer: ${JSON.stringify(said)}`);
+  assert.doesNotMatch(said, /unknown/i, `the open line of No. ${it.n} shows a time as unknown`);
+});
+
+test("lost replies: control: an object lastAnswer on a closed line is drawn as the owner's answer once the line opens", async (t) => {
+  const it = mk("lost-last-obj", 81, { kind: "task", status: "closed", closed: "2026-12-10T15:00:00Z", home: "step mail-send-cloud-auth", lastAnswer: { done: true, at: "2026-12-10T14:00:00Z", note: "Kept it." }, reply: "Filed as ruling own-764." });
+  const page = await open(t, { items: [AP_OPEN, it] }); if (!page) return;
+  await mustHave(page, `#tier-answered #lrow-${it.id}`, `Show answer on the line of No. ${it.n}`);
+  await page.click(`#tier-answered #lrow-${it.id}`);
+  const said = ((await page.locator(`#tier-answered #line-${it.n}`).textContent()) || "").replace(/\s+/g, " ");
+  assert.ok(said.includes("Marked done."), `the open line of No. ${it.n} does not draw its object last answer: ${JSON.stringify(said)}`);
+});
+
 test("ask-phase-out: Mark read on a closed item's line writes dismissed with update on items, sets and deletes nothing, and the line has no Mark read after the press", async (t) => {
   const page = await open(t, { items: [AP_OPEN, AP_CLOSED] }); if (!page) return;
   await mustHave(page, `#tier-answered #line-${AP_CLOSED.n}`, `one line of No. ${AP_CLOSED.n}`);
@@ -7025,12 +7048,13 @@ test("ask-phase-out: Mark read on a closed item's line writes dismissed with upd
   assert.equal(await page.locator("#tier-answered").getByRole("button", { name: new RegExp(`^Mark read: No\\. ${AP_CLOSED.n},`) }).count(), 0, `the line of No. ${AP_CLOSED.n} still has Mark read after the press`);
 });
 
-test("ask-phase-out: a filed item read at load leaves the page, and no Show read items fold draws", async (t) => {
+// Owner ruling, 17:25 CST Dec 12, 2026: lines he marked read stay reachable through Show N read items.
+test("lost replies: a filed item read at load sits under Show read items, and is not on the page before that fold opens", async (t) => {
   const page = await aprOpen(t, APR_ROUTED); if (!page) return;
   // Scope first: the open task is drawn, so the absences below are real.
   await mustHave(page, `#item-${TASK.id}`, `the open task ${TASK.id} on the page`);
-  assert.equal(await page.locator(`[id="line-${APR_ROUTED.n}"], [id="item-${APR_ROUTED.id}"]`).count(), 0, `No. ${APR_ROUTED.n}, a filed item read at load, is on the page`);
-  assert.equal(await page.locator("#readItems").count(), 0, `a Show read items fold draws for No. ${APR_ROUTED.n}, a filed item read at load`);
+  await mustHave(page, "#readItems", `the Show read items fold that holds No. ${APR_ROUTED.n}, a filed item read at load`);
+  assert.equal(await page.locator(`[id="line-${APR_ROUTED.n}"], [id="item-${APR_ROUTED.id}"]`).count(), 0, `No. ${APR_ROUTED.n}, a filed item read at load, is on the page before the fold opens`);
 });
 
 test("ask-phase-out: Mark read on a closed item's line leaves a Marked read. line in its place this visit, with Mark unread", async (t) => {
@@ -7067,12 +7091,16 @@ test("ask-phase-out: Mark read on a closed item's line moves focus to its Marked
   assert.ok(sub.includes("Read items clear on their own at the next load."), `the Sent sub-line reads ${JSON.stringify(sub)}, not the clear-at-load sentence`);
 });
 
-test("ask-phase-out: a read item at load is nowhere on the page, and no Show read items fold draws", async (t) => {
+test("lost replies: a read item at load sits under Show read items, not on the page, and the fold lists it with Mark unread", async (t) => {
   const page = await open(t, { items: [AP_OPEN, AP_READ] }); if (!page) return;
   // Scope first: the open task is drawn, so the absences below are real.
   await mustHave(page, `#item-${TASK.id}`, `the open task ${TASK.id} on the page`);
-  assert.equal(await page.getByRole("button", { name: /Show \d+ read items?/ }).count(), 0, `a Show read items fold draws for No. ${AP_READ.n}, a read item`);
-  assert.equal(await page.locator(`[id="line-${AP_READ.n}"], [id="item-${AP_READ.id}"]`).count(), 0, `No. ${AP_READ.n}, a read item, is on the page`);
+  const fold = page.getByRole("button", { name: /Show \d+ read items?/ });
+  assert.equal(await fold.count(), 1, `no Show read items fold: No. ${AP_READ.n}, a read item, is not behind one button`);
+  assert.equal(await page.locator(`[id="line-${AP_READ.n}"], [id="item-${AP_READ.id}"]`).count(), 0, `No. ${AP_READ.n}, a read item, is on the page before the fold opens`);
+  await fold.click();
+  await mustHave(page, `#readItemList #line-${AP_READ.n}`, `the line of No. ${AP_READ.n} in the read items list`);
+  await mustHave(page, `#readItemList #ires-${AP_READ.id}`, `Mark unread on the line of No. ${AP_READ.n} in the read items list`);
 });
 
 test("ask-phase-out: control: a closed item with no closed time counts as read, and it is nowhere on the page", async (t) => {
@@ -11342,6 +11370,28 @@ test("a thread of three messages draws no fold control", async (t) => {
   await need(c.getByText("You chose A: Red."), `No. ${it.n}'s earlier round is not drawn in the thread`);
   assert.equal(await c.getByRole("button", { name: /earlier message/ }).count(), 0, "a thread of three messages has a fold control");
   assert.equal(await c.getByText("Current round: pick again.").isVisible(), true, "the current round is not shown");
+});
+
+// Real shape (waiting/items/lane-without-pr-archiver.json, hang-reads-hung-or-red.json): an `earlier` entry may be a plain string, the writer's
+// words with no time. Three messages in all, so the thread does not fold and every row is drawn.
+const PLAIN_EARLIER = "The brake lane ran a plan and a refuter round, as you asked. The item stays open.";
+test("lost replies: a plain-text entry in an item's earlier replies is drawn in its thread, with no time shown as unknown", async (t) => {
+  const it = mk("lost-earlier-text", 1, { earlier: [PLAIN_EARLIER], lastAnswer: { choice: "b", at: LA_AT }, reply: "Current round: pick again." });
+  const page = await open(t, { items: [it] }); if (!page) return;
+  // Scope first: the thread draws the current reply, so the absence below is real.
+  await need(laPanel(page, it), `No. ${it.n} draws no reply thread`);
+  await need(laPanel(page, it).getByText("Current round: pick again."), `No. ${it.n}'s current reply is not drawn in its thread`);
+  assert.equal(await laPanel(page, it).getByText(PLAIN_EARLIER, { exact: true }).count(), 1, `the plain-text earlier entry of No. ${it.n} is not drawn in its thread`);
+  const row = laPanel(page, it).locator(".msgrow", { hasText: PLAIN_EARLIER });
+  assert.doesNotMatch((await row.first().textContent()) || "", /unknown/i, `the row of the plain-text earlier entry of No. ${it.n} shows its time as unknown`);
+});
+
+test("lost replies: control: an object earlier reply beside the same current round is drawn in the thread", async (t) => {
+  const it = mk("lost-earlier-obj", 2, { earlier: [{ reply: "Round one: keep it as it is.", replied: "2026-10-27T12:00:00Z" }], lastAnswer: { choice: "b", at: LA_AT }, reply: "Current round: pick again." });
+  const page = await open(t, { items: [it] }); if (!page) return;
+  await need(laPanel(page, it), `No. ${it.n} draws no reply thread`);
+  await need(laPanel(page, it).getByText("Current round: pick again."), `No. ${it.n}'s current reply is not drawn in its thread`);
+  assert.equal(await laPanel(page, it).getByText("Round one: keep it as it is.", { exact: true }).count(), 1, `the object earlier reply of No. ${it.n} is not drawn in its thread`);
 });
 
 test("the reply shows as a Triage row, alone or after the last answer's You row", async (t) => {
