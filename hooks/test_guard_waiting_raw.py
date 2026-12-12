@@ -146,9 +146,15 @@ class WaitingRawCost(unittest.TestCase):
 
     # ONE git status: a bare `git commit -a` in a checkout with a waiting/ folder.
     def test_a_bare_commit_all_with_a_changed_store_runs_git_status_once_and_is_refused(self):
-        """The store holds a tracked change, so the guard refuses; the one git status read is the refusal's own read."""
+        """The store holds a tracked change, so the guard refuses from the checkout root and from any folder inside the
+        store, since the store is the checkout's own waiting/ folder whatever folder the shell is in. The one git status
+        read is the refusal's own read."""
         repo = self.store("store", change="waiting/items/item.json")
-        self.judged("bare commit -a, changed store", shell_body('git commit -a -m "tidy"', repo), "deny", 1, rule_named=True)
+        for label, folder in (("checkout root", repo), ("waiting/", os.path.join(repo, "waiting")),
+                              ("waiting/items/", os.path.join(repo, "waiting", "items"))):
+            with self.subTest(cwd=label):
+                self.judged("bare commit -a, changed store, from %s" % label, shell_body('git commit -a -m "tidy"', folder),
+                            "deny", 1, rule_named=True)
 
     def test_a_bare_commit_all_with_a_clean_store_runs_git_status_once_and_is_allowed(self):
         """The store holds no change, so the guard allows; the count is one with the verdict allow as well."""
