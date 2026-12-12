@@ -67,12 +67,22 @@ repo_case("a runner with only a child repo tag is denied a claude-settings merge
           LANE_REPO, TX_CHILDREN)
 repo_case("a runner with only a child repo tag is denied a claude-settings merge named by flag", "deny",
           f"{MERGE_SHIM} --repo-dir '{LANE_REPO}' 5 --confirm", REPO_A, TX_CHILDREN)
-# The same merge is allowed when the own record names the checkout's repo: a flag names it, a cd names it, a working directory names it,
-# a path with a hash is read whole, and the proxy's origin names the same repo.
-repo_case("--repo-dir naming this checkout is allowed from another directory", "allow",
+# A cs-repo tag of the own record no longer proves a confirm: a tag proves nothing (ruling 992a), and a lane is proved by its checkout's
+# branch (ruling own-998-b-lane-branch-proof). So a merge that rested on the tag of its checkout's repo is refused. A flag, a cd and a
+# working directory each name the checkout; none of them is proof now. The lease arm and the lane branch arm decide.
+repo_case("--repo-dir naming this checkout is refused: a cs-repo tag alone no longer proves the confirm (ruling 992a)", "deny",
           f"{MERGE_SHIM} --repo-dir '{REPO_A}' 5 --confirm", REPO_B, TX_A)
-repo_case("a cd into this checkout is allowed from another directory", "allow", f"cd '{REPO_A}' && {MERGE_SHIM} 5 --confirm", REPO_B, TX_A)
-repo_case("no flag and this working directory is allowed", "allow", f"{MERGE_SHIM} 5 --confirm", REPO_A, TX_A)
+repo_case("a cd into this checkout is refused: a cs-repo tag alone no longer proves the confirm (ruling 992a)", "deny",
+          f"cd '{REPO_A}' && {MERGE_SHIM} 5 --confirm", REPO_B, TX_A)
+repo_case("no flag and this working directory is refused: a cs-repo tag alone no longer proves the confirm (ruling 992a)", "deny",
+          f"{MERGE_SHIM} 5 --confirm", REPO_A, TX_A)
+# The lane branch arm: a lane's confirm with its role and step, from a checkout on that step's branch, is allowed with no tag, and the
+# same confirm from a checkout on main is refused. The role arm (merge-role-proof) judges before the repo proof.
+repo_case("a lane's confirm with its step, from its step's branch in claude-settings, is allowed with no repo tag", "allow",
+          f"{MERGE_SHIM} --role lane --step {ARCHIVE_SLUG} 5 --confirm", LANE_BR_ON, role_path("lane-untagged"))
+sh("merge-role-proof: a lane's confirm with its step, from a checkout on main, is refused by the lane branch",
+   f"{MERGE_SHIM} --role lane --step {ARCHIVE_SLUG} 5 --confirm", "deny", rule=ROLE_RULE, cwd=LANE_BR_MAIN, env=CLOUD_ENV,
+   transcript=role_path("lane-step"), config=LT_EMPTY)
 # `merge <pr> --ready` pushes the records page to the pull request's branch, from the checkout it acts in, as --confirm's draft step does. It takes
 # the same repo proof as --confirm: the checkout must be the repo the own record names, and a flag, a cd or the working directory decides which.
 repo_case("--ready from another checkout's repo is denied", "deny", f"{MERGE_SHIM} 5 --ready", REPO_B, TX_A)
@@ -83,10 +93,14 @@ repo_case("--ready with a record that proves no repo is denied", "deny", f"{MERG
 # Controls: a batch runner marks its own draft ready from its own repo, and a session whose record has no cs-build tag does too, as on main.
 # A lane's bare `--ready` names no step, so the lane's record is refused below. The role form that names the lane's step is judged in the
 # lane-may-mark-ready family, where the lane's own head is allowed.
-repo_case("--ready from this checkout's repo is allowed for a batch runner", "allow", f"{MERGE_SHIM} 5 --ready", REPO_A, TX_RUNNER_A)
-repo_case("--ready with --repo-dir naming this checkout is allowed for a batch runner from another directory", "allow",
+# A batch runner's or an untagged session's ready mark rested on the cs-repo tag. The tag proves nothing now (ruling 992a), and only a
+# live hat lease does (the lease arm of the repo proof), which these records do not hold.
+repo_case("--ready from this checkout's repo is refused for a batch runner with no lease: the cs-repo tag proves nothing (ruling 992a)",
+          "deny", f"{MERGE_SHIM} 5 --ready", REPO_A, TX_RUNNER_A)
+repo_case("--ready with --repo-dir naming this checkout is refused for a batch runner with no lease (ruling 992a)", "deny",
           f"{MERGE_SHIM} --repo-dir '{REPO_A}' 5 --ready", REPO_B, TX_RUNNER_A)
-repo_case("--ready from this checkout's repo is allowed for a session with no cs-build tag", "allow", f"{MERGE_SHIM} 5 --ready", REPO_A, TX_SOLO_A)
+repo_case("--ready from this checkout's repo is refused for a session with no cs-build tag (ruling 992a)", "deny",
+          f"{MERGE_SHIM} 5 --ready", REPO_A, TX_SOLO_A)
 # The lane rule judges a lane whose record names claude-settings (ruling own-lanes-merge-claude-settings-prs). These lanes name o/a and
 # claude-settings: cwd is o/a, so the repo proof passes and only the lane's refusal can deny. The lane has no merge role file (LT_EMPTY).
 for _command in (f"{MERGE_SHIM} 5 --ready", f"{MERGE_SHIM} --repo-dir '{REPO_A}' 5 --ready", f"cd '{REPO_A}' && {MERGE_SHIM} 5 --ready"):
@@ -95,12 +109,12 @@ for _command in (f"{MERGE_SHIM} 5 --ready", f"{MERGE_SHIM} --repo-dir '{REPO_A}'
 # A lane in claude-settings's own checkout, its record naming claude-settings only, is refused by the lane rule.
 sh("lane in claude-settings: --ready is refused by the lane rule", f"{MERGE_SHIM} 5 --ready", "deny", rule=ROLE_RULE, cwd=LANE_REPO,
    env=CLOUD_ENV, transcript=TX_LANE_CS_ONLY, config=LT_EMPTY)
-# A lane whose record names only another repo is not judged by the lane rule, so its `--ready` from its own checkout is allowed, as on main.
-# Red on the current guard, which refuses every lane. The working directory decides the repo, as for --confirm.
+# A lane whose record names only another repo is not judged by the lane rule. Its `--ready` rested on its record's repo tag, which
+# proves nothing now (ruling 992a), so the repo proof refuses it: the working directory decides the repo, as for --confirm.
 for _command, _where in ((f"{MERGE_SHIM} 5 --ready", REPO_DEGEN), (f"{MERGE_SHIM} --repo-dir '{REPO_DEGEN}' 5 --ready", REPO_A),
                          (f"cd '{REPO_DEGEN}' && {MERGE_SHIM} 5 --ready", REPO_A)):
-    sh("lane of another repo: --ready is allowed: " + _command, _command, "allow", cwd=_where, env=CLOUD_ENV, transcript=TX_DEGEN,
-       config=LT_EMPTY)
+    sh("lane of another repo: --ready is refused, its record's repo tag proves nothing (ruling 992a): " + _command, _command, "deny",
+       rule=REPO_RULE, cwd=_where, env=CLOUD_ENV, transcript=TX_DEGEN, config=LT_EMPTY)
 # A lane with no repo tag: the repo proof denies its --ready, as on main. The lane rule does not decide it, so the deny names the repo rule.
 sh("lane with no repo tag: --ready is denied by the repo rule, not the lane rule", f"{MERGE_SHIM} 5 --ready", "deny", rule=REPO_RULE,
    lacks=ROLE_RULE, cwd=REPO_A, env=CLOUD_ENV, transcript=TX_LANE_NONE, config=LT_EMPTY)
@@ -136,17 +150,19 @@ lane_mcp_ready("lane MCP update with draft true, a return to draft, is allowed",
 for _command in ("merge 12 --confirm", MERGE_SHIM + " 12 --confirm"):
     sh("gh-write-cloud: %s is allowed in a cloud session" % _command, _command, "allow", cwd=REPO_A, env=CLOUD_ENV, transcript=TX_A)
 # A redirect or pipe on the merge belongs to the shell, not to the merge tool's arguments. The control above has none.
-repo_case("a merge piped to tee with 2>&1 is allowed", "allow", f"{MERGE_SHIM} 5 --confirm 2>&1 | tee run.out", REPO_A, TX_A)
-repo_case("a merge with a > file and 2>&1 is allowed", "allow", f"{MERGE_SHIM} 5 --confirm > run.log 2>&1", REPO_A, TX_A)
+repo_case("a merge piped to tee with 2>&1 is refused: a cs-repo tag alone no longer proves it (ruling 992a)", "deny", f"{MERGE_SHIM} 5 --confirm 2>&1 | tee run.out", REPO_A, TX_A)
+repo_case("a merge with a > file and 2>&1 is refused: a cs-repo tag alone no longer proves it (ruling 992a)", "deny", f"{MERGE_SHIM} 5 --confirm > run.log 2>&1", REPO_A, TX_A)
 repo_case("a merge with a > file and 2>&1 that names another checkout is denied", "deny",
           f"{MERGE_SHIM} -C '{REPO_B}' 5 --confirm > run.log 2>&1", REPO_A, TX_A)
 # A reason flag's quoted value may hold `>` or `<`. The shell reads it as text, not as a redirect, so the merge is judged on its
 # arguments: the arrow or the `<` in the reason is allowed, and a -C naming another checkout beside it is still denied.
-repo_case("a quoted --base-red-ok reason with -> is allowed", "allow",
+# The parse cases below rested on the cs-repo tag of TX_A, which proves nothing now (ruling 992a). Each is refused for that cause, and
+# the lane-branch form of the first one keeps the parse of its reason under an allow (see the lane parse case after the group).
+repo_case("a quoted --base-red-ok reason with -> is refused: a cs-repo tag alone no longer proves it (ruling 992a)", "deny",
           f'{MERGE_SHIM} 185 --confirm --base-red-ok "fix -> lane"', REPO_A, TX_A)
-repo_case("a --base-red-ok=value with -> in its quotes is allowed", "allow",
+repo_case("a --base-red-ok=value with -> in its quotes is refused: a cs-repo tag alone no longer proves it (ruling 992a)", "deny",
           f'{MERGE_SHIM} 185 --confirm --base-red-ok="x -> y"', REPO_A, TX_A)
-repo_case("a single-quoted --base-red-ok reason with < is allowed", "allow",
+repo_case("a single-quoted --base-red-ok reason with < is refused: a cs-repo tag alone no longer proves it (ruling 992a)", "deny",
           "merge 185 --confirm --base-red-ok 'a < b'", REPO_A, TX_A)
 repo_case("a quoted --base-red-ok reason with -> beside -C another checkout is denied", "deny",
           f'{MERGE_SHIM} -C \'{REPO_B}\' 185 --confirm --base-red-ok "fix -> lane"', REPO_A, TX_A)
@@ -157,26 +173,37 @@ repo_case("a single-quoted --base-red-ok reason with < beside -C another checkou
 # A -C after a quoted reason is still read: a fix that cut the command at the first quote would allow this one.
 repo_case("a -C after a quoted reason with -> names another checkout and is denied", "deny",
           f'{MERGE_SHIM} --base-red-ok "a -> b" -C \'{REPO_B}\' 185 --confirm', REPO_A, TX_A)
-repo_case("an unquoted reason with a > file and 2>&1 is allowed", "allow",
+repo_case("an unquoted reason with a > file and 2>&1 is refused: a cs-repo tag alone no longer proves it (ruling 992a)", "deny",
           f"{MERGE_SHIM} 185 --confirm --base-red-ok fixlane > run.log 2>&1", REPO_A, TX_A)
 repo_case("an unquoted reason with a > file and 2>&1 beside -C another checkout is denied", "deny",
           f"{MERGE_SHIM} -C '{REPO_B}' 185 --confirm --base-red-ok fixlane > run.log 2>&1", REPO_A, TX_A)
 # Each backslash escape is one step of the quote walk but two characters, and strip_redirections indexes the walk's marks by
 # character. An escape therefore shifts every later mark: a legitimate merge is denied, and a -C naming another checkout beside it is allowed.
 # The raw strings keep each backslash. The quoted-reason cases above, with no escape, are the green controls.
-repo_case("a reason with an escaped quote in double quotes is allowed", "allow",
+repo_case("a reason with an escaped quote in double quotes is refused: a cs-repo tag alone no longer proves it (ruling 992a)", "deny",
           r'merge 185 --confirm --base-red-ok "fix \"x\" red"', REPO_A, TX_A)
-repo_case("a reason with an escaped dollar is allowed", "allow", r"merge 185 --confirm --base-red-ok \$X", REPO_A, TX_A)
-repo_case("a reason with an escaped space is allowed", "allow", r"merge 185 --confirm --base-red-ok a\ b", REPO_A, TX_A)
-repo_case("a > file named with an escaped space is allowed", "allow", r"merge 185 --confirm > a\ b", REPO_A, TX_A)
+repo_case("a reason with an escaped dollar is refused: a cs-repo tag alone no longer proves it (ruling 992a)", "deny",
+          r"merge 185 --confirm --base-red-ok \$X", REPO_A, TX_A)
+repo_case("a reason with an escaped space is refused: a cs-repo tag alone no longer proves it (ruling 992a)", "deny",
+          r"merge 185 --confirm --base-red-ok a\ b", REPO_A, TX_A)
+repo_case("a > file named with an escaped space is refused: a cs-repo tag alone no longer proves it (ruling 992a)", "deny",
+          r"merge 185 --confirm > a\ b", REPO_A, TX_A)
+# The escape parse, kept as an allow: the lane's role and step name the same merge, from a checkout on the step's branch with no tag.
+# An escape that shifts the quote walk would deny it, so this allow pins the walk.
+repo_case("a lane's reason with an escaped quote in double quotes, from its step's branch, is allowed with no tag", "allow",
+          rf'{MERGE_SHIM} --role lane --step {ARCHIVE_SLUG} 185 --confirm --base-red-ok "fix \"x\" red"', LANE_BR_ON,
+          role_path("lane-untagged"))
+repo_case("a lane's quoted reason with -> , from its step's branch, is allowed with no tag", "allow",
+          f'{MERGE_SHIM} --role lane --step {ARCHIVE_SLUG} 185 --confirm --base-red-ok "fix -> lane"', LANE_BR_ON,
+          role_path("lane-untagged"))
 repo_case("a reason with an escaped space beside a &> file and -C another checkout is denied", "deny",
           rf"merge 5 --confirm --base-red-ok a\ b &> o -C '{REPO_B}' 2>&1", REPO_A, TX_A)
-repo_case("a path with a hash names its checkout whole and is allowed", "allow", f"{MERGE_SHIM} --repo-dir '{REPO_HASH}' 5 --confirm",
-          REPO_B, TX_A)
-repo_case("a runner that names claude-settings is allowed through the proxy's origin", "allow", f"{MERGE_SHIM} 5 --confirm", LANE_PROXY,
+repo_case("a path with a hash names its checkout whole and is refused: a cs-repo tag alone no longer proves it (ruling 992a)", "deny",
+          f"{MERGE_SHIM} --repo-dir '{REPO_HASH}' 5 --confirm", REPO_B, TX_A)
+repo_case("a runner that names claude-settings is refused through the proxy's origin: no lease, and the cs-repo tag proves nothing (ruling 992a)", "deny", f"{MERGE_SHIM} 5 --confirm", LANE_PROXY,
           TX_RUNNER)
-repo_case("a runner that names claude-settings by flag is allowed", "allow", f"{MERGE_SHIM} --repo-dir '{LANE_REPO}' 5 --confirm",
-          REPO_A, TX_RUNNER)
+repo_case("a runner that names claude-settings by flag is refused: no lease, and the cs-repo tag proves nothing (ruling 992a)", "deny",
+          f"{MERGE_SHIM} --repo-dir '{LANE_REPO}' 5 --confirm", REPO_A, TX_RUNNER)
 # The checkout a merge acts in is the one in force where the merge's own segment runs: a `cd` before it in the same clause, else the
 # working directory. A `cd` after the merge, a `git -C` on another segment and a later `cd` do not move that checkout.
 repo_case("a cd into another checkout before a merge, then a cd back after it, is denied", "deny",
@@ -185,15 +212,16 @@ repo_case("a cd into another checkout before a merge, then a cd back chained aft
           f"cd '{REPO_B}' && {MERGE_SHIM} 5 --confirm && cd '{REPO_A}'", REPO_A, TX_A)
 repo_case("a git -C of this checkout, then a cd into another checkout and a merge, is denied", "deny",
           f"git -C '{REPO_A}' status && cd '{REPO_B}' && {MERGE_SHIM} 5 --confirm", REPO_A, TX_A)
-repo_case("a merge before a cd into another checkout is allowed", "allow", f"{MERGE_SHIM} 5 --confirm; cd '{REPO_B}'", REPO_A, TX_A)
-repo_case("a git -C of another checkout before a merge does not move the shell, so it is allowed", "allow",
+repo_case("a merge before a cd into another checkout is refused: a cs-repo tag alone no longer proves it (ruling 992a)", "deny",
+          f"{MERGE_SHIM} 5 --confirm; cd '{REPO_B}'", REPO_A, TX_A)
+repo_case("a git -C of another checkout before a merge is refused: a cs-repo tag alone no longer proves it (ruling 992a)", "deny",
           f"git -C '{REPO_B}' fetch && {MERGE_SHIM} 5 --confirm", REPO_A, TX_A)
 # A cd the guard cannot follow (a variable, a missing folder) leaves no checkout, so the merge is denied. A fallback to the working
 # directory would allow it. The -C cases read the value against the folder the cd leaves.
 repo_case("a cd to a variable, then a merge, is denied", "deny", f"cd $X && {MERGE_SHIM} 5 --confirm", REPO_A, TX_A)
 repo_case("a cd to a missing folder, then a merge, is denied", "deny", f"cd '{NO_CHECKOUT}' && {MERGE_SHIM} 5 --confirm", REPO_A, TX_A)
-repo_case("a cd to the parent of this checkout, then -C naming this checkout, is allowed from another checkout", "allow",
-          f"cd '{os.path.dirname(REPO_A)}' && {MERGE_SHIM} -C '{os.path.basename(REPO_A)}' 5 --confirm", REPO_B, TX_A)
+repo_case("a cd to the parent of this checkout, then -C naming this checkout, is refused: a cs-repo tag alone no longer proves it (ruling 992a)",
+          "deny", f"cd '{os.path.dirname(REPO_A)}' && {MERGE_SHIM} -C '{os.path.basename(REPO_A)}' 5 --confirm", REPO_B, TX_A)
 repo_case("a cd to the parent of this checkout, then -C naming another checkout, is denied from this one", "deny",
           f"cd '{os.path.dirname(REPO_A)}' && {MERGE_SHIM} -C '{os.path.basename(REPO_B)}' 5 --confirm", REPO_A, TX_A)
 # A merge inside a subshell or a bash -c string takes the checkout its own segment names, as a bare one does. The record is
@@ -204,7 +232,7 @@ repo_case("a cd into another checkout inside bash -c, then a merge, is denied", 
           f"bash -c 'cd {REPO_B} && {MERGE_SHIM} 5 --confirm'", LANE_REPO, TX_RUNNER)
 repo_case("a -C naming another checkout inside bash -c is denied", "deny",
           f"bash -c '{MERGE_SHIM} -C {REPO_B} 5 --confirm'", LANE_REPO, TX_RUNNER)
-repo_case("a merge in a subshell inside the tagged checkout is allowed", "allow",
+repo_case("a merge in a subshell inside the tagged checkout is refused: no lease, and the cs-repo tag proves nothing (ruling 992a)", "deny",
           f"({MERGE_SHIM} 5 --confirm)", LANE_REPO, TX_RUNNER)
 # Not judged: a merge named in quoted text, --lane-lint (no lock, no merge), and any session outside the cloud.
 repo_case("a merge named in a quoted echo is not judged", "allow", f"echo '{MERGE_SHIM} --repo-dir {REPO_B} 5 --confirm'", REPO_A, TX_A)
