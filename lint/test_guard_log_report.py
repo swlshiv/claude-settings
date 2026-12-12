@@ -639,7 +639,12 @@ class SessionReaderNitTests(unittest.TestCase):
         rows = by_session_rows(out)
         self.assertEqual(len(rows), limit)
         self.assertEqual(sum(1 for row in rows if row[2] == 50), 60)  # all 60 top sessions shown
-        self.assertIn("... and %d more" % (3000 - limit), out)
+        # The by-session table ends with its total: the line under the last row says how many rows show, of how many.
+        lines = out.splitlines()
+        total = "showing %d of 3000" % limit
+        self.assertTrue(total in lines, "the by-session table does not end with its total")
+        above = lines[lines.index(total) - 1] if total in lines else ""
+        self.assertTrue(above.startswith("|"), "the line above the total is not a table row: %r" % above)
 
 
 class PlaceholderHomeTests(unittest.TestCase):
