@@ -8662,6 +8662,32 @@ def notice_turn(notice, calls, reply):
     return notice_calls(notice, calls) + [stamped(assistant_text(reply), REPLY_AT)]
 
 
+CREATE_AT = "2026-12-12T20:02:00Z"  # 14:02 CST, this session opens pull request 12 with the GitHub MCP tool
+BG_OUTPUT = "/fixture/tasks/bq12.output"  # the output file that a background merge run names
+OTHER_FILE = "/fixture/notes/merge-log.txt"  # a file that holds the queue's line but is no background run's output
+QUEUE_LINE_12 = "merge: #12 was merged by the queue as 1a2b3c4d5. Running the after-merge steps only."
+READS_OF_OUTPUT = (
+    ("tail", "Bash", {"command": "tail -n 20 %s" % BG_OUTPUT}),
+    ("cat", "Bash", {"command": "cat %s" % BG_OUTPUT}),
+    ("grep", "Bash", {"command": "grep merged %s" % BG_OUTPUT}),
+    ("the Read tool", "Read", {"file_path": BG_OUTPUT}),
+)
+
+
+def background_history():
+    """The owner's prompt, then this session starts the merge tool for pull request 12 in the background: its call, and the
+    result that names BG_OUTPUT as the file its output goes to."""
+    started = ("Command running in background with ID: bq12. Output is being written to: %s. "
+               "You will be notified when it finishes." % BG_OUTPUT)
+    return ([stamped(human("merge it"), OWNER_AT)]
+            + tool_call("Bash", {"command": "merge 12 --confirm", "run_in_background": True}, started, ENQUEUE_AT, "tu_bg"))
+
+
+def file_read_turn(notice, name, input_, reply, at=MERGED_AT, reply_at=REPLY_AT):
+    """A turn a notice begins: one call (`name` is Bash or Read) reads a file that holds QUEUE_LINE_12, then the reply."""
+    return [notice] + tool_call(name, input_, QUEUE_LINE_12, at, "tu_read") + [stamped(assistant_text(reply), reply_at)]
+
+
 class QueueMergeTurnTests(unittest.TestCase):
     def verdict(self, records):
         """(decision, reason) the Stop guard gives this transcript. A crash fails the case, not the verdict."""
@@ -8794,6 +8820,66 @@ class QueueMergeTurnTests(unittest.TestCase):
                                                        label + ", three lines")
                     self.assert_passes(history + later + [stamped(assistant_text(ONE_LINE), REPLY_LATER_AT)],
                                        label + ", one line")
+    def test_ql_red_background_output_read_lands_the_turn(self):
+        # Red on f8e395292b. Catches: a turn that reads the output file of a background merge run, with tail, cat, grep or the
+        # Read tool, shows the merge. The turn is read as tracking anyway, so its full report is refused for its length and a
+        # one-line reply passes with no report asked for.
+        # Scope first: the background run is this session's own merge of pull request 12 and names its output file, and the read
+        # is in a turn a notice begins, after the run.
+        notice = side_notice("Background merge of pull request 12 finished.", NOTICE_AT)
+        self.assertTrue(RG.one_line_turn_opened(notice), "scope: the side-sessions frame begins a relay turn")
+        self.assertIn("merge 12 --confirm", json.dumps(background_history()),
+                      "scope: this session ran the merge tool on pull request 12")
+        self.assertIn(BG_OUTPUT, json.dumps(background_history()), "scope: the background run names its output file")
+        self.assertGreater(NOTICE_AT, ENQUEUE_AT, "scope: the read comes after the background run")
+        for label, name, input_ in READS_OF_OUTPUT:
+            with self.subTest(read=label):
+                history = background_history()
+                self.assert_passes(history + file_read_turn(notice, name, input_, REPORT_LANDED), "%s, full report" % label)
+                self.assert_asks_for_report(history + file_read_turn(notice, name, input_, ONE_LINE), "%s, one line" % label)
+
+    def test_ql_green_background_run_does_not_land_another_file(self):
+        # Green on the old code. Catches: a read of a file that is not a background run's output lands the merge line it
+        # holds, so a one-line reply is refused for a report it never owed. The read is before any read of the output file.
+        # Scope first: the other file is not the background run's output, and the turn is one a notice begins.
+        notice = side_notice("Pull request 12 changed state.", NOTICE_AT)
+        self.assertNotEqual(OTHER_FILE, BG_OUTPUT, "scope: the other file is not the background output")
+        self.assertTrue(RG.one_line_turn_opened(notice), "scope: the side-sessions frame begins a relay turn")
+        for label, name, input_ in (("cat of another file", "Bash", {"command": "cat %s" % OTHER_FILE}),
+                                    ("the Read tool on another file", "Read", {"file_path": OTHER_FILE})):
+            with self.subTest(read=label):
+                self.assert_passes(background_history() + file_read_turn(notice, name, input_, ONE_LINE),
+                                   "%s, one line" % label)
+
+    def test_ql_green_background_output_read_again_lands_nothing(self):
+        # Green on the old code. Catches: a later turn that reads the background output file again lands the merge a second
+        # time, so its one-line reply is refused for a report it never owed. The first read of the file is the first showing.
+        # Scope first: the later notice comes after the first turn's reply, and the second read is in its own turn.
+        self.assertGreater(LATER_AT, REPLY_AT, "scope: the second read comes after the first turn's reply")
+        first = file_read_turn(side_notice("Background merge of pull request 12 finished.", NOTICE_AT),
+                               "Bash", {"command": "tail -n 20 %s" % BG_OUTPUT}, REPORT_LANDED)
+        again = file_read_turn(side_notice("Background merge of pull request 12 has a new note.", LATER_AT),
+                               "Bash", {"command": "cat %s" % BG_OUTPUT}, ONE_LINE, LATER_AT, REPLY_LATER_AT)
+        self.assert_passes(background_history() + first + again, "the second read of the output file, one line")
+
+    def test_ql_red_own_pull_request_made_with_the_mcp_tool_lands_the_turn(self):
+        # Red on f8e395292b. Catches: a pull request this session made with the GitHub MCP create tool is not read as its own,
+        # so a notice turn that reads it merged lands nothing, and its one-line reply passes with no report asked for.
+        # Scope first: no merge-tool run is in the history, so the MCP create is the only thing that makes pull request 12
+        # its own.
+        history = ([stamped(human("open a pull request for the change"), OWNER_AT)]
+                   + tool_call("mcp__github__create_pull_request",
+                               {"title": "Queue merge turn", "head": "queue-merge-is-landing", "base": "main"},
+                               '{"number":12,"html_url":"https://github.com/swlshiv/claude-settings/pull/12"}',
+                               CREATE_AT, "tu_create"))
+        notice = side_notice("Pull request 12 changed state.", NOTICE_AT)
+        read = ("gh pr view 12 --json state,mergedAt", '{"mergedAt":"%s","state":"MERGED"}' % MERGED_AT)
+        self.assertNotIn("merge 12", json.dumps(history), "scope: no merge-tool run is in the history")
+        self.assertIn("mcp__github__create_pull_request", json.dumps(history),
+                      "scope: the session opened pull request 12 with the MCP tool")
+        self.assert_passes(history + notice_turn(notice, [read], REPORT_LANDED), "the MCP-made pull request, full report")
+        self.assert_asks_for_report(history + notice_turn(notice, [read], ONE_LINE), "the MCP-made pull request, one line")
+
 
 
 if __name__ == "__main__":
