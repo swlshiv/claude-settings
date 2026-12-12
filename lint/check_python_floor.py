@@ -28,20 +28,22 @@ A local annotation in a function body and a string annotation are not flagged.
 
     python3 lint/check_python_floor.py [--root DIR]
 
-DIR holds hooks/ and lint/ and defaults to the repo root. The check installs its own vermin: VERMIN_PIN, the one
-home of the pin, goes into a cached venv in the user's cache folder (floor-vermin-<pin>-py<major><minor>). That folder is
-~/Library/Caches on macOS (XDG_CACHE_HOME is ignored there), %LOCALAPPDATA% on Windows, else $XDG_CACHE_HOME or
-~/.cache. It is not the temp folder, which macOS empties of old files. Env FLOOR_VENV_DIR overrides the path. A cache counts only with its `.ok` marker, written after a good install. The
-venv is built in a sibling temp folder and renamed into place, so a parallel run never sees a half-made cache; the
-loser of the rename uses the winner's. Ordinary PIP_* env applies to the install. Env FLOOR_VERMIN_CMD (split like a
-shell line) replaces the venv and skips the bootstrap.
+DIR holds hooks/ and lint/ and defaults to the repo root. The check installs its own vermin: VERMIN_PIN, the one home of
+the pin, goes into a cached venv in the user's cache folder (floor-vermin-<pin>-py<major><minor>). That folder is
+~/Library/Caches on macOS (XDG_CACHE_HOME is ignored there), %LOCALAPPDATA% on Windows, else an absolute $XDG_CACHE_HOME
+or ~/.cache. It is not the temp folder, which macOS empties of old files. Env FLOOR_VENV_DIR overrides the path. A cache
+counts only with its `.ok` marker, written after a good install. The venv is built in a sibling folder and renamed into
+place, so a parallel run never sees a half-made cache; the loser of the rename uses the winner's. Ordinary PIP_* env
+applies to the install. Env FLOOR_VERMIN_CMD (split like a shell line) replaces the venv and skips the bootstrap.
 
-Cost: first use is four process starts (venv create, its ensurepip child, pip install, the `import vermin`
-probe), about 15 MB under the user's cache folder, and network. Later runs reuse the cache: each starts one probe
-(`import vermin`) and writes nothing. A cache whose probe fails is rebuilt. A cache folder with a `pyvenv.cfg`, or
-one that holds only what a venv makes (`bin`, `include`, `lib`, `lib64`, `Scripts`, `.gitignore`) and no `.ok`, is an
-old venv or what is left of one: it is rebuilt. A cache folder that holds anything else is refused and nothing in it is
-deleted.
+Cost: first use is four process starts (venv create, its ensurepip child, pip install, the `import vermin` probe), about
+15 MB under the user's cache folder, and network. It also removes this check's own stage and `.old-` folders that a
+killed run left in the cache's parent folder (its own name pattern, older than four install timeouts, the longest one
+install runs): one folder listing per install. Later runs reuse the cache: each starts one probe (`import vermin`) and
+writes nothing. A cache whose probe fails is rebuilt. In the default cache folder, one that holds only what a venv makes
+(`bin`, `include`, `lib`, `lib64`, `Scripts`, `.gitignore`, `pyvenv.cfg`) and no `.ok` is what is left of an old venv:
+it is rebuilt. A folder named in FLOOR_VENV_DIR is rebuilt only when it holds a `pyvenv.cfg` or `.ok`. Any other folder
+that holds other files is refused, and nothing in it is deleted.
 
 Exits 0 and prints nothing when clean. Exits 1 and prints one line per offending file for vermin (file and
 feature) and one line per union type (file:line). Exits 2, naming the cause, when vermin cannot run or be
@@ -66,6 +68,7 @@ import shlex
 import shutil
 import sys
 import tempfile
+import time
 import tokenize
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -121,14 +124,15 @@ def venv_python(venv):
 
 
 def user_cache_folder():
-    """The user's cache folder: macOS ~/Library/Caches, Windows %LOCALAPPDATA%, else $XDG_CACHE_HOME or ~/.cache. The
-    temp folder is no home for a cache: macOS empties it of old files."""
+    """The user's cache folder: macOS ~/Library/Caches, Windows %LOCALAPPDATA%, else an absolute $XDG_CACHE_HOME or
+    ~/.cache. The temp folder is no home for a cache: macOS empties it of old files."""
     home = os.path.expanduser("~")
     if sys.platform == "darwin":
         return os.path.join(home, "Library", "Caches")
     if os.name == "nt":
         return os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local")
-    return os.environ.get("XDG_CACHE_HOME") or os.path.join(home, ".cache")
+    xdg = os.environ.get("XDG_CACHE_HOME", "")
+    return xdg if os.path.isabs(xdg) else os.path.join(home, ".cache")  # the XDG standard ignores a relative path
 
 
 def cache_dir():
@@ -179,8 +183,11 @@ def refuse_foreign_folder(cache):
         names = os.listdir(cache)
     except OSError as err:
         raise Unreadable("cannot install vermin==%s: cannot read the cache folder %s: %s" % (VERMIN_PIN, cache, err))
+    # Only the default folder is the check's own: a FLOOR_VENV_DIR folder may be anyone's, so only a marker or a
+    # pyvenv.cfg shows it is a venv there.
+    own = not os.environ.get("FLOOR_VENV_DIR")
     if names and OK_MARKER not in names and "pyvenv.cfg" not in names \
-            and any(name.lower() not in VENV_PARTS for name in names):
+            and (not own or any(name.lower() not in VENV_PARTS for name in names)):
         raise Unreadable("cannot install vermin==%s: the cache folder %s holds other files and is neither a vermin "
                          "cache nor a venv; name another folder in FLOOR_VENV_DIR or empty it" % (VERMIN_PIN, cache))
 
@@ -193,13 +200,36 @@ def imports_vermin(cache):
     return proc.returncode == 0
 
 
+def clear_stale_work_folders(cache):
+    """Remove this check's own stage (`.tmp-`) and `.old-` folders that a killed run left beside `cache` and that are
+    older than four install timeouts (one install's longest run), so no run still uses them. macOS no longer clears
+    them from the temp folder.
+    Matches only the name mkdtemp makes from `cache`'s own name, and acts only on a real folder."""
+    parent = os.path.dirname(cache)
+    own = re.compile(re.escape(os.path.basename(cache)) + r"\.(?:tmp|old)-[a-z0-9_]{8}")
+    try:
+        names = os.listdir(parent)
+    except OSError:
+        return
+    for name in names:
+        path = os.path.join(parent, name)
+        try:
+            stale = own.fullmatch(name) and not os.path.islink(path) and os.path.isdir(path) \
+                and time.time() - os.path.getmtime(path) > 4 * TIMEOUT
+        except OSError:
+            continue
+        if stale:
+            shutil.rmtree(path, ignore_errors=True)
+
+
 def build_cache(cache):
-    """Make the venv in a sibling temp folder, then rename it to `cache`. A rename lost to a parallel run keeps the
+    """Make the venv in a sibling folder, then rename it to `cache`. A rename lost to a parallel run keeps the
     winner's cache. Raises Unreadable when the venv cannot be made or the pin cannot be installed."""
     parent = os.path.dirname(cache)
     marker = os.path.join(cache, OK_MARKER)
     try:
         os.makedirs(parent, exist_ok=True)
+        clear_stale_work_folders(cache)
         stage = tempfile.mkdtemp(prefix=os.path.basename(cache) + ".tmp-", dir=parent)
     except OSError as err:
         raise Unreadable("cannot install vermin==%s: no folder for the cache %s: %s" % (VERMIN_PIN, cache, err))
