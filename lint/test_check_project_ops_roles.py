@@ -635,6 +635,68 @@ LANE_QUESTION = re.compile(r"triage files (?:a lane's question|it) on the page",
 TRIAGE_BRIEF = TEMPLATES + "/brief-triage.md"
 
 
+LOOK_PHRASES = (r"look: true", r"designs", r"docs/design/page-item-", r"drawn width", r"\bmix\b")
+NO_PICTURE_PHRASES = (r"no-picture card", r"missing\b[^.]*\bfiles")
+SHAPE_PHRASES = (r"keeps only", r"hands the rest", r"one agent per[^.;]*\bread", r"one agent per[^.;]*\bscan",
+                 r"one agent per[^.;]*\bcheck")
+FORM_PHRASES = (r"record-writer", r"Audit:", r"item-search --prior-work")
+LANE_LOOK_PHRASES = (r"\blook\b[^.]*\bdesigns\b|\bdesigns\b[^.]*\blook\b",)
+STRATEGIC_PHRASES = (r"(?i)\bstrategic\b", r"(?i)\bmundane\b")
+JUDGMENT_RE = r"(?i)\bjudgment\b[^.;]*\bTriage\b|\bTriage\b[^.;]*\bjudgment\b"
+ARTIFACTDATA_SUBAGENT_PHRASES = (r"(?i)\bArtifactData\b[^.;]*\bsubagents?\b|\bsubagents?\b[^.;]*\bArtifactData\b",)
+MUNDANE_PHRASES = (
+    r"(?i)\bexports?\b",
+    r"(?i)\b(?:PRs?|pull requests?)\b[^.;]*(?<![\w-])states?\b|(?<![\w-])states?\b[^.;]*\b(?:PRs?|pull requests?)\b",
+    r"(?i)\brecord[- ]files?\b",
+    r"(?i)\bhandoffs?\b[^.;]*\b(?:upkeep|keep\w*|updat\w*)\b|\b(?:upkeep|keep\w*|updat\w*)\b[^.;]*\bhandoffs?\b",
+)
+CAN_DO_PHRASES = (
+    r"(?i)\bsubagents?\b[^.;]*\bcan\b",
+    r"(?i)\brun\b[^.;]*\bexports?\b",
+    r"(?i)\bcommit\b[^.;]*\bpush\b",
+    r"(?i)\bread\b[^.;]*\b(?:PRs?|pull requests?)\b",
+)
+BRIEF_PHRASES = (r"(?i)\bstrategic\b", JUDGMENT_RE)
+# Each pair binds a word the live text already holds (count, routing, audit, measured) to its partner in one clause,
+# so the pin stays red until the new claim is written.
+UNFILED_PHRASES = (
+    r"(?i)\bfiled\b[^.;]*\breceipts?\b|\breceipts?\b[^.;]*\bfiled\b",
+    r"(?i)\bcount\w*\b[^.;]*\bfirst line\b|\bfirst line\b[^.;]*\bcount\w*\b",
+    r"(?i)\b(?:over|more than) 5\b",
+    r"(?i)\bparsed\b",
+)
+ROUTING_PHRASES = (
+    r"(?i)\brouting\b[^.;]*\baudit\b|\baudit\b[^.;]*\brouting\b",
+    r"(?i)\btranscript lines?\b",
+)
+MEASURE_PHRASES = (
+    r"(?i)\bunmeasured\b",
+    r"(?i)\bmeasure\w*\b[^.;]*\b(?:once|claims?)\b|\b(?:once|claims?)\b[^.;]*\bmeasure\w*\b",
+)
+
+
+def repo_live(case, rel):
+    """The live text of a repo file. The case fails first when the file is missing."""
+    path = os.path.join(ROOT, *rel.split("/"))
+    case.assertTrue(os.path.isfile(path), "%s is missing" % rel)
+    return read_live(path)
+
+
+def role_bullet_live(case, role):
+    """The live text of the role's bullet in operating-model.md, as one line.
+    The case fails first when there is no bullet."""
+    bullet = role_bullet(repo_live(case, MODEL), role)
+    case.assertTrue(bullet, "%s has no %s bullet (a `- **%s.**` line)" % (MODEL, role.capitalize(), role.capitalize()))
+    return bullet
+
+
+def assert_each(case, text, phrases, where):
+    """Each regex in `phrases` matches `text`. One subtest per phrase, so a miss names the phrase and its place."""
+    for phrase in phrases:
+        with case.subTest(phrase=phrase):
+            case.assertRegex(text, phrase, "%s lacks %r" % (where, phrase))
+
+
 class TriageHat(unittest.TestCase):
     """The Triage bullet in operating-model.md and brief-triage.md, read from the real repo; no fixture. The bullet holds the
     lease rule, the receive side of a lane question and the duties the brief held. The brief holds the lease rule, its
@@ -642,14 +704,10 @@ class TriageHat(unittest.TestCase):
     commented-out line does not count."""
 
     def read(self, rel):
-        path = os.path.join(ROOT, *rel.split("/"))
-        self.assertTrue(os.path.isfile(path), "%s is missing" % rel)
-        return read_live(path)
+        return repo_live(self, rel)
 
     def bullet(self):
-        bullet = role_bullet(self.read(MODEL), "triage")
-        self.assertTrue(bullet, "%s has no Triage bullet (a `- **Triage.**` line)" % MODEL)
-        return bullet
+        return role_bullet_live(self, "triage")
 
     def test_triage_bullet_says_a_lane_takes_the_lease_only_when_no_triage_runs(self):
         self.assertRegex(self.bullet(), LEASE_RULE, "the Triage bullet lacks the lease rule: a lane takes `lease/triage` only "
@@ -691,6 +749,104 @@ class TriageHat(unittest.TestCase):
             with self.subTest(heading=heading):
                 self.assertIsNotNone(re.search(r"^## %s[ \t]*$" % heading, brief, re.MULTILINE),
                                      "%s has no `## %s` section" % (TRIAGE_BRIEF, heading))
+
+    def test_triage_bullet_holds_a_look_question_until_each_option_has_a_design_entry(self):
+        # Pins the look rule: a question about how something looks waits on a designs entry for each option.
+        assert_each(self, self.bullet(), LOOK_PHRASES, "the Triage bullet")
+
+    def test_triage_bullet_asks_for_missing_design_files_not_a_no_picture_card(self):
+        # Pins the ask: Triage asks the asking session for the missing files rather than writing a card with no picture.
+        assert_each(self, self.bullet(), NO_PICTURE_PHRASES, "the Triage bullet")
+
+    def test_triage_bullet_keeps_only_its_work_and_hands_the_rest_to_agents(self):
+        # Pins the delegation shape the Batch runner bullet has: one agent per read, scan and check.
+        assert_each(self, self.bullet(), SHAPE_PHRASES, "the Triage bullet")
+
+    def test_triage_bullet_names_its_brief_forms_and_the_prior_work_pre_step(self):
+        # Pins each delegation's brief form (record-writer, Explore audit) and its item-search --prior-work step.
+        assert_each(self, self.bullet(), FORM_PHRASES, "the Triage bullet")
+
+    def test_triage_brief_keeps_only_its_work_and_hands_the_rest_to_agents(self):
+        # Pins the same delegation shape in the brief, so the brief and the bullet agree.
+        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), SHAPE_PHRASES, TRIAGE_BRIEF)
+
+    def test_triage_bullet_splits_strategic_work_from_mundane_process_work(self):
+        # Pins the split: Triage keeps the strategic work, and the mundane process work goes to subagents.
+        assert_each(self, self.bullet(), STRATEGIC_PHRASES, "the Triage bullet")
+
+    def test_triage_bullet_keeps_the_judgment_with_triage(self):
+        # Pins that Triage keeps the judgment: what the owner meant, rulings, routing, lane messages, the question text.
+        assert_each(self, self.bullet(), (JUDGMENT_RE,), "the Triage bullet")
+
+    def test_triage_bullet_sends_artifactdata_page_reads_to_subagents(self):
+        # Pins that page reads through ArtifactData go to subagents. Page writes stay with Triage until tested.
+        assert_each(self, self.bullet(), ARTIFACTDATA_SUBAGENT_PHRASES, "the Triage bullet")
+
+    def test_triage_bullet_names_each_mundane_task_a_subagent_takes(self):
+        # Pins the four mundane tasks by name: the export, the PR states, the record file edits, the handoff upkeep.
+        assert_each(self, self.bullet(), MUNDANE_PHRASES, "the Triage bullet")
+
+    def test_triage_bullet_says_what_a_triage_subagent_can_do(self):
+        # Pins what a triage subagent can do: run the export, commit and push, and read PRs.
+        assert_each(self, self.bullet(), CAN_DO_PHRASES, "the Triage bullet")
+
+    def test_triage_brief_carries_the_strategic_split_and_the_judgment(self):
+        # Pins the same split in the brief, so the brief and the bullet agree.
+        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), BRIEF_PHRASES, TRIAGE_BRIEF)
+
+    def test_triage_bullet_counts_unfiled_answers_at_each_wake(self):
+        # Pins the unfiled count: at each wake Triage counts saved answers with no later filed receipt, in the first line.
+        assert_each(self, self.bullet(), UNFILED_PHRASES, "the Triage bullet")
+
+    def test_triage_brief_counts_unfiled_answers_at_each_wake(self):
+        # Pins the same count in the brief, so the brief and the bullet agree.
+        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), UNFILED_PHRASES, TRIAGE_BRIEF)
+
+    def test_triage_bullet_audits_routing_after_each_filing_batch(self):
+        # Pins the routing audit: after each filing batch one subagent lists each saved answer, its owner and its transcript line.
+        assert_each(self, self.bullet(), ROUTING_PHRASES, "the Triage bullet")
+
+    def test_triage_brief_audits_routing_after_each_filing_batch(self):
+        # Pins the same routing audit in the brief, so the brief and the bullet agree.
+        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), ROUTING_PHRASES, TRIAGE_BRIEF)
+
+    def test_triage_bullet_measures_a_tool_or_agent_claim_once_or_marks_it_unmeasured(self):
+        # Pins the untested-claim rule: a claim about what a tool or agent can do is measured once, or marked unmeasured.
+        assert_each(self, self.bullet(), MEASURE_PHRASES, "the Triage bullet")
+
+    def test_triage_brief_measures_a_tool_or_agent_claim_once_or_marks_it_unmeasured(self):
+        # Pins the same rule in the brief, so the brief and the bullet agree.
+        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), MEASURE_PHRASES, TRIAGE_BRIEF)
+
+
+class CoordinatorHat(unittest.TestCase):
+    """The Coordinator bullet in operating-model.md and brief-coordinator.md, read from the real repo; no fixture.
+    The bullet and the brief carry the same delegation shape and brief forms as the Triage bullet and brief."""
+
+    def test_coordinator_bullet_keeps_only_its_work_and_hands_the_rest_to_agents(self):
+        assert_each(self, role_bullet_live(self, "coordinator"), SHAPE_PHRASES, "the Coordinator bullet")
+
+    def test_coordinator_bullet_names_its_brief_forms_and_the_prior_work_pre_step(self):
+        assert_each(self, role_bullet_live(self, "coordinator"), FORM_PHRASES, "the Coordinator bullet")
+
+    def test_coordinator_brief_keeps_only_its_work_and_hands_the_rest_to_agents(self):
+        path = TEMPLATES + "/" + brief_name("coordinator")
+        assert_each(self, one_line(repo_live(self, path)), SHAPE_PHRASES, path)
+
+
+class LaneBrief(unittest.TestCase):
+    def test_lane_brief_sends_the_designs_entries_with_a_look_question(self):
+        # Pins that a lane asking a look question sends its designs entries with it, so Triage can check them.
+        path = brief_path("lane")
+        assert_each(self, one_line(repo_live(self, path)), LANE_LOOK_PHRASES, path)
+
+
+class BatchRunnerShape(unittest.TestCase):
+    """Green control: the Batch runner bullet already has the delegation shape the Triage and Coordinator pins name."""
+
+    def test_batch_runner_bullet_keeps_only_its_work_and_hands_the_rest_to_agents(self):
+        assert_each(self, role_bullet_live(self, "batch runner"), (r"keeps only", r"hands the rest"),
+                    "the Batch runner bullet")
 
 
 def tearDownModule():

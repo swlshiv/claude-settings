@@ -19,6 +19,7 @@ Source: {{source}}
 Prior work: <#N (state)|branch|none found for words>
 Fences: <coordinator names what not to change, by intent, with each exception>
 Test or merge changes: read `test-practices` and `merge-practices`.
+[lane] A look question (how something looks) goes to the parent with a `designs` entry for each option (slug, label, file under `docs/design/page-item-<n>/`, state, focus, `drawn` optional: the drawn width), or one line on why an option has none. Triage sets `look: true` and asks for any missing file.
 [plan] Write each premise as one line: `- P<n> [<kind>] <statement>. Source: <where>. Checked <date or never>.` (decision `premise-format`).
 
 ## Files
