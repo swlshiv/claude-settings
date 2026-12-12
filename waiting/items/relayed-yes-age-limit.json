@@ -9,6 +9,10 @@
     {
       "replied": "2026-12-11T20:49:07-06:00",
       "reply": "Noted: you dislike tying a relayed yes to time. I asked the lane for two or three other ideas for how a relayed yes should stop counting (for example one use per yes, or only for the topic it was given on), each with what it would stop and what it would let through, and I put them on this card for your pick. Nothing is built from the 2-hour, 30-minute or 24-hour options meanwhile. The card stays open."
+    },
+    {
+      "replied": "2026-12-11T20:51:45-06:00",
+      "reply": "You dislike tying a relayed yes to time, and asked for a better idea. The relayed-words lane sent three that use no clock (design only, nothing built; each has a precedent on main: the typed one-act override is used up by one use, the relayed merge yes is tied to one pull request and its head, and the step grant ends with its step). I added them as options D, E and F. The lane's lean is D (one use, only for the act and target you named), with E as the end for a yes that names a whole task. One more idea the lane noted: the yes ends when you later contradict it in the same chat; it needs a read of your chat, so Mac only, not in the cloud. The gap that D leaves: a yes never used still fires once, later. Pick one; the 2-hour, 30-minute and 24-hour options stay on the card but nothing is built from them."
     }
   ],
   "home": "step relayed-owner-words-count",
@@ -76,8 +80,8 @@
   "rankWhy": "Nothing is stopped; the lane builds nothing meanwhile.",
   "recommended": "d",
   "ref": "step relayed-owner-words-count (relayed-owner-words lane, 15:16 CST Dec 11)",
-  "replied": "2026-12-11T20:51:45-06:00",
-  "reply": "You dislike tying a relayed yes to time, and asked for a better idea. The relayed-words lane sent three that use no clock (design only, nothing built; each has a precedent on main: the typed one-act override is used up by one use, the relayed merge yes is tied to one pull request and its head, and the step grant ends with its step). I added them as options D, E and F. The lane's lean is D (one use, only for the act and target you named), with E as the end for a yes that names a whole task. One more idea the lane noted: the yes ends when you later contradict it in the same chat; it needs a read of your chat, so Mac only, not in the cloud. The gap that D leaves: a yes never used still fires once, later. Pick one; the 2-hour, 30-minute and 24-hour options stay on the card but nothing is built from them.",
+  "replied": "2026-12-11T21:06:30-06:00",
+  "reply": "You dislike tying a yes to time, so the lane sent three ideas that use no clock; I added them as D, E and F. The lane leans D: one use, only for the act and target you named, with E for a yes that names a whole task. D's gap is that a yes never used still fires once, later. Pick one; nothing is built from the time options.",
   "repo": "swlshiv/claude-settings",
   "short": "Relayed yes age limit",
   "shown": [

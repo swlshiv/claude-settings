@@ -5,6 +5,10 @@
     {
       "replied": "2026-12-11T19:39:00-06:00",
       "reply": "I found no record that option A, the page writer rebuilding the file in its own turn, was ever tried and dropped for load. The view file is new in slice 2 of the phone page; the permission to build slice 2 lists it as new work. I searched the rulings, the step notes and the page items on the record branch. I did not search old session transcripts or the code, so an earlier try that left no record would not show. The item's own comparison is about cost, not a past failure: option A adds no new running process and the file may lag until the writer's next turn; option B adds a new job on many commits a day, with a race when two commits land together. Whether rebuilding the file would slow the page writer is unmeasured. The card stays open."
+    },
+    {
+      "replied": "2026-12-11T20:51:29-06:00",
+      "reply": "You asked me to check closed, open and draft pull requests, all of them. Done at 20:51 CST Dec 11 (a read-only scan by a subagent; GitHub read): 210 pull requests across ten searches, 116 merged, 70 closed without merging, 24 open (142 of the 210 are drafts). Result: no earlier try of option A (the page writer rebuilds the view file in its own turn) was dropped, and nothing in the history proposes a CI job for the view file. Option A is the work in progress: draft pull request 4668 (made about 01:52 UTC Dec 12) builds the view file in the same commit as the page-copy export, with no new CI job beyond 4 lines that run its test. Pull request 4598 (merged) already wrote the same plan into the decision about moving the page off Claude artifacts: the store writer writes the view file in the same commit as the write it reflects. So option A matches what the lane is already building, and option B has no support in the history. One part I did not read: which code calls the export (inferred from two older pull requests that the page writer runs it). The card stays open for your pick."
     }
   ],
   "home": "step page-moves-off-artifacts",
@@ -40,8 +44,8 @@
   "rankWhy": "Nothing is stopped; the lane builds slice 2 on your pick.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts (lane off-artifacts, slice 2)",
-  "replied": "2026-12-11T20:51:29-06:00",
-  "reply": "You asked me to check closed, open and draft pull requests, all of them. Done at 20:51 CST Dec 11 (a read-only scan by a subagent; GitHub read): 210 pull requests across ten searches, 116 merged, 70 closed without merging, 24 open (142 of the 210 are drafts). Result: no earlier try of option A (the page writer rebuilds the view file in its own turn) was dropped, and nothing in the history proposes a CI job for the view file. Option A is the work in progress: draft pull request 4668 (made about 01:52 UTC Dec 12) builds the view file in the same commit as the page-copy export, with no new CI job beyond 4 lines that run its test. Pull request 4598 (merged) already wrote the same plan into the decision about moving the page off Claude artifacts: the store writer writes the view file in the same commit as the write it reflects. So option A matches what the lane is already building, and option B has no support in the history. One part I did not read: which code calls the export (inferred from two older pull requests that the page writer runs it). The card stays open for your pick.",
+  "replied": "2026-12-11T21:06:30-06:00",
+  "reply": "Option A is what the lane is already building, and nothing in the history supports option B. I read 210 pull requests (20:51 CST Dec 11): no earlier try of A was dropped, and none proposes a CI job. A draft pull request already builds the view file with the page-copy export. Not read: which code calls the export. Your pick is still needed.",
   "repo": "swlshiv/claude-settings",
   "short": "Who rebuilds the view fi",
   "shown": [

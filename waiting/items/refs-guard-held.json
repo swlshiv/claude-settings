@@ -16,6 +16,10 @@
     {
       "replied": "2026-12-11T17:31:49-06:00",
       "reply": "Short version: pick a unless you have seen a made-up pull request number or record name sent between sessions. The lane's replay of 4,079 sends found 88 refusals from the commit-id part, 0 true catches. The pull request and record parts of b were not measured as catching anything real either, so b adds a check with no proven harm behind it. On 'don't we already have a citation system': the record lints check citations inside records (I have not read them for this); this check is for messages sent between sessions, which those lints do not read. I could not confirm that, so treat it as my reading. The page still stars b; my lean is now a. Say a, b or c."
+    },
+    {
+      "replied": "2026-12-11T21:01:36-06:00",
+      "reply": "Your point: you want a shared ecosystem, so we do not rebuild something that already exists. I asked the messaging lane to check whether the existing record-citation checks (the lints that already test citations inside records) can do the job of this relay check for pull request numbers and record names, instead of a new check, and to report what exists and what would be reused. Nothing is built from the three options meanwhile. The card stays open until that comes back."
     }
   ],
   "home": "step messaging-via-git-goes-to-the-ro",
@@ -38,11 +42,11 @@
     },
     {
       "gain": "The commit-id part has no proven catch and causes the false alarms; the new pull request fixes the red check.",
-      "how": "Drop the commit-id part. Keep the pull request number and record checks and put them in a new pull request with clean commits, which also fixes the red check on an old commit of the draft.",
+      "how": "Drop the commit-id part and keep only the pull request number check, in a new pull request with clean commits, which also fixes the red check on an old commit of the draft. The draft never checked record names, so none are kept.",
       "id": "narrow-refs-check",
       "key": "b",
-      "label": "A new pull request with clean commits that checks only pull request numbers and record names in this repo, never commit ids",
-      "lose": "A made-up commit id goes through unchecked."
+      "label": "A new pull request with clean commits that checks only pull request numbers in this repo, never commit ids or record names",
+      "lose": "A made-up commit id or record name goes through unchecked."
     },
     {
       "gain": "Keeps a check on commit ids.",
@@ -59,8 +63,8 @@
   "rankWhy": "Nothing is stopped; it replaces the red-check question, which is moot now the change is held.",
   "recommended": "b",
   "ref": "step messaging-via-git-goes-to-the-ro (refs check held after round 4, messaging lane 14:4x CST Dec 11)",
-  "replied": "2026-12-11T21:01:36-06:00",
-  "reply": "Your point: you want a shared ecosystem, so we do not rebuild something that already exists. I asked the messaging lane to check whether the existing record-citation checks (the lints that already test citations inside records) can do the job of this relay check for pull request numbers and record names, instead of a new check, and to report what exists and what would be reused. Nothing is built from the three options meanwhile. The card stays open until that comes back.",
+  "replied": "2026-12-11T21:06:30-06:00",
+  "reply": "Correction from the messaging lane's audit: option B was worded wrong, because the draft never checked record names, only pull request numbers, so I fixed the option text. On your 'don't rebuild the wheel' point: nothing on main checks that a pull request or record name exists (the existing citation check covers test ids only). Reuse is possible in two places: the commit-id part would call an existing 25-line function, and a record-name check would be new but small (about 40 to 60 lines) and become the one shared home. The pull request number check stays new either way.",
   "repo": "swlshiv/claude-settings",
   "short": "Refs check held",
   "shown": [

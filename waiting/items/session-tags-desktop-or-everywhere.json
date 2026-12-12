@@ -5,6 +5,10 @@
     {
       "replied": "2026-12-11T18:57:12-06:00",
       "reply": "Your comment is noted and the item stays open: I read it as verify first whether cloud needed the tags for a reason, and if it did not, remove them. You think a session is on this already: lane session-tags is rewriting the rules and keeps its change a draft (PR 4650), but I have not checked that it is verifying the cloud reason. I asked the Coordinator to have that verified before anything lands. Options a, b and c below are still open; your comment fits a best, since it keeps the tags until verified."
+    },
+    {
+      "replied": "2026-12-11T19:21:05-06:00",
+      "reply": "Your comment, verify whether cloud needed the tags and, if not, remove them: the session-tags lane read it (relayed by the Coordinator at 19:13 CST Dec 11; an agent's read at main 3868df5ee3 that the lane did not spot-check, and I did not read the code). (1) No record says cloud needed the tag for a technical reason; each record names the outcome a guard protects and the tag only carried it. The one stated tag reason is an Oct 29 commit: the live-coordinator check needs both tags on one live session. (2) Six guards read tags: the one-topic-per-lane check, the same-step-twice check (the $37.51 incident), the target-in-roster check, the archive guard (a lane archived before its records PR), the lane-start refusals, and the merge-confirm repo proof. Each has a stand-in (the Lane brief line, the open pull request's branch, roster rows, GitHub reads), but with the tag gone three checks pass where they refuse today (no lane tag passes the topic check, the same-step-twice check and the archive guard). (3) Already moving: pull request 4585 (draft) drops the repo-tag arm of the merge-confirm proof, and 4643 keeps one tag read; nobody changes the other checks. So nothing found says cloud needs tags, but option c needs those stand-ins built first; option a (Desktop only) leaves cloud as it is. The lane's lean and the Coordinator's stay a. Still open for your pick."
     }
   ],
   "home": "step session-tags-retired-readers-rest",
@@ -48,8 +52,8 @@
   "rankWhy": "A rewrite of the rules waits on it.",
   "recommended": "a",
   "ref": "step session-tags-retired-readers-rest (how far tags retire)",
-  "replied": "2026-12-11T19:21:05-06:00",
-  "reply": "Your comment, verify whether cloud needed the tags and, if not, remove them: the session-tags lane read it (relayed by the Coordinator at 19:13 CST Dec 11; an agent's read at main 3868df5ee3 that the lane did not spot-check, and I did not read the code). (1) No record says cloud needed the tag for a technical reason; each record names the outcome a guard protects and the tag only carried it. The one stated tag reason is an Oct 29 commit: the live-coordinator check needs both tags on one live session. (2) Six guards read tags: the one-topic-per-lane check, the same-step-twice check (the $37.51 incident), the target-in-roster check, the archive guard (a lane archived before its records PR), the lane-start refusals, and the merge-confirm repo proof. Each has a stand-in (the Lane brief line, the open pull request's branch, roster rows, GitHub reads), but with the tag gone three checks pass where they refuse today (no lane tag passes the topic check, the same-step-twice check and the archive guard). (3) Already moving: pull request 4585 (draft) drops the repo-tag arm of the merge-confirm proof, and 4643 keeps one tag read; nobody changes the other checks. So nothing found says cloud needs tags, but option c needs those stand-ins built first; option a (Desktop only) leaves cloud as it is. The lane's lean and the Coordinator's stay a. Still open for your pick.",
+  "replied": "2026-12-11T21:06:30-06:00",
+  "reply": "Nothing found says cloud needs the tags for a technical reason, but this is the lane's read of main, which I did not read myself. Six guards read tags, and with them gone three checks (topic, same-step-twice, archive) would pass where they refuse today, so retiring everywhere needs stand-ins first. The lane and the Coordinator lean to Desktop only. Please pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Session tags: how far",
   "shown": [

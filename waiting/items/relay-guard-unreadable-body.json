@@ -9,6 +9,10 @@
     {
       "replied": "2026-12-11T20:16:11-06:00",
       "reply": "The messaging lane found the cause (relay lane, one sample of 250 sends, Dec 5 to 11, five sessions): most mails are sent by writing the text to a file and sending that file in the same command. The check runs before the command, when the file does not exist yet, so it cannot read it. 152 of 250 were unreadable this way, 133 of them from one session. A reader that keeps the text it sees being written in the command would read 138 of those 152; about 14 of 250 (about 6%) would stay unreadable, because they copy text from another file. So, with the reader fixed, blocking unreadable mails would refuse about 6% of sends, not about half. I added it as option C (the lane called it d). The lane's pick is now C. Measured on one window only."
+    },
+    {
+      "replied": "2026-12-11T20:49:07-06:00",
+      "reply": "Plain answer to \"why is the mail not being read that often?\": the check that reads a relay mail runs before the command that sends it. Most mails are sent by writing the text to a file and sending that file in the same command, and at the moment the check runs the file does not exist yet, so the check has nothing to read. In a sample of 250 sends (Dec 5 to 11, five sessions), 152 were unreadable that way, 133 of them from one session. A reader that keeps the text it sees being written inside the command would read 138 of those 152; about 14 in 250 (about 6%) copy text from another file and would stay unreadable. Option C fixes the reader first and then refuses only those. One window only, so the 6% is a measure, not a guarantee. Your pick is still open."
     }
   ],
   "home": "step messaging-via-git-goes-to-the-ro",
@@ -52,8 +56,8 @@
   "rankWhy": "Nothing is stopped; it is merged as built.",
   "recommended": "c",
   "ref": "step messaging-via-git-goes-to-the-ro (messaging lane, 08:34 CST Dec 11)",
-  "replied": "2026-12-11T20:49:07-06:00",
-  "reply": "Plain answer to \"why is the mail not being read that often?\": the check that reads a relay mail runs before the command that sends it. Most mails are sent by writing the text to a file and sending that file in the same command, and at the moment the check runs the file does not exist yet, so the check has nothing to read. In a sample of 250 sends (Dec 5 to 11, five sessions), 152 were unreadable that way, 133 of them from one session. A reader that keeps the text it sees being written inside the command would read 138 of those 152; about 14 in 250 (about 6%) copy text from another file and would stay unreadable. Option C fixes the reader first and then refuses only those. One window only, so the 6% is a measure, not a guarantee. Your pick is still open.",
+  "replied": "2026-12-11T21:06:30-06:00",
+  "reply": "The check runs before the sending command, so a mail written to a file in that same command has no file to read yet. Of 250 sends (Dec 5 to 11, five sessions), 152 were unreadable this way, 133 from one session. A better reader would read 138 of them; about 14 (6%) would stay unreadable. Option C fixes the reader, then refuses those; your pick is open.",
   "repo": "swlshiv/claude-settings",
   "short": "Relay check unreadable m",
   "shown": [

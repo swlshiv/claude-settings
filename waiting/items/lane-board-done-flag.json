@@ -1,7 +1,12 @@
 {
   "added": "2026-12-11T15:28:37-06:00",
   "context": "Goal: one list of finished lanes, not two.\nProblem (goal): merge --idle-lanes already lists done lanes, so the board's done flag may duplicate it.\nBased on (notes): open question 1 of plan coordinator-role, merged in PR 4561 as note lane-board-done-flag under docs/notes; I did not read the note.\nDeparts from: main \u2014 the lane board shows a done flag; the change drops it.\nWaiting on: nothing; the lane builds nothing on it.",
-  "earlier": [],
+  "earlier": [
+    {
+      "replied": "2026-12-11T19:39:00-06:00",
+      "reply": "Here is what the item says, in plain words. The lane board is the coordinator's list of lanes. A lane is one line of work run by its own session. The done flag is a mark on that list that shows a lane has finished. There is also a command, merge --idle-lanes, that already lists lanes that are done. So today a finished lane can show up in two places: as a flag on the board and in that command's list. The question is whether to keep both or remove the flag from the board. If you drop the flag, a done lane stops showing on the board but is still listed by the command. If you keep it, you have two lists. The lane leans to drop it. I got this from the item text only; I did not read the note it points to, the board or the command, so I cannot show you what the flag looks like. The card stays open."
+    }
+  ],
   "home": "step coordinator-role-plan",
   "kind": "decision",
   "lastAnswer": {
@@ -35,8 +40,8 @@
   "rankWhy": "Nothing is stopped; the lane builds nothing on it.",
   "recommended": "a",
   "ref": "step coordinator-role-plan (lane coordinator-role, note lane-board-done-flag)",
-  "replied": "2026-12-11T19:39:00-06:00",
-  "reply": "Here is what the item says, in plain words. The lane board is the coordinator's list of lanes. A lane is one line of work run by its own session. The done flag is a mark on that list that shows a lane has finished. There is also a command, merge --idle-lanes, that already lists lanes that are done. So today a finished lane can show up in two places: as a flag on the board and in that command's list. The question is whether to keep both or remove the flag from the board. If you drop the flag, a done lane stops showing on the board but is still listed by the command. If you keep it, you have two lists. The lane leans to drop it. I got this from the item text only; I did not read the note it points to, the board or the command, so I cannot show you what the flag looks like. The card stays open.",
+  "replied": "2026-12-11T21:06:30-06:00",
+  "reply": "The done flag marks finished lanes on the lane board, and merge --idle-lanes already lists done lanes, so today they show in two places. Dropping the flag keeps the command's list; keeping it leaves two lists. The lane leans to drop it. I did not read the note, the board or the command.",
   "repo": "swlshiv/claude-settings",
   "short": "Drop the lane board done",
   "shown": [
