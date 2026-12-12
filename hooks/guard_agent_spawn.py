@@ -658,14 +658,14 @@ def role_model_one(tool_input, hold=None):
     return ROLE_NO_MODEL_REASON % ("" if row == ROLE_MODEL_RANK[0] else " (%s)" % row), ROLE_NO_MODEL_MATCH + role, False
 
 
-OPUS_STANDING_ROLES = ("Plan", "designer", "design-reviewer", REFUTER_ROLE)
+OPUS_STANDING_ROLES = ("Plan", "designer", REFUTER_ROLE)
 MODEL_SPAWN_HEAD = (
     "Rule (configuration): this spawn sets model %s, above its role's model. That model runs only on the owner's own "
     "typed words that name it for this spawn, or his `override`"
 )
-# Opus only: Plan, the designer, the design reviewer, the refuter and the Audit: Explore are Opus grants, and none covers Fable.
+# Opus only: Plan, the designer, the refuter and the Audit: Explore are Opus grants, and none covers Fable.
 MODEL_SPAWN_STANDING = (
-    ", except Plan, the designer, the design reviewer, the refuter and an Explore whose brief's first line carries the "
+    ", except Plan, the designer, the refuter and an Explore whose brief's first line carries the "
     "`%s` marker"
 )
 MODEL_SPAWN_TAIL = (
@@ -695,7 +695,7 @@ def opus_spawn_hit(tool: str, tool_input) -> tuple:
     """(model, role, brief_unread) of the first spawn in an Agent, Task or Workflow call that sets Opus with no standing grant,
     or sets Fable, else ("", "", False). `role` is the role the spawn names, "" for none. `brief_unread` is the spawn's BRIEF_UNREAD.
     A standing grant
-    is the role Plan, designer, design-reviewer or refuter, or an Explore whose brief's first non-blank line carries EXPLORE_AUDIT_MARKER (decision agent-model-cap).
+    is the role Plan, designer or refuter, or an Explore whose brief's first non-blank line carries EXPLORE_AUDIT_MARKER (decision agent-model-cap).
     It is an Opus grant: a spawn on Fable has none (opus_without_grant). Any other spawn above its role's model is
     refused (decision agent-model-cap), a reviewer on Opus too. The one rule is the same for both models: the refusal is
     lifted by a held model on the spawn's own model, by a step grant whose words name it, or by an override

@@ -202,7 +202,7 @@ OPUS_RULE = "agent-model-cap"  # the one rule a held model lifts, and only its s
 # grant (OPUS_STANDING_ROLES in hooks/guard_agent_spawn.py). Explore is not in it: an Explore on Opus with no Audit: marker is
 # refused, and a model ask for explorers (MODEL_ROLES) or `override` lifts it (decision agent-model-cap).
 OPUS_ROLES = ("builder", "reviewer", "test-author", "record-writer", "claude-code-guide",
-              "general-purpose", "claude")
+              "general-purpose", "claude", "design-reviewer")
 # The roles a plain ask or its scope read can name: OPUS_ROLES less `claude`, which in prose addresses the assistant.
 ASK_ROLES = tuple(role for role in OPUS_ROLES if role != "claude")
 # The roles a model ask can name: ASK_ROLES and Explore, which has no Opus form of its own (an Explore on Opus is the
