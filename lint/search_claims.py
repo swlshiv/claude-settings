@@ -30,7 +30,7 @@ import os
 import posixpath
 import re
 import sys
-from collections import namedtuple
+from collections import deque, namedtuple
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # the layout module sits beside this file
 HOOKS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks")  # where guard_core lives; a caller puts it on sys.path
@@ -48,8 +48,10 @@ from _transcript import result_text, tool_results, tool_uses
 # `unknown` the labels of the sources that run printed as `unknown: <label> (...)`.
 # `hits` is the tuple of paths of the hit lines an item-search printed. `capped` says it printed `(N more hits not shown)`:
 # the tool shows at most SHOWN_MAX lines across all its stores in order, so `hits` may leave out a store's hits.
-Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores pr_state sources unknown hits capped",
-                    defaults=(None, False, None, None, None, (), (), False))
+# `cut` is set only on the mark of a --prior-work run that a pipe cut: the filter text after the `|`. The mark is no search:
+# it has no words, roots, stores or sources, so it backs nothing, and a refusal quotes it.
+Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores pr_state sources unknown hits capped cut",
+                    defaults=(None, False, None, None, None, (), (), False, None))
 # A claim: the line, each term as a set of word stems, and whether the line's result says none.
 Claim = namedtuple("Claim", "line terms none")
 
@@ -342,7 +344,8 @@ def _tokens(segment, guard_core):
 def _shell_searches(command):
     """The Search of each search segment of a Bash or PowerShell command, or []. A search covers the sheet only through
     its own path words. A grep with no path reads a pipe, so the segments that feed it count: `git show <ref>:<sheet> |
-    grep x`. A segment before an `&&`, a `;` or a line end feeds nothing. The tokenizer reads a backslash as an escape and
+    grep x`. A segment before an `&&`, a `;` or a line end feeds nothing. A grep with no path that a --prior-work run feeds is
+    that run's filter, not a search of its own. The tokenizer reads a backslash as an escape and
     drops it, so a Windows path with backslashes is read again from the segment with its backslashes turned to slashes;
     that second read supplies path words only, never a pattern."""
     import guard_core  # the one quote-aware segment cutter; loads only for a reply that makes a claim
@@ -376,10 +379,14 @@ def _shell_searches(command):
         if paths or not reads_pipe:
             sheet = _names_sheet(paths)
         else:
-            fed = []
+            fed, filters = [], False
             while index > 0 and ends[index - 1] == "|":
                 index -= 1
                 fed += words[index]
+                call = _item_call(words[index])
+                filters = filters or bool(call and call[1])
+            if filters:
+                continue
             sheet = _names_sheet(fed, directory=False)
         found.append(Search(frozenset().union(*(pattern_words(p) for p in patterns)), sheet, False, lenient))
     return found
@@ -511,10 +518,28 @@ def _keeps_last_line(segments, ends, index):
     return bool(count) and int(count.group(1)) >= 1
 
 
+def _pipe_after(segments, ends, index):
+    """The filter text that segment `index` pipes into, its stages joined by `|`, or "" when it is not piped."""
+    stages = []
+    while ends[index] == "|" and index + 1 < len(segments):
+        index += 1
+        while index + 1 < len(segments) and not str(segments[index]).strip():  # a line break after the `|`
+            index += 1
+        stages.append(" ".join(str(segments[index]).split()))
+    return " | ".join(stages)
+
+
+def _cut_run(pipe):
+    """The mark of a --prior-work run that the filter `pipe` cut."""
+    return Search(frozenset(), False, False, False, cut=pipe)
+
+
 def _item_searches(command, text):
     """The Search of each item-search call in a shell `command` whose output is `text`. The printed last line of each call
     gives its count and its stores: a store that is the open sheet (or the ledger folder) covers the sheet. The calls and
-    the printed lines pair in order; a count that does not pair, or a call whose output goes into a pipe other than `tail -N`, backs nothing."""
+    the printed lines pair in order; a count that does not pair backs nothing. A --prior-work call counts through any pipe
+    whose output holds its sources line and its last line; a pipe that cut either leaves only its mark (_cut_run). Any other
+    call whose output goes into a pipe other than `tail -N` backs nothing."""
     import guard_core  # the one quote-aware segment cutter
     ends = []
     segments = guard_core.split_segments(command, ends)
@@ -523,17 +548,22 @@ def _item_searches(command, text):
     calls = []
     for index, segment in enumerate(segments):
         call = _item_call(_tokens(segment.replace("\\", "/"), guard_core))
-        if call is not None:
-            calls.append(call if _keeps_last_line(segments, ends, index) else None)
+        if call is None:
+            continue
+        searched, prior = call
+        if prior and searched:
+            calls.append((searched, prior, _pipe_after(segments, ends, index)))
+        else:
+            calls.append((searched, prior, "") if _keeps_last_line(segments, ends, index) else None)
     printed, start = [], 0
     for last in ITEM_LAST_RE.finditer(text):  # the hit lines of a call sit between the last line before it and its own
         hits = tuple(m.group("path").replace("\\", "/") for m in HIT_LINE_RE.finditer(text[start:last.start()]))
         printed.append((last.group("count"), last.group("stores"), hits, bool(MORE_HITS_RE.search(text[start:last.start()]))))
         start = last.end()
     if not calls or len(calls) != len(printed):
-        return []
+        return [_cut_run(call[2]) for call in calls if call and call[2]]
     # Each --prior-work call pairs with the last sources line printed before its last line (the run prints it first and again
-    # before the last line, so a `tail -N` keeps one); a call with none proves nothing.
+    # before the last line, so a pipe that cuts from the top keeps one); a call with none proves nothing.
     sources, at = [], 0
     for last in ITEM_LAST_RE.finditer(text):
         seen = SOURCES_RE.findall(text, at, last.start())
@@ -544,7 +574,10 @@ def _item_searches(command, text):
     for call, (count, stores, hits, capped), source in zip(calls, printed, sources):
         if not call or not call[0]:
             continue
-        words, prior = call
+        words, prior, pipe = call
+        if pipe and not source:
+            found.append(_cut_run(pipe))
+            continue
         labels = tuple(w.strip() for w in stores.split(", "))
         run = {"sources": (int(source[0]), int(source[1])), "unknown": unknown} if prior and source else {}
         found.append(Search(words_of(" ".join(words)), _names_sheet(labels), False, False,
@@ -571,8 +604,10 @@ def searches(records):
             data = use.get("input")
             if (use.get("name") in ("Bash", "PowerShell") and isinstance(data, dict)
                     and isinstance(data.get("command"), str) and ITEM_TOOL in data["command"]
-                    and not _failed(is_error, text, False)):
-                found += _item_searches(data["command"], text)
+                    and not _failed(is_error, text, True)):
+                # A filter that keeps no line exits 1: that call backs nothing, and its cut mark still names the pipe.
+                failed = _failed(is_error, text, False)
+                found += [s for s in _item_searches(data["command"], text) if s.cut or not failed]
     return found
 
 
@@ -597,6 +632,7 @@ def agent_searches(path):
 
 
 PRIOR_USE_MARK, PRIOR_RESULT_MARK = (PRIOR_FLAG + "").encode(), b"sources searched:"  # the bytes a line holds before it is parsed
+PRIOR_UNMARKED_MAX = 200  # the unparsed lines kept after the read point, to find the result of a call that a pipe cut
 
 
 def _session_head(handle):
@@ -634,20 +670,39 @@ def _in_session(rec, session, start):
     return not (start is not None and when is not None and when < start)
 
 
+def _result_record(lines, tool_id, session, start):
+    """The record among the raw transcript `lines` that holds the result of the call `tool_id`, else None."""
+    mark = tool_id.encode()
+    for line in lines:
+        if mark not in line:
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if (isinstance(rec, dict) and _in_session(rec, session, start)
+                and any(block.get("tool_use_id") == tool_id for block in tool_results(rec))):
+            return rec
+    return None
+
+
 def prior_run_searches(path, session=""):
     """Yield the Search of each --prior-work run in the transcript at `path`, newest first. A run counts only when its record is
     of the session (`session`, else the id the file's head holds) and no older than the file's first timestamp: a run older than the
     session, or run by another session, backs nothing. The file is read from its end in
     chunks, and a line is parsed only when it holds the flag (a call) or the sources line (a result), so a large transcript costs
     its bytes and no more; a caller that finds a backing run stops reading by ending the loop. A call pairs with its result by
-    the tool_use id; a call with no result in the file backs nothing."""
+    the tool_use id; a call with no result in the file backs nothing. A result that a pipe cut may hold neither mark, so a call
+    with no marked result has its result line parsed too, from the PRIOR_UNMARKED_MAX lines that follow it, and a cut run
+    is yielded as its mark."""
     from _transcript import lines_backwards_of  # the one reader of a transcript's lines, last first
     with open(path, "rb") as handle:  # one open serves the head read and the backward read
         head_session, start = _session_head(handle)
         session = session or head_session
-        uses, results = {}, {}
+        uses, results, unmarked = {}, {}, deque(maxlen=PRIOR_UNMARKED_MAX)
         for line in lines_backwards_of(handle):
             if PRIOR_USE_MARK not in line and PRIOR_RESULT_MARK not in line:
+                unmarked.append(line)
                 continue
             try:
                 rec = json.loads(line)
@@ -662,13 +717,17 @@ def prior_run_searches(path, session=""):
                         and ITEM_TOOL in data["command"] and PRIOR_FLAG in data["command"] and isinstance(use.get("id"), str)):
                     uses[use["id"]] = rec
                     fresh.append(use["id"])
+                    if use["id"] not in results:
+                        held = _result_record(unmarked, use["id"], session, start)
+                        if held is not None:
+                            results[use["id"]] = held
             for block in tool_results(rec):
                 if isinstance(block.get("tool_use_id"), str):
                     results[block["tool_use_id"]] = rec
                     fresh.append(block["tool_use_id"])
             for tool_id in fresh:
                 if tool_id in uses and tool_id in results:
-                    yield from [s for s in searches([uses.pop(tool_id), results.pop(tool_id)]) if s.sources]
+                    yield from [s for s in searches([uses.pop(tool_id), results.pop(tool_id)]) if s.sources or s.cut]
 
 
 def prior_run_in(path, backs, session="", found=None):
@@ -908,6 +967,18 @@ def _text_roots(text):
     return _work_roots(roots_of(w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in PRIOR_STOP_WORDS))
 
 
+NO_PRIOR_RUN = "this session holds no `bin/item-search --prior-work` run whose result reached the transcript with its sources line"
+
+
+def _naming_cut(gap, found):
+    """The refusal sentence `gap`, plus the filter of the first --prior-work run in `found` that a pipe cut, when one was."""
+    pipe = next((s.cut for s in found if s.cut), None)
+    if pipe is None:
+        return gap
+    return "%s. A `--prior-work` run was piped into `%s`, which cut its sources line or its last line: run it with no pipe" % (
+        gap, pipe)
+
+
 def prior_run_gap(found, words, named=None, min_shared=PRIOR_SHARED_MIN):
     """None when `found` holds a --prior-work run (item-search --prior-work) that backs `words`, else a sentence that names
     what is missing, for the refusal. A run backs when its words share at least `min_shared` distinct roots with `words` (every
@@ -920,7 +991,7 @@ def prior_run_gap(found, words, named=None, min_shared=PRIOR_SHARED_MIN):
         return "the text to back holds no word that names work"
     runs = [s for s in found if s.sources and s.roots]
     if not runs:
-        return "this session holds no `bin/item-search --prior-work` run whose result reached the transcript with its sources line"
+        return _naming_cut(NO_PRIOR_RUN, found)
     need = min(min_shared, len(have))
     best = 0
     for s in runs:
@@ -938,8 +1009,8 @@ def prior_run_gap(found, words, named=None, min_shared=PRIOR_SHARED_MIN):
         left = ", ".join(sorted(set(s.unknown))) or "%d of %d" % (gap, total)
         return "the run read %d of %d sources (unknown: %s); name each unknown source in the line, or run it where they can be read" % (
             searched, total, left)
-    return "no run shares %d of these roots (%s); the best run shares %d. Run `bin/item-search --prior-work` with those words" % (
-        need, ", ".join(sorted(have)), best)
+    return _naming_cut("no run shares %d of these roots (%s); the best run shares %d. Run `bin/item-search --prior-work` with those words" % (
+        need, ", ".join(sorted(have)), best), found)
 
 
 def prior_run_backs(found, words, named=None, min_shared=PRIOR_SHARED_MIN):
@@ -961,7 +1032,7 @@ def prior_none_gap(claim, found, brief=None):
     need = min(PRIOR_SHARED_MIN, len(brief_roots) or len(pool))
     runs = [s for s in found if s.sources and s.roots]
     if not runs:
-        return "this session holds no `bin/item-search --prior-work` run whose result reached the transcript with its sources line"
+        return _naming_cut(NO_PRIOR_RUN, found)
     problem = ""
     for run in runs:
         roots = _work_roots(run.roots)
@@ -980,7 +1051,7 @@ def prior_none_gap(claim, found, brief=None):
                 len(roots & pool), need, ", ".join(sorted(brief_roots)) or "none")
             continue
         return None
-    return problem
+    return _naming_cut(problem, found)
 
 
 def prior_none_backed(claim, found, brief=None):
