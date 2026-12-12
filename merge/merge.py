@@ -6804,6 +6804,11 @@ def ready_page_state(root, n, host):
 LOCK_TTL_SECONDS = 1200  # unmeasured. confirm waits on no CI run under the lock. extend_for lengthens it for a rate wait and before each undo check (UNDO_CHECK_LOCK_SECONDS), so a crashed run frees the lock in 20 minutes before the first check and about 65 minutes once the undo check began, at any merge.deadlineMinutes
 UNDO_CHECK_LOCK_SECONDS = 3600  # unmeasured: undo_check has no time bound of its own. The lock covers this long before each call of it
 
+def take_merge_lock(lock, base):
+    """The one place the merge lock is taken, for every path (confirm, the re-take after a wait, confirm_merged), always for the fixed LOCK_TTL_SECONDS."""
+    token = lock.acquire(base, LOCK_TTL_SECONDS)
+    return token
+
 def debt_check_lock_seconds():
     """The lock covers one Retire suite's bound before each debt_check: lint/check_debt_retire.py TIMEOUT, read at call time, never a copy."""
     return load_debt_retire().TIMEOUT
@@ -7060,7 +7065,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
     lock.holder = {"pr": n, "branch": info["branch"], "session": session}
     lifts = {}  # each reason flag that lifts a check in this run, for the merge commit message
     with timed_phase("lock"):
-        token = lock.acquire(base, LOCK_TTL_SECONDS)
+        token = take_merge_lock(lock, base)
     host.use_memo = False  # a merge under the lock reads each state fresh (Host.use_memo)
     host.before_wait = getattr(lock, "extend_for", None)  # a rate wait extends the lock first (standing-merge-grant), so the fixed TTL need not cover it
     tmp = wt = claim_sha = heal_sha = None  # heal_sha: the page commit a requiredChecks "none" run pushed and then merges. Never claim_sha: a failed run reverts a claim, never a heal
@@ -7125,7 +7130,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             lock.release(base, token)
             token = host.before_wait = None
             wait()
-            token = lock.acquire(base, LOCK_TTL_SECONDS)
+            token = take_merge_lock(lock, base)
             host.before_wait = getattr(lock, "extend_for", None)
             again = host.pr(n)
             if again["head"] != pushed_sha or again["base"] != base:
@@ -7363,7 +7368,7 @@ def confirm_merged(root, cfg, n, host, lock, info, session=""):
     m, base, commit, sha = cfg.get("merge", {}), info["base"], info["merge_commit"], info["head"]
     lock.holder = {"pr": n, "branch": info["branch"], "session": session}
     with timed_phase("lock"):
-        token = lock.acquire(base, LOCK_TTL_SECONDS)
+        token = take_merge_lock(lock, base)
     host.use_memo = False
     host.before_wait = getattr(lock, "extend_for", None)
     tmp = wt = None
