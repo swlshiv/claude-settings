@@ -149,7 +149,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 GEN = os.path.join(HERE, "hook_catalog.py")
 INLINE_JSON = os.path.join(HERE, "hook_catalog_inline.json")
-PAGE = os.path.join(ROOT, "docs", "catalog.md")
+PAGE = "docs/catalog.md"  # the generated catalog page, relative to the root: real_page reads it from the generator's output folder
 TABLE = os.path.join(ROOT, "docs", "decisions", "agent-model-cap.md")
 COLUMNS = ["Key", "Kind", "Event", "Matcher", "If", "Model", "Effort", "What it does"]
 CMD_PATH = re.compile(r"\$\{CLAUDE_CONFIG_DIR:-\$HOME/\.claude\}/([\w./-]+\.(?:py|sh|mjs|js))")
@@ -303,6 +303,22 @@ def generator(root, *args, cwd=None, flag_root=False, env=None):
     return proc.returncode, proc.stdout, proc.stderr
 
 
+_REAL_PAGES = {}  # the folder that lint/hook_catalog.py --out wrote the real repo's generated pages to, filled once per run
+
+
+def real_page(rel):
+    """Path of the real repo's generated page `rel` (PAGE or RECORDS_PAGE). The pages are not tracked (ruling 111c, Dec 4,
+    2026; "exactly yes, please fix it", 15:13 CST Dec 12, 2026), so each Real case reads what the generator writes now,
+    under this run's folder, and never a committed copy. A failed write fails the case with the generator's output."""
+    if "dir" not in _REAL_PAGES:
+        out = os.path.join(RUN_DIR, "real-pages")
+        code, stdout, stderr = generator(None, "--out", out)
+        if code != 0:
+            raise AssertionError("lint/hook_catalog.py --out failed (%d): %s%s" % (code, stdout, stderr))
+        _REAL_PAGES["dir"] = out
+    return os.path.join(_REAL_PAGES["dir"], *rel.split("/"))
+
+
 def fixture_git(root, *args):
     """One git start in the fixture repo `root`, without the variables ruled_store strips, so an outer repo never answers.
     Returns its stdout, stripped."""
@@ -337,9 +353,10 @@ FORCED_LOCAL_REFSPEC = re.compile(r"\+[A-Za-z][\w./$*{}-]*:(?:refs/heads/|(?!ref
 
 class RealRepo(unittest.TestCase):
     def page(self):
-        if not os.path.exists(PAGE):
-            self.fail("docs/catalog.md does not exist yet: the generator writes it")
-        return read(PAGE)
+        path = real_page(PAGE)
+        if not os.path.exists(path):
+            self.fail("lint/hook_catalog.py --out wrote no %s" % PAGE)
+        return read(path)
 
     def test_r3_every_enabled_repo_mod_has_a_row(self):
         plugins = json.loads(read(SETTINGS)).get("enabledPlugins", {})
@@ -468,13 +485,6 @@ class RealRepo(unittest.TestCase):
             problems.append("%s calls invoke_model but has no model-table row" % path)
         self.assertFalse(problems, "\n".join(problems))
 
-    def test_r7_committed_page_equals_generator_output(self):
-        code, out, err = generator(ROOT, "--print")
-        self.assertEqual(code, 0, out + err)
-        committed = self.page().replace("\r\n", "\n")
-        self.assertEqual(committed, out.replace("\r\n", "\n"),
-                         "docs/catalog.md is stale: run python3 lint/hook_catalog.py")
-
     def test_r8_header_says_a_row_that_names_an_event_gives_its_model_to_that_event_only(self):
         # A text lint on the page header. The page is all a reader sees of the rule, so it must say it.
         head = [p for p in self.page().split("\n\n") if p.startswith("Model and effort come from the model table")]
@@ -580,7 +590,7 @@ CLOCK_NAMES_STOP = "| clock (`hooks/clock.py`, Stop only) | haiku, through `deci
 
 RECORDS_COLUMNS = ["Slug", "Gist", "Link"]
 SECTIONS = ["Mandates", "Rulings", "Build designs", "Unsorted decisions", "Debts", "Plans"]
-RECORDS_PAGE = os.path.join(ROOT, "docs", "records.md")
+RECORDS_PAGE = "docs/records.md"  # the generated records page, relative to the root: real_page reads it from the generator's output folder
 LINK_TARGET = re.compile(r"\]\(([^)]*)\)")
 RULE_MARK = re.compile(r"<!--\s*rule:([a-z0-9][a-z0-9-]*)\s*-->")
 KIND_LINE = re.compile(r"^Kind:\s*(process|build)\s*$")
@@ -1805,13 +1815,14 @@ class OtherRepos(Tree):
 
 @unittest.skipIf(pull_request_run(), "the merge rebuilds the records page, so a waived run (a pull request or a dispatched lane) need not carry a fresh one")
 class RealRecords(unittest.TestCase):
-    """The committed page against the real records. Skipped on a waived run, the same test as the records waiver
+    """The generator's records page against the real records. Skipped on a waived run, the same test as the records waiver
     (pull_request_run); run on a laptop, on a dispatch of main and on a push to main."""
 
     def rows(self):
-        if not os.path.exists(RECORDS_PAGE):
-            self.fail("docs/records.md does not exist yet: the generator writes it")
-        return records_rows(read(RECORDS_PAGE))
+        path = real_page(RECORDS_PAGE)
+        if not os.path.exists(path):
+            self.fail("lint/hook_catalog.py --out wrote no %s" % RECORDS_PAGE)
+        return records_rows(read(path))
 
     def test_r10_every_record_file_has_one_row_and_a_link_that_resolves(self):
         rows = self.rows()
@@ -2050,9 +2061,10 @@ class CellCap(Tree):
 
 class RealCellCap(unittest.TestCase):
     def test_e8_every_description_cell_of_the_committed_page_is_at_or_under_the_cap(self):
-        if not os.path.exists(PAGE):
-            self.fail("docs/catalog.md does not exist yet: the generator writes it")
-        rows = page_rows(read(PAGE))
+        path = real_page(PAGE)
+        if not os.path.exists(path):
+            self.fail("lint/hook_catalog.py --out wrote no %s" % PAGE)
+        rows = page_rows(read(path))
         self.assertTrue(rows, "no catalog rows, so the scan proves nothing")
         cap = cell_cap()
         over = ["%s %d chars" % (r["Key"], len(r["What it does"])) for r in rows if len(r["What it does"]) > cap]
