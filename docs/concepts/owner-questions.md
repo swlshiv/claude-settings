@@ -75,7 +75,7 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 06eba7f5c77b4eb0b1d82773e5cc347c5588f4d1
+Built from store commit 52e242173c1b0bb8edb52622981399a17d7fa88e
 
 Built from records commit 260cf0a6d07a14137e7c14e02d70b5205a504aa3
 
