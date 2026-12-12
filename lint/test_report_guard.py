@@ -4632,6 +4632,42 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                          assistant_text(self.reply(['The lane asks "Ready?"']))])
         self.assertIsNone(out)
 
+    def test_rq_red_quote_of_a_peer_question_the_mail_also_quotes_blocks_with_no_send(self):
+        # Catches: a peer question that the mail itself quotes read as no relay, so the reply's quote of it passed with no send.
+        mail = 'Windows lane status: green. The lane asks "Should we merge it?" Reply by 5pm.'
+        out = self.stop([human("decide"), peer_msg(mail),
+                         assistant_text(self.reply(['The Windows lane asks "Should we merge it?"']))])
+        self.assert_blocked(out, "Pick guard")
+
+    def test_rq_red_curly_quoted_peer_question_blocks_with_no_send(self):
+        # Catches: a curly-quoted question failed to match its peer sentence, in the reply's quote or in the mail, so the relay passed with no send.
+        mail_curly = "Windows lane status: green. The lane asks “Should we merge it?” Reply by 5pm."
+        for label, mail, body in (("curly in Input Needed", self.RELAY_MAIL,
+                                   ["The Windows lane asks “Should we merge it?”"]),
+                                  ("curly in the mail", mail_curly, ['The Windows lane asks "Should we merge it?"'])):
+            with self.subTest(form=label):
+                out = self.stop([human("decide"), peer_msg(mail), assistant_text(self.reply(body))])
+                self.assert_blocked(out, "Pick guard")
+
+    def test_rq_red_peer_question_in_parentheses_blocks_with_no_send(self):
+        # Catches: a bracket before a peer's question kept it from matching its quote, so the relay passed with no send.
+        mail = "Windows lane status: green. (Should we merge it?) Reply by 5pm."
+        out = self.stop([human("decide"), peer_msg(mail),
+                         assistant_text(self.reply(['The Windows lane asks "Should we merge it?"']))])
+        self.assert_blocked(out, "Pick guard")
+
+    def test_rq_green_version_question_about_another_version_is_no_relay(self):
+        # Catches: a quote split at the dot of "v2.0" matched a peer question about v3.0 by its tail "0 ready to ship today?".
+        out = self.stop([human("decide"), peer_msg("Is v3.0 ready to ship today?"),
+                         assistant_text(self.reply(['The lane asks "Is v2.0 ready to ship today?"']))])
+        self.assertIsNone(out)
+
+    def test_rq_green_non_boundary_suffix_of_a_peer_question_is_no_relay(self):
+        # Catches: a quote that is only the tail of a peer word ("should" inside "Whoshould") matched as a suffix.
+        out = self.stop([human("decide"), peer_msg("Whoshould we merge it now?"),
+                         assistant_text(self.reply(['The lane asks "should we merge it now?"']))])
+        self.assertIsNone(out)
+
     # Owner-facing turn with no meta/page read: the layout's "page-writer" key is the writer.
 
     def test_qm_layout_writer_green_send_to_the_key_id_passes(self):
