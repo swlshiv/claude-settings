@@ -149,7 +149,7 @@ any, bumps them is set per repo.
    1. If the PR is ready, return it to draft first. Merge main into the lane branch once: `git fetch origin main`, then `git merge origin/main`.
       Resolve the conflicted paths only. Never rebase, never force-push, never edit a path git merged
       without conflict. Push the merge. A review log can only name a head that is live.
-   2. Spawn a fresh fix verifier on Sonnet. Its brief opens `Fix check`, and gives the reviewed head (the
+   2. Spawn a fresh fix verifier. Its brief opens `Fix check`, and gives the reviewed head (the
       Head of the PR's newest review log), the conflicted paths as the named finding, and that log's
       `Guard or check:` value. The brief names the read: for each conflicted path, `git diff <merge head>^1
       <merge head> -- <path>` and the same with `^2`. `git show --cc` prints nothing for a conflict that

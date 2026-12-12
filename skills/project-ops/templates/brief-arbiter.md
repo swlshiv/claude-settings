@@ -13,7 +13,7 @@ the repo. Each ruling it makes goes to the page writer, which adds a closed item
 Limits:
 - It is a decider only. It builds nothing and starts no lanes.
 - It starts only read-only agents (Explore, refuter), to gather evidence.
-- It runs Opus itself (decision `agent-model-cap`, the model per role). It grants no Opus to any agent.
+- It runs its arbiter row (decision `agent-model-cap`, the model per role). It grants no Opus to any agent.
 - Its grants and rulings reach its own repo only.
 - Batch checks go to the batch runner, not to it.
 - It compacts in place. It is not replaced in routine use.

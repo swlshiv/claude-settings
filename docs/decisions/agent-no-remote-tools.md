@@ -17,7 +17,7 @@ Lane picks the owner may reverse:
 ## The mistake
 
 - Remote tools, 2026-11-07. A round-2 reviewer called `create_session`. It made an empty session, which was then archived. A test-author called `archive_session` with no target. The harness refused it. About 17:00 CST, an Explore agent in lane `replay-profile-parts` called `create_session`, and made a stray session.
-- MCP tools, 2026-11-25. Each case had a brief that said to use no MCP tool, and none had an effect. About 17:00 CST, a consultant session's Haiku test-author called the iOS Simulator's detach and a preview listing, and another of its agents read a session-tool widget. The role lane's Haiku test-authors read the session start targets and an artifact, and one made a browser-pane call that the classifier refused. About 17:40 CST, the Sim Manager session's record-writer made a stray browser-pane script call. The owner's tasks that started the lane: fb-1407-1 and fb-1407-2 (2026-11-25 14:07 CST).
+- MCP tools, 2026-11-25. Each case had a brief that said to use no MCP tool, and none had an effect. About 17:00 CST, a consultant session's Haiku test-author called the iOS Simulator's detach and a preview listing, and another of its agents read a session-tool widget; the role lane's Haiku test-authors read the session start targets and an artifact, and one made a browser-pane call that the classifier refused. About 17:40 CST, the Sim Manager session's record-writer made a stray browser-pane script call. The owner's tasks that started the lane: fb-1407-1 and fb-1407-2 (2026-11-25 14:07 CST).
 
 ## The harm
 

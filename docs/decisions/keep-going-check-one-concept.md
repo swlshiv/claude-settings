@@ -26,7 +26,7 @@ Home: lint/report_guard.py
 
 ## 3. Why not a model judge
 
-- The reply judge, `hooks/reply_judge.py` (decision `reply-judge-samples-never-refuses`), makes one Haiku call per reply. It logs and never refuses (owner ruling 2026-10-13 11:33 CDT).
+- The reply judge, `hooks/reply_judge.py` (decision `reply-judge-samples-never-refuses`), makes one call per reply, on its row (`agent-model-cap`). It logs and never refuses (owner ruling 2026-10-13 11:33 CDT).
 - Its newer-rules prompt, `INSTRUCTIONS_NEW`, says: "Never flag a finding or a wait that an Unstarted or Next line lists, since that line is its home." A Next line that promises future work is such a line, so the judge is told never to flag this gap (`hooks/reply_judge.py:235`).
 - A model check that refuses would hold each Stop. Item 1046 reports 4,450 Haiku judge calls at Stop, Dec 5 15:44 to Dec 6 20:50 CST: median 3.4 s, p90 10.8 s, max 57.3 s. The dollar cost per call is unmeasured.
 - The reply judge timed out 16 times in 6 hours on Dec 3, on the owner's Windows PC. The count is not kept in the repo.
