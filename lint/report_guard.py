@@ -1983,9 +1983,8 @@ def question_problem(records, turn, text, hook):
 def box_problem(records, hook):
     """The refusal for an AskUserQuestion box about to run, or "" to pass: the box is the question, so it takes
     question_problem's route with no text gate (step question-reaches-writer). `records` hold the transcript before the
-    box. The page writer's own box passes. Cost: nothing beyond question_problem's reads, once per box."""
-    if _is_page_writer(hook.get("transcript_path")):
-        return ""
+    box. The page writer's own box takes the same route: in a repo with a page the box passes nothing (decision
+    questions-go-to-owner, owner 2026-11-01 23:31 CST). Cost: nothing beyond question_problem's reads, once per box."""
     incoming = last_incoming_index(records)
     turn = records if incoming is None else records[incoming + 1:]
     return _question_route(records, turn, hook)[0]
