@@ -560,9 +560,9 @@ class CutLineTests(ScratchCase):
         tail = precompact_handoff.CC_TAIL
         head = "Claude Code 2.1.316 -> 2.1.317 changed compaction facts: "
         twelve = ["fact%02d 0.%d -> 0.%d" % (i, i, i + 1) for i in range(12)]
-        # (label, changes, what the line ends with before the tail). "showing 12 of 12" is not a cut, so K is 0 to 11.
+        # (label, changes, what the line ends with before the tail). Two of the twelve fit beside the total: showing 2 of 12.
         rows = [
-            ("twelve changes cut", twelve, r".*; showing (?:\d|1[01]) of 12"),
+            ("twelve changes cut", twelve, re.escape("fact00 0.0 -> 0.1; fact01 0.1 -> 0.2; showing 2 of 12")),
             ("first change cut beside the total", ["a" * 180, "b 1 -> 2"], r"a*\.\.\.; showing 1 of 2"),
             ("first change 170 long, cut beside the total", ["a" * 170, "b 1 -> 2"], r"a*\.\.\.; showing 1 of 2"),
             ("one change longer than the cap", ["a" * 400], r"a*\.\.\.; total: 1"),
