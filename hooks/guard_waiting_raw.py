@@ -26,7 +26,7 @@ import guard_core  # attribute call keeps `refuse` readable by rule_audit
 from guard_merge import _add_shape, _commit_shape, git_call_of
 
 # A hand-made change to the record branch's waiting store (rule waiting-raw-commit).
-# Mistake: a session hand-edits or hand-commits the store (a `git rm` of one item, commit 2c1a483799), which skips the hit list
+# Mistake: a session hand-edits or hand-commits the store (for example a `git rm` of one item), which skips the hit list
 # and leaves the generated view stale (decision page-moves-off-claude-artifacts, rulings own-565-a-poll-30s).
 # Harm: the waiting page's copy and its view disagree, and the owner reads a stale page.
 # A commit that names a store path is refused with or without -a: it commits the same hand-made change.
