@@ -3451,9 +3451,9 @@ ARCHIVE_READ_REASON = (
     "records have landed. {remedy} (decision session-tiers, a lane closes only after its records pull request has landed)"  # glossary-ok: session-tiers is the decision's file name
 )
 ARCHIVE_SELF_REASON = (
-    "the archive names the session as self, and the guard cannot resolve self to this session's own id, so it cannot read "
-    "the own session's record. Name the session by its id: run get_session on it in one message, then archive it in the next "
-    "message. " + ARCHIVE_CITE
+    "the archive names the session as self, and the guard cannot resolve self to this session's own id (a local session has "
+    "no remote session id for it to read), so it cannot read the own session's record. Pass the session's explicit id as "
+    "session_id instead of self: run get_session on that id in one message, then archive it in the next message. " + ARCHIVE_CITE
 )
 ARCHIVE_NO_PR_REASON = (
     "a branch of the lane is ahead of its repo's default branch and has no pull request that covers it, so closing "
