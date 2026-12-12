@@ -1,14 +1,19 @@
 {
   "added": "2026-12-11T15:30:22-06:00",
   "context": "Goal: remove the 20 minute cap on the post-compaction audit hold, so a stuck audit agent pauses the session until you pick it up.\nProblem (rule): once the 20 minute cap is gone, a hung audit leaves the session paused with no way out, and how you end that pause is yours to set under your fail-closed ruling.\nBased on (ruling): owner 20:19 CST Dec 9 \"the session CAN stop the agent but in doing so it also must stop itself until I'm around\"; 15:50 CST Dec 10 \"fail closed ... the session just stops\" (home docs/decisions/precompact-handoff.md); the first part of the change is merged (PR 4597, which removed the cap's first use); the rest waits on your answers.\nDeparts from: main \u2014 the hold ends by itself after 20 minutes; the change makes the session pause until you act.\nWaiting on: nothing; the rest of the audit-hold change waits on your answer here.",
-  "earlier": [],
+  "earlier": [
+    {
+      "replied": "2026-12-11T19:39:00-06:00",
+      "reply": "I read your note as: when the audit hangs, the session first stops, and then you choose. You would either type the override that lets the session go on without an audit, or have an audit run again. That is both options on the card, with the choice left to you at pickup, rather than one of them happening on its own. It matches your earlier rule that the session just stops and waits for you. The card shows them as two separate picks, so I have not picked either for you. Nothing is built from a comment alone. This is from the item text; I did not read the code. The card stays open."
+    }
+  ],
   "home": "step compaction-audit-before-reply",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T23:05:39.343Z",
+    "at": "2026-12-12T02:47:43.784Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "First it stops, and then I get to decide if I. need to override or if it runs an audit "
+    "note": "yes correct"
   },
   "n": 1145,
   "options": [
@@ -35,8 +40,8 @@
   "rankWhy": "The rest of the audit-hold change waits on it.",
   "recommended": "a",
   "ref": "step compaction-audit-before-reply (lane compaction-settings, asked 16:21 CST Dec 10)",
-  "replied": "2026-12-11T19:39:00-06:00",
-  "reply": "I read your note as: when the audit hangs, the session first stops, and then you choose. You would either type the override that lets the session go on without an audit, or have an audit run again. That is both options on the card, with the choice left to you at pickup, rather than one of them happening on its own. It matches your earlier rule that the session just stops and waits for you. The card shows them as two separate picks, so I have not picked either for you. Nothing is built from a comment alone. This is from the item text; I did not read the code. The card stays open.",
+  "replied": "2026-12-11T20:49:07-06:00",
+  "reply": "Your note \"yes correct\" confirms my reading: when the audit hangs, the session first stops, and then you choose between typing the override that lets it go on without an audit and having an audit run again. I recorded your confirmation. The card still shows two picks and you have picked neither, so it stays open. If you want no default at all, say so and I close the card as moot on that reading.",
   "repo": "swlshiv/claude-settings",
   "short": "Audit hold pickup",
   "shown": [

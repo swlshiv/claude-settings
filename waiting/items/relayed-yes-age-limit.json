@@ -1,14 +1,19 @@
 {
   "added": "2026-12-11T15:30:22-06:00",
   "context": "Goal: your yes typed in one chat counts in another chat on your Mac, so you stop retyping it where the act runs.\nProblem (rule): the chat-match walkthrough needs two limits only you can set; no record fixes either, and the sender check on the messaging branch checks neither.\nBased on (ruling): your 10:41 and 11:03 CST Nov 25 words: any word relayed from you anywhere counts as yours, then a relayed word counts when matched to what you typed; a cloud relay that cannot be matched grants nothing until git messaging.\nBased on (notes): the relayed-owner-words lane's walkthrough on origin/ledger/sim-manager (commit fef7d45c8b). Its correction: PR 4619 on the messaging branch already adds a sender-side check of the Grant line; it judges neither the age nor the act. I did not read either.\nDeparts from: main \u2014 adds a chat-match route beside the page route and the narrow merge relay; the Nov 3 sign-off of a fixed grant word stays unbuilt.\nWaiting on: nothing; the lane builds nothing and waits on your answer.",
-  "earlier": [],
+  "earlier": [
+    {
+      "replied": "2026-12-11T19:39:00-06:00",
+      "reply": "\"Held model\" is the lane's wording, not yours, and I could not confirm the claim behind it. Everyday meaning: a held model is a stronger, costlier model (for example Opus) that you name for one task, so sessions may use it while that hold lasts. The item says 2 hours \"matches a held model's default\", meaning the hold lasts about as long. Example from this item: a yes you typed at 9 am would stop counting at 11 am. What I read: your ruling from 23:10 CST Dec 5 says a held model's hold ends when its flow ends, not after a time window, and a later ruling from 14:18 CST Dec 11 kept an end-at-report. Neither names 2 hours, so the item's reason looks unsupported. I read those records only; I did not read the lane's walkthrough. The choice still stands on its own merits: 30 minutes asks you to retype often, 2 hours covers a work session, 24 hours lets an old yes run an act you forgot. The relayed-words lane answered at 19:42 CST (its words, not checked by me): a held model is a model you name in your own typed words, which stays on for that task. It says it read a 2-hour limit on it in the agent-model rule on Nov 28, that a Dec 11 commit reworded that text, and that it has not re-read the current figure; so the 2 hours may come from an older text that no longer says that. The card stays open."
+    }
+  ],
   "home": "step relayed-owner-words-count",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T23:05:39.343Z",
+    "at": "2026-12-12T02:47:43.784Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "\"matches a held model's default\" whats thatm ean?"
+    "note": "i dislike time being associated to relays liket his  give me a better idea "
   },
   "n": 1148,
   "options": [
@@ -43,8 +48,8 @@
   "rankWhy": "Nothing is stopped; the lane builds nothing meanwhile.",
   "recommended": "a",
   "ref": "step relayed-owner-words-count (relayed-owner-words lane, 15:16 CST Dec 11)",
-  "replied": "2026-12-11T19:39:00-06:00",
-  "reply": "\"Held model\" is the lane's wording, not yours, and I could not confirm the claim behind it. Everyday meaning: a held model is a stronger, costlier model (for example Opus) that you name for one task, so sessions may use it while that hold lasts. The item says 2 hours \"matches a held model's default\", meaning the hold lasts about as long. Example from this item: a yes you typed at 9 am would stop counting at 11 am. What I read: your ruling from 23:10 CST Dec 5 says a held model's hold ends when its flow ends, not after a time window, and a later ruling from 14:18 CST Dec 11 kept an end-at-report. Neither names 2 hours, so the item's reason looks unsupported. I read those records only; I did not read the lane's walkthrough. The choice still stands on its own merits: 30 minutes asks you to retype often, 2 hours covers a work session, 24 hours lets an old yes run an act you forgot. The relayed-words lane answered at 19:42 CST (its words, not checked by me): a held model is a model you name in your own typed words, which stays on for that task. It says it read a 2-hour limit on it in the agent-model rule on Nov 28, that a Dec 11 commit reworded that text, and that it has not re-read the current figure; so the 2 hours may come from an older text that no longer says that. The card stays open.",
+  "replied": "2026-12-11T20:49:07-06:00",
+  "reply": "Noted: you dislike tying a relayed yes to time. I asked the lane for two or three other ideas for how a relayed yes should stop counting (for example one use per yes, or only for the topic it was given on), each with what it would stop and what it would let through, and I put them on this card for your pick. Nothing is built from the 2-hour, 30-minute or 24-hour options meanwhile. The card stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Relayed yes age limit",
   "shown": [

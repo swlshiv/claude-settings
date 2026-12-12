@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-11T23:05:39.343Z",
-  "choice": "none",
-  "commentOnly": true,
+  "at": "2026-12-12T02:47:43.784Z",
+  "choice": "a",
   "item": "audit-hold-dead-agent",
-  "label": "comment",
+  "label": "A: Allow one one-time check-in naming the audit agent about 11 minutes after it starts",
   "n": 1146,
-  "note": "considering if the audit fails i want hte session to stop, i assume this becomes a moot queiston?"
+  "note": "",
+  "optionId": "allow-one-one"
 }

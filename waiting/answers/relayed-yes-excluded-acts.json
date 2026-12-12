@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-11T23:05:39.343Z",
-  "choice": "b",
+  "at": "2026-12-12T02:47:43.784Z",
+  "choice": "none",
+  "commentOnly": true,
   "item": "relayed-yes-excluded-acts",
-  "label": "B: Also let a relayed override and a relayed Opus grant count",
+  "label": "comment",
   "n": 1149,
-  "note": "relaying should allow quite literally everything ",
-  "optionId": "also-let-a"
+  "note": "this quesiton is moot if the other onee xists now doesnt it"
 }

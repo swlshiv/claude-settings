@@ -5,12 +5,16 @@
     {
       "replied": "2026-12-11T19:39:00-06:00",
       "reply": "The item does not say why, and I did not read the guard or the lane's replay, so I do not know the cause. What the item does say: when the relay check cannot read the body of a mail send, it lets the send through. The lane replayed 250 real sends and found that refusing the unreadable ones would have refused about 124 of them, nearly half. So about half of real mail bodies are unreadable to the guard. Your question points at a third route the card does not offer: make the guard able to read them, so failing closed costs little. Next: I asked the lane that built the check to find out why so many bodies cannot be read and tell you in plain words. The card stays open."
+    },
+    {
+      "replied": "2026-12-11T20:16:11-06:00",
+      "reply": "The messaging lane found the cause (relay lane, one sample of 250 sends, Dec 5 to 11, five sessions): most mails are sent by writing the text to a file and sending that file in the same command. The check runs before the command, when the file does not exist yet, so it cannot read it. 152 of 250 were unreadable this way, 133 of them from one session. A reader that keeps the text it sees being written in the command would read 138 of those 152; about 14 of 250 (about 6%) would stay unreadable, because they copy text from another file. So, with the reader fixed, blocking unreadable mails would refuse about 6% of sends, not about half. I added it as option C (the lane called it d). The lane's pick is now C. Measured on one window only."
     }
   ],
   "home": "step messaging-via-git-goes-to-the-ro",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T23:05:39.343Z",
+    "at": "2026-12-12T02:47:43.784Z",
     "choice": "none",
     "commentOnly": true,
     "note": "why is the mail not being read that often?"
@@ -48,8 +52,8 @@
   "rankWhy": "Nothing is stopped; it is merged as built.",
   "recommended": "c",
   "ref": "step messaging-via-git-goes-to-the-ro (messaging lane, 08:34 CST Dec 11)",
-  "replied": "2026-12-11T20:16:11-06:00",
-  "reply": "The messaging lane found the cause (relay lane, one sample of 250 sends, Dec 5 to 11, five sessions): most mails are sent by writing the text to a file and sending that file in the same command. The check runs before the command, when the file does not exist yet, so it cannot read it. 152 of 250 were unreadable this way, 133 of them from one session. A reader that keeps the text it sees being written in the command would read 138 of those 152; about 14 of 250 (about 6%) would stay unreadable, because they copy text from another file. So, with the reader fixed, blocking unreadable mails would refuse about 6% of sends, not about half. I added it as option C (the lane called it d). The lane's pick is now C. Measured on one window only.",
+  "replied": "2026-12-11T20:49:07-06:00",
+  "reply": "Plain answer to \"why is the mail not being read that often?\": the check that reads a relay mail runs before the command that sends it. Most mails are sent by writing the text to a file and sending that file in the same command, and at the moment the check runs the file does not exist yet, so the check has nothing to read. In a sample of 250 sends (Dec 5 to 11, five sessions), 152 were unreadable that way, 133 of them from one session. A reader that keeps the text it sees being written inside the command would read 138 of those 152; about 14 in 250 (about 6%) copy text from another file and would stay unreadable. Option C fixes the reader first and then refuses only those. One window only, so the 6% is a measure, not a guarantee. Your pick is still open.",
   "repo": "swlshiv/claude-settings",
   "short": "Relay check unreadable m",
   "shown": [

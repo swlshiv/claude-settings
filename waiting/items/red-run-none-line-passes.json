@@ -1,14 +1,20 @@
 {
   "added": "2026-12-11T15:28:37-06:00",
+  "closed": "2026-12-11T20:49:07-06:00",
   "context": "Goal: a lane that changes a lint check cannot weaken it unnoticed, at low cost.\nProblem (rule): the build in draft PR 4608 fails a changed check unless a real Red-run: <cmd> -> N failed on <sha> line names its test. The lane built it strict, so a comment-only check edit passes only through a mutant red run.\nBased on (measured): the lane's replay over the last 600 main commits: 91 changed a check; 85 had no Red-run line, 4 only a none: line, 2 a real line; 90 of 91 would fail under strict, 4 of them would pass if none: counted. I did not read the replay.\nBased on (ruling): your earlier pick to have the changed-check proof built in the lane; the strict form follows the Red-run rule's part on none: lines, which is meant for a change that adds no new test claim (decision red-run-trailer-on-test-commits).\nDeparts from: main \u2014 passes any check change with no named test; the build fails them; option b lets a none: line through.\nWaiting on: draft PR 4608 stays unmerged until you pick or the strict form stands.",
-  "earlier": [],
+  "earlier": [
+    {
+      "replied": "2026-12-11T19:57:35-06:00",
+      "reply": "Context, from the item text only; I did not read the replay or the build. The new check fails a change to a lint check unless the commit carries a \"Red-run\" line: a line saying the named test was run against a broken copy and failed. The lane replayed the last 600 commits to main. 91 changed a check. 85 had no such line, 4 had only a \"none:\" line (which says no run was needed), and 2 had a real line. So a strict check would fail nearly all of them, and the 4 \"none:\" ones would pass if that form counted. Option a keeps real lines only: the line proves a run, but a comment-only edit to a check needs a broken-copy run too. Option b lets a \"none:\" line that names the test pass: easier, but it is a bypass with no run, close to today. The lane's pick is a. The draft stays unmerged until you pick. Next: I asked the lane for a plan and a refuter's challenge of it, to bring back here. The card stays open.\n\nThe judged-by-main lane's plan and refuter (19:5x CST Dec 11; its read of the commit history, I did not re-check). Count fix: the card's 85 plus 4 plus 2 does add to 91; but the card's window label is wrong: the last 600 non-merge commits hold only one check-changing commit; the nearest window that gives 91 is the last 4910 non-merge commits (Nov 25 to Dec 11), and there the split is 84 with no line, 4 with a none line and 3 with a real line (one of those names its suite), so 90 would fail and 1 pass. Measured: options b and c change no verdicts on that history (none of the 4 none lines names its suite; none is comment-only); 6 of the 91 check commits are comment-only and all had no line at all. Bigger finding, from both the plan and the refuter: about 90 of 91 fail under a, b and c alike, because 93 of 95 check commits add no test lines: the red run sits on the test author's commit, not on the builder's commit that changes the check, so a strict per-commit rule makes every builder copy the test author's line onto the check commit, and no record says to. A real third route: read the real red-run line from any commit in the pull request's range and require it to name the suite. It gives up the one-commit-one-run tie, and it also fits the 4 none lines in history, which point at a red run on another commit. The refuter's verdict: revise. The lane's pick is a; the plan recommended c, the refuter says a; the lane's lean is d if you accept range reads, else a. Draft 4608 stays a draft; it also adds a rule with no record, which the lane files after your pick. I added options c and d at the end. The card stays open."
+    }
+  ],
   "home": "step check-judged-by-main-copy",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T23:05:39.343Z",
-    "choice": "none",
+    "at": "2026-12-12T02:47:43.784Z",
+    "choice": "c",
     "commentOnly": true,
-    "note": "I need a plan+refute on here "
+    "note": "D also seems like a good thing to have "
   },
   "n": 1138,
   "options": [
@@ -51,8 +57,8 @@
   "rankWhy": "Nothing is stopped; the lane keeps the draft meanwhile.",
   "recommended": "a",
   "ref": "step check-judged-by-main-copy (lane judged-by-main-plan, draft PR 4608)",
-  "replied": "2026-12-11T19:57:35-06:00",
-  "reply": "Context, from the item text only; I did not read the replay or the build. The new check fails a change to a lint check unless the commit carries a \"Red-run\" line: a line saying the named test was run against a broken copy and failed. The lane replayed the last 600 commits to main. 91 changed a check. 85 had no such line, 4 had only a \"none:\" line (which says no run was needed), and 2 had a real line. So a strict check would fail nearly all of them, and the 4 \"none:\" ones would pass if that form counted. Option a keeps real lines only: the line proves a run, but a comment-only edit to a check needs a broken-copy run too. Option b lets a \"none:\" line that names the test pass: easier, but it is a bypass with no run, close to today. The lane's pick is a. The draft stays unmerged until you pick. Next: I asked the lane for a plan and a refuter's challenge of it, to bring back here. The card stays open.\n\nThe judged-by-main lane's plan and refuter (19:5x CST Dec 11; its read of the commit history, I did not re-check). Count fix: the card's 85 plus 4 plus 2 does add to 91; but the card's window label is wrong: the last 600 non-merge commits hold only one check-changing commit; the nearest window that gives 91 is the last 4910 non-merge commits (Nov 25 to Dec 11), and there the split is 84 with no line, 4 with a none line and 3 with a real line (one of those names its suite), so 90 would fail and 1 pass. Measured: options b and c change no verdicts on that history (none of the 4 none lines names its suite; none is comment-only); 6 of the 91 check commits are comment-only and all had no line at all. Bigger finding, from both the plan and the refuter: about 90 of 91 fail under a, b and c alike, because 93 of 95 check commits add no test lines: the red run sits on the test author's commit, not on the builder's commit that changes the check, so a strict per-commit rule makes every builder copy the test author's line onto the check commit, and no record says to. A real third route: read the real red-run line from any commit in the pull request's range and require it to name the suite. It gives up the one-commit-one-run tie, and it also fits the 4 none lines in history, which point at a red run on another commit. The refuter's verdict: revise. The lane's pick is a; the plan recommended c, the refuter says a; the lane's lean is d if you accept range reads, else a. Draft 4608 stays a draft; it also adds a rule with no record, which the lane files after your pick. I added options c and d at the end. The card stays open.",
+  "replied": "2026-12-11T20:49:07-06:00",
+  "reply": "You picked C, and said D also seems a good thing to have. Recorded as your ruling: a Red-run none line passes only for a comment-only change to the check (C), and reading the real red-run line from any commit in the pull request (D) is also wanted. I asked the lane to build both and to tell me if they do not fit together. Closed on your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Red-run none line",
   "shown": [
@@ -77,7 +83,7 @@
       "label": "Read the real red-run line from any commit in the pull request"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a Red-run: none line that names the test pass the changed-check build?",
   "why": "The lane's pick: the line proves a run."
 }

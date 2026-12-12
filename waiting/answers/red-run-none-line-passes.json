@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-11T23:05:39.343Z",
-  "choice": "none",
-  "commentOnly": true,
+  "at": "2026-12-12T02:47:43.784Z",
+  "choice": "c",
   "item": "red-run-none-line-passes",
-  "label": "comment",
+  "label": "C: A none line passes only for a comment-only change to the check",
   "n": 1138,
-  "note": "I need a plan+refute on here "
+  "note": "D also seems like a good thing to have ",
+  "optionId": "none-comment-only"
 }
