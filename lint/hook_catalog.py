@@ -21,8 +21,9 @@ for settings.json. The records page is read from CLAUDE.md (the `<!-- rule:<id> 
 files in the record folders that lint/layout.json lists. A root with no record gets no records page. A record
 that holds overruled text (a line that opens with Superseded, Overruled, Previously, No longer in force,
 Old ruling or "was:", or a "was:" after the word "old" in its block) is a problem, and so is an empty one. No page is written while a problem stands.
-The merge tool (merge/merge.py) writes the records page on the pull request head before it merges. So
-`--check` waives a stale or missing records page on a pull request run (GITHUB_BASE_REF set, or GITHUB_REF
+Where a repo tracks the records page, the merge tool (merge/merge.py) writes it on the pull request head before it merges.
+Where the root .gitignore lists the page, the merge tool writes none, CI writes it to the branch `pages`, and nobody
+commits it. So `--check` waives a stale or missing records page on a pull request run (GITHUB_BASE_REF set, or GITHUB_REF
 under refs/pull/) and on a dispatched run of a branch other than main (GITHUB_EVENT_NAME workflow_dispatch,
 GITHUB_REF under refs/heads/ with a branch name that is not empty and not main). It fails on any other run: a dispatch of main, a push to main, a bare run.
 A page moved off the tree is the exception: the check passes when it is missing, or exists only as a local copy that git
