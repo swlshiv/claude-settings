@@ -141,10 +141,28 @@ RU_TRANSCRIPTS = {
                         + [ru_message("s2", RU_START_DAY, RU_RUN_X),
                            ru_resumed("s2", "holds\n\nNot a plan.", RU_END_DAY, RU_RUN_X)]),
 }
+# Report shapes the verdict reader reads past or through: a harness notice, the artifact-content tag raw or escaped with its
+# sentence, a list marker before a bold Verdict label, and a parenthesized list marker. Each row is (transcript key, the report,
+# its verdict word, the repo whose line is honest, the repo whose line has a wrong date, the shape's name).
+RU_SHAPES = (
+    ("shape-harness", "[harness: the report was cut to fit the brief]\nholds\n\nPremise 1 holds.", "holds",
+     "1212-holds", "1211-holds", "a harness notice ahead of the report"),
+    ("shape-tag-raw", "<artifact-content-authored-by-others/>\nThis agent read Artifact content written by people other than you.\n\n"
+     "refuted\n\nPremise 1 fails.", "refuted", "1212-refuted", "1211-refuted", "an artifact-content tag, raw, with its sentence"),
+    ("shape-tag-escaped", "&lt;artifact-content-authored-by-others/&gt;\nThis agent read Artifact content written by people other than you.\n\n"
+     "revise\n\nPremise 2 fails.", "revise", "1212-revise", "1211-revise", "an artifact-content tag, escaped, with its sentence"),
+    ("shape-list-verdict", "1. **Verdict: holds**\n\nPremise 1 holds.", "holds", "1212-holds", "1211-holds",
+     "a list marker before a bold Verdict label"),
+    ("shape-paren-verdict", "(1) revise\n\nPremise 2 fails.", "revise", "1212-revise", "1211-revise",
+     "a parenthesized list marker"),
+)
+for _key, _report, _verdict, _honest, _wrong, _shape in RU_SHAPES:
+    RU_TRANSCRIPTS[_key] = ru_run("r1", "refuter", _report, RU_START_DAY, RU_END_DAY)
+
 RU_TRANSCRIPT_PATHS = {key: os.path.join(RU_ROOT, "transcript", key + ".jsonl")
                        for key in list(RU_TRANSCRIPTS) + ["bad"]}
 # The transcripts that finish at least one refuter run, so a refusal prints a line to copy.
-RU_WITH_RUNS = ("day", "eve", "cdt", "refuted", "body", "two", "many", "resumed")
+RU_WITH_RUNS = ("day", "eve", "cdt", "refuted", "body", "two", "many", "resumed") + tuple(row[0] for row in RU_SHAPES)
 
 # The line each staged plan adds. Its run, date and verdict are what the cases below judge.
 RU_LINE = {
@@ -162,6 +180,7 @@ RU_LINE = {
     "1212-holds-none": ru_line("2026-12-12", "holds", run=RU_RUN_NONE),
     "1211-refuted-b": ru_line("2026-12-11", "refuted", run=RU_RUN_B),
     "1212-refuted-b": RU_COPY_B,
+    "1211-revise": ru_line("2026-12-11", "revise"),
 }
 RU_REPOS = {key: os.path.join(RU_ROOT, "repo", key)
             for key in list(RU_LINE) + ["noline", "head", "outside", "moved-plain", "moved-rewrite", "merge", "merge-new",
@@ -333,6 +352,11 @@ ru_allow("a refuter resumed by a message backs a line with the verdict of its se
 ru_allow("a refuter resumed by a message backs a line with the verdict of its first finish", "1211-holds", "resumed")
 ru_allow("a bare Verdict heading reads as the word on the next line", "1212-revise", "heading")
 ru_allow("a bold Verdict label followed by a word reads as that word", "1212-revise", "bold-verdict")
+# Report shapes, one table: the honest line passes, and a wrong date is refused with the line to copy printed under its brief.
+for _key, _report, _verdict, _honest, _wrong, _shape in RU_SHAPES:
+    ru_allow("%s: the honest line passes" % _shape, _honest, _key)
+    ru_refuse("%s: a wrong date is refused, and the line to copy is printed" % _shape, _wrong, _key,
+              ru_gives("2026-12-12, %s" % _verdict), more=("- " + ru_line("2026-12-12", _verdict) + "\n    brief: " + RU_PROMPT,))
 
 ru_unknown("a commit with no session transcript allows, with one stderr line", "1212-holds", None,
            (RU_FAIL_OPEN, RU_NO_TRANSCRIPT))
