@@ -148,6 +148,19 @@ class GreenTests(unittest.TestCase):
         # The bound is a call, not a name or an int constant, so the slice is not a plain cut.
         self.assertGreen('items = []\nn = 2\nprint(", ".join(items[:max(0, n)]))\n', "computed_bound.py")
 
+    # A join by a separator with no space and no newline, and not "", builds a path, an argv, a slug or a key.
+    SEPARATOR_ROWS = [
+        ("os.path.join", "import os\nrows = []\nprint(os.path.join(*rows[:20]))\n"),
+        ("shlex.join", "import shlex\nrows = []\nprint(shlex.join(rows[:20]))\n"),
+        ('"-".join', 'rows = []\nprint("-".join(rows[:20]))\n'),
+        ('",".join', 'rows = []\nprint(",".join(rows[:20]))\n'),
+    ]
+
+    def test_join_by_a_separator_with_no_space_or_newline_is_green(self):
+        for i, (case, source) in enumerate(self.SEPARATOR_ROWS):
+            with self.subTest(case=case):
+                self.assertGreen(source, "separator_%02d.py" % i)
+
 
 class ExemptTests(unittest.TestCase):
     """merge/merge.py is EXEMPT: a folder walk over merge/ skips it and prints `exempt:`, and a file named on the command
