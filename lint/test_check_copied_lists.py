@@ -394,7 +394,7 @@ class OnlyAdded(unittest.TestCase):
         base = {HOME: py_list("UV_FLAGS", TWENTY), "hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE),
                 "lint/unrelated.py": "VALUE = 1\n"}
         root, _ = make_repo("tree", base=base)
-        rc, out = run_check(root, "--all")
+        rc, out = run_check(root, "--all", kept={})  # no row: the real stamp.json row names a case this tree does not hold
         self.assertEqual(rc, 1, out)
         self.assertIn("hooks/copy_flags.py:1: copied-lists:", out)
         self.assertNotIn("hooks/home_flags.py:1: copied-lists:", out)
@@ -402,7 +402,7 @@ class OnlyAdded(unittest.TestCase):
 
     def test_all_on_a_tree_without_copies_totals_zero(self):
         root, _ = make_repo("clean", base={HOME: py_list("UV_FLAGS", TWENTY), "lint/unrelated.py": "VALUE = 1\n"})
-        rc, out = run_check(root, "--all")
+        rc, out = run_check(root, "--all", kept={})  # no row: the real stamp.json row names a case this tree does not hold
         self.assertEqual(rc, 0, out)
         self.assertEqual(last_line(out), "copied-lists: total 0", out)
 
