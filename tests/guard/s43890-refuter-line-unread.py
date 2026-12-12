@@ -16,6 +16,7 @@ RU_NO_TRANSCRIPT = "the call has no session transcript to read"
 RU_ROOT = os.path.join(ROOT, "refuter-line")
 RU_PLAN = "docs/plans/trial-day.md"  # the plans home is docs/plans in a repo rolled out to lint/layout.json
 RU_COMMIT = VCS + ' commit -m "add the trial-day plan"'
+RU_MERGE_COMMIT = VCS + " commit --no-edit"  # closes a merge that is conflicted and resolved in the index
 RU_AGENT = "a1b2c3d4e5f60718"  # the id an agent's own call carries; its commit reads the parent's transcript
 
 # A refuter's report opens with its verdict word on its first line. Its premises may say holds or fails as well.
@@ -75,6 +76,20 @@ def _ru_quiet_runs():
     return lines
 
 
+def ru_message(send_id, when):
+    """A SendMessage call to the agent RU_AGENT, which resumes it."""
+    return ru_at(role_use(send_id, "SendMessage", {"to": RU_AGENT, "message": "Check the verdict again.", "summary": "Recheck"}), when)
+
+
+def ru_resumed(send_id, report, when):
+    """The completion of the agent RU_AGENT, resumed by the message `send_id`, as the transcript holds it: a queue-operation whose
+    content is its task notification, keyed by the agent's task id and by the message's tool-use id."""
+    text = ("<task-notification>\n<task-id>%s</task-id>\n<tool-use-id>%s</tool-use-id>\n<output-file>resumed.output</output-file>\n"
+            "<status>completed</status>\n<summary>Agent resumed</summary>\n<result>%s</result>\n</task-notification>"
+            % (RU_AGENT, send_id, report))
+    return ru_at(json.dumps({"type": "queue-operation", "operation": "enqueue", "content": text}), when)
+
+
 RU_TRANSCRIPTS = {
     "none": [role_use("b1", "Bash", {"command": "git status"}), role_result("b1", "")],
     "unfinished": ru_unfinished("r1", "refuter", RU_START_DAY),
@@ -102,6 +117,12 @@ RU_TRANSCRIPTS = {
                      + ru_run("r2", "refuter", RU_HOLDS, RU_START_DAY, RU_END_DAY)),
     "two-named": (ru_run("r1", "refuter", RU_HOLDS, RU_START_EARLY, RU_END_EARLY, brief=RU_NAMED_BRIEF)
                   + ru_run("r2", "refuter", RU_REFUTED, RU_START_DAY, RU_END_DAY, brief=RU_NAMED_BRIEF)),
+    "heading": ru_run("r1", "refuter", "## Verdict\nrevise\n\nPremise 1 holds. Premise 2 holds.", RU_START_DAY, RU_END_DAY),
+    "bold-verdict": ru_run("r1", "refuter", "**Verdict: revise.**\n\nPremise 1 holds.", RU_START_DAY, RU_END_DAY),
+    "resumed": (ru_run("r1", "refuter", RU_HOLDS, RU_START_EARLY, RU_END_EARLY)
+                + [ru_message("s1", RU_START_DAY), ru_resumed("s1", RU_REFUTED, RU_END_DAY)]),
+    "resumed-explore": (ru_run("e1", "Explore", "holds\n\nNot a plan.", RU_QUIET, RU_QUIET)
+                        + [ru_message("s2", RU_START_DAY), ru_resumed("s2", "holds\n\nNot a plan.", RU_END_DAY)]),
 }
 RU_TRANSCRIPT_PATHS = {key: os.path.join(RU_ROOT, "transcript", key + ".jsonl")
                        for key in list(RU_TRANSCRIPTS) + ["bad"]}
@@ -115,10 +136,12 @@ RU_LINE = {
     "0630-holds": "Refuter: refuter opus, 2026-06-30, holds",
     "0701-holds": "Refuter: refuter opus, 2026-07-01, holds",
     "bold-1211-holds": "**Refuter:** refuter opus, 2026-12-11, holds",
+    "1212-revise": "Refuter: refuter opus, 2026-12-12, revise",
 }
 RU_OLD_PLAN = "docs/plans/trial-day-draft.md"  # the plan a moved-plan commit renames to RU_PLAN
 RU_REPOS = {key: os.path.join(RU_ROOT, "repo", key)
-            for key in list(RU_LINE) + ["noline", "head", "outside", "moved-plain", "moved-rewrite"]}
+            for key in list(RU_LINE) + ["noline", "head", "outside", "moved-plain", "moved-rewrite", "merge", "merge-new",
+                                        "rewrap", "rewrap-joined", "verdict-change"]}
 
 
 def _ru_git(where, *args):
@@ -142,6 +165,23 @@ def _ru_checkout(where, base, staged, removed=()):
         _ru_git(where, "add", rel)
 
 
+def _ru_merge(where, resolved):
+    """A merge of main into topic that conflicts on the draft's one line. The resolution `resolved` is staged and not committed,
+    so MERGE_HEAD is main, and main holds the line 1211-holds."""
+    make_repo(where, {RU_PLAN: "# Trial day\n\nDraft.\n", ".claude/layout-extras.json": '{"kinds": {}, "rolled-out": true}\n'})
+    _ru_git(where, "checkout", "-q", "-b", "topic")
+    write(os.path.join(where, RU_PLAN), "# Trial day\n\nDraft, edited on topic.\n")
+    _ru_git(where, "commit", "-q", "-a", "-m", "Edit the draft on topic")
+    _ru_git(where, "checkout", "-q", "main")
+    write(os.path.join(where, RU_PLAN), "# Trial day\n\nDraft, edited on main.\n" + RU_LINE["1211-holds"] + "\n")
+    _ru_git(where, "commit", "-q", "-a", "-m", "Add the refuter line on main")
+    _ru_git(where, "checkout", "-q", "topic")
+    run_vcs(where, *IDENT, "merge", "--no-edit", "main")
+    _require_conflict(where, RU_PLAN)
+    write(os.path.join(where, RU_PLAN), resolved)
+    _ru_git(where, "add", RU_PLAN)
+
+
 def _ru_build():
     readme = {"README.md": "trial day\n"}
     for key, line in RU_LINE.items():
@@ -159,6 +199,13 @@ def _ru_build():
     _ru_checkout(RU_REPOS["moved-rewrite"], {RU_OLD_PLAN: old_plan + "".join("Old step %d: the first draft.\n" % n
                                                                        for n in range(12))},
                  {RU_PLAN: rewritten}, removed=[RU_OLD_PLAN])
+    _ru_checkout(RU_REPOS["rewrap"], {RU_PLAN: ru_plan(RU_LINE["1211-holds"])},
+                 {RU_PLAN: "# Trial day\n\nRefuter: refuter opus, 2026-12-11,\nholds\n"})
+    _ru_checkout(RU_REPOS["rewrap-joined"], {RU_PLAN: ru_plan(RU_LINE["1211-holds"]) + "The lane builds the plan as written.\n"},
+                 {RU_PLAN: "# Trial day\n\n" + RU_LINE["1211-holds"] + " The lane builds the plan as written.\n"})
+    _ru_checkout(RU_REPOS["verdict-change"], {RU_PLAN: ru_plan(RU_LINE["1211-holds"])}, {RU_PLAN: ru_plan(RU_LINE["1211-refuted"])})
+    _ru_merge(RU_REPOS["merge"], "# Trial day\n\nDraft, edited on topic and main.\n" + RU_LINE["1211-holds"] + "\n")
+    _ru_merge(RU_REPOS["merge-new"], "# Trial day\n\nDraft, edited on topic and main.\n" + RU_LINE["1212-holds"] + "\n")
     for key, lines in RU_TRANSCRIPTS.items():
         write(RU_TRANSCRIPT_PATHS[key], "\n".join(lines) + "\n")
     os.makedirs(os.path.dirname(RU_TRANSCRIPT_PATHS["bad"]), exist_ok=True)
@@ -239,3 +286,27 @@ add("refuter-line-unread: a plan moved to a new name with its line is not judged
 add("refuter-line-unread: a plan moved to a new name and rewritten heavily, with its line, is not judged", "allow", silent=True,
     tool="Bash", cwd=RU_REPOS["moved-rewrite"], transcript=RU_TRANSCRIPT_PATHS["none"], command=RU_COMMIT)
 ru_allow("a refuter run from before a compaction in the same transcript file still backs the line", "1211-holds", "compacted")
+
+# A refuter resumed by a message: its second completion, under the message's tool-use id, backs the line; an explore agent's
+# completion, resumed the same way, backs none.
+ru_allow("a refuter resumed by a message backs a line with the verdict of its second completion", "1212-refuted", "resumed")
+ru_refuse("an explore agent resumed by a message does not back a line", "1212-holds", "resumed-explore", RU_NONE)
+
+# A Verdict label with its word on the next line, or in bold: both read as the word.
+ru_allow("a bare Verdict heading reads as the word on the next line", "1212-revise", "heading")
+ru_allow("a bold Verdict label followed by a word reads as that word", "1212-revise", "bold-verdict")
+
+# A conflicted merge of main, closed by git commit: MERGE_HEAD holds the line, so the line is not new in the commit.
+add("refuter-line-unread: a conflicted merge closed by commit is allowed when MERGE_HEAD holds the line", "allow", silent=True,
+    tool="Bash", cwd=RU_REPOS["merge"], transcript=RU_TRANSCRIPT_PATHS["none"], command=RU_MERGE_COMMIT)
+add("refuter-line-unread: a conflicted merge closed by commit still refuses a line that neither parent holds", "deny", rule=RU_RULE,
+    carries=(RU_REMEDY, RU_NONE), lacks=(RU_MISMATCH,), tool="Bash", cwd=RU_REPOS["merge-new"],
+    transcript=RU_TRANSCRIPT_PATHS["none"], command=RU_MERGE_COMMIT)
+
+# A rewrap of a line the parent holds is not a new line: the verdict wrapped onto the next line, or the next line's words joined
+# after the verdict. A line whose verdict changes is still judged.
+add("refuter-line-unread: a rewrap that moves a Refuter line's verdict onto the next line is not judged", "allow", silent=True,
+    tool="Bash", cwd=RU_REPOS["rewrap"], transcript=RU_TRANSCRIPT_PATHS["none"], command=RU_COMMIT)
+add("refuter-line-unread: a rewrap that joins the next line's words after a Refuter line's verdict is not judged", "allow",
+    silent=True, tool="Bash", cwd=RU_REPOS["rewrap-joined"], transcript=RU_TRANSCRIPT_PATHS["none"], command=RU_COMMIT)
+ru_refuse("a line whose verdict changes from the one its parent holds is still refused", "verdict-change", "none", RU_NONE)
