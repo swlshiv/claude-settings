@@ -3277,7 +3277,7 @@ function updateEarlier(landed) {
   const box = $("sent"), sc = $("sentIn"), line = box.querySelector("[data-earlier]");
   const rect = (e) => e.getClientRects()[0];
   // Receipts stack in order, so the count stops at the first one that reaches below the edge. A list with no layout box, such as one under a hidden bar, has no edge and counts none.
-  // The first receipt that reaches below the edge is counted when the edge cuts it. It is also the only one that can lie at the edge, so the count's reads say where the edge's rule goes.
+  // The first receipt that reaches below the edge is counted when the edge cuts it, unless it is the newest, which is not an earlier one. It is also the only one that can lie at the edge, so the count's reads say where the edge's rule goes.
   let lead = null, above = 0;
   const count = () => {
     lead = null; above = 0;
@@ -3290,7 +3290,7 @@ function updateEarlier(landed) {
       if (r.bottom > edge) { lead = { e, gap: r.top - top.top }; break; }
       above++;
     }
-    return above + (lead && lead.gap < -0.5 ? 1 : 0);
+    return above + (lead && lead.gap < -0.5 && lead.e !== sc.lastElementChild ? 1 : 0);
   };
   const n = count();
   // The row keeps its height whatever it reads, so a scroll, a close or an Undo moves nothing but the number.
