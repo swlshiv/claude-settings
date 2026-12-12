@@ -772,6 +772,98 @@ class ConceptMemberIds(unittest.TestCase):
                          "a stored id on a member line outside the concept folder is not a hit")
 
 
+TABLE_HEADING = "## Retired names"  # GLOSSARY.md's table of old names: one heading, one table, one row per old name
+TABLE_HEAD = "| Old name | New name | Old name may stay in |"
+
+
+def retired_table(rows):
+    """GLOSSARY.md text whose retired-names table holds `rows`, each (old name, new name, where the old one may stay)."""
+    lines = ["# Glossary", "", TABLE_HEADING, "", TABLE_HEAD, "|---|---|---|"]
+    lines += ["| %s | %s | %s |" % row for row in rows]
+    return "\n".join(lines) + "\n"
+
+
+class RetiredTableContract(unittest.TestCase):
+    """The names in GLOSSARY.md's retired-names table are what the check enforces, with no code change. The command
+    under test is this file's own CLI, `--repo DIR RetiredNames`, which runs the scan the check will hold. Exit codes:
+    0 pass, 1 a name found, 2 could not read (no table, an empty table, a broken row, or no git listing). Each case
+    builds its own repo; the controls are green on the old tree, the others are its reds."""
+
+    def run_check(self, repo):
+        """(exit code, first line of stdout, git grep starts) for one run of the command on repo."""
+        fd, trace = tempfile.mkstemp(dir=RUN_FOLDER, suffix=".trace")
+        os.close(fd)
+        env = dict(os.environ, GIT_TRACE=trace)  # git writes one "built-in: git <verb>" line per process it starts
+        done = subprocess.run([sys.executable, os.path.join(ROOT, SELF), "--repo", repo, "RetiredNames"], cwd=ROOT,
+                              env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=300)
+        with open(trace, encoding="utf-8", errors="replace") as handle:
+            greps = sum("built-in: git grep" in line for line in handle)
+        return done.returncode, done.stdout.split("\n", 1)[0], greps
+
+    def repo_with(self, glossary, files=None):
+        """A tracked repo: its GLOSSARY.md, one clean file, and `files`."""
+        tree = {"GLOSSARY.md": glossary, "lib/a.py": "x = 1\n"}
+        tree.update(files or {})
+        return make_repo(tree)
+
+    def test_clean_tree_with_a_table_passes(self):  # green control
+        repo = self.repo_with(retired_table([("old-row-name", "new-row-name", "—")]))
+        code, _, _ = self.run_check(repo)
+        self.assertEqual(code, 0, "a tree that holds no name of the table: exit %d, expected 0" % code)
+
+    def test_row_added_to_the_table_is_enforced_with_no_code_change(self):
+        repo = self.repo_with(retired_table([("old-row-name", "new-row-name", "—")]), {"lib/a.py": 'x = "old-row-name"\n'})
+        code, first, _ = self.run_check(repo)
+        self.assertEqual((code, first), (1, "check_retired_names: FAIL: old-row-name -> new-row-name in lib/a.py"),
+                         "a name of a table row in a file is not a finding: (exit, first line) differs")
+
+    def test_name_outside_its_stays_file_is_a_finding(self):  # green control: the stays column is per file
+        repo = self.repo_with(retired_table([("Lane kind:", "Designer kind:", "hooks/test_blind_brief.py")]),
+                              {"lib/a.py": 'old = brief(header="Lane kind: blind")\n'})
+        code, _, _ = self.run_check(repo)
+        self.assertEqual(code, 1, "a name in a file its row does not name: exit %d, expected 1" % code)
+
+    def test_name_may_stay_in_the_file_its_row_names_on_a_marked_line(self):  # green control: HISTORY carried over
+        repo = self.repo_with(retired_table([("Lane kind:", "Designer kind:", "hooks/test_blind_brief.py")]),
+                              {"hooks/test_blind_brief.py": 'old = brief(header="Lane kind: blind")  # glossary-ok: quoted\n'})
+        code, _, _ = self.run_check(repo)
+        self.assertEqual(code, 0, "a marked name in the file its row names: exit %d, expected 0" % code)
+
+    def test_missing_table_is_unknown_not_a_pass(self):
+        repo = make_repo({"GLOSSARY.md": "# Glossary\n\nNo table here.\n", "lib/a.py": "x = 1\n"})
+        code, first, _ = self.run_check(repo)
+        self.assertEqual((code, first), (2, 'check_retired_names: UNKNOWN: GLOSSARY.md has no "## Retired names" table'),
+                         "a glossary with no retired-names table: (exit, first line) differs")
+
+    def test_table_with_no_rows_is_unknown_not_a_pass(self):  # the empty state
+        repo = make_repo({"GLOSSARY.md": retired_table([]), "lib/a.py": "x = 1\n"})
+        code, first, _ = self.run_check(repo)
+        self.assertEqual((code, first), (2, 'check_retired_names: UNKNOWN: the "## Retired names" table has no rows'),
+                         "a retired-names table with no rows: (exit, first line) differs")
+
+    def test_broken_row_is_unknown_not_a_pass(self):
+        glossary = retired_table([]).replace("|---|---|---|\n", "|---|---|---|\n| old-row-name | new-row-name |\n")
+        repo = make_repo({"GLOSSARY.md": glossary, "lib/a.py": "x = 1\n"})
+        code, first, _ = self.run_check(repo)
+        self.assertEqual((code, first), (2, 'check_retired_names: UNKNOWN: row 1 of the "## Retired names" table has 2 cells, not 3'),
+                         "a row of two cells in the retired-names table: (exit, first line) differs")
+
+    def test_unreadable_repo_is_unknown_not_a_finding(self):
+        folder = tempfile.mkdtemp(prefix="not-git-", dir=RUN_FOLDER)
+        with open(os.path.join(folder, "GLOSSARY.md"), "w", encoding="utf-8") as handle:
+            handle.write(retired_table([("old-row-name", "new-row-name", "—")]))
+        code, first, _ = self.run_check(folder)
+        self.assertEqual((code, first), (2, "check_retired_names: UNKNOWN: git ls-files could not list %s" % folder),
+                         "a folder git cannot list: (exit, first line) differs")
+
+    def test_one_scan_of_the_tree_for_all_names(self):  # the full size: 32 rows, as RETIRED holds today
+        rows = [("old-name-%02d" % i, "new-name-%02d" % i, "—") for i in range(32)]
+        repo = self.repo_with(retired_table(rows))
+        code, _, greps = self.run_check(repo)
+        self.assertLessEqual(greps, 1, "the scan of one tree started %d git grep processes for 32 names; one scan starts at most 1"
+                             % greps)
+
+
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
