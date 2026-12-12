@@ -1,0 +1,11 @@
+{
+  "id": "own-4481-start-lane-agreed-over-3085",
+  "at": "2026-12-11T19:54:17-06:00",
+  "title": "start_lane in the lane remote-control-start's pull request, over the closed queued-start pull request (his 'agreed', relayed)",
+  "ruling": "Owner, 19:51 CST Dec 11, typed in the Coordinator's chat and relayed by the Coordinator (message 19:5x CST): \"agreed\" to start_lane in the pull request 4481 (the remote-control-start lane's recommendation over the closed pull request 3085): start_lane starts a lane at once on a turn he did not type; 3085 only queued the start for his next typed message. Measure still owed by the lane: one live Coordinator-style call after the merge. Also his 19:43 CST note, relayed: \"the fact that its inconcsistent shows me that its fixable\" (the app's start refusal).",
+  "quote": "agreed",
+  "source": "Relayed by the Coordinator at 19:5x CST Dec 11 (message), quoting his typed word in its chat; filed by triage at 19:54 CST. Not checked by me.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "remote-control-session-cannot-st"
+}

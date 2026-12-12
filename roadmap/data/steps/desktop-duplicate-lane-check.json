@@ -1,0 +1,12 @@
+{
+  "id": "desktop-duplicate-lane-check",
+  "title": "A Desktop session start refuses a second lane for the same step or topic",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-11T19:54:17-06:00",
+  "why": "Coordinator gripe 5: no check stops a duplicate lane on Desktop; the cloud check reads tags that Desktop does not set.",
+  "note": "19:54 CST Dec 11 (lane coordinator-role, relayed): follow-up guard step from the coordinator duty-sheet plan, tied to his page item on how far session tags retire (page 1163). No builder.",
+  "source": "Lane coordinator-role message 19:54 CST Dec 11"
+}

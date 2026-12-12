@@ -1,0 +1,12 @@
+{
+  "id": "handoff-prompt-plan-pointers",
+  "title": "The handoff prompt never tells a session to write plan pointers, and a pointer cannot name a plan in a subfolder",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-11T19:54:17-06:00",
+  "why": "The new plan re-read checks fire only when a session happens to add a plan pointer to its handoff.",
+  "note": "19:54 CST Dec 11 (lane Lucidity, relayed; a refuter found it while checking slice 5; not checked by triage): nothing tells a session to write plan:<slug> pointers into its handoff: hooks/precompact_handoff_prompt.md section 6 says only 'named plan file', and hooks/swlshiv_precompaction.py:724 prints only pointers already in the handoff. Related gap: a pointer cannot name a plan in a subfolder such as plans/restart/x.md, because PLAN_ID has no slash. Slice 5 deletes the old HANDOFF rule, which has not run since Dec 6, so the delete removes nothing that runs today. Lane Lucidity does not take this step. No builder.",
+  "source": "Lucidity lane message 19:54 CST Dec 11"
+}

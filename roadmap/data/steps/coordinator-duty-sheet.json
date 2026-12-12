@@ -1,0 +1,12 @@
+{
+  "id": "coordinator-duty-sheet",
+  "title": "Coordinator duty sheet: the Coordinator's eight gripes of 19:32 CST Dec 11 folded into role text, guard steps and notes",
+  "status": "doing",
+  "phase": "now",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-11T19:54:17-06:00",
+  "why": "A plan PR (docs only) folds the Coordinator's eight gripes into role text, guard steps and notes.",
+  "note": "19:54 CST Dec 11 (lane coordinator-role, relayed, not checked): plan docs/plans/coordinator-duty-sheet.md plus two notes, branch coordinator-duty-sheet (local, head b7dfb4e62d, no PR yet); a refuter on Opus said it holds with changes, changes applied. The owner's 2026-12-10 11:03 CST approval of the second PR has no record home (owner chat). Follow-up guard steps for gripe 3 (compaction hold refuses sends and merges) and gripe 5 (no Desktop duplicate-lane check, his page item 1163) are queued as their own steps. Lane coordinator-role builds the docs PR.",
+  "source": "Lane coordinator-role message 19:54 CST Dec 11"
+}

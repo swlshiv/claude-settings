@@ -1,0 +1,12 @@
+{
+  "id": "compaction-hold-refuses-sends",
+  "title": "A session held by the compaction audit refuses sends and merges until the audit reports",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-11T19:54:17-06:00",
+  "why": "Coordinator gripe 3: after a compaction the audit hold should refuse sends and merges too.",
+  "note": "19:54 CST Dec 11 (lane coordinator-role, relayed): follow-up guard step from the coordinator duty-sheet plan; the plan treats it as asked. No builder.",
+  "source": "Lane coordinator-role message 19:54 CST Dec 11"
+}
