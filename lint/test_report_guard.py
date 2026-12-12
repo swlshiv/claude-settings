@@ -8712,9 +8712,9 @@ class QueueMergeTurnTests(unittest.TestCase):
 
     def test_ql_green_tracking_turns_stay_one_line(self):
         # Green on the old code. Catches: a tracking turn is read as landing when a word MERGED or a merged-as notice shows in
-        # its records. The four turns below begin with a notice and land nothing: an enqueue, another session's pull request,
-        # a merge in an earlier turn, and the word MERGED in an agent's report. A three-line reply is refused for its length,
-        # and a one-line reply passes.
+        # its records. The six turns below begin with a notice and land nothing: an enqueue, another session's pull request
+        # (read by gh pr view, then by gh api), a merge in an earlier turn, the word MERGED in an agent's report, and a gh api
+        # read whose merged_at is null. A three-line reply is refused for its length, and a one-line reply passes.
         notice = side_notice("Session 3f9a merged pull request 77 for its lane.", NOTICE_AT)
         earlier = ([stamped(human("merge it"), OWNER_AT)]
                    + bash_call("merge 12 --confirm", "merge: #12 merged as 1a2b3c4d5.", EARLIER_MERGE, "tu_earlier")
@@ -8732,6 +8732,13 @@ class QueueMergeTurnTests(unittest.TestCase):
                           [("gh pr view 12 --json state,mergedAt", '{"mergedAt":"%s","state":"MERGED"}' % EARLIER_MERGE)])),
             ("the word MERGED in an agent's report", enqueued_history(),
              [side_notice("Pull request 12 changed state.", NOTICE_AT)] + agent_turn),
+            ("another session's pull request, read by gh api", enqueued_history(),
+             notice_calls(notice, [("gh api repos/swlshiv/claude-settings/pulls/77",
+                                    '{"number":77,"state":"closed","merged":true,"merged_at":"%s"}' % MERGED_AT)])),
+            ("a gh api read of pull request 12 whose merged_at is null", enqueued_history(),
+             notice_calls(side_notice("Pull request 12 changed state.", NOTICE_AT),
+                          [("gh api repos/swlshiv/claude-settings/pulls/12",
+                            '{"number":12,"state":"open","merged":false,"merged_at":null}')])),
         )
         # Scope first: the enqueue line is a future merge, the other pull request is 77, the earlier merge is before the notice,
         # and the agent's report is the agent's words, not a tool's output.
