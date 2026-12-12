@@ -845,7 +845,8 @@ class OneHome(unittest.TestCase):
 
 class CacheFolder(unittest.TestCase):
     """FLOOR_VENV_DIR may name a folder that already exists. The check refuses one that holds someone's files, and
-    builds in an empty one, in one that holds an old venv or only what is left of one, and where nothing exists."""
+    builds in an empty one, in one that holds an old venv, and where nothing exists. A named folder that holds only
+    what is left of a venv is refused too: only the default folder is rebuilt from leftovers."""
 
     def fixture_folder(self):
         return os.path.join(tempfile.mkdtemp(prefix="folder_", dir=RUN_FOLDER), "vermin")
@@ -866,6 +867,27 @@ class CacheFolder(unittest.TestCase):
         self.assertEqual(code, 2, "a non-empty folder with no .ok and no pyvenv.cfg exited %d, not 2: %r"
                          % (code, out))
         self.assertIn(folder, out, "the refusal does not name the folder %s: %r" % (folder, out))
+
+    def test_a_folder_holding_only_venv_leftovers_is_refused_when_named_and_kept(self):
+        """A folder named by FLOOR_VENV_DIR that holds only bin, include or lib (the layout pip --user writes) is
+        refused, and every file in it is kept. Only the default folder is rebuilt from leftovers."""
+        python = bare_python()
+        for names in (("bin",), ("include",), ("lib",), ("bin", "include", "lib")):
+            with self.subTest(holds=" ".join(names)):
+                folder = self.fixture_folder()
+                os.makedirs(folder)
+                for name in names:
+                    os.makedirs(os.path.join(folder, name))
+                    with open(os.path.join(folder, name, "installed"), "w", encoding="utf-8") as handle:
+                        handle.write("someone's install\n")
+                before = folder_listing(folder)
+                code, out = run_check(tree({"hooks/x.py": IGLOB}), env={"FLOOR_VENV_DIR": folder}, python=python)
+                self.assertEqual(folder_listing(folder), before,
+                                 "the check changed or removed something in the named folder %s holding %s"
+                                 % (folder, " ".join(names)))
+                self.assertEqual(code, 2, "a named folder holding %s was not refused: exit %d, output %r"
+                                 % (" ".join(names), code, out))
+                self.assertIn(folder, out, "the refusal does not name the folder %s: %r" % (folder, out))
 
     def test_an_empty_folder_is_built(self):
         python = bare_python()
