@@ -837,7 +837,7 @@ def store_text(repo, ref, path):
 def check_allow_with_no_git(r, label):
     check("%s: allow (exit 0, no output, no stderr)" % label, r.code == 0 and r.out == "" and r.err == "", detail(r))
     check("%s: the send reaches the wording judge once" % label, len(r.wording_calls) == 1, detail(r))
-    # A send makes at most one git start, the hat lease read (one for-each-ref of refs/remotes/origin/lease/), and never reads
+    # These two sends make at most one git start, the hat lease read (one for-each-ref of refs/remotes/origin/lease/), and never reads
     # the rulings store.
     check("%s: no rulings store read, and at most one git start, the hat lease read" % label,
           not r.rulings_reads and len(r.git_starts) <= 1 and len(r.roster_reads) == len(r.git_starts),
