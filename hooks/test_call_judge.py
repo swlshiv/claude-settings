@@ -1180,7 +1180,7 @@ def apps_item():
     """A waiting-page decision on the apps question: it passes item_hit, and its text lists the APPS record."""
     context = "\n".join((APPS_GOAL, APPS_PROBLEM, APPS_BASED[0], DEPARTS_LINE, WAITING_LINE))
     options = [
-        {"key": "a", "label": "Keep the apps", "gain": "Calls into the repo stay straightforward. " + PAGE_MARK,
+        {"key": "a", "label": "Keep the apps", "gain": "Calls into the repo stay straightforward, " + PAGE_MARK + ".",
          "lose": "An unused app keeps its access."},
         {"key": "b", "label": "Remove the apps", "gain": "Fewer apps can write to the repo.",
          "lose": "Each call into the repo needs a manual step."}]
@@ -1571,7 +1571,7 @@ def case_widening_fair_option_passes_code_path():
     rule, key = widening_rule(), widens_key()
     mark_key = key or WIDENS_SENTINEL
     fair = {"key": "a", "label": "Keep the change in claude-settings",
-            "gain": "The change lands in the repo today. " + PAGE_MARK, "lose": "The shared tool keeps its one form."}
+            "gain": "The change lands in the repo today, " + PAGE_MARK + ".", "lose": "The shared tool keeps its one form."}
     marked = {"key": "b", "label": "Accept a second accepted form", "gain": "Other repos read the shared tool alike.",
               "lose": "The shared tool takes a second form.", mark_key: True}
     item = good_page_item(PAGE_MARK, pick="a", options=[fair, marked])
