@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T19:46:09-06:00",
+  "context": "Goal: a lane never disappears with its report unsent, and you never lose a report by accident.\nProblem (risk): in the one measure you asked for, a throwaway lane sent a message then archived itself in the same turn, wrote no closing text, and its parent got neither the message nor a finished-a-turn note, so the guard that checks a lane before it is archived does not cover this path.\nBased on (ruling): own-1154-c-measure-first-self-archive (2026-12-11), may be stale: you chose to measure first and then pick; the measure is one run, and whether a message sent before the archive arrives was not measured.\nBased on (notes): the coordinator-role lane's recommendation at 19:3x CST Dec 11: option a, because the guard names only the remote tool (hooks/guard_merge.py line 3426) and the desktop archive tool is not covered; it says one run shows the risk exists, not how often. I did not read the guard.\nDeparts from: main \u2014 the archive guard checks a lane's records before an archive by the remote tool only; option a also covers the desktop tool, option c adds a second measured run.\nWaiting on: nothing stopped; the coordinator-role lane builds nothing until your pick, and starts a second probe only on your typed yes.",
+  "home": "step lane-no-pr-archiver",
+  "kind": "decision",
+  "n": 1166,
+  "options": [
+    {
+      "gain": "A lane cannot vanish with its report unsent by mistake.",
+      "how": "The guard that checks a lane's records before an archive also covers the archive tool a Desktop session uses on itself. A lane that archives itself with no report would be refused until its report is sent.",
+      "id": "extend-the-archive",
+      "key": "a",
+      "label": "Extend the archive guard to the desktop archive tool",
+      "lose": "A guard change with review rounds, and it may refuse a harmless self-archive."
+    },
+    {
+      "gain": "No build, no review rounds.",
+      "how": "No guard change. A lane that archives itself before it reports stays possible.",
+      "id": "leave-it-as",
+      "key": "b",
+      "label": "Leave it as it is",
+      "lose": "A lane can archive itself and you never get its report; the one probe showed this can happen."
+    },
+    {
+      "gain": "You pick a or b on a clearer measure, not one run.",
+      "how": "One more throwaway Haiku lane sends a message and ends its turn normally, then archives itself in a later turn, to learn whether a message sent before the archive arrives.",
+      "id": "run-a-second",
+      "key": "c",
+      "label": "Run a second probe first, then pick",
+      "lose": "A little more waiting, and a second probe needs your typed yes."
+    }
+  ],
+  "owner": "local_12ce42be-f511-4857-942f-6cc01fa2bbd9",
+  "port": false,
+  "rank": 60,
+  "rankWhy": "The coordinator-role lane waits on this pick and builds nothing meanwhile.",
+  "recommended": "a",
+  "ref": "step lane-no-pr-archiver (coordinator-role lane, 19:3x CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Archive guard: a, b or p",
+  "shown": [
+    {
+      "id": "extend-the-archive",
+      "key": "a",
+      "label": "Extend the archive guard to the desktop archive tool"
+    },
+    {
+      "id": "leave-it-as",
+      "key": "b",
+      "label": "Leave it as it is"
+    },
+    {
+      "id": "run-a-second",
+      "key": "c",
+      "label": "Run a second probe first, then pick"
+    }
+  ],
+  "status": "open",
+  "title": "Should the archive guard also cover a lane archiving itself, or do you want a second probe first?",
+  "why": "The lane's measure shows a self-archive can lose a report with no check firing; a guard exists for exactly that kind of gap, and a harmless self-archive refused once is cheap."
+}

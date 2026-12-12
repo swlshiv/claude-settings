@@ -1,0 +1,90 @@
+{
+  "added": "2026-12-11T19:44:44-06:00",
+  "context": "Goal: a relayed yes covers the acts you mean it to cover, no more and no fewer.\nProblem (rule): your note that relaying should allow quite literally everything, on the question about a relayed override and a relayed Opus grant, is wider than those two acts, and a wider relay also lifts guards, so it needs your yes or no for each group.\nBased on (ruling): own-1149-b-relayed-override-opus-count (2026-12-11), may be stale: it names only a relayed override and a relayed Opus grant, and your note goes further.\nBased on (notes): the relayed-words lane's list at 19:42 CST Dec 11, read from the settings file and the agent-model rule on main; I did not re-read them. It reads your note as any act, so long as your relayed words name that act, not one general yes for everything.\nDeparts from: main \u2014 a relayed yes counts only for a narrow set of acts; this widens it by each group you tick, and nothing outside the five groups can be widened by a repo edit.\nWaiting on: nothing stopped; the lane builds nothing, because the loosening is your own hand edit that no Claude session writes or merges, and it reads your ticks.",
+  "home": "step relayed-owner-words-count",
+  "kind": "decision",
+  "multi": true,
+  "n": 1165,
+  "options": [
+    {
+      "gain": "Lanes could change a guard or a setting on your relayed word, with no hand edit from you.",
+      "how": "A relayed yes would also cover edits to the hooks (the guards), to environment settings and to this repo's permission settings.",
+      "id": "hooks-environment-writes",
+      "key": "a",
+      "label": "Hooks, environment writes and repo-side permission changes",
+      "lose": "The guards themselves can be switched off by a relayed message; a mistaken or misread relay could weaken a guard."
+    },
+    {
+      "gain": "Fewer stops while you are away; any relayed yes can finish a merge.",
+      "how": "Today only the coordinator or the consultant, for one named pull request at one head, with every merge check, can merge on your relayed word. This widens it to any relayer and any pull request, and to the flags that skip a check, such as merging onto a red main or past an unknown check.",
+      "id": "wider-merges-any",
+      "key": "b",
+      "label": "Wider merges: any relayer, any pull request, and the flags that lift merge checks",
+      "lose": "A relayed yes could merge a change whose checks are red or unknown."
+    },
+    {
+      "gain": "No lane stalls on a relay it cannot match.",
+      "how": "A relayed yes would count even when the words are found in no chat of yours, and a cloud session could rely on a relayed yes it cannot check against a Mac chat.",
+      "id": "relays-that-cannot",
+      "key": "c",
+      "label": "Relays that cannot be matched, and relays from the cloud",
+      "lose": "It undoes your own Nov 25 pick that an unmatched relay grants nothing; a made-up quote would then pass."
+    },
+    {
+      "gain": "Opus and Fable follow one rule, as the agent-model rule already writes them.",
+      "how": "A relayed yes that names a model above Sonnet would count, as the Opus pick already does for Opus.",
+      "id": "models-above-sonnet",
+      "key": "d",
+      "label": "Models above Sonnet, such as Fable, beside Opus",
+      "lose": "Costlier models can start on a relayed word."
+    },
+    {
+      "gain": "No stop for those acts when you are away.",
+      "how": "A relayed yes would cover an act that cannot be undone, such as a delete with no copy, a message to a person, or a deploy.",
+      "id": "acts-that-cannot",
+      "key": "e",
+      "label": "Acts that cannot be undone",
+      "lose": "A misread or wrong relay could delete your only copy, message a person or deploy, and that cannot be taken back."
+    }
+  ],
+  "owner": "local_9b636969-6aa4-4ad8-86b7-f68b1c10ec5a",
+  "port": false,
+  "rank": 91,
+  "rankWhy": "The relayed-words lane waits for your ticks and builds nothing meanwhile.",
+  "recommended": [
+    "d"
+  ],
+  "ref": "step relayed-owner-words-count (relayed-owner-words lane, 19:42 CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Relayed yes: which group",
+  "shown": [
+    {
+      "id": "hooks-environment-writes",
+      "key": "a",
+      "label": "Hooks, environment writes and repo-side permission changes"
+    },
+    {
+      "id": "wider-merges-any",
+      "key": "b",
+      "label": "Wider merges: any relayer, any pull request, and the flags that lift merge checks"
+    },
+    {
+      "id": "relays-that-cannot",
+      "key": "c",
+      "label": "Relays that cannot be matched, and relays from the cloud"
+    },
+    {
+      "id": "models-above-sonnet",
+      "key": "d",
+      "label": "Models above Sonnet, such as Fable, beside Opus"
+    },
+    {
+      "id": "acts-that-cannot",
+      "key": "e",
+      "label": "Acts that cannot be undone"
+    }
+  ],
+  "status": "open",
+  "title": "How far should a relayed yes go: which of five groups of acts should it also cover?",
+  "why": "The models rule already writes Opus and Fable as one, so d follows from your Opus pick; the other four lift the guards themselves, the merge checks, the match requirement on a relay, or your rule that a grant names its act."
+}
