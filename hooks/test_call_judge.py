@@ -1614,6 +1614,18 @@ def case_ask_write_without_a_reply_makes_no_call():
           r.calls == [] and r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
 
 
+def case_ask_reply_of_an_unread_ask_is_refused():
+    # The session never read ask-p13, so the owner's words on it are unknown. The write's own `text` is the session's, so it is
+    # not taken for the owner's. The judge makes no model call, and the deny names page-reply-in-proportion and says to read the ask.
+    reply = reply_pair("P13")["reply"]
+    data = dict(ask_reply_write(reply), text="SESSION-TEXT-7c1f")
+    r = run_hook(ask_input(data, ASK_NO_READ), answer=REPLY_FLAG, hook=reply_hook())
+    check("ask unread: no model call, so the write's own text never reaches the judge", r.calls == [], detail(r))
+    check("ask unread: the deny is rule page-reply-in-proportion, and it says the session has not read ask-p13",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith(REPLY_RULE + ": ")
+          and "has not read ask ask-p13" in r.reason(), detail(r))
+
+
 def case_reask_reply_renamed_anchor_fails_open():
     # The fixture style file holds no anchor the judge reads, so the judge reads no rule. It makes no call, allows the
     # write, and writes one stderr line that names the anchor. That line is its only effect.
@@ -3000,7 +3012,7 @@ def main():
                  case_reask_reply_str_replace_is_judged, case_reask_reply_with_a_question_is_one_call,
                  case_reply_miss_beside_a_question_is_refused_as_the_reply,
                  case_ask_reply_refusal_names_the_rule, case_ask_reply_in_a_batch_is_judged,
-                 case_ask_write_without_a_reply_makes_no_call,
+                 case_ask_write_without_a_reply_makes_no_call, case_ask_reply_of_an_unread_ask_is_refused,
                  case_reask_reply_renamed_anchor_fails_open, case_reply_anchor_is_in_the_real_style_file,
                  case_picked_choice_with_note_lacks_rule, case_none_choice_with_note_holds_rule_once,
                  case_done_answer_is_not_reask,
