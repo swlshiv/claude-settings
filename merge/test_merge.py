@@ -30450,7 +30450,7 @@ def prose_unknown_lines(out):
 
 
 TOTAL_PREFIX = "merge: #7 prose judge total"  # opens the judge's last report line, which prints only when a line is stale, unbacked or unknown
-TOTAL_LINE = re.compile(r"^merge: #7 prose judge total: (\d+) stale, (\d+) unbacked, (\d+) unknown$")
+TOTAL_LINE = re.compile(r"^merge: #7 prose judge total: (\d+) stale, (\d+) unbacked, (\d+) unknown, (\d+) not judged$")
 
 
 def prose_report(out):
@@ -30599,14 +30599,15 @@ class ProseJudgeFixture(Env):
         buckets = [int(n) for n, _ in re.findall(r"(\d+) (%s)\b" % "|".join(UNKNOWN_CAUSES), lines[0])]
         self.assertEqual(sum(buckets), k, "the causes in the UNKNOWN line add to %d, want %d: %r" % (sum(buckets), k, lines[0]))
 
-    def assert_total(self, out, stale=None, unbacked=None, unknown=None):
-        """The judge's last report line is the total, `merge: #7 prose judge total: S stale, U unbacked, K unknown`: the counts over the judged
-        lines, past the finding cap too. A count given as None is not pinned. A case with an unjudged line does not pin `unknown`."""
+    def assert_total(self, out, stale=None, unbacked=None, unknown=None, not_judged=None):
+        """The judge's last report line is the total, `merge: #7 prose judge total: S stale, U unbacked, K unknown, N not judged`: the counts over
+        every line the judge selected, past the finding cap too. A count given as None is not pinned."""
         lines = prose_report(out)
         self.assertTrue(lines, "the merge printed no prose-judge line\n" + out)
         found = TOTAL_LINE.match(lines[-1])
         self.assertIsNotNone(found, "the judge's report does not end with the total line; its last line is %r\n%s" % (lines[-1], out))
-        for name, have, want in zip(("stale", "unbacked", "unknown"), map(int, found.groups()), (stale, unbacked, unknown)):
+        names = ("stale", "unbacked", "unknown", "not judged")
+        for name, have, want in zip(names, map(int, found.groups()), (stale, unbacked, unknown, not_judged)):
             if want is not None:
                 self.assertEqual(have, want, "the total line counts %d %s, want %d: %r\n%s" % (have, name, want, lines[-1], out))
 
@@ -31279,8 +31280,9 @@ class ProseJudge(ProseJudgeFixture):
         calls, rc, out = self.malformed_reply(bad)
         self.assertEqual(calls, 1, "model calls: %d for two files, want 1: the files share one call (%s)" % (calls, PACK_PICK))
         self.assert_unknown_count(out, 3, [(3, "no readable verdict")])
-        self.assertFalse([line for line in out.splitlines() if "prose judge" in line and "UNKNOWN" not in line],
+        self.assertFalse([line for line in out.splitlines() if "prose judge" in line and "UNKNOWN" not in line and not line.startswith(TOTAL_PREFIX)],
                          "a verdict printed from a malformed reply\n" + out)
+        self.assert_total(out, stale=0, unbacked=0, unknown=0, not_judged=3)  # the three unjudged lines count in the total
         self.assertEqual(rc, 0, out)
 
     def test_a_reply_whose_verdicts_are_not_a_list_reads_unknown(self):
@@ -31396,7 +31398,7 @@ class ProseJudge(ProseJudgeFixture):
         for finding in findings:
             self.assertIn(finding, lines, "the finding is not printed in full: %r\n%s" % (finding, out))
         self.assert_unknown_count(out, timed + past + 1, [(timed, "timed out"), (past, "past the call cap"), (1, "skipped by the reply")])
-        self.assert_total(out, stale=1, unbacked=1)  # the unjudged lines are not in the total: it counts the two judged findings only
+        self.assert_total(out, stale=1, unbacked=1, unknown=0, not_judged=timed + past + 1)  # the total counts the unjudged lines too: N is the UNKNOWN count
         self.assertLess(max(lines.index(f) for f in findings), lines.index(prose_unknown_lines(out)[0]), "a finding prints after the UNKNOWN line\n" + out)
         self.assertEqual(rc, 0, out)
         self.assertTrue(getattr(self.host, "merged", False), "the merge did not land")
@@ -31417,7 +31419,27 @@ class ProseJudge(ProseJudgeFixture):
         unknown = prose_unknown_lines(out)[0]
         self.assertLess(lines.index(findings[-1]), lines.index(counts[0]), "the count line does not follow the last finding\n" + out)
         self.assertLess(lines.index(counts[0]), lines.index(unknown), "the count line does not come before the UNKNOWN line\n" + out)
-        self.assert_total(out, stale=21)  # the 21 stale lines all count, the 20 printed and the one past the finding cap
+        self.assert_total(out, stale=21, unbacked=0, unknown=0, not_judged=1)  # the 21 stale lines all count, the 20 printed and the one past the cap; the skipped line is not judged
+        self.assertEqual(rc, 0, out)
+
+    def test_an_unknown_row_takes_a_finding_slot_after_the_stale_rows(self):
+        # An unknown row takes a finding slot after the stale rows. LANE_A cites a file that is not at head, so its unbacked line reads
+        # unknown, and LANE_A sorts first, so that row leads the file order. The 20 stale lines of LANE_B fill the 20 finding slots, and
+        # the unknown row is the one past the cap, counted in the total.
+        self.setup_range({"docs/notes/base.md": PLAIN_DOC}, {LANE_A: GONE_DOC, LANE_B: cited_lines(20), BACKING: BACKING_TEXT})
+
+        def reply(path, number):
+            if path == LANE_B:
+                return ("stale", "the cited file says otherwise")
+            return ("unbacked", "no cited file backs it")
+        stub, rc, out = self.judge(answering(reply), cap=None)
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the two files pack into one call (%s)" % (len(stub.prompts), PACK_PICK))
+        lines = out.splitlines()
+        stale = [line for line in lines if line.startswith("merge: #7 prose judge, %s:" % LANE_B)]
+        self.assertEqual(len(stale), 20, "stale finding lines: %d, want all 20: an earlier row took a finding slot ahead of a stale line\n%s" % (len(stale), out))
+        counts = [line for line in lines if re.match(r"^merge: #7 prose judge: \d+ more lines not shown$", line)]
+        self.assertEqual(counts, ["merge: #7 prose judge: 1 more lines not shown"], "the cap does not cut exactly the unknown row\n" + out)
+        self.assert_total(out, stale=20, unbacked=0, unknown=1, not_judged=0)  # the cut unknown row still counts
         self.assertEqual(rc, 0, out)
 
     def test_unknown_lines_never_take_a_finding_slot(self):
