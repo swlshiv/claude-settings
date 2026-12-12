@@ -6,7 +6,7 @@ import {
   AGENTS_TIMEOUT_MS, GC_MS, GIT_IDLE_MS, GIT_TIMEOUT_MS, GRACE_MS, HEARTBEAT_MS, MAX_KEYS, MAX_PATH, MAX_POLLS, READ_BUDGET_MS,
   bandText, baseName, clean, cleanPath, detailLines, gitArgs, headerText, isSessionId, isUserOrigin, makeTracker,
   agentRows, configDir, mergeRows, num, parseStatus, readDetail, readEntry, rowText, safeStopMessage, safeStopPlan,
-  BRAKE_PY, BRAKE_RULE, BRAKE_LOWEST, BRAKE_WIND_DOWN, SAFE_STOP_SENT, brakeLevel, brakeRefusal,
+  BRAKE_PY, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
   GUARD_PY, QUESTION_RULE, answered, liveAgentCount, questionRefusal, startedCount, startsSession, stoppedTaskId, goneTaskId, taskNotice,
 } from './lib.mjs'
 
@@ -31,6 +31,9 @@ let startedFor = '' // the id whose start record holds the count now; '' makes t
 let startedLoad = true // the bound id's start record is not read yet: true at each session start and after a resume
 let startedOwner = '' // the id the count belongs to; '' while none is bound
 let usage = null // the all-models seven_day window at the last session.measure, or null with no reading
+let usageResets = null // that window's resetsAt (an ISO string), or null
+let brake = { lines: BRAKE_DEFAULT_LINES.slice(), custom: false, rows: BRAKE_LEVELS } // the lines in force, set at each session.measure
+let windLine = 0 // the wind-down line the marker was set under: a crossing ends under the lower of this and the line now
 let windFor = '' // the id whose wind-down marker (store key brake:<id>) is known to be set
 let windClear = '' // the id whose wind-down marker is known to be absent
 let winding = false // a wind-down is being sent
@@ -140,9 +143,9 @@ export function register(on) {
   // hooks/override.py in one python start, which also writes the guard.log line. It sits inside the hook above, so a
   // refused call still reaches that hook's cleanup. A failure here lets the call through.
   on('tool.call', async ($, e, next) => {
-    if (typeof usage !== 'number' || usage < BRAKE_LOWEST) return next(e)
+    if (typeof usage !== 'number' || usage < brakeLowest(brake.rows)) return next(e)
     const id = await ident($)
-    const refusal = brakeRefusal(usage, e.tool, e.input, id, e.agentId)
+    const refusal = brakeRefusal(usage, e.tool, e.input, id, e.agentId, brake.rows)
     if (!refusal) return next(e)
     const verdict = await brakeLift($, id, e.agentId, e.tool, refusal.matched)
     if (verdict.lifted) return next(e)
@@ -152,7 +155,8 @@ export function register(on) {
   // The rate-limit windows. At the wind-down row: one prompt per crossing. The level is set first and synchronously, so the next
   // call already sees it.
   on('session.measure', async ($, e, next) => {
-    try { usage = brakeLevel(e.rateLimits) } catch { usage = null }
+    try { const r = brakeReading(e.rateLimits); usage = r.level; usageResets = r.resetsAt } catch { usage = null; usageResets = null }
+    await soon($, readLines($))
     const result = await next(e)
     try { await soon($, windDown($)) } catch (err) { note($, 'wind-down failed: ' + (err && err.message)) }
     return result
@@ -200,13 +204,30 @@ export function register(on) {
       view = { id: null, detail: null }
       polls = 0
       await loadBoard($)
-      if (String(e.args).trim() === 'text') return { text: boardText() } // no pane: plain text, also for -p
+      if (String(e.args).trim() === 'text') return { text: [boardText(), typeof usage === 'number' ? brakeText() : ''].filter(Boolean).join('\n') } // no pane: plain text, also for -p
       watching = true
       const opened = await $.ui.open({ id: PANE, title: 'Session board' })
       $.ui.invalidate('ui.render')
       return { text: opened && opened.isPlaced ? 'Session board opened.' : boardText() }
     } catch (err) {
       return { text: 'board: could not open: ' + clean(err && err.message, 100) }
+    }
+  })
+
+  // /brake shows the read-out. /brake a b c d saves the four lines in the store, where every session reads them at its next
+  // reading. Only the person saves; a bad line saves nothing.
+  on('command.run', { command: 'brake' }, async ($, e) => {
+    try {
+      const args = String(e.args ?? '').trim()
+      if (!args) return { text: brakeText() }
+      if (!isUserOrigin(e.origin)) return { text: 'brake: ignored. Only the person sets the lines, not a plugin, a peer, or a schedule.' }
+      const lines = parseLinesText(args)
+      if (!lines) return { text: 'brake: nothing saved. Give four ascending numbers from 1 to 100, such as /brake 88 90 92 95.\n' + brakeText() }
+      await $.store.set(BRAKE_LEVELS_KEY, { levels: lines, at: await $.clock.now() })
+      await readLines($)
+      return { text: 'Brake lines saved. Every session picks them up at its next reading.\n' + brakeText() }
+    } catch (err) {
+      return { text: 'brake: failed, nothing saved: ' + clean(err && err.message, 100) }
     }
   })
 
@@ -240,21 +261,39 @@ async function windDown($) {
   try {
     const id = await ident($)
     if (!isSessionId(id) || id === staleId) return
-    if (typeof usage !== 'number' || usage < BRAKE_WIND_DOWN) {
+    const at = brakeWindDown(brake.rows)
+    // A reload inside a crossing leaves windFor empty: read the marker first, so its line decides whether the crossing goes on.
+    if (windFor !== id && windClear !== id) {
+      const marker = await bounded($, $.store.get('brake:' + id))
+      if (marker) { windFor = id; windLine = typeof marker.line === 'number' ? marker.line : at }
+    }
+    if (typeof usage !== 'number' || (usage < at && !(windFor === id && usage >= Math.min(at, windLine || at)))) {
       if (windClear === id) return
       await $.store.delete('brake:' + id)
       windClear = id
       windFor = ''
+      windLine = 0
       return
     }
-    if (windFor === id) return
-    if (windClear !== id && await bounded($, $.store.get('brake:' + id))) { windFor = id; windClear = ''; return }
+    if (windFor === id) { windClear = ''; return }
     if (!(await safeStop($, '', false)).startsWith(SAFE_STOP_SENT)) return note($, 'wind-down prompt not sent')
-    await $.store.set('brake:' + id, { at: await $.clock.now() })
+    await $.store.set('brake:' + id, { at: await $.clock.now(), line: at })
+    windLine = at
     windFor = id
     windClear = ''
   } catch (err) { note($, 'wind-down failed: ' + (err && err.message)) } finally { winding = false }
 }
+
+// The lines in force, read from the store at each reading: one bounded store read, no process, no timer. A value that is
+// missing, bad or out of order, or a read that fails, gives the defaults, so the brake never turns off.
+async function readLines($) {
+  let raw = null
+  try { raw = await bounded($, $.store.get(BRAKE_LEVELS_KEY)) } catch { raw = null }
+  const { lines, custom } = brakeLines(raw)
+  brake = { lines, custom, rows: brakeRows(lines) }
+}
+
+const brakeText = () => brakeReadout(usage, usageResets, brake.lines, brake.custom)
 
 async function startUp($) {
   tracker.reset()
@@ -264,6 +303,7 @@ async function startUp($) {
   startedLoad = true // bindStarted keeps the count for the same id and drops it for another
   lastDetail = ''
   await $.command.register({ name: 'board', description: 'Show every session on this machine: state, update-ready, agents', argumentHint: '[text]' })
+  await $.command.register({ name: 'brake', description: 'Show the usage brake, or set its four lines: /brake 88 90 92 95', argumentHint: '[88 90 92 95]' })
   await $.command.register({ name: 'safe-stop', description: 'Reach a stopping point and write this session\'s handoff', argumentHint: '[plan]' })
   await setRepo($)
   if (beat) beat.cancel()
