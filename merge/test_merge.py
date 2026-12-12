@@ -12821,13 +12821,17 @@ class RecordsRebuild(RecordsEnv):
         if isinstance(required, list):
             self.host.required_names = lambda: list(required)
 
-    def rollup_reads(self, head, state="green", states=None):
+    def rollup_reads(self, head, state="green", states=None, others=None):
         """The fake host reads `state` on `head` only, and pending on any other head: a head with no run of its own yet. A case that merges on a
         proof names the head the proof is on, so a read of any other head is a pending read here. `states`: {sha: state} for the other heads a
-        case reads apart, such as a merge's own run above the green head it sits on."""
+        case reads apart, such as a merge's own run above the green head it sits on. `others`: the state of every other head in place of pending,
+        for a case whose run pushes a head it cannot name before the push (a heal's page commit). Each read lands in host.state_reads, as FakeHost's does."""
         reads = dict(states or {})
         reads[head] = state
-        self.host.head_state = lambda n, sha=None: reads.get(sha, f"pending: all-jobs-passed has no run on {(sha or '')[:9]}")
+        def read(n, sha=None, **proof):
+            self.host.state_reads.append(sha)
+            return reads.get(sha, others or f"pending: all-jobs-passed has no run on {(sha or '')[:9]}")
+        self.host.head_state = read
 
     def drop_pending_record(self):
         """The head holds no pending record, so a confirm claims no number and the page is its only change to make."""
@@ -13016,7 +13020,7 @@ class RecordsRebuild(RecordsEnv):
         self.set_required(["checks"])
         self.drop_pending_record()
         self.on("feat", {"docs/records.md": page("ghost")})  # a page that names a debt nobody has
-        self.rollup_reads(self.head())
+        self.rollup_reads(self.head(), others="green")  # the heal's page commit has no run yet: its own run reads green, which the queue waits for
         rc, out = self.run_merge_once("7", "--confirm")
         healed = self.head()  # the page commit the heal pushed
         self.assertFalse(getattr(self.host, "merged", False), "the PUT was sent under a merge_queue rule:\n" + out)
