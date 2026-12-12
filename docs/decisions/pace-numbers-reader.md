@@ -2,7 +2,7 @@
 
 ## The ruling
 
-The pace-numbers rule (`reports-batch-pace-numbers`, root CLAUDE.md) gives four numbers after each merge, as OTHER items under Done. Numbers two and three come from the session transcript. `lint/pace_numbers.py` reads the transcript on demand, at report time. It prints two lines:
+The pace-numbers rule (`reports-batch-pace-numbers`, root CLAUDE.md) gives four numbers after each merge, as OTHER items under Done. Numbers two and three come from the session transcript. `lint/pace_numbers.py` reads the transcript on demand, at report time (`pace_numbers.py` `main`). It prints two lines:
 
 ```
 agents run: N, most at once: M[ (P still running)]
@@ -118,4 +118,4 @@ Cost, for all four numbers: one python start per command run, on demand, at repo
 - A `completed` notice that says the agent "is waiting on its own background work" ends its span (`ENDING_STATUSES`). The gap to that agent's next SendMessage counts as no agent running, unless a later end notice, with no SendMessage between, moves the close to it. Whether the agent worked in that gap is unmeasured, so "minutes with no agent running" can read high and "most at once" low. Measured Nov 25 2026: 41 such notices in one session transcript.
 
 Kind: process
-Home: lint/pace_numbers.py (numbers two and three); lint/guard_log_report.py (number four)
+Home: lint/pace_numbers.py
