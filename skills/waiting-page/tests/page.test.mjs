@@ -3384,24 +3384,36 @@ test("a step updated before the last visit stays closed, with no Updated words",
   assert.doesNotMatch(await row.getAttribute("aria-label"), /Updated since your last visit/, "a2's row names an update before the visit");
 });
 
-// Case 6: a reply moves a card only when it is later than the last Send (ANSWERED_AT). A reply at or before it moves no card. A later reply makes
-// an open card new: it leads the new cards by its latest activity, and it sits above the "Asked before" divider that keeps the seen ones.
-test("a reply moves a card only when it is later than the last Send, and then it leads the new cards", async (t) => {
+// Case 6a: a replied time with no comment moves no card, before or after the last Send (ANSWERED_AT). A waits change sets `replied` and no comment
+// text (SKILL.md, `replied` and `waits`), and main pins that it moves nothing. The early one is the control: it is at or before the last Send.
+// A `replied` on an item that already carries comment text cannot be told from a comment in the snapshot, so that form is not pinned here.
+test("a replied time with no comment moves no card, before or after the last Send", async (t) => {
   const plain = [mk("order-seen", 1, { added: at(5) }), mk("order-new", 2, { added: NEW_ADDED }), mk("order-sunk", 3, { added: at(6), reply: "Thanks, noted." }), mk("order-still", 4, { added: at(3) })];
   const answers = answerOf(plain[2]);
   const before = await open(t, { items: plain, answers, storage: VISIT }); if (!before) return;
   const layoutBefore = await layout(before);
   assert.equal(layoutBefore.length, 4, "the page did not draw the four cards");
-  // Control, green on the old code: a reply at 2026-10-26T00:30Z is before the last Send, so the card stays where it was.
+  // Control, green on the old code: a bare replied at 2026-10-26T00:30Z is before the last Send, so the card stays where it was.
   const early = plain.map((it) => (it.id === "order-seen" ? { ...it, replied: "2026-10-26T00:30:00Z" } : it));
   const earlyPage = await open(t, { items: early, answers, storage: VISIT }); if (!earlyPage) return;
-  assert.deepEqual(await layout(earlyPage), layoutBefore, "a reply before the last Send moved a card");
-  // REPLIED_AT is after the last Send: order-seen is new, and its reply is later than order-new's added time, so it leads.
+  assert.deepEqual(await layout(earlyPage), layoutBefore, "a replied time before the last Send moved a card");
+  // REPLIED_AT is after the last Send, and with no comment text the card must still stay where it was.
   const late = plain.map((it) => (it.id === "order-seen" ? { ...it, replied: REPLIED_AT } : it));
   const latePage = await open(t, { items: late, answers, storage: VISIT }); if (!latePage) return;
-  assert.deepEqual(await idsInSection(latePage, "calm"), ["order-seen", "order-new", "order-still"], "a reply after the last Send did not lead its card above the newer question");
-  assert.notEqual(await seenOf(latePage, plain[0]), "true", "a card with a reply after the last Send is still marked seen");
-  const ids = await latePage.evaluate(() => [...document.querySelectorAll("article.card, #seen-div")].map((e) => e.id));
+  assert.deepEqual(await layout(latePage), layoutBefore, "a replied time with no comment moved a card after the last Send");
+  assert.equal(await seenOf(latePage, plain[0]), "true", "a replied time with no comment made its card new");
+});
+
+// Case 6: a writer's comment moves a card. Ruling page-newest-first (owner, 2026-12-11 13:35 CST) reverses main's pin "a replied time moves no card"
+// for a comment: a reply with text after the last Send (ANSWERED_AT) moves its card, and it leads the new cards by its latest activity. The bare
+// replied in case 6a still moves nothing. The card sits above the "Asked before" divider that keeps the seen ones.
+test("a writer's reply after the last Send moves its card, and it leads the new cards", async (t) => {
+  const items = [mk("order-seen", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), mk("order-new", 2, { added: NEW_ADDED }), mk("order-sunk", 3, { added: at(6), reply: "Thanks, noted." }), mk("order-still", 4, { added: at(3) })];
+  const page = await open(t, { items, answers: answerOf(items[2]), storage: VISIT }); if (!page) return;
+  assert.equal((await layout(page)).length, 4, "the page did not draw the four cards");
+  assert.deepEqual(await idsInSection(page, "calm"), ["order-seen", "order-new", "order-still"], "a writer's reply after the last Send did not lead its card above the newer question");
+  assert.notEqual(await seenOf(page, items[0]), "true", "a card with a writer's reply after the last Send is still marked seen");
+  const ids = await page.evaluate(() => [...document.querySelectorAll("article.card, #seen-div")].map((e) => e.id));
   assert.ok(ids.indexOf("item-order-seen") < ids.indexOf("seen-div") && ids.indexOf("seen-div") < ids.indexOf("item-order-still"), "the Asked before divider does not sit between the new card and the seen one");
 });
 
