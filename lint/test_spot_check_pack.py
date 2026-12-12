@@ -722,6 +722,16 @@ class ScoreModeTests(unittest.TestCase):
         self.assertFalse(got["trusted"], got["score"])
         self.assertIn("unknown", got["score"])
 
+    def test_an_answer_file_that_is_not_utf8_stops_with_exit_2_and_no_stamp(self):
+        self.answer_all(self.answers, lambda pid: True)
+        with open(os.path.join(self.answers, "pack-01.json"), "wb") as fh:
+            fh.write(b'{"repeats": [["T001", "T002"]], "notes": "caf\xe9"}')
+        rc, text = score_cli(self.keydir, self.answers, self.stamp)
+        self.assertEqual(rc, 2, text)
+        self.assertIn("unknown:", text)
+        self.assertIn("UTF-8", text)
+        self.assertFalse(os.path.exists(self.stamp), "an unknown read wrote a stamp")
+
 
 # ---- ranking --------------------------------------------------------------------------------------------------------
 
