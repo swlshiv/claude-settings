@@ -67,9 +67,8 @@ TAG_RE = re.compile(r"[^()]+ \(this sense\)")  # the one allowed form of a tagge
 KEPT_RE = re.compile(r"`([^`]+)` stays\b")  # a row's meaning keeps a name: the backticked name, then " stays"
 WORD_RE = re.compile(r"[^a-z0-9]+")
 CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")  # batchBranch reads as batch branch
-SKIP_CODE = ("GLOSSARY.md", "docs/records.md", "lint/test_retired_names.py", "lint/test_check_glossary.py",
-             "skills/impeccable/")
-# GLOSSARY.md, the retired-names test and this check's own cases name the old words on purpose; records.md is generated; impeccable is vendored.
+SKIP_CODE = ("GLOSSARY.md", "docs/records.md", "lint/test_check_glossary.py", "skills/impeccable/")
+# GLOSSARY.md and this check's own cases name the old words on purpose; records.md is generated; impeccable is vendored.
 PLATFORM_NAMES = {"deny", "block", "SubagentStop", "SubagentStart", "subagent_type", "subagents"}  # Claude Code's own
 PLATFORM_PREFIXES = ("CLAUDE_CODE_",)  # Claude Code's own settings keys
 YAML_ONLY = {"issues"}  # GitHub's own permission key

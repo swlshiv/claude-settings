@@ -2,7 +2,7 @@
 
 Why: console windows kept popping into the foreground on
 Windows when a hook, mod or tool started a helper program. Every product file that starts a child
-process calls the wrappers here, never `subprocess` directly. lint/test_no_window_spawn.py scans for
+process calls the wrappers here, never `subprocess` directly. lint/check_no_window_spawn.py scans for
 a raw call. hooks/test_nowindow.py pins this contract.
 
 Each wrapper is a drop-in for the `subprocess` function of the same name. On Windows it ORs

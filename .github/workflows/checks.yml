@@ -515,6 +515,10 @@ jobs:
 
       - name: No-window spawn check
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 lint/check_no_window_spawn.py
+
+      - name: No-window spawn fixture suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_no_window_spawn.py
 
       - name: STE lint
@@ -868,6 +872,10 @@ jobs:
         run: python3 lint/rule_audit.py
 
       - name: all-jobs-passed job list check
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 lint/check_all_jobs_passed.py --workflow .github/workflows/checks.yml
+
+      - name: all-jobs-passed job list fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_all_jobs_passed.py
 

@@ -18,7 +18,6 @@ not read (no table, an empty table, a broken row, or no git listing), never a pa
 """
 import os
 import re
-import subprocess
 import sys
 import tokenize
 from bisect import bisect_right
@@ -27,6 +26,7 @@ from itertools import accumulate
 import layout  # the one home of where records live (lint/layout.json)
 import ruled_store  # the one home of the ruled store's reader (lint/ruled_store.py)
 from check_glossary import NONE, OPT_OUT, cells, items  # the one home of the marker and of the table-row readers
+import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py; check_glossary puts hooks/ on the path)
 from hook_catalog import (CONCEPT_BEGIN, CONCEPT_END, CONCEPT_MEMBER, ConceptError,  # the one home of a concept page
                           is_concept_page, lines_outside_fences, recorded_commit)  # its markers, members and commit
 
@@ -64,7 +64,7 @@ STAYS = {  # path: the one old name it may still hold, and why
 # retired-names: pattern block ends
 # The scan skips the paths in SKIP: an exact file, or a folder (its name ends in /) and every path under it.
 SKIP = ("skills/impeccable/", GLOSSARY,  # GLOSSARY.md holds the table and the "Not" names, on purpose
-        "lint/test_retired_names.py")  # its cases plant the names, until they read the table
+        "lint/test_retired_names.py")  # its fixtures plant old names to prove the check finds them
 ROW_SKIP = (RECORDS_PAGE,)  # the generated page is skipped for table names only, as it was before the table
 BLOCK_BEGIN = "# retired-names: pattern block begins"  # the scan reads this file as data between the two markers
 BLOCK_END = "# retired-names: pattern block ends"
@@ -234,7 +234,7 @@ def candidate_lines(text, lines, lowered, prefilter):
 
 def listed(repo):
     """The tracked paths of repo, relative to it. Raises Unknown when git cannot list it."""
-    done = subprocess.run(["git", "-C", repo, "ls-files", "-z"], capture_output=True, encoding="utf-8", errors="replace")
+    done = _nowindow.run(["git", "-C", repo, "ls-files", "-z"], capture_output=True, encoding="utf-8", errors="replace")
     if done.returncode != 0:
         raise Unknown("git ls-files could not list %s" % repo)
     return [p for p in done.stdout.split("\0") if p]
