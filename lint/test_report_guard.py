@@ -2501,6 +2501,14 @@ class UnstartedItemsTests(unittest.TestCase):
             # Catches: "every merge" names no merge, so a wait until it is no wait on a merge, and the turn passes.
             (self.DONE + "> **Next** Unstarted: lint-stub waits on your word until every merge used a full run",
              "a wait until every merge used a full run, on your word"),
+            # Catches: a wait on the owner's yes or sign-off, with a merge after it, is a wait on that answer, so the turn
+            # passes. A bare wait on the owner's word names no merge and passes too.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your yes until the merge used a full run",
+             "a wait until the merge, on your yes"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your sign-off until the merge used a full run",
+             "a wait until the merge, on your sign-off"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your word",
+             "a bare wait on your word names no merge"),
         ])
 
     def test_un_false_alarm_code_need_named_by_symbol_without_code_word_passes(self):
