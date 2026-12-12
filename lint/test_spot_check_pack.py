@@ -122,8 +122,12 @@ def commit(repo, files, message):
     for rel, text in files.items():
         path = os.path.join(repo, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(text)
+        if isinstance(text, bytes):
+            with open(path, "wb") as fh:
+                fh.write(text)
+        else:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", message)
     return git(repo, "rev-parse", "HEAD").strip()
@@ -172,6 +176,11 @@ def write_answer(folder, pack_id, pairs):
 def read_json(path):
     with open(path, encoding="utf-8") as fh:
         return json.load(fh)
+
+
+def read_text(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
 
 
 def key_folder(out):
@@ -411,6 +420,30 @@ class LonelyTests(unittest.TestCase):
         self.assertEqual(wombat(), 'quokka')
 """
 
+# One history for every raw-file row: each text file with no case splitter (the `.sh` row is the green control, the `++` row
+# keeps a line that starts with two pluses), a binary file and an empty file. Each row is (path, added lines, a marker
+# the pack must hold once, the extension the run names).
+RAW_FILES = {
+    "lint/test_smoke.sh": "#!/bin/sh\nRAW_LINE_ONE\n",
+    "lint/smoke.test.ps1": "Write-Output 'RAW_PS1_LINE'\n",
+    "lint/test_view.jsx": "export const RAW_JSX_LINE = 1;\n",
+    "lint/pack_test.go": "package lint\n\nvar RAW_GO_LINE = 1\n",
+    "lint/test_plus.sh": "++PLUS_LINE_ONE\nPLUS_LINE_TWO\n",
+    "lint/test_blob.sh": b"\x00\x01BLOB\x02\n",
+    "lint/test_empty.sh": "",
+}
+RAW_ROWS = (
+    ("lint/test_smoke.sh", 2, "RAW_LINE_ONE", ".sh"),
+    ("lint/smoke.test.ps1", 1, "RAW_PS1_LINE", ".ps1"),
+    ("lint/test_view.jsx", 1, "RAW_JSX_LINE", ".jsx"),
+    ("lint/pack_test.go", 3, "RAW_GO_LINE", ".go"),
+    ("lint/test_plus.sh", 2, "++PLUS_LINE_ONE", ".sh"),
+)
+LEFT_OUT = (
+    ("lint/test_blob.sh", "a binary file"),
+    ("lint/test_empty.sh", "no line was added (a deletion, a mode change or an empty file)"),
+)
+
 
 def ranking_file(sides):
     """A test file: each test_ body a method of RankingTests, each case_ body a module function."""
@@ -456,13 +489,23 @@ class PackModeTests(unittest.TestCase):
                                 "%s is not among the nearest of %s" % (twin, new))
 
     def test_a_file_with_no_case_splitter_goes_in_and_is_named(self):
-        repo, base = history(self.root, extra={"lint/test_smoke.sh": "#!/bin/sh\nRAW_LINE_ONE\n"})
+        repo, base = history(self.root, extra=RAW_FILES)
         rc, text = pack_cli(repo, base, self.out)
         self.assertEqual(rc, 0, text)
-        self.assertIn("lint/test_smoke.sh: 2 lines (no case splitter for .sh files)", text)
-        self.assertIn("raw files (no case splitter, added lines only, no old twins): 1", text)
-        packs, _ = load_packs(self.out)
-        self.assertEqual(sum(p["text"].count("RAW_LINE_ONE") for p in packs), 1)
+        for path, count, _, ext in RAW_ROWS:
+            with self.subTest(file=path):
+                self.assertIn("%s: %d lines (no case splitter for %s files)" % (path, count, ext), text)
+        with self.subTest(part="raw count"):
+            self.assertIn("raw files (no case splitter, added lines only, no old twins): %d" % len(RAW_ROWS), text)
+        for path, why in LEFT_OUT:
+            with self.subTest(file=path):
+                self.assertIn("%s: %s" % (path, why), text)
+        with self.subTest(part="left-out count"):
+            self.assertIn("test-path files left out: %d" % len(LEFT_OUT), text)
+        texts = [read_text(p) for p in sorted(glob.glob(os.path.join(self.out, "pack-*.md")))]
+        for path, _, marker, _ in RAW_ROWS:
+            with self.subTest(file=path):
+                self.assertEqual(sum(t.count(marker) for t in texts), 1, "%s is not in one pack, once" % marker)
 
     def test_an_unparseable_test_file_is_packed_once(self):
         repo, base = history(self.root, extra={"lint/test_broken.py": "def test_broken(:\n    BROKEN_MARKER = 1\n"})
