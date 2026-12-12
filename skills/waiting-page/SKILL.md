@@ -154,6 +154,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     When the line says a session cannot do the act (refused, denied, cannot, unavailable, 403), it ends with a cite: `(route <id>)`, an id from the route rows file whose row says refused or asks, or `(measured <YYYY-MM-DD>, <check and result>)`. A row that says the act works, an id no row holds, a measurement with no date, and a tool name in backticks are refused (guard rule `task-why-cited`).
   - `reply` (a string) is what the session says back to a comment or a note. The card shows it as a "Triage" row of its reply thread.
     A reply over 220 characters folds to three lines, with a "More of the reply" button.
+  - The page lists each unread `reply`, an item's or an ask's, in the strip "New replies" above the tiers, one row each. A row opens to what he picked or asked, then the reply, with Mark unread and Close. A reply is unread while no `dismissed` is at or after it (`replied` on an item, `answered` on an ask). One that lands while the strip is out of view draws "A reply came from <owner>" with "Read it" in the Send bar.
   - `replied` (an ISO time) is when the writer last wrote `reply` or changed `waits`. The writer sets it to now in the same update. A write of `lastAnswer` alone never sets it, because it copies the owner's own answer. Dropping `lane` sets none. The page
     marks an item "New reply" when `replied` is later than both the owner's last Send (the same time that decides seen) and the owner's last visit
     (`waiting.visit` in the browser, which the page writes on each load; with none, the last Send alone decides). The page reads both once at load, so a Send or a
@@ -170,11 +171,12 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   - `closed` (an ISO UTC time with a trailing `Z`) is when the item closed. The session that closes the item writes it in the same `update` as `status: "closed"`
     (step 2 of "Route and close"; the writer does the same for a chat answer). The page shows a closed item that has a `closed` time as one line in "Sent" until the owner marks it read.
     A closed item with no `closed` time counts as read, so the page never shows it.
-  - `dismissed` (an ISO time, or `null`) is the owner's read mark. Only the page writes it, at the owner's press, with `update`: Mark read writes the time, and Mark unread writes `null`
+  - `dismissed` (an ISO time, or `null`) is the owner's read mark. Only the page writes it, at the owner's press, with `update`: Mark read, or opening the reply's row in "New replies", writes the time, and Mark unread writes `null`
     (the runtime has no field delete). No session writes `dismissed`. A session changes a closed item, or any item the owner may have marked, only with `update`, never `set`:
     `set` drops `closed` and `dismissed`, and the item then counts as read and leaves the page. A `replied` time later than `dismissed` brings the line back.
     A line the owner marks read, a closed item's or a filed answer's, stays as "Marked read." until the next load. That load leaves it off the page, with no fold that lists read items.
-    A re-ask (an open item that is owed again) shows as a card, whatever `dismissed` says. A Mark read on an open item changes its version, so a close pinned to the version you read
+    A "Sent" line says what he picked. A line with a `reply` has no Mark read: he marks it read in "New replies". A line with none keeps Mark read.
+    A re-ask (an open item that is owed again) shows as a card, whatever `dismissed` says. A read mark on an open item changes its version, so a close pinned to the version you read
     can conflict. Read the item again and retry the close. Never drop it.
   - `waits` (`{repo, run}` or `{repo, pr}`: a CI run id or a PR number) is set while the item waits on that run or PR. Setting or dropping it also sets `replied` to now, so the item's `reply` then reads as newer than an answer given before: a close with no new reply keeps it on the item, and a new reply replaces it (the `earlier` bullet). `run` and
     `pr` are a whole number above zero, or a string of digits with no leading zero; any other value reads as no wait. An item
@@ -226,7 +228,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   `ask-<base36 ms><2 chars>`), `text` (4000 characters or fewer, line breaks kept) and `at` (ISO time) once, at Send. A reply
   also gets `re`, the id of the answered ask it follows, written once at Send. An ask about an item also gets `about`, the item
   number (the sheet's About row), written once at Send, and the page draws one line for it on that item's card until it is read. No session writes `re` or `about`. The page writes one more
-  field later, when the owner opens an answered ask: `dismissed` (ISO time), on a thread's root ask only, with `update`. Mark unread writes
+  field later, when the owner opens an answered ask, in the sheet or in its row in "New replies": `dismissed` (ISO time), on a thread's root ask only, with `update`. Mark unread writes
   `dismissed: null` (the runtime has no field delete). It never deletes or replaces the owner's `text` or a `reply`. No session writes
   `dismissed`. A session answering a dismissed record uses `update`, which keeps it (see "Route an ask"). A reply goes through the same
   Send, Undo and wake comment as an ask. Its comment reads "Replied on the waiting page. Writer: <writer>. Ask <id> re <re id>,
@@ -240,7 +242,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   An ask with `reply` is answered. The page lists threads newest first by the `at` of their root ask, and a reply sits in its root's thread.
   The Ask area lists every unread thread under one heading each: "New reply", "Waiting", "Read". An answered ask whose `home` a session wrote,
   with no record in its thread waiting, is routed: the page shows it as one line, its `home` and the first sentence of its `reply`, until the owner opens it.
-  A routed ask answered before the page's `READ_FROM` time counts as read.
+  A routed ask answered before the page's `READ_FROM` time counts as read, and the strip reads any ask with no `dismissed` field answered before it as read.
   A thread with a waiting reply always shows. A read thread (root `dismissed` is an ISO time) leaves the page at the next load, unless a
   record in it waits or has an `answered` later than `dismissed`. No session deletes or replaces an ask.
   An ask is never a grant: an act that needs one becomes an item.

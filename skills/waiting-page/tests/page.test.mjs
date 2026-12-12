@@ -767,6 +767,7 @@ test("an answered item with a filed receipt shows one line in the Answered secti
   const page = await open(t, { items: [TASK, DECISION], answers: SAVED_A, receipts: { [DECISION.id]: { read: "2026-10-26T02:00:00Z", filed: "2026-10-26T03:00:00Z" } } }); if (!page) return;
   await mustHave(page, `#tier-answered #line-${DECISION.n}`, `the one line of No. ${DECISION.n} in the Answered section`);
   assert.match((await page.locator(`#tier-answered #line-${DECISION.n}`).textContent()) || "", /c1/, `the line of No. ${DECISION.n} does not name its home c1`);
+  assert.match((await page.locator(`#tier-answered #line-${DECISION.n}`).textContent()) || "", /You picked:?\s*Red/i, `the line of No. ${DECISION.n} does not say what he picked, in words`);
   assert.match(await page.locator("#c-" + DECISION.id).getAttribute("aria-label"), /answered, filed$/);
   assert.match(await page.locator("#c-" + DECISION.id).getAttribute("class"), /filed/);
 });
@@ -3943,6 +3944,7 @@ test("an answered item already filed shows one line in the Answered section, wit
   await mustHave(page, `#tier-answered #line-${filed.n}`, `the one line of No. ${filed.n} in the Answered section`);
   const words = ((await page.locator(`#tier-answered #line-${filed.n}`).textContent()) || "").replace(/\s+/g, " ").trim();
   assert.ok(words.includes("c1"), `the line of No. ${filed.n} does not name its home c1: "${words}"`);
+  assert.match(words, /You picked:?\s*Red/i, `the line of No. ${filed.n} does not say what he picked, in words: "${words}"`);
 });
 
 test("an open card answered on the page stays in its tier until reload, and a fresh load sinks it to the Answered section", async (t) => {
@@ -7403,6 +7405,123 @@ for (const [label, storage] of [["a new answer", RPL_NEW], ["a seen answer", RPL
   });
 }
 
+// ---------------------------------------------------------------- replies strip (step page-reply-strip)
+// Contract: docs/design/replies-and-settled-notes.md on design/replies-and-settled-kept, mockup A (the kept design), items 1, 2, 3, 8, 10 and 11.
+// The page draws these. The cases find them by what a reader sees, never by a class:
+//   - the strip is a <section> whose <h2> starts "New replies". It sits above the first section.tier, and it is absent when no reply is unread;
+//   - each unread reply is one <li> in the strip. The row's first button is its head, named by "No. N" for an item's reply and by "Your ask" for an ask's reply;
+//   - an open row (aria-expanded true) says "You picked: <pick>" in words, then the reply. Opening it writes `dismissed` (an ISO time) with update on the item (items) or the ask (asks), and sets and deletes nothing. The row stays, with a "Mark unread" button, until "Close";
+//   - a reply that lands while the strip is out of view draws, in the bar, "A reply came from cs triage" and a "Read it" button. Read it brings the strip to the top of the view and focuses it. Opening the reply's row clears the nudge;
+//   - an answered line draws no "Mark read" button (item 11).
+// Names start "replies strip:". The remolded cases below keep their own names and are listed in the commit.
+const STRIP_REPLY = "Filed. The guard now blocks a young agent once, then lets the spawner wake it.";
+const STRIP_ITEM = mk("strip-item", 1, { added: at(5), reply: STRIP_REPLY, replied: "2026-10-28T09:00:00Z" });
+const STRIP_ASK = { id: "ask-strip-reply", text: "After a merge to main, does the lane's checkout catch up?", at: "2026-10-30T09:00:00Z", owner: "triage", answered: "2026-11-10T18:01:00Z", reply: "No, not by itself. A lane merges main in only on a conflict.", home: "step:lane-catch-up" };
+const LIVE_ASK = { ...STRIP_ASK, id: "ask-strip-live" };
+// Enough open items to scroll the page, so a strip at its top can be out of view.
+const STRIP_FILL = Array.from({ length: 6 }, (_, i) => mk("strip-fill-" + i, 30 + i, { added: at(5) }));
+// The strip, found by its heading. A page with no strip has no such section.
+const stripOf = (page) => page.locator("section").filter({ has: page.locator("h2", { hasText: /New replies/ }) });
+const stripRow = (page, words) => stripOf(page).locator("li").filter({ hasText: words }).first();
+const headOf = (row) => row.getByRole("button").first();
+// The strip is asserted by name before any row is looked for, so a page with no strip fails here, by name.
+async function stripMust(page) {
+  const n = await stripOf(page).first().waitFor({ state: "attached", timeout: 3000 }).then(() => 1, () => 0);
+  assert.equal(n, 1, `no replies strip: no section with an h2 "New replies" is on the page`);
+}
+// True when the strip's heading is in the top of the view. Waits up to 3 s for the page to scroll there.
+const stripAtTop = (page) => page.waitForFunction(() => { const h = [...document.querySelectorAll("h2")].find((x) => x.textContent.includes("New replies")); if (!h) return false; const r = h.getBoundingClientRect(); return r.top >= 0 && r.top < window.innerHeight; }, null, { timeout: 3000 }).then(() => true, () => false);
+
+test("replies strip: an unread item reply and an unread ask reply sit in one strip above the open tiers, one row each", async (t) => {
+  const page = await open(t, { items: [TASK, STRIP_ITEM], answers: answerOf(STRIP_ITEM, "a"), dbExtra: { asks: { [STRIP_ASK.id]: STRIP_ASK } } }); if (!page) return;
+  await stripMust(page);
+  const n = await stripOf(page).locator("li").count();
+  assert.equal(n, 2, `the strip holds ${n} rows, not one per unread reply`);
+  assert.equal(await stripRow(page, `No. ${STRIP_ITEM.n}`).count(), 1, `the strip has no row for No. ${STRIP_ITEM.n}`);
+  assert.equal(await stripRow(page, "Your ask").count(), 1, "the strip has no row for the ask's reply");
+  const above = await page.evaluate(() => { const h = [...document.querySelectorAll("h2")].find((x) => x.textContent.includes("New replies")); const tier = document.querySelector("section.tier"); return !!h && !!tier && h.getBoundingClientRect().top < tier.getBoundingClientRect().top; });
+  assert.equal(above, true, "the strip is not above the first open tier");
+});
+
+test("replies strip: a row opens in place to his pick in words, then the reply", async (t) => {
+  const page = await open(t, { items: [TASK, STRIP_ITEM], answers: answerOf(STRIP_ITEM, "a") }); if (!page) return;
+  await stripMust(page);
+  const row = stripRow(page, `No. ${STRIP_ITEM.n}`);
+  assert.equal(await row.count(), 1, `the strip has no row for No. ${STRIP_ITEM.n}`);
+  const head = headOf(row);
+  assert.equal(await head.getAttribute("aria-expanded"), "false", `the row of No. ${STRIP_ITEM.n} is open at load`);
+  await head.click();
+  assert.equal(await head.getAttribute("aria-expanded"), "true", `the row of No. ${STRIP_ITEM.n} did not open in place`);
+  const said = ((await row.innerText()) || "").replace(/\s+/g, " ");
+  const pick = said.search(/You picked:?\s*Red/i), reply = said.indexOf(STRIP_REPLY);
+  assert.ok(pick >= 0, `the open row does not say what he picked, in words: "${said}"`);
+  assert.ok(reply > pick, `the open row does not show the reply after his pick: "${said}"`);
+});
+
+test("replies strip: opening an item's row writes dismissed on the item with update, and the row stays with Mark unread until Close", async (t) => {
+  const page = await open(t, { items: [TASK, STRIP_ITEM], answers: answerOf(STRIP_ITEM, "a") }); if (!page) return;
+  await stripMust(page);
+  const row = stripRow(page, `No. ${STRIP_ITEM.n}`);
+  assert.equal(await row.count(), 1, `the strip has no row for No. ${STRIP_ITEM.n}`);
+  await headOf(row).click();
+  await apWaitUpdates(page, "items", 1);
+  const ups = await apWrites(page, "items");
+  assert.equal(ups.length, 1, `opening the row made ${ups.length} update writes on items, not one`);
+  assert.equal(ups[0].id, STRIP_ITEM.id, `opening the row updated ${ups[0].id}, not ${STRIP_ITEM.id}`);
+  assert.deepEqual(Object.keys(ups[0].body), ["dismissed"], `the update writes ${Object.keys(ups[0].body).join(", ")}, not only dismissed`);
+  assert.match(ups[0].body.dismissed, DIS_ISO, `dismissed is not an ISO time: ${ups[0].body.dismissed}`);
+  assert.deepEqual(await apBad(page, "items"), [], "opening the row made a set or a delete on items");
+  await needButton(row, /^Mark unread/, `Mark unread on the open row of No. ${STRIP_ITEM.n}, which stays until Close`);
+});
+
+test("replies strip: opening an ask's row writes dismissed on the ask with update, and sets and deletes nothing", async (t) => {
+  const page = await open(t, { items: [TASK], dbExtra: { asks: { [STRIP_ASK.id]: STRIP_ASK } } }); if (!page) return;
+  await stripMust(page);
+  const row = stripRow(page, "Your ask");
+  assert.equal(await row.count(), 1, "the strip has no row for the ask's reply");
+  await headOf(row).click();
+  await waitUpdates(page, 1);
+  const ups = await dismissWrites(page);
+  assert.equal(ups.length, 1, `opening the ask's row made ${ups.length} update writes on asks, not one`);
+  assert.equal(ups[0].id, STRIP_ASK.id, `opening the ask's row updated ${ups[0].id}, not ${STRIP_ASK.id}`);
+  assert.deepEqual(Object.keys(ups[0].body), ["dismissed"], `the update writes ${Object.keys(ups[0].body).join(", ")}, not only dismissed`);
+  assert.match(ups[0].body.dismissed, DIS_ISO, `dismissed is not an ISO time: ${ups[0].body.dismissed}`);
+  assert.deepEqual(await apBad(page, "asks"), [], "opening the ask's row made a set or a delete on asks");
+});
+
+test("replies strip: an ask reply that lands while the page is open adds its row at once, with no reload", async (t) => {
+  const page = await open(t, { items: [TASK] }); if (!page) return;
+  assert.equal(await stripOf(page).count(), 0, "a replies strip shows with no unread reply");
+  await page.evaluate((a) => window.__putDoc("asks", a.id, a), LIVE_ASK);
+  await stripMust(page);
+  assert.equal(await stripRow(page, "Your ask").count(), 1, "the strip has no row for the ask's reply that landed");
+});
+
+test("replies strip: a reply that lands while the strip is out of view draws one nudge in the bar, and Read it brings the strip to the top and focuses it", async (t) => {
+  const page = await open(t, { items: [TASK, ...STRIP_FILL] }); if (!page) return;
+  const scrolls = await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight);
+  assert.equal(scrolls, true, "the page does not scroll, so a strip at its top cannot be out of view");
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.evaluate((it) => window.__putItem(it), STRIP_ITEM);
+  await stripMust(page);
+  assert.equal(await page.getByText("A reply came from").count(), 1, "no nudge in the bar for the reply that landed while the strip was out of view");
+  const readIt = page.getByRole("button", { name: "Read it" });
+  assert.equal(await readIt.count(), 1, "no Read it button in the bar");
+  await readIt.click();
+  assert.equal(await stripAtTop(page), true, "Read it did not bring the strip to the top of the view");
+  const focused = await page.evaluate(() => { const h = [...document.querySelectorAll("h2")].find((x) => x.textContent.includes("New replies")); const s = h && h.closest("section"); return !!s && s.contains(document.activeElement); });
+  assert.equal(focused, true, "Read it did not focus the strip");
+  await headOf(stripRow(page, `No. ${STRIP_ITEM.n}`)).click();
+  const cleared = await page.waitForFunction(() => !document.body.innerText.includes("A reply came from"), null, { timeout: 3000 }).then(() => true, () => false);
+  assert.equal(cleared, true, "the nudge stays after its row is read");
+});
+
+test("replies strip: control: with no unread reply the page draws no strip and no nudge", async (t) => {
+  const page = await open(t, { items: [TASK, DECISION] }); if (!page) return;
+  assert.equal(await stripOf(page).count(), 0, "a replies strip shows with no unread reply");
+  assert.equal(await page.getByText("A reply came from").count(), 0, "a nudge shows with no unread reply");
+});
+
 // ---------------------------------------------------------------- ask-phase-out: one line, then Mark read (step ask-phase-out)
 // Contract: docs/design/ask-phase-out-notes.md, sections 2 to 5 and 7; the mockup is docs/design/ask-phase-out.html.
 // Rulings: owner pick 480 a (09:14 CST Nov 10): a routed ask or answered item shows one line, and Mark read takes it off the
@@ -7495,7 +7614,7 @@ test("ask-phase-out: the Ask area draws no read-asks fold, and no Dismiss or Res
   assert.doesNotMatch(words, /Dismiss|Restore|Dismissed/, "the Ask area still says Dismiss, Dismissed or Restore");
 });
 
-test("ask-phase-out: a closed item with a closed time shows as one line in the Answered section, with its home, its short reply and Mark read", async (t) => {
+test("ask-phase-out: a closed item with a closed time shows as one line in the Answered section, with its home, its short reply, and no Mark read on the line", async (t) => {
   const page = await open(t, { items: [AP_OPEN, AP_CLOSED] }); if (!page) return;
   await mustHave(page, "#tier-answered", `an Answered section for No. ${AP_CLOSED.n}, a closed item with a closed time`);
   await mustHave(page, `#tier-answered #line-${AP_CLOSED.n}`, `one line of No. ${AP_CLOSED.n} in the Answered section`);
@@ -7503,23 +7622,25 @@ test("ask-phase-out: a closed item with a closed time shows as one line in the A
   const said = ((await line.textContent()) || "").replace(/\s+/g, " ");
   assert.ok(said.includes("step:ask-phase-out"), `the line of No. ${AP_CLOSED.n} does not show its home`);
   assert.ok(said.includes("Filed as step ask-phase-out."), `the line of No. ${AP_CLOSED.n} does not show its short reply`);
-  await needButton(line, new RegExp(`^Mark read: No\\. ${AP_CLOSED.n},`), `Mark read on the line of No. ${AP_CLOSED.n}`);
+  assert.equal(await line.getByRole("button", { name: /^Mark read/ }).count(), 0, `the line of No. ${AP_CLOSED.n} draws a Mark read button`);
   assert.equal(await line.locator(".opts").count(), 0, `the line of No. ${AP_CLOSED.n} draws options`);
 });
 
-test("ask-phase-out: Mark read on a closed item's line writes dismissed with update on items, sets and deletes nothing, and the line has no Mark read after the press", async (t) => {
+test("ask-phase-out: a closed item's line has no Mark read, and opening its row in the replies strip writes dismissed with update on items, sets and deletes nothing", async (t) => {
   const page = await open(t, { items: [AP_OPEN, AP_CLOSED] }); if (!page) return;
   await mustHave(page, `#tier-answered #line-${AP_CLOSED.n}`, `one line of No. ${AP_CLOSED.n}`);
-  const press = await needButton(page.locator(`#tier-answered #line-${AP_CLOSED.n}`), new RegExp(`^Mark read: No\\. ${AP_CLOSED.n},`), `Mark read on the line of No. ${AP_CLOSED.n}`);
-  await press.click();
+  assert.equal(await page.locator(`#tier-answered #line-${AP_CLOSED.n}`).getByRole("button", { name: /^Mark read/ }).count(), 0, `the line of No. ${AP_CLOSED.n} draws a Mark read button`);
+  await stripMust(page);
+  const row = stripRow(page, `No. ${AP_CLOSED.n}`);
+  assert.equal(await row.count(), 1, `the strip has no row for No. ${AP_CLOSED.n}`);
+  await headOf(row).click();
   await apWaitUpdates(page, "items", 1);
   const ups = await apWrites(page, "items");
-  assert.equal(ups.length, 1, `Mark read made ${ups.length} update writes on items, not one`);
-  assert.equal(ups[0].id, AP_CLOSED.id, `Mark read updated ${ups[0].id}, not ${AP_CLOSED.id}`);
+  assert.equal(ups.length, 1, `opening the row made ${ups.length} update writes on items, not one`);
+  assert.equal(ups[0].id, AP_CLOSED.id, `opening the row updated ${ups[0].id}, not ${AP_CLOSED.id}`);
   assert.deepEqual(Object.keys(ups[0].body), ["dismissed"], `the update writes ${Object.keys(ups[0].body).join(", ")}, not only dismissed`);
   assert.match(ups[0].body.dismissed, DIS_ISO, `dismissed is not an ISO time: ${ups[0].body.dismissed}`);
-  assert.deepEqual(await apBad(page, "items"), [], "Mark read made a set or a delete on items");
-  assert.equal(await page.locator("#tier-answered").getByRole("button", { name: new RegExp(`^Mark read: No\\. ${AP_CLOSED.n},`) }).count(), 0, `the line of No. ${AP_CLOSED.n} still has Mark read after the press`);
+  assert.deepEqual(await apBad(page, "items"), [], "opening the row made a set or a delete on items");
 });
 
 test("ask-phase-out: a filed item read at load leaves the page, and no Show read items fold draws", async (t) => {
@@ -7530,34 +7651,8 @@ test("ask-phase-out: a filed item read at load leaves the page, and no Show read
   assert.equal(await page.locator("#readItems").count(), 0, `a Show read items fold draws for No. ${APR_ROUTED.n}, a filed item read at load`);
 });
 
-test("ask-phase-out: Mark read on a closed item's line leaves a Marked read. line in its place this visit, with Mark unread", async (t) => {
+test("ask-phase-out: the Sent sub-line says read items clear on their own at the next load", async (t) => {
   const page = await open(t, { items: [AP_OPEN, AP_CLOSED] }); if (!page) return;
-  const press = await needButton(page.locator(`#tier-answered #line-${AP_CLOSED.n}`), new RegExp(`^Mark read: No\\. ${AP_CLOSED.n},`), `Mark read on the line of No. ${AP_CLOSED.n}`);
-  await press.click();
-  await apWaitUpdates(page, "items", 1);
-  await mustHave(page, `#tier-answered article#line-${AP_CLOSED.n}.askc.dropped`, `the Marked read line of No. ${AP_CLOSED.n} in its place in the Answered section`);
-  // One step reads the line, so a re-render between two reads cannot split them.
-  const line = await page.evaluate(({ n, id }) => {
-    const r = document.getElementById("line-" + n), sl = r ? r.querySelector(":scope > p.sline") : null;
-    return { text: r ? r.textContent.replace(/\s+/g, " ").trim() : "", tabindex: r ? r.getAttribute("tabindex") : null, lineRole: sl ? sl.getAttribute("role") : null,
-      restore: !!r && !!r.querySelector("#ires-" + id) };
-  }, { n: AP_CLOSED.n, id: AP_CLOSED.id });
-  assert.ok(line.text.startsWith(`Marked read. No. ${AP_CLOSED.n}, ${AP_CLOSED.title}`), `the Marked read line reads ${JSON.stringify(line.text)}`);
-  assert.equal(line.restore, true, `the Marked read line of No. ${AP_CLOSED.n} has no Mark unread`);
-  assert.equal(line.tabindex, "-1", `the Marked read line of No. ${AP_CLOSED.n} has tabindex ${line.tabindex}, not -1`);
-  assert.equal(line.lineRole, "status", `the Marked read line's p.sline has role ${line.lineRole}, not status`);
-});
-
-test("ask-phase-out: Mark read on a closed item's line moves focus to its Marked read line, and the Sent sub-line says read items clear on their own at the next load", async (t) => {
-  const page = await open(t, { items: [AP_OPEN, AP_CLOSED] }); if (!page) return;
-  // Scope first: the press is the Mark read button of the line of No. 70, and no other element.
-  const press = await needButton(page.locator(`#tier-answered #line-${AP_CLOSED.n}`), new RegExp(`^Mark read: No\\. ${AP_CLOSED.n},`), `Mark read on the line of No. ${AP_CLOSED.n}`);
-  assert.equal(await press.evaluate((b, n) => { const l = b.closest("article"); return !!l && l.id === "line-" + n; }, AP_CLOSED.n), true, `the Mark read press is not on the line of No. ${AP_CLOSED.n}`);
-  await press.click();
-  await apWaitUpdates(page, "items", 1);
-  await mustHave(page, `#tier-answered article#line-${AP_CLOSED.n}.askc.dropped`, `the Marked read line of No. ${AP_CLOSED.n} in its place`);
-  const focused = await page.evaluate(() => (document.activeElement && document.activeElement.id) || "");
-  assert.equal(focused, `line-${AP_CLOSED.n}`, `focus is on ${focused ? "#" + focused : "the body"} after Mark read, not on the Marked read line of No. ${AP_CLOSED.n}`);
   // Scope first: the sub-line sits in the Answered section's header.
   await mustHave(page, "#tier-answered header .rsub", "the sub-line of the Answered section");
   const sub = ((await page.locator("#tier-answered header .rsub").textContent()) || "").replace(/\s+/g, " ").trim();
