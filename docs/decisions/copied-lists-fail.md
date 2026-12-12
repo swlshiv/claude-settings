@@ -40,9 +40,47 @@ Two fixed numbers, each with its reason in the comment above it in `lint/check_c
 - Smallest list, 6 strings. 5 adds 367 copies, 3 of 12 sampled real, the rest payload field names that unrelated tests each spell. 7 drops 142, 7 of 12 sampled real, such as the commit value flags that two guard files each spell.
 - No cut on a string's length: a cut at 3 characters hides 99 copies, and 5 of the 6 read are real, such as the `.md`, `.txt` extension set that two files each spell. No path is skipped: docs, mods, fixtures and lock files change none of the 330.
 
+## Values
+
+The owner typed these words at 15:49 CST, Dec 12, 2026, on a single value typed in two places, quoted byte for byte:
+
+```text
+"why not couldn't it be set now and then it'd start failing and would start causing fixes as things touch it?"
+```
+
+The rule. `lint/check_copied_lists.py` also reads module constants: `NAME = <literal>` at the top of a non-test Python file, the literal a non-empty string, an int or a float (`python_constants`). `--base` judges a constant when the range adds or edits one of its lines (moved lines excepted). It is refused when another non-test file holds the same value in one of two ways (`same_thing`): under the same name, when the name has 2 words, or 3 for a number (`MIN_WORDS`, `MIN_NUMBER_WORDS`); or under any name, when the value is a string of 12 characters or more (`LONG`). The home is picked as for lists (`place_rank`). The line is `<path>:<line>: copied-values: NAME = value is also held by <home>:<line>[ as NAME]. Fix: import or read the home.` `--all` lists every one, then `copied-values: total <n>`, and `copied-lists: total <n>` stays the last line.
+
+The named exception is the list marker, `# copy-of: <home-path>: <reason>` on the line above the constant. It passes only while the named file holds a constant of the same type and value, so it is judged when either side changes (`marked_copies` finds it by its named home). A marker with no reason, and a marker that names its own file, are refused (`stated_value`).
+
+Two departures from the list rule, each on purpose:
+
+- A value is judged whenever its line is touched, though the base held the same pair. A list skips a copy whose strings the base already held (`unchanged`). A value does not, because the owner asked that a copy start failing as things touch it.
+- A test file is neither judged nor a home. A test that retypes a product constant keeps it in line by going red when the home changes: of 12 read from the 45 same-name hits, 10 use the constant as a fixture input or an expected value, so a changed home fails them (read, not run). Two stay silent, `LANE_ROLE` in `merge/test_merge.py`, which no case uses, and `RECORDS_PAGE` in `lint/test_retired_names.py`, a path an exclusion skips. A list is different: a test that mirrors a whole workflow list passes while both are stale.
+
+### Measure
+
+Read on `origin/main` at 7fb12714f9, Dec 12, 2026: 5,878 module constants in 615 Python files, 1,528 of them in non-test files. The first count in the brief read 5,680, and its script is gone, so the gap is unmeasured. The three numbers were swept on this tree and each has its reason in the comment above it in the check.
+
+- Same name and value in two or more non-test files: 15 groups, all read. 9 are real: `BATCH_PREFIX`, `DEFAULT_RECORD_BRANCH` (3 files), `GUARD_SUITE`, `PROCESS_ONLY`, `QUEUE_DEFERRED_JOB`, `READY_PAGE_CLEANUP_SECONDS`, `RECORDS_PAGE`, `STANDING_ROLE`, `STEP_DIR`. 6 are chance: `ABSENT`, `UNREADABLE`, `PAGE`, `GIT_TIMEOUT` (twice), `TOOL_TIMEOUT`. The name filter keeps 9 and drops the 6. It was fit on these 15. The replay below is its second check, and no number hit fell in it, so the number rule has no check beyond the 15.
+- A string under any name: the cut of 12 characters adds 18 groups to the same-name ones. The band 12 to 19 holds 10, all read: 7 real, 3 low value (a strftime format, a model id, and Claude Code's own `CLAUDE_CONFIG_DIR`). At 10 or 11, 10 more, half chance (`origin/main` under 4 names). Same name alone is not enough: of 21 strings of 12 characters or more that two non-test files hold, 16 carry different names, such as the two spellings of the `mcp__github__update_pull_request` tool name.
+- On this tree, 28 lines: 10 by the same name, 18 under another. 25 are real copies, 3 low value, 0 a chance word. 3 of the 28 name `lint/_test_ruling_kind_fixture.py` as the home of the workflow path, and a fixture is no home: the check reads `_test_*.py` helpers as product, as it does for lists. The home it names is the older file, which is not always the one the repo reads as home (`lint/layout.py` for `DEFAULT_RECORD_BRANCH`); the marker names the right one.
+- Tests: 69 product constants are typed again under the same name in a test (75 sites), 45 after the name filter. Under any name, 127 test strings of 12 characters or more retype a product string; the first 40 of the 86 of 20 or more were read and are assertions of the product's text or tool names, pins on purpose.
+- Name drift, the same name with different values in non-test files: 23 of 1,480 names. 16 read: 13 are a generic name for two unrelated things (`RULE`, `PAGE`, `TIMEOUT`, `CONFIG`, `MAX`, `NAME`), 1 is one thing spelled two ways (`ARCHIVE_REF_PREFIX`, `archive/` against `refs/heads/archive/`), 2 may be (`TIMED_OUT`, `UNREAD`). The check prints nothing on drift and refuses nothing: the brief asked to count and read it, and 1 of 16 is not worth a refusal.
+- Replay, the last 100 first-parent merges of main (`origin/main` 7fb12714f9, one `--base` run each): the values refuse 3 merges, all 3 real (`QUEUE_DEFERRED_JOB` in `lint/all_jobs_passed_rules.py`, `LOCAL_ENV` in `hooks/lease.py`, `ROADMAP_STEPS` in `lint/search_claims.py`). 87 pass. At a cut of 20 the third is not refused.
+
+### Not seen
+
+- JavaScript: 203 `const NAME = <literal>` lines read by a line match (not built), 12 same-pair groups, none between two product files. Shell: 173 assignments, 11 groups, 5 between product files, all in the install scripts (`install.sh`, `cloud-setup.sh`, `merge/install_from_main.sh`), which run before the repo is there, so they cannot import each other and would need markers. Shell has no parser here and a line match reads a heredoc as code, so it is left out.
+- A tuple target (`BATCH_BEGIN, BATCH_END = ...`), a constant below module level, a negative number, a bool, None and bytes.
+- A constant built from another (`A = B + "x"`), and a lower-case module name.
+- A string that a file wraps in two literals inside the 24 characters the file filter looks for (`probe`) is missed as a home.
+- The value that changes in the home while its copy stays untouched and has no marker: the copy no longer equals it, so nothing judges the pair.
+- `roadmap/data/steps` against `roadmap/data/steps/`: an exact match misses a trailing slash.
+- A same-name hit on a one-word name (`ABSENT`), or on a number with a two-word name (`GIT_TIMEOUT`), is not judged, though a real copy could hide there.
+
 ## Cost
 
-Reads on demand, inside the one process of the check. No hook, no log, no timer, no process left running. One run for each of the last 100 first-parent merges of main: median 0.85 s, mean 1.25 s, longest 8.0 s. Judging the markers of a touched home added 18 ms a run on average over 10 of those merges (6.79 s without, 6.98 s with, for 10 runs). The docstring of the check holds the full line and the reader that keeps a run short.
+Reads on demand, inside the one process of the check. No hook, no log, no timer, no process left running. One run for each of the last 100 first-parent merges of main: median 0.85 s, mean 1.25 s, longest 8.0 s. Judging the markers of a touched home added 18 ms a run on average over 10 of those merges (6.79 s without, 6.98 s with, for 10 runs). The docstring of the check holds the full line and the reader that keeps a run short. Values add a parse of each changed non-test Python file and of the files that spell a judged name, and start nothing more: median 1.07 s to 1.18 s over every fourth merge of those, the best of repeated timings, the old check beside the new.
 
 ## Replay
 
@@ -58,7 +96,7 @@ No cheap signal tells the last two apart from a real copy. A name from outside t
 
 - Not built yet: the CI steps that run the check. They wait for the pull request that changes the workflow.
 - A `JSON_KEPT` row is read with `--base` only when the range touches its JSON file or its test file. Until the test of the first row is on main, a range that touches `.github/stamp.json` or that test file is refused.
-- A single value typed twice, such as a number or a name, is not seen: the check reads lists of 6 strings or more. The model table has its own check for that.
+- A single value typed twice is read as the Values section says, not a list of fewer than 6 strings.
 - Python, JSON and the workflow are read. JavaScript, shell and Swift lists are not.
 - A file that git moved reads as new, so it ranks as the newest.
 
