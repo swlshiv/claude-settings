@@ -2792,12 +2792,13 @@ def _note_lines(root, unknown):
 
 CLAUDE_MD_FILES = ("CLAUDE.md", ".claude/CLAUDE.md")
 RULE_MARK = re.compile(r"<!--\s*rule:([\w-]+)\s*-->")
+GRANT_CAP = 2500  # a Standing grants bullet is kept whole: its later clauses are the grant, so INDEX_CAP would cut them
 GRANT_BULLET = re.compile(r"^- \*\*([^*]+)\*\*")
 
 
 def _claude_md_lines(root, unknown):
     """Candidate lines `claude-md/<id>: <text>` from root's CLAUDE.md and .claude/CLAUDE.md: each rule sentence (the
-    text before a `<!-- rule:<id> -->` marker, back to the last marker) as `claude-md/<id>`, and each bullet under
+    text before a `<!-- rule:<id> -->` marker, back to the last marker) as `claude-md/rule-<id>` (a prefix, so a rule id never equals a decision slug), and each bullet under
     `## Standing grants` (its bold name, then its lines to the next bullet) as `claude-md/grant-<name slug>`. So a
     question about a grant the file already gives is found. An absent file adds nothing; one that cannot be read adds an
     unreadable source."""
@@ -2817,13 +2818,13 @@ def _claude_md_lines(root, unknown):
             text = body[start:mark.start()]
             start = mark.end()
             if text.strip():
-                lines.append("claude-md/%s: %s" % (mark.group(1), _store_text(text)))
+                lines.append("claude-md/rule-%s: %s" % (mark.group(1), _store_text(text)))
         grants = re.search(r"^##[ \t]+Standing grants[ \t]*$(.*?)(?=^##[ \t]|\Z)", body, re.M | re.S)
         for bullet in re.split(r"^(?=- )", grants.group(1), flags=re.M) if grants else []:
             named = GRANT_BULLET.match(bullet)
             if named:
                 slug = re.sub(r"[^a-z0-9]+", "-", named.group(1).lower()).strip("-")
-                lines.append("claude-md/grant-%s: %s" % (slug, _store_text(bullet[2:])))
+                lines.append("claude-md/grant-%s: %s" % (slug, " ".join(bullet[2:].split())[:GRANT_CAP]))
     return lines
 
 
