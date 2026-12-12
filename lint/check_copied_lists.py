@@ -5,9 +5,9 @@ whose value another file already holds.
     python3 lint/check_copied_lists.py --base origin/main [--root DIR]    judge the lists the range adds or changes
     python3 lint/check_copied_lists.py --all [--root DIR]                 list every copy on the tree, then `copied-lists: total <n>`
 
-Rule: building-one-home-per-capability (each thing has one home, and every other copy points at it). The owner, 14:12 CST
-Dec 12, 2026: "I always ban duplication i. insist pointering at all times how did this pass/exist in the first place
-with no detection". Decision: copied-lists-fail.
+Rule: building-one-home-per-capability (each thing has one home, and every other copy points at it). The owner banned a
+retyped list on Dec 12, 2026 (14:12 CST), and ruled that a copy which must stay is a named exception with a check that keeps
+it in line (15:39 CST). Decision: copied-lists-fail.
 
 A list is a Python list, set, tuple, or dict (its string keys), a JSON array, or the step names or the run commands of a
 GitHub workflow in .github/workflows/ (each one list over the whole file). Its strings are its distinct, non-empty str items.
@@ -16,13 +16,15 @@ extension set that two files each spell. A list is a copy when another file hold
 strings (`k of n strings are held by`), and that other list is the home. A list counts only when it holds FLOOR strings or more,
 and so does a home.
 
-Which of two lists is the home: a test path never is the home of a non-test list, and a non-test home is named before a test one
-that holds more. When the home is a test (two test files hold each other), the line ends `Fix: move the list to one non-test file,
-and import it in both.`, so no line tells a reader to import from a test. Between two lists that hold each other, the
-one that rank_key puts first is: a non-test file before a test file, the file added to git first, a file the range leaves
-alone, then the path. The add order is the position of each file's first adding commit in one `git log`, so two files that
-one commit added tie, and a file git has no commit for (a new one) is the newest. A list that holds another, and is not held
-by it, is the home of the smaller one.
+Which of two lists is the home. Two lists that hold each other, both test or both not: the one that rank_key puts first, the file
+added to git first, a file the range leaves alone, then the path. The add order is the position of each file's first adding commit
+in one `git log`, so two files that one commit added tie, and a file git has no commit for (a new one) is the newest. A list that
+holds another, and is not held by it, is the home of the smaller one. A test and a product list: the product list is the home,
+except that with --base a test is the home of a new product list (one the base file held no list of, at SHARE percent) when the
+range leaves the test file alone, so a new product list that an older test holds is a copy, and a test that pins an older product
+list is the copy. With --all no list is new, so a test is the home of a product list only when it holds it and is not held by it.
+When the home is a test, the line ends `Fix: move the list to one non-test file, and import it in both.`, so no line tells a reader
+to import from a test. A non-test home is named before a test one that holds more.
 
 Judged: with --base, a list with a line the range adds (moved lines excepted, lint/diff_moves.py) whose strings the base
 file did not already hold as a list, so a reflow or a move is no new copy. With --all, every list.
@@ -38,16 +40,18 @@ With --base, a marker is judged when the range touches the marked list and also 
 leaves the copy alone (marked_copies: one `git grep` for `copy-of:`, no parse), since a copy drifts when its home changes. A stated
 copy is never the home of the file it names.
 A workflow has no marker: fix a copy there by reading the home. A JSON list that must stay has a row in JSON_KEPT, keyed
-`<file>#<json path>`, naming the test (`<file>::<case>`) that keeps it equal to its home. A row whose case is gone is refused,
-with --base when the range touches the JSON file or the test file, and always with --all.
+`<file>#<json path>`, naming the test (`<file>::<case>`) that keeps it equal to its home. A row whose JSON file or case is gone
+is refused, with --base when the range touches the JSON file or the test file, and always with --all.
 
 Readers: Python by `ast` (comments by `tokenize`); JSON by `json` (the decoder's array hook gives each array's place); a
 workflow by lint/workflow_steps.py, the one home of the step reader; the changed lines by lint/check_comment_narration.py
 `added_lines`. A string in a comment or a docstring is no list. Not read: JavaScript, shell, Swift and YAML outside
-.github/workflows/.
+.github/workflows/; two lists in one file (a list pairs only with a list of another file); a string joined by `+` or split in
+two literals, and a list built by `+`, `*` or a spread (only the literal strings in it count); a dict's values (its keys
+count); two files whose markers name each other (each is a stated copy of the other, so no list is the home).
 
 Values: a module constant is `NAME = <str, int or float literal>` at the top of a non-test Python file (an annotated one too). It
-is a copy when the change adds or edits its lines (moved lines excepted) and another non-test file holds the same value, in one
+is a copy when the change adds or edits its lines (moved lines excepted; the line above counts only when it is the constant's own marker, `touched_constants`) and another non-test file holds the same value, in one
 of two ways: under the same NAME, when the name has MIN_WORDS words (MIN_NUMBER_WORDS for a number), or under any name, when the
 value is a string of LONG characters or more. The home is picked as for lists (rank_key). A value is judged whenever its line is
 touched, also when the base held the same pair: a copy that starts failing as things touch it is the point (owner, 15:49 CST Dec
@@ -64,21 +68,18 @@ Exit 2 is unknown, never a pass: `unknown: base <REF> not in this clone`, and `u
 not UTF-8 text, does not parse, or that git shows only as binary or untracked. A refusal beside an unknown exits 1.
 
 SHARE and FLOOR are the two fixed numbers. The comment on each says what the next value up and down does on this tree. No path is
-skipped: docs, mods, fixtures and lock files change no copy of the 330 on this tree.
+skipped: docs, mods, fixtures and lock files change no copy of the 342 on this tree.
 
 Cost: no hook, no log, no timer, no process left running. With --base: one `git diff`, one `git merge-base`, one `git ls-files`, one `git grep` for the markers, a
 read of the text of each tracked .py, .json and workflow file, a parse of the files that spell enough of the judged strings to hold
 a home (may_hold; a file that spells a string another way, such as an escape, counts as spelling it), and one `git log` over the
-files of the lists that hold each other. Values add, with --base, a parse of the constants of each changed non-test .py file and of each
-other non-test .py file whose text spells a judged name or a piece of a judged long string (value_homes, from the texts already read), and
-no process. With --all: a parse of every tracked file, the constants of every non-test .py file, and the same `git log`.
-Measured on this tree, Dec 12, 2026, on a busy machine, one run for each of the last 100 first-parent merges of main (91 pass, 9
-refuse): median 0.85 s, mean 1.25 s, 90th percentile 2.1 s, longest 8.0 s (a range that changes lists of 99 and 210 workflow step
-names, held by the 237 KB workflow). `--base origin/main` on the branch that adds this file: 0.9 s. `--all`: 12 s to 21 s. On
-43 of those 100 merges, among them the 9 that refuse, a run that parses every tracked file reads the same as the run that skips
-files by their text, in 336 s against 42 s.
-Values, measured the same day on 25 of the last 100 merges (every 4th), the best of 3 runs each, the old check beside the new: median 1.07 s
-to 1.18 s, mean 1.63 s to 1.95 s, longest 5.9 s to 8.4 s.
+files of the lists that hold each other. Values add, with --base, a parse of the constants of each changed non-test .py file and of
+each other non-test .py file whose text spells a judged name or a piece of a judged long string (value_homes, from the texts already
+read), and no process. With --all: a parse of every tracked file, the constants of every non-test .py file, and the same `git log`.
+Measured on this tree, Dec 12, 2026, on a busy machine (load average 95), one run for each of the last 100 first-parent merges of
+main (88 pass, 12 refuse): median 0.94 s, mean 1.59 s, 90th percentile 3.8 s, longest 11.0 s (a range that
+adds 500 lines to lint/search_claims.py). `--all` on origin/main: 20 s to 29 s, in 3 runs. On 43 of the 100 merges of an earlier run,
+a run that parses every tracked file read the same as the run that skips files by their text, in 336 s against 42 s.
 """
 import argparse
 import ast
@@ -106,24 +107,24 @@ import workflow_steps  # noqa: E402  the one home of the workflow step reader
 Unread = narration.Unread
 
 # SHARE and FLOOR are the check's two fixed numbers. Each was swept on this tree on Dec 12, 2026 with `--all` (1437 lists of 6 strings or
-# more, 330 copies), and the lists a step adds or drops were read by hand from a random sample.
+# more; 330 copies then, 342 since a product list that a test holds counts), and the lists a step adds or drops were read by hand from a random sample.
 #
 # SHARE, the percent of a list's strings that another file's list must hold. At 75, 18 lists more read as copies, 6 of 8 and 9 of 12
-# lists; 2 of 10 sampled are real (the shell names of hooks/guard_stream.py:1593), the rest share a vocabulary by chance: modal verbs
-# (lint/_clause.py:127), environment variable names (hooks/test_daily_note.py:217). At 85, 49 lists drop out; 6 of 10 sampled are real,
-# a copy that drifted by one string, such as a 5 of 6 list of merge options (merge/test_merge.py:23411 against
-# hooks/merge_options.py:10). 80 is the highest value that still reads a 5 of 6 copy as one; the step below it adds mostly chance overlap.
+# lists; 2 of 10 sampled are real (the shell names of `FG_INTERPRETERS` in hooks/guard_stream.py), the rest share a vocabulary by chance:
+# modal verbs (`_MODALS` in lint/_clause.py), environment variable names (the `env.update` call of hooks/test_daily_note.py). At 85, 49 lists drop out; 6 of 10 sampled are real,
+# a copy that drifted by one string, such as a 5 of 6 list of merge options (the `argv` of a review-record case in merge/test_merge.py against
+# `MERGE_OPTIONS` in hooks/merge_options.py). 80 is the highest value that still reads a 5 of 6 copy as one; the step below it adds mostly chance overlap.
 SHARE = 80
 # FLOOR, the fewest strings a list holds to be judged, as a copy or as a home. At 5, the lists judged grow from 1437 to 3382 and 367 more
-# read as copies; 3 of 12 sampled are real (the `npm`, `pnpm`, `uv` runners of hooks/guard_env.py:267) and the rest are payload field
-# names that unrelated tests each spell (hooks/test_question_form_letters_frozen.py:295). At 7, 142 copies drop out; 7 of 12 sampled are
-# real, such as the commit value flags that hooks/guard_merge.py:1957 and hooks/guard_write.py:306 each spell. 6 is the smallest size
+# read as copies; 3 of 12 sampled are real (the `npm`, `pnpm`, `uv` runners of `ENV_LOADER_COMMANDS` in hooks/guard_env.py) and the rest are payload field
+# names that unrelated tests each spell (the `tool_input` of hooks/test_question_form_letters_frozen.py). At 7, 142 copies drop out; 7 of 12
+# sampled are real, such as the commit value flags that `_MESSAGE_ELSEWHERE` in hooks/guard_merge.py and `VALUE_FLAGS` in hooks/guard_write.py each spell. 6 is the smallest size
 # whose lists are mostly real copies.
 FLOOR = 6
 # JSON has no comment, so a JSON list that must repeat its home has no marker. It has a row here instead: the key is
 # `<file>#<json path>` (object keys joined by dots, an array position as `[n]`), and the value is `<test file>::<case>`, the test
-# that keeps the list equal to its home. `<case>` is a function, or `Class.method`, of that file, matched exactly. A row whose case is gone is refused
-# (kept_rows), so an excuse does not outlive its test. A Python or workflow list never has a row: it has the copy-of marker.
+# that keeps the list equal to its home. `<case>` is a function, or `Class.method`, of that file, matched exactly. A row whose JSON file or case is gone
+# is refused (kept_rows), so an excuse does not outlive its test. A Python or workflow list never has a row: it has the copy-of marker.
 JSON_KEPT = {
     # the ready list names steps of .github/workflows/checks.yml; the case reads both files, so a renamed step fails it
     ".github/stamp.json#merge.readyChecks":
@@ -286,6 +287,7 @@ def workflow_value(raw):
 
 def workflow_lists(path, text):
     """Two lists for a workflow: the names of all its steps and the one-line commands of all its `run:` steps."""
+    text = text.replace("\r\n", "\n")  # a CRLF file reads as an LF one; each line keeps its number
     _, _, jobs = text.partition("\njobs:\n")
     base = len(text) - len(jobs)
     names, runs, pos = [], [], 0
@@ -406,10 +408,11 @@ def place_rank(path, order, in_range):
     return (is_test(path), -order.get(path, -1), path in in_range, path)
 
 
-def judge(root, lists, candidates, in_range, comments_of, unchanged=()):
+def judge(root, lists, candidates, in_range, comments_of, unchanged=(), fresh=None):
     """The refusal lines for `candidates` (Lst objects). `in_range` is the set of paths the range changes; `comments_of(path)`
     is that file's {line: comment}; `unchanged` holds the id of each candidate whose strings the base file already held, which
-    only a marker judges."""
+    only a marker judges. `fresh` holds the id of each candidate the base file held no list of (see run_range), or is None on the
+    whole tree."""
     usable = [l for l in lists if len(l.strings) >= FLOOR]
     where = defaultdict(list)
     for index, lst in enumerate(usable):
@@ -437,6 +440,15 @@ def judge(root, lists, candidates, in_range, comments_of, unchanged=()):
     def rank_key(path):
         return place_rank(path, order, in_range)
 
+    def is_home(lst, other, mutual):
+        if is_test(other.path) and not is_test(lst.path):
+            # A test list holds a product list. In a range, the test is the home only of a new product list, and only when the
+            # range leaves its file alone, so a test that pins an older product list is the copy, never the product list. On
+            # the whole tree (`fresh` is None) no list is new, so a test is the home only of a product list it holds and
+            # that does not hold it.
+            return (id(lst) in fresh and other.path not in in_range) if fresh is not None else not mutual
+        return rank_key(other.path) < rank_key(lst.path) if mutual else True
+
     for lst in candidates:
         if len(lst.strings) < FLOOR:
             continue
@@ -449,9 +461,7 @@ def judge(root, lists, candidates, in_range, comments_of, unchanged=()):
         if id(lst) in unchanged:
             continue
         homes = [(k, other) for other, k, mutual in pairs[id(lst)]
-                 if not states_copy_of(other, lst.path, comments_of)
-                 and (rank_key(other.path) < rank_key(lst.path) if mutual
-                     else is_test(lst.path) or not is_test(other.path))]
+                 if not states_copy_of(other, lst.path, comments_of) and is_home(lst, other, mutual)]
         if homes:
             k, home = min(homes, key=lambda h: (is_test(h[1].path), -h[0], rank_key(h[1].path), h[1].line))
             fix = TEST_HOME_FIX if is_test(home.path) else "import or read the home."
@@ -598,7 +608,7 @@ def case_exists(root, test_file, case):
 
 
 def kept_rows(root, touched_paths=None):
-    """(refusal lines, unknown lines) for the JSON_KEPT rows whose case is gone. `touched_paths` limits it to the rows whose JSON
+    """(refusal lines, unknown lines) for the JSON_KEPT rows whose JSON file or case is gone. `touched_paths` limits it to the rows whose JSON
     file or test file the range touches (a deleted test is seen too); None reads every row."""
     out, unknown = [], []
     for key, value in sorted(JSON_KEPT.items()):
@@ -607,7 +617,10 @@ def kept_rows(root, touched_paths=None):
         if touched_paths is not None and path not in touched_paths and test_file not in touched_paths:
             continue
         try:
-            if not case_exists(root, test_file, case):
+            if not os.path.exists(os.path.join(root, path)):
+                out.append("%s:1: copied-lists: the JSON_KEPT row %s names a JSON file that does not exist. Fix: drop the row."
+                           % (path, key))
+            elif not case_exists(root, test_file, case):
                 out.append("%s:1: copied-lists: the JSON_KEPT row %s names %s, which does not exist. Fix: restore the test, or "
                            "read the home in place of the copy." % (path, key, value))
         except Unread as e:
@@ -638,6 +651,17 @@ def touched(lists, added):
     return [l for l in lists if any(n in added for n in range(l.line - 1, l.end + 1))]
 
 
+def touched_constants(consts, added, comments_of):
+    """The constants with a line in `added`: its own lines, and the line above only when that line is its `# copy-of:` marker. A
+    line added above a constant that is no marker is no edit of it."""
+    out = []
+    for c in consts:
+        marked = MARKER.match(comments_of(c.path).get(c.line - 1, "").strip())
+        if any(n in added for n in range(c.line - 1 if marked else c.line, c.end + 1)):
+            out.append(c)
+    return out
+
+
 def base_strings(root, fork, path):
     """The string sets of the lists the file held at `fork`; none when the file did not exist or is unreadable there."""
     try:
@@ -661,8 +685,15 @@ def run_range(root, base):
         print("unknown: %s (base %s)" % (" ".join(str(e).split()), base))
         return 2
     unknown = ["unknown: %s: %s" % row for row in unseen]
-    texts, mine, candidates, unchanged = {}, {}, [], set()
+    texts, mine, candidates, unchanged, fresh = {}, {}, [], set(), set()
     by_path, value_candidates = {}, []
+    comments = {}
+
+    def comments_of(path):
+        if path not in comments:
+            comments[path] = python_comments(texts[path]) if kind_of(path) == "python" and path in texts else {}
+        return comments[path]
+
     for path, (lang, added) in sorted(changed.items()):
         if not added:
             continue
@@ -677,16 +708,12 @@ def run_range(root, base):
             candidates.append(lst)
             if lst.strings in old:
                 unchanged.add(id(lst))
+            need = (SHARE * len(lst.strings) + 99) // 100
+            if not any(len(lst.strings & held) >= need for held in old):
+                fresh.add(id(lst))
         if kind_of(path) == "python" and not is_test(path):
             by_path[path] = python_constants(path, texts[path])
-            value_candidates += touched(by_path[path], added)
-    comments = {}
-
-    def comments_of(path):
-        if path not in comments:
-            comments[path] = python_comments(texts[path]) if kind_of(path) == "python" and path in texts else {}
-        return comments[path]
-
+            value_candidates += touched_constants(by_path[path], added, comments_of)
     # A copy drifts when its home changes, so a marker whose home the range touches is judged although the range left the copy alone.
     try:
         moved = set(narration.git("diff", "--name-only", "--no-renames", fork, cwd=root).split("\n"))
@@ -715,12 +742,13 @@ def run_range(root, base):
     unknown += value_homes(root, by_path, seen, value_candidates, {m.group(1) for c in value_candidates
                                                                       for m in [MARKER.match(comments_of(c.path).get(c.line - 1, "").strip())] if m})
 
-    failures = judge(root, lists, candidates, set(changed), comments_of, unchanged)
+    failures = judge(root, lists, candidates, set(changed), comments_of, unchanged, fresh)
     values = judge_values(root, by_path, value_candidates, set(changed), comments_of)
     kept, bad_rows = kept_rows(root, moved)
     failures = sorted(failures + kept, key=by_place)
     values = sorted(values, key=lambda row: row[:2])
     unknown += bad_rows
+    unknown = list(dict.fromkeys(unknown))  # the list reader and the value reader each name a file they cannot parse: once
     for row in sorted(failures + [r[2] for r in values], key=by_place) + unknown:
         print(row)
     if not failures and not values and not unknown:
