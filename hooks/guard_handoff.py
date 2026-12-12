@@ -83,9 +83,9 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        Mistake it stops: a rewrite that kept four lanes' ids and lost their descriptions.
                        (precompact-handoff, rule 4)
   handoff-ruling-home  deny. A Write, Edit or MultiEdit to a session handoff that adds or changes a `[ruling]` premise whose
-                       Source holds no token that resolves to a record: a path some branch's tree holds as a file, or a
-                       slug that is a decision, debt, step or ruling file there. `NO HOME YET` with a branch passes. A
-                       ruling left as it was passes. The reason names the premise ids, never the Source. A failed
+                       Source holds no token that resolves to a record: a file under docs/decisions, docs/debts, docs/plans,
+                       roadmap/data/steps or roadmap/rulings that some branch holds, or a slug of one there. `NO HOME YET`
+                       with a named branch passes. A ruling left as it was passes (a Write is compared with the handoff on disk). The reason names the premise ids, never the Source. A failed
                        import or git read, and a cwd that is no git work tree, allow. An override lifts it. Cost: a
                        scan of the premises; when a ruling is new or changed, one `ruling_home.resolve_values` call per
                        text judged (1 git start when every candidate is on the fast refs, 3 when any misses), no new log,
@@ -421,17 +421,22 @@ HANDOFF_RULING_REASON = (
 )
 # Where a record slug lives: a decision, a debt, a step file or a ruling file, each read from some branch's tree.
 RULING_HOME_DIRS = ("docs/decisions/%s.md", "docs/debts/%s.md", "roadmap/data/steps/%s.json", "roadmap/rulings/%s.json")
-RULING_NO_HOME = re.compile(r"\bNO HOME YET\b.*\bbranch\b|\bbranch\b.*\bNO HOME YET\b", re.I)
-RULING_SLUG = re.compile(r"^[a-z0-9][a-z0-9.]*(?:-[a-z0-9.]+)+$")
+RULING_RECORD_PREFIXES = ("docs/decisions/", "docs/debts/", "docs/plans/", "roadmap/data/steps/", "roadmap/rulings/")
+RULING_NO_HOME = re.compile(r"\bNO HOME YET\b", re.I)
+RULING_BRANCH = re.compile(r"\bbranch[ \t]+`?([\w.-]+(?:/[\w./-]+)+|[a-z0-9]+(?:-[a-z0-9]+)+)", re.I)
+RULING_BRANCH_NOT = ("tbd", "todo", "none", "unknown")
+RULING_SLUG = re.compile(r"^[a-z0-9][a-z0-9.]*(?:-[a-z0-9.]+)*$")
+RULING_WORD_SLUG = re.compile(r"\b(?:decision|debt|record|step|ruling)[ \t]+`?([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\b")
 
 
-def handoff_ruling_hit(result, cwd):
+def handoff_ruling_hit(result, cwd, before=None):
     """The ids (comma joined) of the `[ruling]` premises a write to a session handoff adds or changes whose Source names no
     record, else "". `result` is the (before, after) pair of texts. A premise counts when it is new, or its kind or Source
-    differs from the before text's; a ruling left as it was passes. A Source holds a record when one of its tokens
-    (swlshiv_precompaction.source_tokens) is a path a branch's tree holds as a file, or a slug that is a decision, debt,
-    step or ruling file there (ruling_home.resolve_values, one call for the whole text). A Source that says NO HOME YET and
-    names a branch passes. Fails open: a failed import or git read, or a cwd that is no git work tree, allows."""
+    differs from `before`'s (a Write's before is the handoff on disk); a ruling left as it was passes. A Source holds a
+    record when one of its tokens (swlshiv_precompaction.source_tokens, plus the slug after a record word) is a file under
+    RULING_RECORD_PREFIXES some branch's tree holds, or a slug that is a decision, debt, step or ruling file there
+    (ruling_home.resolve_values, one call for the whole text). A Source that says NO HOME YET and names a branch (not TBD)
+    passes. Fails open: a failed import or git read, or a cwd that is no git work tree, allows."""
     if not (isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], str)):
         return ""
     try:
@@ -440,20 +445,23 @@ def handoff_ruling_hit(result, cwd):
         name = swlshiv_precompaction.premises_section()
         if not name or not cwd or not ruling_home.is_git_work_tree(cwd):
             return ""
-        old = swlshiv_precompaction.premise_stamps(result[0] if isinstance(result[0], str) else "", name)
+        old = swlshiv_precompaction.premise_stamps(before if isinstance(before, str) else "", name)
         wanted = {}   # id -> candidate paths of its Source tokens
         for pid, (kind, source, _stamp) in swlshiv_precompaction.premise_stamps(result[1], name).items():
             if kind != swlshiv_precompaction.PREMISE_KINDS[0] or (pid in old and old[pid][:2] == (kind, source)):
                 continue
             if RULING_NO_HOME.search(source):
-                continue
+                named = RULING_BRANCH.search(source)
+                if named and named.group(1).lower() not in RULING_BRANCH_NOT:
+                    continue
             paths = []
-            for token in swlshiv_precompaction.source_tokens(source):
+            tokens = swlshiv_precompaction.source_tokens(source) + RULING_WORD_SLUG.findall(source)
+            for token in dict.fromkeys(tokens):
                 if token.isdigit() or token.startswith(("http://", "https://")) or re.search(r"\s", token):
                     continue
                 if RULING_SLUG.match(token):
                     paths += [template % token for template in RULING_HOME_DIRS]
-                elif "/" in token or "." in token:
+                elif token.startswith(RULING_RECORD_PREFIXES):
                     paths.append(token)
             wanted[pid] = paths
         if not wanted:
@@ -487,7 +495,10 @@ def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False,
     if stamped:
         refuse(tool, "deny", "handoff-checked-stamp", HANDOFF_STAMP_REASON % stamped[0], stamped[1])  # glossary-ok: the rule's fixed id and its reason, moved unchanged
     if result:
-        unhomed = handoff_ruling_hit(result, cwd)
+        before = result[0]
+        if before is None:   # a Write has no before: the handoff on disk is its before
+            before = _read_text(handoff_target_path(target, cwd)) or ""
+        unhomed = handoff_ruling_hit(result, cwd, before)
         if unhomed:
             refuse(tool, "deny", "handoff-ruling-home", HANDOFF_RULING_REASON % unhomed, unhomed)
         bare = handoff_item_desc_hit(result, cwd)
