@@ -338,6 +338,17 @@ class StatedCopies(unittest.TestCase):
                 self.assertIn(held, out)
                 self.assertIn(HOME, out)
 
+    def test_home_losing_a_string_refuses_the_marked_copy_the_range_never_touches(self):
+        # The range changes only the home, which drops one string the marked copy holds. The copy's own file is unchanged.
+        base = {HOME: py_list("UV_FLAGS", TWELVE), "hooks/copy_flags.py": MARK + py_list("UV_FLAGS", TWELVE)}
+        head = {HOME: py_list("UV_FLAGS", TWELVE[:11] + ["renamed-12"])}
+        root, base_sha = make_repo("home-loses", base=base, head=head)
+        rc, out = check_range(root, base_sha)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("hooks/copy_flags.py:2: copied-lists:", out)
+        self.assertIn("no longer holds", out)
+        self.assertIn("11 of 12", out)
+
 
 class TestFiles(unittest.TestCase):
     """Test files obey the same rule. An expected value that repeats a home is refused unless the test imports the home or
