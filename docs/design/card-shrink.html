@@ -41,6 +41,7 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
     <button data-s="today">Today (build/page-cue), for comparison</button>
   </div>
   <div class="row" id="rowK"><span>Keep</span>
+    <button class="keep" data-keep="stack" data-name="name column"></button>
     <button class="keep" data-keep="rows" data-name="option cards"></button>
     <button class="keep" data-keep="order" data-name="oldest-first thread"></button>
     <button class="keep" data-keep="since" data-name="fold by count"></button>
@@ -63,13 +64,13 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
     <button class="keep" data-keep="fold" data-name="fold words"></button>
   </div>
   <div class="row" id="rowW"><span>Size</span>
-    <button data-w="all">Both</button><button data-w="390">Phone 390</button><button data-w="1280">Wide 1280</button>
+    <button data-w="all">All three</button><button data-w="390">Phone 390</button><button data-w="954">Laptop 954</button><button data-w="1280">Wide 1280</button>
   </div>
   <div class="row" id="rowT"><span>Theme</span>
     <button data-t="light">Light</button><button data-t="dark">Dark</button>
     <button id="labBtn">Labels on</button>
   </div>
-  <p>Each Keep button puts back today's words for one group, so one press culls one cut. Deep links: <code>#s=closed|open|today</code>, <code>&amp;w=all|390|1280</code>, <code>&amp;t=light|dark</code>, <code>&amp;lab=off</code>, <code>&amp;keep=rows,order,since,lead,ask,once,behind,phrases,chips,sent,activity,reply,ready,send,box,due,hints,dest,pill,fold</code>. In the frames, press Show more on an earlier reply, Show N earlier, a dotted fact (age, due, stops, a writer's name) to see its detail, Details, the Sent line, or a grey Send to see its reason. Drawn from skills/waiting-page/page.html at build/page-cue 11c573b8. Notes: card-shrink-notes.md.</p>
+  <p>Each Keep button puts back today's words for one group, so one press culls one cut. Deep links: <code>#s=closed|open|today</code>, <code>&amp;w=all|390|954|1280</code>, <code>&amp;t=light|dark</code>, <code>&amp;lab=off</code>, <code>&amp;keep=stack,rows,order,since,lead,ask,once,behind,phrases,chips,sent,activity,reply,ready,send,box,due,hints,dest,pill,fold</code>. In the frames, press Show more on an earlier reply, Show N earlier, a dotted fact (age, due, stops, a writer's name) to see its detail, Details, the Sent line, or a grey Send to see its reason. Drawn from skills/waiting-page/page.html at build/page-cue 11c573b8. Notes: card-shrink-notes.md.</p>
 </header>
 <main id="stage"></main>
 
@@ -1260,6 +1261,10 @@ html.nolab [data-new]::after, html.nolab [data-today]::after { display: none; }
 .age:hover .agetip, .age:focus-visible .agetip, .age[aria-expanded="true"] .agetip { visibility: visible; }
 .age[data-new], .age[data-today] { position: relative; }
 .msgwho .age.who { font-weight: inherit; color: inherit; }
+/* Every comment row: the name (and its time) on its own line above the text, at every width. The page's wide rule gives the name an
+   11.5rem column, which leaves a tall empty strip beside a long reply (owner, 16:05 CST Dec 12). */
+.thread.rows.stack .msgrow { grid-template-columns: minmax(0, 1fr); }
+.thread.rows.stack .msgrow.foldrow > * { grid-column: 1; }
 
 /* The short question on the latest reply: the card opens with it, under the title and before the longer context. */
 .shortq { margin: 0; font: 600 17px/1.35 var(--body); color: var(--ink); max-width: 60ch; }
@@ -1320,7 +1325,7 @@ const STAR = SPARK.replace('aria-hidden="true">', 'aria-label="Recommended" titl
 
 /* ---------- Words: today's (build/page-cue) and the shrunk ones. A Keep press puts one group back to today's. ---------- */
 const STATES = ["closed", "open", "today"];
-const GROUPS = ["rows", "order", "since", "lead", "ask", "once", "behind", "phrases", "chips", "sent", "activity", "reply", "ready", "send", "box", "due", "hints", "dest", "pill", "fold"];
+const GROUPS = ["stack", "rows", "order", "since", "lead", "ask", "once", "behind", "phrases", "chips", "sent", "activity", "reply", "ready", "send", "box", "due", "hints", "dest", "pill", "fold"];
 const P = { s: "closed", w: "all", t: "", lab: "on", keep: [] };
 const isNew = (g) => P.s !== "today" && !P.keep.includes(g);
 const W = (g, today, nu) => (isNew(g) ? nu : today);
@@ -1391,6 +1396,8 @@ const E = {
 
 /* ---------- Parts, as buildCard() in page.html builds them ---------- */
 // Options with no pictures draw as rows; with pictures (none in this sample) they keep the side-by-side cards.
+// The writer's name sits on its own line above the text at every width (group stack); today it takes an 11.5rem column from a 34rem thread.
+const stk = () => (isNew("stack") ? " stack" : "");
 const rowsCls = () => (isNew("rows") ? " rows" : "");
 const key = (it, k) => String.fromCharCode(97 + it.options.findIndex((o) => o.key === k)).toUpperCase();
 // Short parallel option names: today's sample names are long sentences (No. 41), the shrunk ones a few words each.
@@ -1462,7 +1469,7 @@ function box(it, o) {
 const leadIdx = (it) => (isNew("lead") && it.leads ? it.msgs.length - 1 : -1);
 function leadEl(it) {
   const i = leadIdx(it); if (i < 0) return "";
-  return `<section class="thread rows leadreply" id="lead-${it.n}" aria-label="Newest reply on No. ${it.n}"${tag("lead", "newest reply leads the card")}>${replyRow(it, it.msgs[i], "rp-" + it.n, false)}</section>`;
+  return `<section class="thread rows${stk()} leadreply" id="lead-${it.n}" aria-label="Newest reply on No. ${it.n}"${tag("lead", "newest reply leads the card")}>${replyRow(it, it.msgs[i], "rp-" + it.n, false)}</section>`;
 }
 // The thread. Shrunk: newest first, with the box he writes in still last (group order). Messages since he last looked or sent stay open;
 // only older ones fold (group since). Today: oldest first, and more than 3 messages fold to the last 2.
@@ -1484,7 +1491,7 @@ function thread(it, o) {
   const hid = hidden.map((x) => row(x).replace('class="msgrow', 'data-early="1" hidden class="msgrow')).join("");
   const body = newest ? shown.map(row).join("") + fold + hid : fold + hid + shown.map(row).join("");
   const lbl = items.length > 1 ? tag("order", "newest first; the box stays last") : "";
-  return `<section class="thread rows" id="thread-${it.n}" aria-label="${items.length ? "Comments with triage on" : "Comment on"} No. ${it.n}"${lbl}>${body}${box(it, o)}</section>`;
+  return `<section class="thread rows${stk()}" id="thread-${it.n}" aria-label="${items.length ? "Comments with triage on" : "Comment on"} No. ${it.n}"${lbl}>${body}${box(it, o)}</section>`;
 }
 function sendRow(it, o) {
   const ready = o.ready ? `<p class="ready${o.ready.on ? " on" : ""}" aria-live="polite"${o.ready.text[1] ? tag("ready", "Ready: …") : ""}>${esc(W("ready", o.ready.text[0], o.ready.text[1]))}</p>` : `<p class="ready" aria-live="polite"></p>`;
@@ -1563,14 +1570,14 @@ function cardD() {
   const it = D, r = it.reply;
   if (isNew("sent")) {
     return `<div class="sentitem" id="item-${it.n}"><button type="button" class="sentline" id="sl-${it.n}" aria-expanded="false" aria-controls="sb-${it.n}"${tag("sent", "Sent, one line")}><span class="st">${G("done")}Sent</span><span class="num">No. ${it.n}</span><span class="tt">${esc(it.title)}</span><span class="chev" aria-hidden="true"></span></button>`
-      + `<div class="sentbody" id="sb-${it.n}" hidden><div class="receipt"><div class="line">${G("done")}<b>${esc(it.choice)}</b><button class="btn quiet changebtn" type="button">Change</button></div><p class="rnote">${esc("Note: " + it.note)}</p></div><section class="thread rows" aria-label="Comments with triage on No. ${it.n}">${replyRow(it, r, "rp-" + it.n, false)}</section></div></div>`;
+      + `<div class="sentbody" id="sb-${it.n}" hidden><div class="receipt"><div class="line">${G("done")}<b>${esc(it.choice)}</b><button class="btn quiet changebtn" type="button">Change</button></div><p class="rnote">${esc("Note: " + it.note)}</p></div><section class="thread rows${stk()}" aria-label="Comments with triage on No. ${it.n}">${replyRow(it, r, "rp-" + it.n, false)}</section></div></div>`;
   }
   const show = W("fold", "Show your note and the reply", "Show note and reply"), hide = W("fold", "Hide your note and the reply", "Hide note and reply");
   const pill = `<span class="ans"${tag("pill", "Sent, time")}>${esc(W("pill", "Filing pending, sent ", "Sent "))}<span class="t">${esc(it.sent)}</span></span>`;
   return `<article class="card answered" id="item-${it.n}" aria-labelledby="t-${it.n}"><div class="top"><span class="num" aria-label="No. ${it.n}">No. ${it.n}</span>${pill}</div><h3 class="title" id="t-${it.n}">${esc(it.title)}</h3>`
     + `<div class="receipt"><div class="line">${G("done")}<b>${esc(it.choice)}</b><button class="btn quiet changebtn" type="button">Change</button></div></div>`
     + `<button type="button" class="unfold" id="unfold-${it.n}" aria-expanded="false" aria-controls="fold-${it.n}"${tag("fold", show)}><span class="chev" aria-hidden="true"></span><span class="uf-labels"><span class="uf-show">${esc(show)}</span><span class="uf-hide">${esc(hide)}</span><span class="uf-lock">Stays open: your answer is ready</span></span><span class="sr"> for No. ${it.n}</span></button>`
-    + `<div class="foldbody" id="fold-${it.n}" hidden><p class="rnote">${esc("Note: " + it.note)}</p><section class="thread rows" id="thread-${it.n}" aria-label="Comments with triage on No. ${it.n}">${replyRow(it, r, "rp-" + it.n, false)}</section></div></article>`;
+    + `<div class="foldbody" id="fold-${it.n}" hidden><p class="rnote">${esc("Note: " + it.note)}</p><section class="thread rows${stk()}" id="thread-${it.n}" aria-label="Comments with triage on No. ${it.n}">${replyRow(it, r, "rp-" + it.n, false)}</section></div></article>`;
 }
 // The rail. Today it lists number chips per tier, which on a phone sit above the first question. Shrunk (group chips): no chips on a phone.
 function rail() {
@@ -1632,7 +1639,7 @@ function wire(doc) {
 }
 
 /* ---------- Harness: state, size, theme, labels and kept groups from the URL hash ---------- */
-const WIDTHS = [390, 1280], WNAME = { 390: "Phone", 1280: "Wide" };
+const WIDTHS = [390, 954, 1280], WNAME = { 390: "Phone", 954: "Laptop", 1280: "Wide" };
 function readHash() {
   P.s = STATES[0]; P.w = "all"; P.t = ""; P.lab = "on"; P.keep = [];
   new URLSearchParams(location.hash.slice(1)).forEach((v, k) => { if (k === "keep") P.keep = v.split(",").filter((g) => GROUPS.includes(g)); else if (k in P) P[k] = v; });

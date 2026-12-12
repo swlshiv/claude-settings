@@ -10,7 +10,7 @@ Mockup: `docs/design/card-shrink.html`. It draws with page.html's own `<style>` 
 
 - States: `#s=closed` (earlier reply folded), `#s=open` (earlier reply opened), `#s=today` (page-cue words, for comparison).
 - Sizes: `&w=all|390|1280`. Themes: `&t=light|dark`. Labels: `&lab=off`.
-- Cull: `&keep=rows,order,since,lead,ask,once,behind,phrases,chips,sent,activity,reply,ready,send,box,due,hints,dest,pill,fold` puts back today's words for each named group.
+- Cull: `&keep=stack,rows,order,since,lead,ask,once,behind,phrases,chips,sent,activity,reply,ready,send,box,due,hints,dest,pill,fold` puts back today's words for each named group.
   Each Keep button in the toolbar does the same for one group.
 - Sizes: phone 390 and wide 1280, as the brief names. `layout.py devices` prints `unknown` for this repo.
 
@@ -110,6 +110,12 @@ Mockup: `docs/design/card-shrink.html`. It draws with page.html's own `<style>` 
 17. **Tier heads say "then latest activity".** Group `activity`. "Most stopped work first, then
     nearest deadline, then newest." becomes "..., then latest activity." in each tier. Departs from:
     page.html `TIER_KEY_PLAIN`. Pick: yes.
+
+18. **The writer's name sits on its own line above the text, in every comment row, at every width.** Owner,
+    16:05 CST Dec 12, on a wide screenshot of the lead reply: "Why's it gotten so much whitespace too". Group
+    `stack`. Cause: from a 34rem thread the page gives the name an 11.5rem column (page.html `@container
+    thread (min-width: 34rem) .msgrow`), so "Triage" leaves a tall empty strip beside a long reply. Gain:
+    the text takes the full width and the strip goes. Loss: one more line per message at 1280. Pick: yes.
 
 Kept as is, by choice: "Your turn" and "New reply" (owner rulings and ux-label-once), "Recommended:",
 "Why here:", "Details" and "Hide details", "Waiting on:", "Departs from:" (a ruled line), "Goes to:",
