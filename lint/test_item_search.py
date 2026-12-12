@@ -870,6 +870,30 @@ class PriorWorkTests(unittest.TestCase):
         _, lines, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
         self.assertFalse(any(COMMIT_MARKER in line for line in lines), "a commit of a deleted branch is still reported: %s" % lines)
 
+    def test_prior_work_finds_a_commit_only_a_tag_reaches_after_the_index_is_saved(self):
+        # Catches: an index keyed on branch tips only, so a commit that only a tag (or the stash, or a janitor ref) holds is
+        # missed until a branch moves: a false none from a source the run names as read.
+        self.assert_tool()
+        run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        only = git_run(self.repo, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Prune by tag, commit-marker-t7").strip()
+        git_run(self.repo, "update-ref", "refs/tags/only-tag", only)
+        _, lines, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertTrue(any("commit-marker-t7" in line for line in lines), "a tag-only commit is not found: %s" % lines)
+
+    def test_prior_work_rebuilds_a_damaged_index_instead_of_crashing(self):
+        # Catches: a saved index whose bytes are damaged (zlib.error) that crashes every later run until someone deletes it.
+        self.assert_tool()
+        run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        with open(self.index_path(), "rb") as handle:
+            data = bytearray(handle.read())
+        for offset in range(len(data) // 3, len(data) // 3 + 8):
+            data[offset] ^= 0xFF
+        with open(self.index_path(), "wb") as handle:
+            handle.write(bytes(data))
+        code, lines, err = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertEqual(code, 0, "a damaged index crashed the run: %s" % err[-300:])
+        self.assertTrue(any(COMMIT_MARKER in line for line in lines), "the rebuilt run lost the commit hit: %s" % lines)
+
     def test_prior_work_index_holds_repo_text_only(self):
         # Catches: an index that copies text from outside the committed history (an untracked file, the environment) into a file
         # the owner may share: decision public-paths-no-scrub, ruling 6.

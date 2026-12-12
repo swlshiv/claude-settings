@@ -31,6 +31,7 @@ import os
 import posixpath
 import re
 import sys
+import zlib
 from collections import namedtuple
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # the layout module sits beside this file
@@ -1213,15 +1214,15 @@ def _prior_pull_requests(words, repo):
 def _prior_branches(repo, patterns):
     """(PriorSource, the ref names listed, {ref name: commit it points at}): each branch ref, archive/* and the remote-tracking
     ones too, whose name holds every word. The one read of the refs: the saved index reads its tips from it."""
-    done = _child(["git", "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/remotes"], repo)
+    done = _child(["git", "for-each-ref", "--format=%(objectname) %(refname)"], repo)
     if isinstance(done, str):
         return PriorSource(SRC_BRANCHES, [], 0, done), [], {}
-    tips = {}
+    tips = {}  # every ref (tags, stash and the janitor's refs too), so the index covers every commit a ref reaches
     for line in done.stdout.splitlines():
         sha, _, ref = line.strip().partition(" ")
         if ref:
             tips[ref] = sha
-    refs = list(tips)
+    refs = [ref for ref in tips if ref.startswith(("refs/heads/", "refs/remotes/"))]
     names = [ref.split("/", 2)[2] for ref in refs]
     hits = ["branch %s" % name for name in names if all(p.search(name) for p in patterns)]
     shown, total = _shown(hits)
@@ -1258,7 +1259,7 @@ def _load_index(repo):
                 data = json.load(handle)
             if isinstance(data, dict) and data.get("version") == INDEX_VERSION:
                 return data
-        except (OSError, ValueError, EOFError):
+        except (OSError, ValueError, EOFError, zlib.error):  # a damaged index is rebuilt, never a crash
             pass
     return {"version": INDEX_VERSION}
 
@@ -1281,9 +1282,10 @@ def _save_index(repo, index):
             pass
 
 
-def _read_commits(repo, extra):
-    """([short hash, message] of each commit `git log --all` reaches, minus those `extra` excludes), or the reason it could not run."""
-    done = _child(["git", "log", "--all", "--format=%x1e%h%x1f%B"] + extra, repo)
+def _read_commits(repo, heads, extra):
+    """([short hash, message] of each commit the commits `heads` reach, minus those `extra` excludes), or the reason it could not
+    run. The tips are named, not `--all`, so the index and its count stand on the same set."""
+    done = _child(["git", "log", "--format=%x1e%h%x1f%B"] + heads + extra, repo)
     if isinstance(done, str):
         return done
     rows = []
@@ -1300,16 +1302,17 @@ def _indexed_commits(repo, index, tips):
     history (a rewritten ref); a count that differs, or an old tip git no longer holds, rebuilds the index whole."""
     old = index.get("tips") or {}
     rows = index.get("commits")
+    heads = sorted(set(tips.values()))
     if isinstance(rows, list) and old and set(old.values()) == set(tips.values()):
         return rows, None
     if isinstance(rows, list) and old:
-        added = _read_commits(repo, ["--not"] + sorted(set(old.values())))
-        count = _child(["git", "rev-list", "--all", "--count"], repo)
+        added = _read_commits(repo, heads, ["--not"] + sorted(set(old.values())))
+        count = _child(["git", "rev-list", "--count"] + heads, repo)
         if isinstance(added, list) and not isinstance(count, str) and count.stdout.strip() == str(len(rows) + len(added)):
             rows = rows + added
             index["commits"], index["tips"] = rows, dict(tips)
             return rows, None
-    rows = _read_commits(repo, [])
+    rows = _read_commits(repo, heads, [])
     if isinstance(rows, str):
         return None, rows
     index["commits"], index["tips"] = rows, dict(tips)
