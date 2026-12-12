@@ -12,7 +12,7 @@
   ],
   "minutes": "2 min",
   "n": 61,
-  "owner": "coordinator local_3159e21b-972b-4db6-950c-ad7fd0613fda",
+  "owner": "coordinator session_01CTP6d4WA8Vb2tRCT2mVfKQ",
   "rank": 24,
   "ref": "debt tcgplayer-link-opens-history-list (the order link may not search by order id); src/view-rules.mjs tcgplayerOrderUrl",
   "short": "Check order id link",

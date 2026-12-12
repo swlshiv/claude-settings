@@ -28,7 +28,7 @@
       "lose": "Five fixed bugs read as open, and the list grows with each Duo fix."
     }
   ],
-  "owner": "coordinator local_3159e21b-972b-4db6-950c-ad7fd0613fda",
+  "owner": "coordinator session_01CTP6d4WA8Vb2tRCT2mVfKQ",
   "pick": "a",
   "rank": 3,
   "ref": "debt native-ui-tests-not-in-ci (native UI tests are not in CI); debts hand-notice-cuts-match-row, hand-post-scroll-hides-sender, hand-stray-keeps-tie, hand-suspense-tap-shift, hand-match-row-ax3-unmeasured",

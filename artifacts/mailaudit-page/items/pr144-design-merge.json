@@ -21,7 +21,7 @@
       "lose": "The source drawing lives only on an archive branch."
     }
   ],
-  "owner": "coordinator local_3159e21b-972b-4db6-950c-ad7fd0613fda",
+  "owner": "coordinator session_01CTP6d4WA8Vb2tRCT2mVfKQ",
   "pick": "a",
   "rank": 14,
   "ref": "draft PR #144 (Duo round 2 Card in Hand design, branch design/duo-round2); HandScreen.swift:4-5; DuoHandUITests.swift:2",

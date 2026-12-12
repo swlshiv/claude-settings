@@ -1,0 +1,28 @@
+{
+  "added": "2026-11-08T18:20:00-06:00",
+  "command": {
+    "mac": "cd /Users/shivinate/Developer/mailaudit/.claude/worktrees/triage-025095\ngit push origin roadmap",
+    "powershell": "cd $HOME\\Developer\\mailaudit\\.claude\\worktrees\\triage-025095\ngit push origin roadmap"
+  },
+  "context": "Goal: the cloud triage can rebuild this page word for word on any account.\nThe copy of all 129 docs and the live page is committed on the roadmap branch as b5fd7ee, but only on the Mac.\nWhy yours: the guard roadmap-one-writer refuses every roadmap push from the desktop triage session (measured 2026-11-08, git push origin roadmap refused at 18:19 CST).\nUnvetted: the past-ruling check timed out.",
+  "home": "roadmap branch, waiting/ (commit b5fd7ee)",
+  "id": "push-page-export",
+  "kind": "task",
+  "lastAnswer": {
+    "at": "2026-11-08T18:16:00-06:00",
+    "done": true,
+    "note": "owner pushed from Terminal at 18:16 CST (b1731d3..b5fd7ee)"
+  },
+  "minutes": 1,
+  "n": 74,
+  "owner": "triage local_37611200-4d33-48f9-a0f9-53f2ca374003",
+  "rank": 1,
+  "ref": "the cloud move; the page copy on the roadmap branch",
+  "short": "Push page copy",
+  "status": "closed",
+  "steps": [
+    "Paste the command below into Terminal on the Mac.",
+    "Mark this done."
+  ],
+  "title": "Push the full page copy (roadmap b5fd7ee) so the cloud can rebuild the page"
+}

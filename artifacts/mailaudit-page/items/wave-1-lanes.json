@@ -1,0 +1,41 @@
+{
+  "added": "2026-11-08T18:08:00-06:00",
+  "context": "Goal: restart the work from one combined list of every handoff, re-split so no two lanes touch the same files.\nProblem (goal): the first wave starts four new cloud sessions at once.\nBased on (ruling): lanes-start-as-agents lets the coordinator start lanes, but this time you asked only for the spawn test and a list of possible lanes.\nBased on (read): 23 open items from the old draft PRs 221 and 232-246 and the unmerged records branch.\nDeparts from: main \u2014 adds four lanes: the Duo CI job, the order-import extension's tests and review, a design review of the Duo gaps mockup, and a fix round for the merge notice.",
+  "group": "cloud-restart",
+  "holds": "The four first-wave lanes wait to start.",
+  "home": "the coordinator's lane roster",
+  "id": "wave-1-lanes",
+  "kind": "decision",
+  "n": 75,
+  "options": [
+    {
+      "gain": "Four pieces run at once, Duo CI first.",
+      "how": "The coordinator starts the four lanes now, the Duo CI job first.",
+      "key": "a",
+      "label": "Start all four",
+      "lose": "Nothing: lanes merge only through the batch runner."
+    },
+    {
+      "gain": "One session to watch.",
+      "how": "Only the Duo CI lane starts now.",
+      "key": "b",
+      "label": "Duo CI job only",
+      "lose": "Three runnable pieces sit idle."
+    },
+    {
+      "gain": "You check the split first.",
+      "how": "No lane starts until you check the split.",
+      "key": "c",
+      "label": "Hold",
+      "lose": "Nothing runs until you answer."
+    }
+  ],
+  "owner": "coordinator session_01CTP6d4WA8Vb2tRCT2mVfKQ",
+  "pick": "a",
+  "rank": 2,
+  "ref": "decision lanes-start-as-agents; draft PRs 221 and 232-246; branch records-owner-1523",
+  "short": "Start wave 1 lanes",
+  "status": "open",
+  "title": "Start the first wave of four cloud lanes at once?",
+  "why": "The split keeps lanes off each other's files, and nothing merges without the batch runner."
+}
