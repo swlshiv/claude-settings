@@ -1531,19 +1531,59 @@ def case_reply_miss_beside_a_question_is_refused_as_the_reply():
 
 # ------------------------------------------------------------------ an ask's reply (asks/<id>, waiting-page SKILL)
 #
-# A session answers an ask by writing its `reply` to asks/<id>. The owner's words on an ask are its `text`; an item keeps
-# his words in lastAnswer. So the judge reads `text` as the owner's comment. The same rule and the same one call judge it.
-def ask_update(reply, text):
-    """The data a session writes to an ask it answers: the reply, the owner's words in `text`, and the time of the reply."""
-    return {"reply": reply, "text": text, "answered": ANSWERED_AT}
+# A session answers an ask by writing its `reply` to asks/<id>. The owner's words on an ask are its `text` in the page's
+# database, which a hook cannot read. So the judge reads them from the session's last read of the ask in its transcript
+# (call_judge.ask_words). A session never writes `text`, so a `text` in its write is its own and is never taken for his.
+# The same rule and the same one call judge the reply.
+def ask_reply_write(reply):
+    """The data a session writes to an ask it answers: the reply and the time of it, and no `text`."""
+    return {"reply": reply, "answered": ANSWERED_AT}
+
+
+def ask_transcript(path, reads, filler_bytes=0):
+    """A session transcript at `path`: the user's ask, then `filler_bytes` of lines that name no ask, then one ArtifactData get
+    per (doc_id, text) of `reads`, in order, whose result holds that ask as a document. An empty `reads` is a session that
+    never read an ask. Returns `path`."""
+    lines = [json.dumps({"type": "user", "message": {"role": "user", "content": "answer the owner"}})]
+    filler = json.dumps({"type": "user", "message": {"role": "user", "content": "filler " * 40}})
+    lines += [filler] * (filler_bytes // (len(filler) + 1))
+    for index, (doc_id, text) in enumerate(reads):
+        use = "ask%d" % index
+        lines.append(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": use, "name": "ArtifactData",
+             "input": {"action": "get", "collection": PAGE_ASKS, "doc_id": doc_id}}]}}))
+        body = json.dumps({"id": doc_id, "data": {"text": text}})
+        lines.append(json.dumps({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": use, "content": body, "is_error": False}]}}))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return path
+
+
+ASK_READ = ask_transcript(os.path.join(ROOT, "ask-read.jsonl"), [("ask-p13", "whats this mean/about")])  # the owner's words
+ASK_NO_READ = ask_transcript(os.path.join(ROOT, "ask-no-read.jsonl"), [("ask-p9", "an older ask")])  # no read of ask-p13
+
+
+def ask_input(data, transcript, agent=None):
+    """One ArtifactData reply to ask-p13, as the harness sends it, with the payload's transcript_path (and agent_id) set."""
+    payload = json.loads(page_input("update", data, collection=PAGE_ASKS, doc_id="ask-p13", agent=agent))
+    if transcript is not None:
+        payload["transcript_path"] = transcript
+    return json.dumps(payload)
+
+
+def ask_batch_input(writes, transcript):
+    """A batch of ask writes, as the harness sends it, with the payload's transcript_path set."""
+    payload = json.loads(page_batch_input(writes))
+    payload["transcript_path"] = transcript
+    return json.dumps(payload)
 
 
 def case_ask_reply_refusal_names_the_rule():
-    # An ask's reply by update makes one model call, whose prompt holds the reply and the ask's `text`. The one model call
-    # refuses it, and the deny names page-reply-in-proportion.
+    # An ask's reply by update makes one model call, whose prompt holds the reply and the owner's ask text, read from the
+    # transcript. The one model call refuses it, and the deny names page-reply-in-proportion.
     reply = reply_pair("P13")["reply"]
-    r = run_hook(page_input("update", ask_update(reply, "whats this mean/about"), collection=PAGE_ASKS, doc_id="ask-p13"),
-                 answer=REPLY_FLAG, hook=reply_hook())
+    r = run_hook(ask_input(ask_reply_write(reply), ASK_READ), answer=REPLY_FLAG, hook=reply_hook())
     prompt = r.calls[0]["prompt"] if r.calls else ""
     check("ask reply refusal: one model call, whose prompt holds the reply and the owner's ask text",
           len(r.calls) == 1 and reply_marker(reply) in prompt and "whats this mean/about" in prompt, detail(r))
@@ -1555,9 +1595,8 @@ def case_ask_reply_refusal_names_the_rule():
 def case_ask_reply_in_a_batch_is_judged():
     # The same ask reply in a batch. The batch gate reads each write's collection, so an asks write counts as one.
     reply = reply_pair("P13")["reply"]
-    writes = [{"op": "update", "collection": PAGE_ASKS, "doc_id": "ask-p13",
-               "data": ask_update(reply, "whats this mean/about")}]
-    r = run_hook(page_batch_input(writes), answer=REPLY_FLAG, hook=reply_hook())
+    writes = [{"op": "update", "collection": PAGE_ASKS, "doc_id": "ask-p13", "data": ask_reply_write(reply)}]
+    r = run_hook(ask_batch_input(writes, ASK_READ), answer=REPLY_FLAG, hook=reply_hook())
     prompt = r.calls[0]["prompt"] if r.calls else ""
     check("ask reply batch: one model call, whose prompt holds the reply and the owner's ask text",
           len(r.calls) == 1 and reply_marker(reply) in prompt and "whats this mean/about" in prompt, detail(r))
