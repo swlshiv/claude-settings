@@ -5,19 +5,24 @@
 
 The scanner and the check's rules, offences and markers are documented in lint/check_no_window_spawn.py, and this file
 imports them from there. PythonFixtures and JavaScriptFixtures feed the scanner one source at a time, ProductFileKinds
-pins which files are product, and RepoScan runs the scan on this repo. Each case reads the check's own code, so a mutant
-of that file turns the matching case red.
+pins which files are product, RepoScan runs the scan on this repo, and CheckExit runs the check's command line on temp
+repos for its exit codes and first line. Each case reads the check's own code, so a mutant of that file turns the matching
+case red.
 
 Incident: owner report that console windows keep popping into the foreground on Windows when helper programs (hooks,
 mods, tools) start a child process.
 """
 import os
+import subprocess
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from check_no_window_spawn import HELPER, js_scan, product_kind, py_scan, report, scan_repo  # noqa: E402  the one home of the scanner
+import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
+CHECK = os.path.join(HERE, "check_no_window_spawn.py")
 
 
 def py_hits(src, rel="hooks/fixture.py"):
@@ -200,6 +205,75 @@ class RepoScan(unittest.TestCase):
         self.assertNotIn("hooks/test_guard.py", scanned)
         self.assertEqual(unknown, [], "files the scan could not read: " + "; ".join(unknown))
         self.assertEqual(found, {}, report(found))
+
+
+
+RUN_FOLDER = None  # set by setUpModule: every temp repo of CheckExit is made under it
+
+
+def setUpModule():
+    global RUN_FOLDER
+    RUN_FOLDER = _test_temp.run_folder()
+
+
+def tearDownModule():
+    if RUN_FOLDER and os.path.isdir(RUN_FOLDER):
+        _test_temp.rmtree_quiet(RUN_FOLDER)
+
+
+def git_repo(files):
+    """A git repo under this run's folder whose tracked files are `files` ({path: text}). Returns its path."""
+    root = tempfile.mkdtemp(prefix="nowindow-", dir=RUN_FOLDER)
+    for rel, text in files.items():
+        path = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+    subprocess.run(["git", "-C", root, "init", "-q"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", root, "add", "-A"], check=True, capture_output=True)
+    return root
+
+
+def check_run(*args):
+    """(exit code, output lines) of the check's command line. The caller's GIT_* variables are stripped, so git reads the
+    --root folder and nothing else."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    done = subprocess.run([sys.executable, CHECK, *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          env=env, timeout=120)
+    return done.returncode, (done.stdout + done.stderr).splitlines()
+
+
+class CheckExit(unittest.TestCase):
+    """The check's exit codes and first line: 0 PASS, 1 FAIL, 2 UNKNOWN, and `check_no_window_spawn: PASS|FAIL|UNKNOWN: ...` first."""
+
+    def assert_first_line(self, lines, verdict):
+        first = lines[0] if lines else ""
+        self.assertTrue(first.startswith("check_no_window_spawn: %s: " % verdict), "first line is %r, want %s" % (first, verdict))
+
+    def test_clean_tree_exits_0_with_a_pass_line(self):
+        code, lines = check_run("--root", git_repo({"hooks/ok.py": "import os\n"}))
+        self.assertEqual(code, 0, "\n".join(lines))
+        self.assert_first_line(lines, "PASS")
+
+    def test_an_offence_exits_1_with_a_fail_line(self):
+        code, lines = check_run("--root", git_repo({"hooks/bad.py": "import subprocess\nsubprocess.run(['x'])\n"}))
+        self.assertEqual(code, 1, "\n".join(lines))
+        self.assert_first_line(lines, "FAIL")
+
+    def test_an_unreadable_root_exits_2_unknown(self):
+        code, lines = check_run("--root", os.path.join(RUN_FOLDER, "no-such-folder"))
+        self.assertEqual(code, 2, "\n".join(lines))
+        self.assert_first_line(lines, "UNKNOWN")
+
+    def test_an_empty_tree_exits_2_unknown(self):
+        code, lines = check_run("--root", git_repo({}))
+        self.assertEqual(code, 2, "\n".join(lines))
+        self.assert_first_line(lines, "UNKNOWN")
+
+    def test_a_product_file_that_does_not_parse_exits_2_unknown(self):
+        code, lines = check_run("--root", git_repo({"hooks/ok.py": "import os\n", "hooks/broken.py": "def (:\n"}))
+        self.assertEqual(code, 2, "\n".join(lines))
+        self.assert_first_line(lines, "UNKNOWN")
 
 
 if __name__ == "__main__":
