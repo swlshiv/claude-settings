@@ -32,16 +32,16 @@ Testing covers test practices, red runs, and mutants. A record or ruling belongs
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
+Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
 
-Built from records commit ea72d8918d929bd9cdce2b7030f3010376650fc7
+Built from records commit c745a1223ce925f3de29a9fe8f763386a63d878c
 
-- 2026-11-15T11:33:40-06:00, store text: `Owner, page item 875 (pick-red-run-warn-vs-refuse), option a, "Keep refuse, as built (recommended by the coordinator)", saved on the page at 11:33 CST Nov 15 (2…` — store own-red-run-keep-refuse-a, step red-run-warn-before-commit
-- 2026-11-12T21:59:00-06:00, store text: `Owner 21:59 CST Nov 12: A builder may change a test file when the diff changes comments only, proven by the language's own parser or tokenizer.` — store builder-test-comments, step builder-test-comment-edit
-- 2026-11-11T11:02:00-06:00, store text: `**R31.` — store r31, step merge-conflict-mixed-roles
-- 2026-11-09T13:09:33-06:00, store text: `Owner page answer to item 463 (mutate-harness-lane-run), 2026-11-09 13:09 CST, pick a: ruling lanes-run-no-full-ci-job gains one exception: a harness change's o…` — store mutation-harness-lane-run, step mutate-harness-change-timed-run
-- 2026-11-07T13:32:00-06:00, store text: `Coordinator pick, 13:32 CST (date inferred as Nov 7, the day of the owner 13:00 ruling; PR 1958 was created 06:28 CST Nov 8):…` — store time-limit-is-a-hang-guard, step timing-tests
-- 2026-11-07T13:00:00-06:00, store text: `Owner chat answer, 2026-11-07 13:00 CST, to page item 345 (time-pinned-hang-guards), with none of the options:…` — store timed-tests-hang-guard-ok, step timing-tests
+- owner, 2026-11-15T11:33:40-06:00: `"a"` — store own-red-run-keep-refuse-a, step red-run-warn-before-commit
+- owner, 2026-11-12T21:59:00-06:00: `"q4 A"` — store builder-test-comments, step builder-test-comment-edit
+- owner, 2026-11-11T11:02:00-06:00: `"as long as it's well defined and doesn't create loop holes builder plus check definitely seems ideal no?; yea that check should just protect it as the hand off happens usper often and it's for sure a point of contetnion"` — store r31, step merge-conflict-mixed-roles
+- owner, 2026-11-09T13:09:33-06:00: `"a"` — store mutation-harness-lane-run, step mutate-harness-change-timed-run
+- owner, 2026-11-07T13:32:00-06:00: `"A per-test or per-suite time limit is a hang guard too (coordinator pick, 13:32 CST)."` — store time-limit-is-a-hang-guard, step timing-tests
+- owner, 2026-11-07T13:00:00-06:00: `"P5 never meant to ban timed waits. A timed test is allowed, and catching a hung test is a good reason for one. A test whose verdict depends on speed uses a synthetic clock, so machine load cannot change it."` — store timed-tests-hang-guard-ok, step timing-tests
 - record, 2026-11-07: Tests earn their keep by catching a real defect first, ruling text: `A test must catch a real defect before the person meets it; a test that misses it, or fails with no defect, costs time and trust and catches nothing.` — test-practices, no step
 - record, no date: Tests prove outcomes, run where their subject lives, and never fail on runner speed, ruling text: `A test must not fail on runner speed.` — test-strategy-reset, no step
 - record, 2026-11-01: Builders cannot edit tests, ruling text: `A builder that cannot pass a test must not delete, skip or rewrite it.` — builders-cannot-edit-tests, no step

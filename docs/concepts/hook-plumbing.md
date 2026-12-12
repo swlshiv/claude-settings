@@ -42,23 +42,23 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
+Built from store commit 812b844e637fb142897f7a10a88eba8e71468584
 
 Built from records commit 8bb809da5a00721f02aa678ac09b70c131a25301
 
-- 2026-11-15T01:43:00-06:00, store text: `Owner's word "a", 01:43 CST Nov 15, relayed by the consultant at 01:43 CST (relayed, not owner-typed here).` — store own-3381-a, step start-session-not-pretooluse
-- 2026-11-14T00:12:37-06:00, store text: `Owner, typed in the triage chat 00:12 CST Nov 14: "Reopen 809." Fix: remove mcp__ccd_session__start_session from the PreToolUse matcher in settings.json, with n…` — store own-809-reopen-hook-card, step start-session-not-pretooluse
-- 2026-11-13T10:57:51-06:00, store text: `Owner 10:57 CST Nov 13, item 664 (repeat-judge-retry), accepted the lane's pick a: when the repeat checker gets no answer about a message, it tries again at the…` — store own-664-a-retry-each-stop, step judge-replay-corpus
-- 2026-11-13T10:57:51-06:00, store text: `Owner 10:57 CST Nov 13, item 665 (repeat-judge-batch-cap), accepted the lane's pick a: at most 20 messages per stop.` — store own-665-a-cap-20, step judge-replay-corpus
-- 2026-11-13T10:57:51-06:00, store text: `Owner 10:57 CST Nov 13, item 666 (repeat-judge-mark-split), accepted the lane's pick a: check first, then mark.` — store own-666-a-check-then-mark, step judge-replay-corpus
-- 2026-11-12T11:59:00-06:00, store text: `Owner, page item 541 (model-call-api-key), pick b at 11:59 CST Nov 12: pass the key only when no setup-token file exists.` — store model-judge-key-541b, step model-call-auth-check
-- 2026-11-11T13:36:00-06:00, store text: `**R41.` — store r41, step decision-watch-finds-transcript
-- 2026-11-11T13:00:00-06:00, store text: `**R38.` — store r38, step repeat-judge-never-blocks
-- 2026-11-10T16:00:00-06:00, store text: `**R11.** Owner 16:00 CST Nov 10:…` — store r11, step hook-catalog-whole
-- 2026-11-08T03:12:00-06:00, store text: `Coordinator, 03:12 CST Nov 8: the fail-open imports of reread_check and proc_env break decision install-hooks-whole, so fix them.` — store guard-imports-fail-closed, step bg-tail-loses-verdict
-- 2026-11-06T12:19:00-06:00, store text: `Owner, page item 180 (stall-watch-timer-rule), pick a, saved 18:19 UTC Nov 6 (12:19 CST), routed to the coordinator 12:36 CST: run only inside a hook already st…` — store stall-watch-exceptions-180a, step watchers-plan-lanes
-- 2026-11-06T11:43:00-06:00, store text: `Owner, 11:43 CST Nov 6, on model-call setup.` — store model-call-setup-everywhere, step model-call-auth-check
-- 2026-11-04T07:00:00-06:00, store text: `Owner, page item 249 (watchers-unread-logs), pick b: name a reader for each log that has none; do not delete logs with no named reader.` — store watchers-log-reader-249b, step watchers-plan-lanes
+- owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
+- owner, 2026-11-14T00:12:37-06:00: `"Reopen 809. Fix: the Claude desktop app shows an "Allow Claude to start the session?" card on every mcp__ccd_session__start_session call, even in Bypass mode, because our guard hook lists that tool."` — store own-809-reopen-hook-card, step start-session-not-pretooluse
+- owner, 2026-11-13T10:57:51-06:00: `"accepted pick; A: Try again at each stop"` — store own-664-a-retry-each-stop, step judge-replay-corpus
+- owner, 2026-11-13T10:57:51-06:00: `"accepted pick; A: Cap at 20"` — store own-665-a-cap-20, step judge-replay-corpus
+- owner, 2026-11-13T10:57:51-06:00: `"accepted pick; A: Check first, then mark"` — store own-666-a-check-then-mark, step judge-replay-corpus
+- owner, 2026-11-12T11:59:00-06:00: `"we can make it a network secret and/or store the key somewhere that keeps it hidden but still callable im open to ideas if you're worried about key safety"` — store model-judge-key-541b, step model-call-auth-check
+- owner, 2026-11-11T13:36:00-06:00: `"r41 yes on all; tell me how my mods and skills work ... are they even good to keep around anymore, are they under the right folders/locations; no transcript; i also frankly dont see some mods that i do see on local claude like the weather context thing"` — store r41, step decision-watch-finds-transcript
+- owner, 2026-11-11T13:00:00-06:00: `"a model's meaning match, no glossary; yes on the fix !"` — store r38, step repeat-judge-never-blocks
+- owner, 2026-11-10T16:00:00-06:00: `"A -- but also i kinda meant how when questions reach triage, do the pre tool question use stuff run on it just like it would when uqestions used to come in line in the chats?; runs on; /effort medium; its weird a lane can be spawned without its brief first preprovided; maybe we enforce cloud sessions to restart often mechanically based on certain conditions like certain items landing on main; yes sorry i meant reinstall not restart i agree"` — store r11, step hook-catalog-whole
+- owner, 2026-11-08T03:12:00-06:00: `"Coordinator ruling, 2026-11-08 03:12 CST: "fail-open imports of reread_check and proc_env break decision install-hooks-whole; fix them". The 04:29 CST fold-in adds the precompact_handoff import."` — store guard-imports-fail-closed, step bg-tail-loses-verdict
+- owner, 2026-11-06T12:19:00-06:00: `"pick a"` — store stall-watch-exceptions-180a, step watchers-plan-lanes
+- owner, 2026-11-06T11:43:00-06:00: `"An API key is an option, not the first route"` — store model-call-setup-everywhere, step model-call-auth-check
+- owner, 2026-11-04T07:00:00-06:00: `"Name a reader for each"` — store watchers-log-reader-249b, step watchers-plan-lanes
 - record, no date: Hooks share the transcript reader, ruling text: `` The Stop hooks read the transcript through one module, `lint/_transcript.py`. `` — hooks-share-the-transcript-reader, no step
 - record, 2026-10-13: One generated page lists every hook, judge, mod and skill, ruling text: `` `docs/catalog.md` lists every hook, judge, mod and skill. `` — hook-catalog-page, no step
 - record, no date: Catalog cells are never cut, ruling text: `` The cell cap in `docs/catalog.md` sits above the longest cell, so no cell is cut. `` — catalog-cells-never-cut, no step

@@ -23,18 +23,18 @@ Handoff-compaction covers handoffs, compaction, and what a session keeps across 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
+Built from store commit 3a5e010e4bb1f4b61e61112400938cb86ecb5897
 
-Built from records commit df6a64f3d4ca0552fa3f38897dc03fa0836c2d2c
+Built from records commit 38f08b1c2254c3e8d15efdb06fe86977f80e0a09
 
-- 2026-11-15T11:34:32-06:00, store text: `Owner, page item 860 (pick-recovered-label-first-form), option b, "Accept the label-first form too": the Recovered guard in lint/report_guard.py accepts the lab…` — store own-recovered-label-first-b, step recovered-guard-remedy
-- 2026-11-13T22:58:00-06:00, store text: `Owner 22:52 CST Nov 13 (relayed by the consultant; triage did not see it), item 810: the handoff is written by a subagent at the thresholds that remind the sess…` — store own-810-subagent-writes-handoff, step handoff-written-by-hook
-- 2026-11-13T22:48:38-06:00, store text: `Owner 22:47 CST Nov 13, relayed by the consultant at 22:49 (triage did not see it):…` — store own-runner-handoff-resilient, step runner-queue-on-record
-- 2026-11-13T11:19:00-06:00, store text: `Owner 11:19 CST Nov 13, in chat with the retrospective: every standing role (triage, batch runners, consultants, coordinators) gets the check the coordinator ha…` — store audit-reads-main-every-role, step handoff-audit-after-compact
-- 2026-11-12T09:47:00-06:00, store text: `09:47 CST: the lane also leaves its handoff where it can be found: it commits it to` — store ow-07-archiving-step-han
-- 2026-11-12T09:41:00-06:00, store text: `**R46.` — store r46, step handoff-lands-tracked-first
-- 2026-11-11T13:05:00-06:00, store text: `**R40.` — store r40, step compact-pct-override
-- 2026-11-08T12:30:00-06:00, store text: `Owner ask ask-mw864dcumn, 12:30 CST Nov 8:…` — store handoff-owner-waits-ask, step handoff-keeps-owner-waits
+- owner, 2026-11-13T22:58:00-06:00: `"i mean cant it just have a subagent doing the handoff write for it at the thresholds that remind it to edit its handoff? and currently as a stopgap dont i have it always run a sonnet agent to check its transcript vs its handoff just like for all of u rn given the model hooks rnt working well?"` — store own-810-subagent-writes-handoff, step handoff-written-by-hook
+- owner, 2026-11-13T22:48:38-06:00: `"the batch runner seems like it had amnesia post compaction im a little confused shudnt its handoff be resillient to tbis"` — store own-runner-handoff-resilient, step runner-queue-on-record
+- owner, 2026-11-13T11:19:00-06:00: `"i think any of the standing roles, so triage, batch runners, consultants, cordinators, etc all ought to have the check that coordinator has for compaction"` — store audit-reads-main-every-role, step handoff-audit-after-compact
+- owner, 2026-11-12T09:41:00-06:00: `"should coordinator just be responsible for all with batch runner getting a subset?; on archivals option A is best; on archivals option A is best -- with not only the tag of archive ready but it should also kinda show where it's leaving its handoff so it's referenceable if needed right"` — store r46, step handoff-lands-tracked-first
+- owner, 2026-11-11T13:05:00-06:00: `"compaction: A"` — store r40, step compact-pct-override
+- owner, 2026-11-08T12:30:00-06:00: `"tbh coordinators should be required to keep in their handoff memory all the items that are waiting on me on the specific session like always allows or allow once etc yanno?"` — store handoff-owner-waits-ask, step handoff-keeps-owner-waits
+- Owner page answer to item 860 (choice b, widens: true), given to triage in the helper brief 11:36 CST (not read by triage in the answers record)., 2026-11-15T11:34:32-06:00, store text: Owner, page item 860 (pick-recovered-label-first-form), option b, "Accept the label-first form too": the Recovered guard in lint/report_guard.py accepts the label-first carry form as well as the bullet form. The option carried widens: true, and the owner chose it knowingly. No note. ACT COVERED: a follow-up change to the guard after PR 3456 merged (earlier today) that accepts the label-first form. Covers that guard and that act only. Lane starts are the coordinator's; triage started nothing at filing. Item owner: lane recovered-guard-remedy (session_013NEJKzx6PD7bcXBgrwfy8h) via the coordinator. Answer time 11:34:32 CST Nov 15 (2026-11-15T17:34:32Z). — store own-recovered-label-first-b, step recovered-guard-remedy
+- plans/owner-rulings-2026-11-12.md@roadmap, bullet 7, 2026-11-12T09:47:00-06:00, store text: 09:47 CST: the lane also leaves its handoff where it can be found: it commits it to — store ow-07-archiving-step-han
 - record, 2026-11-24: Checkpoints keep the handoff current, ruling text: `Auto-compact drops detail.` — precompact-handoff, no step
 - record, 2026-11-13: The batch runner's working state lives in one file on the record branch, sent by message to triage, ruling text: `` The batch runner's working state (merge queue order, folds and their members, gos, holds with their end events, archive pass) lives in one file, `plans/runner-s… `` — runner-state-on-record, no step
 - record, no date: /safe-stop queues one prompt, ruling text: `` `/safe-stop` is a command of the session-board mod (`session-board-mod-limits`, session-board keeps small records). `` — safe-stop-queues-one-prompt, no step
