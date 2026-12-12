@@ -2472,6 +2472,21 @@ CANDIDATES_CAP = 80000
 RULING_EXTRA_CAP = 600  # the most a record's ruling section adds past INDEX_CAP, as sentences that state a ruling by the owner
 RULING_HEADING = re.compile(r"^##[ \t]+The ruling[ \t]*$", re.I | re.M)
 RULING_WORDS = re.compile(r"ruling|owner|shiv", re.I)
+# A step-note sentence states a ruling (_is_step_ruling) only with a ruling word as a whole word, not part of a slug or
+# path, and a quoted phrase, a ruling id, a date or time beside a pick verb, or "ruling" within 20 characters of a date.
+_STEP_EDGE, _STEP_END = r"(?<![\w/\\.-])", r"(?![\w/\\-]|\.\w)"
+_STEP_WHO = r"(?:rulings?|owners?|shiv(?:am)?)(?:['\u2019]s)?" + _STEP_END
+_STEP_WORD = re.compile(_STEP_EDGE + _STEP_WHO, re.I)
+_STEP_QUOTE_OR_ID = re.compile("\"[^\"]*\\w[^\"]*\"|\u201c[^\u201d]*\\w[^\u201d]*\u201d"
+                               "|(?<![\\w/-])own-[a-z0-9]+(?:-[a-z0-9]+)*")
+_STEP_VERB = re.compile(_STEP_EDGE + _STEP_WHO + r"\s+(?:(?-i:C[SD]?T|UTC)\s+)?"
+                        r"(?:pick(?:s|ed)?|ruled|rules|ruling|approved|said|answered|typed|chose)\b", re.I)
+_STEP_DATE = (r"\b(?:20\d\d-\d\d-\d\d|(?:Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec|January|February|March|April"
+              r"|August|September|October|November|December)\.? \d{1,2}\b)")
+_STEP_DATE_OR_TIME = re.compile(_STEP_DATE + r"|\b\d{1,2}:\d\d\b")
+_STEP_RULING = _STEP_EDGE + r"(?i:rulings?)" + _STEP_END
+_STEP_RULING_DATE = re.compile(r"%s.{0,20}?%s|%s.{0,20}?%s" % (_STEP_RULING, _STEP_DATE, _STEP_DATE, _STEP_RULING))
+_STEP_TAG = re.compile(r"^\[step, [^\]]*\] ")  # the mark of a step line, after its id: no part of the ruling's words
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
 UNCHECKED_MARK = " (unchecked, not law)"  # the ruled store's mark on an entry no reader has checked: the one text of it
 DATE_IN_TEXT = re.compile(r"\b20\d\d-\d\d-\d\d(?: \d\d:\d\d)?")
@@ -2623,7 +2638,7 @@ def _tree_names(body, hash_size):
 
 
 def _read_steps(root):
-    """({step id: (note, why)}, state) from roadmap/data/steps of the local ref `roadmap`, else `origin/roadmap`,
+    """({step id: (note, why, status)}, state) from roadmap/data/steps of the local ref `roadmap`, else `origin/roadmap`,
     through ONE `git cat-file --batch` process. state is "ok", "absent" (no repo, no ref or no folder) or
     "unreadable: <why>" (git failed, odd answer, bad JSON). Never fetches."""
     if _git_root_of(root) is None:
@@ -2673,7 +2688,7 @@ def _read_steps(root):
             pos = nl + 1 + size + 1
             if not isinstance(data, dict):
                 return {}, UNREADABLE + ": bad JSON in " + name
-            steps[name[:-5]] = (data.get("note"), data.get("why"))
+            steps[name[:-5]] = (data.get("note"), data.get("why"), data.get("status"))
         return steps, "ok"
     except Exception as exc:
         return {}, "%s: %s" % (UNREADABLE, type(exc).__name__)
@@ -2688,21 +2703,31 @@ def _read_steps(root):
                 pass
 
 
+def _is_step_ruling(sentence) -> bool:
+    """True when a step-note sentence states a ruling: the step-note rule above (_STEP_WORD and the rest)."""
+    if not _STEP_WORD.search(sentence):
+        return False
+    return bool(_STEP_QUOTE_OR_ID.search(sentence) or _STEP_RULING_DATE.search(sentence)
+                or (_STEP_VERB.search(sentence) and _STEP_DATE_OR_TIME.search(sentence)))
+
+
 def _step_rulings(steps, words):
-    """The top STEP_TOP ruling units of the step notes by word overlap with `words`, as `<step id>: <text>`
-    lines. A unit is a sentence holding Ruling, owner or shiv, plus the sentence after it (a ruling's detail
-    often sits there). Overlap 0 never counts."""
+    """The top STEP_TOP ruling units of the step notes by word overlap with `words`, as
+    `<step id>: [step, <status>] <text>` lines. A unit is a sentence that _is_step_ruling, plus the sentence after it
+    when that one holds no RULING_WORDS word (a ruling's detail often sits there). Overlap 0 never counts."""
     scored = []
     for step_id, fields in sorted(steps.items()):
-        sentences = [s for f in fields if isinstance(f, str) for s in SENTENCE_SPLIT.split(f.strip()) if s]
+        note, why, status = fields
+        status = status if isinstance(status, str) and status else "unknown"
+        sentences = [s for f in (note, why) if isinstance(f, str) for s in SENTENCE_SPLIT.split(f.strip()) if s]
         for i, sentence in enumerate(sentences):
-            if not RULING_WORDS.search(sentence):
+            if not _is_step_ruling(sentence):
                 continue
             tail = sentences[i + 1] if i + 1 < len(sentences) and not RULING_WORDS.search(sentences[i + 1]) else ""
             unit = (sentence + " " + tail).strip()
             overlap = len(_words(unit) & words)
             if overlap:
-                scored.append((-overlap, len(scored), "%s: %s" % (step_id, unit)))
+                scored.append((-overlap, len(scored), "%s: [step, %s] %s" % (step_id, status, unit)))
     return [line for _, _, line in sorted(scored)[:STEP_TOP]]
 
 
@@ -2878,6 +2903,8 @@ def _line_words(line) -> set:
         return _words(line, plurals=True)
     if ident.startswith("ruled:"):
         text = text.rsplit(" (owner ", 1)[0]
+    elif _STEP_TAG.match(text):
+        text = _STEP_TAG.sub("", text)
     elif "/" in ident and ident.split("/", 1)[0] in RECORD_FOLDERS:
         slug = ident.rsplit("/", 1)[-1]
         if not re.fullmatch(r"(?:line-)?\d+", slug):  # a todo or gripe numbered by its line says nothing in its id
@@ -3100,7 +3127,7 @@ def ruling_decides(candidates, ruling_id) -> str:
     """What the cited ruling decides: the first sentence of its listed line after its marker ("Owner, <date>, page item
     9:"), read by code from the record, never from the judge's reason. The sentence ends at its first sentence end, or at
     the close of a quote that opens it, whichever comes first; it is cut at DECIDES_MAX. "" when the line has none."""
-    body = _listed_ruling(candidates, ruling_id).strip()
+    body = _STEP_TAG.sub("", _listed_ruling(candidates, ruling_id).strip())
     if body.endswith(UNCHECKED_MARK):
         body = body[:-len(UNCHECKED_MARK)]
     if ruling_id.startswith("ruled:"):
