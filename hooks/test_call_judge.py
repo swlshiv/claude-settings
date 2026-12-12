@@ -1646,6 +1646,18 @@ def case_ask_reply_reads_the_agents_own_transcript():
           detail(r))
 
 
+def case_ask_reply_with_no_transcript_is_allowed():
+    # A payload with no transcript_path: the judge cannot read the owner's words. It makes no model call and allows the write,
+    # with one stderr line that names the ask and the missing transcript. That line is its only effect.
+    reply = reply_pair("P13")["reply"]
+    r = run_hook(ask_input(ask_reply_write(reply), None), answer=REPLY_FLAG, hook=reply_hook())
+    check("ask no transcript: the write is allowed, with no output and no deny line",
+          r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
+    check("ask no transcript: no model call", r.calls == [], detail(r))
+    check("ask no transcript: one stderr line names ask-p13 and the missing transcript",
+          "ask-p13" in r.err and "no transcript to read its words from" in r.err, r.err[-300:])
+
+
 def case_reask_reply_renamed_anchor_fails_open():
     # The fixture style file holds no anchor the judge reads, so the judge reads no rule. It makes no call, allows the
     # write, and writes one stderr line that names the anchor. That line is its only effect.
@@ -3033,7 +3045,7 @@ def main():
                  case_reply_miss_beside_a_question_is_refused_as_the_reply,
                  case_ask_reply_refusal_names_the_rule, case_ask_reply_in_a_batch_is_judged,
                  case_ask_write_without_a_reply_makes_no_call, case_ask_reply_of_an_unread_ask_is_refused,
-                 case_ask_reply_reads_the_agents_own_transcript,
+                 case_ask_reply_reads_the_agents_own_transcript, case_ask_reply_with_no_transcript_is_allowed,
                  case_reask_reply_renamed_anchor_fails_open, case_reply_anchor_is_in_the_real_style_file,
                  case_picked_choice_with_note_lacks_rule, case_none_choice_with_note_holds_rule_once,
                  case_done_answer_is_not_reask,
