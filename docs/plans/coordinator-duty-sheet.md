@@ -1,10 +1,10 @@
 # Coordinator duty sheet: plan (owner chat, 11:03 CST Dec 10, 2026; to be filed)
 
-Written 2026-12-11 19:37 CST. Revised 2026-12-11 19:46 CST after the refuter's verdict. Lane: coordinator-duty-sheet. Read from origin/main: `docs/plans/coordinator-role.md`, `docs/decisions/session-tiers.md` (Coordinator, Delegation duties, Archive), the Coordinator bullet in `skills/project-ops/templates/operating-model.md`, and `skills/project-ops/templates/brief-coordinator.md`.
+Written 2026-12-11 19:37 CST. Revised 2026-12-11 20:03 CST. Lane: coordinator-duty-sheet. Read from origin/main: `docs/plans/coordinator-role.md`, `docs/decisions/session-tiers.md` (Coordinator, Delegation duties, Archive), the Coordinator bullet in `skills/project-ops/templates/operating-model.md`, and `skills/project-ops/templates/brief-coordinator.md`.
 
 Approval: the owner approved this sheet as a second PR at 11:03 CST Dec 10, 2026, in owner chat. A search of origin/main and origin/roadmap found no record of it. It is to be filed.
 
-Input: the Coordinator session's eight gripes, numbered 1 to 8 in the order it sent them. Its counts are its own and unaudited.
+Input: the Coordinator session's eight gripes, numbered 1 to 8. Its counts are its own and unaudited. Two gaps from the owner, sent at 19:49 CST Dec 11 and relayed by the Coordinator, are numbered 9 and 10. An Explore audit at origin/main e0973199f0 read them. Its counts are the audit's, and some lines were read by head, not grep.
 
 Prior work: `bin/item-search --prior-work` at 19:33 CST Dec 11 searched 11 of 11 sources and found 0 hits. Related work: PR 4561 (the coordinator-role plan and the Coordinator bullet), PR 4630 (the Triage bullet), and draft PR 4658 (delegate-first wording for the Triage and Coordinator bullets and briefs). This plan edits none of those bullets or briefs before 4658 merges.
 
@@ -22,33 +22,39 @@ The Coordinator bullet in `operating-model.md` (lines 10 to 23) is the one home 
 | Wake: reads to read-only agents | Coordinator bullet ("Long reads go to read-only agents") | Gripe 8 is a cross-reference to draft PR 4658 only |
 | Wake: a one-send note from triage is done in the wake that brings it (gripe 7) | Coordinator bullet | New sentence, after PR 4658 merges |
 | Silent turn on an ack-only note (gripe 1) | Coordinator bullet | New sentence, after PR 4658 merges |
+| Closing feedback ids at landing (gap 9) | Coordinator bullet holds the duty. The brief's Done-check holds only the check. | New sentence in each, after PR 4658 merges |
+| Messaging a parent from a lane (gap 10) | Lane brief, `brief.md` | New sentence, after 4658 is confirmed not to touch that file |
 | Memory | Rule `building-memory-is-short-term` | None |
 | Handoff contents | Step 4 of `hooks/precompact_handoff_prompt.md` (decision `precompact-handoff`) | Pointer only. Step 4 lacks the lane board's last read (ruling R54), which the coordinator-role plan names as handoff content. The gap is noted here, not fixed. |
 | Brief rules | `brief-coordinator.md`, rule `roles-brief-contents`, rule `tokens-point-brief-at-files` | None |
 
-## Gripe decisions
+## Gripe and gap decisions
 
-Each gripe gets one decision. FITS ROLE TEXT means the sentence goes in the Coordinator bullet, after draft PR 4658 merges.
+Each gripe or gap gets one decision. FITS ROLE TEXT means the sentence goes in the named file, after draft PR 4658 merges unless the row says otherwise.
 
-| # | Gripe, short | Decision | Where it lands | Why |
+| # | Gripe or gap, short | Decision | Where it lands | Why |
 |---|---|---|---|---|
-| 1 | Ack-only lane notes wake a turn, and the Coordinator then sends an owner line | FITS ROLE TEXT | Coordinator bullet, after PR 4658: "End the turn with no reply on an ack-only note." | The relay guard only caps a relay-turn reply at one line, and an empty reply passes (`lint/report_guard.py`, `relay_reply_problem`, `len(lines) <= 1`). No guard forces the line, so the fix is the role's own reply. The earlier note for this gripe is withdrawn: its premise was wrong. |
+| 1 | Ack-only lane notes wake a turn, and the Coordinator then sends an owner line | FITS ROLE TEXT | Coordinator bullet, after PR 4658: "End the turn with no reply on an ack-only note." | The relay guard only caps a relay-turn reply at one line, and an empty reply passes (`lint/report_guard.py`, `relay_reply_problem`, `len(lines) <= 1`). No guard makes a turn owe a reply, so the role text sets the reply. The 19:00 to 19:55 CST measure (gap 10) found 0 ack-only notes, so the sentence is a rule for the case, not a measured fix. No note: no guard forces the line. |
 | 2 | Five `handoff-too-big` refusals; `fb-` ids and `#N` tokens must stay | NEEDS A HOOK OR GUARD | New note `handoff-cap-ids-no-home` (x1) | The cap is a guard (decision `precompact-handoff`, item 1). The five refusals are the Coordinator's count and are unmeasured here. Note `handoff-required-over-limit` measured a different sample (2026-11-23), so this is not a repeat sighting, and no debt move follows. |
-| 3 | The compaction audit held sends and merges, about 19:01 to 19:09 CST | NEEDS A HOOK OR GUARD | New note `compaction-hold-refuses-sends` | The hold refuses every call but Read and Grep (decision `precompact-handoff`, item 16, "The hold"). Open question 3. |
+| 3 | The compaction audit held sends and merges, about 19:01 to 19:09 CST | NEEDS A HOOK OR GUARD | New note `compaction-hold-refuses-sends`. Follow-up step `compaction-hold-refuses-sends` (todo, no builder). | The hold refuses every call but Read and Grep (decision `precompact-handoff`, item 16, "The hold"). Open question 3. |
 | 4 | `start_session` refused on untyped turns; who may start a lane | FITS ROLE TEXT, already on main | None new. Coordinator bullet line 10 (the one session that starts sessions) and line 23 (refused start goes to the owner as a card). | Answered on main. Open question 2 is withdrawn. |
-| 5 | No duplicate-lane check on Desktop; the cloud check reads tags | NEEDS A HOOK OR GUARD | New note `desktop-lane-duplicate-check`, which cites debt `session-tags-not-readable` | Role text reaches only the Coordinator, and the duplicate came from another session. The lane board lists only lanes that need an act, so it cannot show a quiet live lane. |
-| 6 | `lane-start` fields are retyped into a Desktop `start_session` call (about 1,500 words per lane) | NOT A ROLE MATTER | Code in `bin/lane-start`, a builder's step | A helper that prints a Desktop call is code. Work, in order, step 5. |
+| 5 | No duplicate-lane check on Desktop; the cloud check reads tags | NEEDS A HOOK OR GUARD | New note `desktop-duplicate-lane-check`, which cites debt `session-tags-not-readable`. Follow-up step `desktop-duplicate-lane-check` (todo, no builder). | Role text reaches only the Coordinator, and the duplicate came from another session. The lane board lists only lanes that need an act, so it cannot show a quiet live lane. |
+| 6 | `lane-start` fields are retyped into a Desktop `start_session` call (about 1,500 words per lane) | NOT A ROLE MATTER | Code in `bin/lane-start`, a builder's step | A helper that prints a Desktop call is code. |
 | 7 | Triage relays single "Act:" sends; the ack-and-relay hop costs a turn each way | FITS ROLE TEXT | Coordinator bullet, after PR 4658: "A note from triage that asks for one send is done in the wake that brings it; the reply carries the result, with no ack first." | The wake rule removes the hop. The hold that blocked the send is gripe 3. |
 | 8 | The Coordinator did reads (REST PR states, feedback log edits, handoff edits) that an Explore agent could do | FITS ROLE TEXT, in draft PR 4658 | Cross-reference only | PR 4658 owns the Coordinator bullet's delegate-first wording. |
+| 9 | Done feedback ids pile up. Nothing tells the Coordinator to close them at landing. The guard checks a closed line's home for some kinds only. | FITS ROLE TEXT, plus a do-now act. The grant-home change NEEDS A GUARD and is not built. | Coordinator bullet, after PR 4658: "At each landing, add [closed] to that work's [standing] and [question] lines; a [note] needs a tracked home first." The brief's Done-check gets one check item: each landed work's [standing] and [question] lines carry [closed]. Do now: the Coordinator closes its landed work's ids by hand. No change needed to do it. | No bullet, brief line or code writes the close step (the audit's read; no `bin/` or `hooks/` code writes `[closed]`). Closing the ids also shortens the standing-id list the handoff keeps (gripe 2). The "45 cannot close" count is, per the audit, mostly a misread: only `[note]` lines get a home check (`closed_problem`, `hooks/feedback_guard.py`). A `[page]` line stays open. A closed `[page]` item is no grant home, and that bounced owner feedback row fb-2321-1 (`grant_problem`, `hooks/feedback_guard.py:1273` to `:1298`, condition at `:1283`). Row fb-2321-2 is unmeasured. Open question 5. |
+| 10 | Notes reach only the Coordinator. Peer notes and turn notices skip repo hooks, and sends to standing sessions skip the judge. | FITS ROLE TEXT in the lane brief. A sends guard for standing sessions NEEDS A GUARD and reverses the owner's loosening. | `brief.md` (step 2 of the work list): "Message your parent only to ask, report a landing, or report breakage." | No repo hook sees peer notes or turn notices. The app delivers them, and repo code reads only the frames (`lint/_transcript.py`, `peer_sender`; `hooks/shared_names.py`). No hook or mod filters notes by kind (the audit's read). Sends to a standing session skip the judge by the owner's loosening (`hooks/sendmessage_state.py`, lines 19 to 23). The Coordinator's transcript, 19:00 to 19:55 CST (the audit's measure): 17 peer notes (4 asks or blocked, 4 landings, 7 results, 1 Act, 1 crossed), 0 ack-only, and 16 turn notices. So the volume is turn notices and status notes, not acks. Whether an app setting routes notices to a subagent is unmeasured. Open question 6. |
 
 ## Work, in order
 
-1. After draft PR 4658 merges, add the two sentences for gripes 1 and 7 to the Coordinator bullet. Check: `git diff origin/main --stat` then lists only that bullet's file, and the two sentences sit in that bullet.
-2. Gripe 2 note `handoff-cap-ids-no-home` and gripe 3 note `compaction-hold-refuses-sends` are filed in this round. Gripe 5 note `desktop-lane-duplicate-check` is filed too. Check: `lint/check_record_slugs.py` passes.
-3. The follow-up steps for gripes 1, 3 and 5 are treated as asked under rule `parallelism-keep-going`. They serve the goal and can be undone. Triage queues them, since only triage writes steps. Each guard fix starts with a red test on its defect (`test-practices` P2 and P12). Gripe 3 waits for open question 3. Gripe 1's follow-up is the bullet sentence in step 1.
-4. Gripe 6, the Desktop start helper, is a builder's code step in `bin/lane-start`. It is named here, not built.
-5. Gripe 2's guard is not treated as asked. Its required parts are unmeasured here, so a measure comes first, then a step.
-6. The lane-session finding below needs a second probe before any note.
+1. After draft PR 4658 merges, add two sentences to the Coordinator bullet (gripe 1's silent-turn sentence and gripe 7's one-send sentence) and the gap 9 sentence. Add gap 9's one check item to `brief-coordinator.md`'s Done-check. Check: `git diff origin/main --stat` lists only those two files, and each sentence sits where this step says.
+2. After confirming that draft PR 4658 leaves `skills/project-ops/templates/brief.md` alone, add gap 10's sentence to the lane brief. Check: the diff of `brief.md` is that one sentence.
+3. Notes for gripes 2, 3 and 5 are filed in this round: `handoff-cap-ids-no-home`, `compaction-hold-refuses-sends` and `desktop-duplicate-lane-check`. Check: `lint/check_record_slugs.py` passes.
+4. The follow-up steps `compaction-hold-refuses-sends` (gripe 3) and `desktop-duplicate-lane-check` (gripe 5) are on the record branch, both todo, no builder. They are treated as asked under rule `parallelism-keep-going`. Each guard fix starts with a red test on its defect (`test-practices` P2 and P12). Gripe 3's fix waits for open question 3. Gripe 1's follow-up is step 1.
+5. Gripe 6, the Desktop start helper, is a builder's code step in `bin/lane-start`. It is named here, not built. No step is filed for it by this plan.
+6. Gripe 2's guard is not treated as asked. Its required parts are unmeasured here, so a measure comes first, then a step.
+7. Gap 9's grant-home guard waits for open question 5. Gap 10's sends guard waits for open question 6. Neither has a step or a note.
+8. The lane-session finding below needs a second probe before any note.
 
 ## Lane-session finding (not a gripe)
 
@@ -57,18 +63,26 @@ Each gripe gets one decision. FITS ROLE TEXT means the sentence goes in the Coor
 - No note yet. A second probe decides whether it is a debt (rule `roles-findings-are-debts-or-notes`).
 - Related: debt `session-tags-not-readable` (gripe 5).
 
+## Steps
+
+- This plan's step is `coordinator-duty-sheet`. On the record branch, head bfb8b64ebf (read 20:03 CST), its status is doing. The commit that adds this revision carries `Step: coordinator-duty-sheet`.
+- Follow-up steps, both todo, no builder, on the same record branch: `compaction-hold-refuses-sends` (gripe 3) and `desktop-duplicate-lane-check` (gripe 5). Their source line names the Coordinator's relay of 19:54 CST Dec 11.
+- Gaps 9 and 10 have no step. Each guard waits for its open question.
+
 ## Not in this plan
 
 - Edits to the Coordinator bullet, the Triage bullet and the briefs before draft PR 4658 merges.
-- Any hook, guard or `bin/` code (gripes 2, 3, 5 and 6).
+- Any hook, guard or `bin/` code (gripes 2, 3, 5 and 6; gaps 9 and 10).
 - A debt move for `handoff-required-over-limit`. Gripe 2 is unmeasured here.
 - The lane board's last read in step 4 of the prompt file (pointer only, above).
-- Step status. No step exists yet for this plan.
 
 ## Open questions
 
-1. Sheet or bullet sentences. (a) Bullet sentences (recommended): the Coordinator bullet is the one home, and the two new sentences are the only change. (b) A separate pointer checklist at `skills/project-ops/templates/coordinator-duty-sheet.md`, beside `brief-coordinator.md`, that points to the bullet for each duty. Recommendation: (a).
+1. Sheet or bullet sentences. (a) Bullet sentences (recommended): the Coordinator bullet is the one home, and its new sentences are the only role text change. (b) A separate pointer checklist at `skills/project-ops/templates/coordinator-duty-sheet.md`, beside `brief-coordinator.md`, that points to the bullet for each duty. Recommendation: (a).
 2. Withdrawn. Whether a lane may start a lane is already answered on main (Coordinator bullet line 10; decision `lanes-start-as-agents`, line 14). Rule `building-port-keeps-behaviour` says a question the record answers is not asked.
 3. The compaction-audit hold (gripe 3). (a) Keep the hold as is. (b) Sends and merges pass, and lane starts stay held. (c) Only sends pass. Recommendation: (b), as the wish asks. The reach of the hold is the owner's ruling.
+4. Withdrawn. Gap 9's grant-home guard is open question 5, not a second question.
+5. Whether to grant the closed-`[page]`-as-grant-home guard change (gap 9). (a) Grant it: a closed `[page]` item counts as a grant home. That opens a safety hole, so it needs a net-value review and the owner's grant. (b) Not now: `[page]` lines stay open, and the Coordinator closes only `[standing]` and `[question]` lines. Recommendation: (b), not now.
+6. Whether to grant a sends guard for standing sessions (gap 10). (a) Grant it: a guard on sends to standing sessions. That reverses the owner's loosening (`hooks/sendmessage_state.py`, lines 19 to 23), so it needs the owner's grant. (b) No: role text first, starting with the lane brief sentence in step 2. Recommendation: (b), no.
 
 Refuter: refuter opus, 2026-12-11, HOLDS WITH CHANGES (gripe 1 premise failed, open question 2 already ruled, bullet is the one home, approval has no record, gripe 2 unmeasured)
