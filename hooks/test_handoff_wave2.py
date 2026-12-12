@@ -97,9 +97,9 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_precompact_handoff import (  # noqa: E402
-    HANDOFF_WITH_PREMISES, PLAN_LINE, PLAN_PATH, PLAN_POINTER, PLAN_SLUG, PLAN_TITLE, RUN_FOLDER, check_out_plan,
-    commit_record, ids_in, put, put_bytes, put_record_plan, record_name, record_ref,
-    transcript_line, write_transcript)
+    ASK_LINE, ASK_PHRASE, HANDOFF_WITH_PREMISES, KEEP_LINE, PLAN_LINE, PLAN_PATH, PLAN_POINTER, PLAN_SLUG, PLAN_TITLE,
+    RUN_FOLDER, check_out_plan, commit_record, ids_in, put, put_bytes, put_record_plan, record_name, record_ref,
+    section_text, transcript_line, write_transcript)
 
 PRECOMPACT = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
     HERE, "swlshiv_precompaction.py")
@@ -3530,8 +3530,15 @@ def without(tokens, *drop):
     return tuple(t for t in tokens if t not in drop)
 
 
+def dropped_rule_lines(brief):
+    """The brief's lines that speak of dropped lines."""
+    return [line for line in brief.splitlines() if "dropped" in line.lower()]
+
+
 def case_audit_brief_names_paths():
-    """The helper's brief names the session's transcript path, and its first line passes audit_spawn."""
+    """The helper's brief names the session's transcript path and its state file, and its first line passes
+    audit_spawn. A first compaction stores no dropped line, and the brief says so. After a cut, the brief asks for the
+    dropped line as MISSING only (no DONE), and does not paste the line."""
     c = Case("brief")
     try:
         proc = c.run(PRECOMPACT, "--audit-brief", {"session_id": SID, "hook_event_name": "PreCompact",
@@ -3540,9 +3547,44 @@ def case_audit_brief_names_paths():
             return
         step("the audit brief names the session's transcript path",
              "" if SESSION_TRANSCRIPT in proc.stdout else "the brief names no transcript path: %r" % tail(proc.stdout, 160))
+        step("the audit brief names the state file that holds the dropped lines",
+             "" if c.state("%s.json" % SID) in proc.stdout else "the brief names no state path: %r" % tail(proc.stdout, 160))
+        step("a first compaction's brief says no dropped lines are stored",
+             "" if re.search(r"no dropped lines? (?:is |are )?stored", proc.stdout, re.I)
+             else "the brief says nothing about stored dropped lines: %r" % dropped_rule_lines(proc.stdout))
         rc, out, err = audit_judged(c, {"session_id": SID, "tool_name": "Agent",
                                         "tool_input": {"prompt": proc.stdout}, "transcript_path": SESSION_TRANSCRIPT})
         step("the audit brief passes audit_spawn",
+             "" if (rc == 0 and out == "true") else "rc=%r out=%r err=%r" % (rc, out, tail(err)))
+    finally:
+        c.cleanup()
+
+    c = Case("brief-cut")
+    try:
+        put(c.handoff(SID), section_text([ASK_LINE, KEEP_LINE]))
+        write_transcript_at(c, [rec("user", [{"type": "text", "text": "hello"}])])
+        pre_compact_at(c, SID)
+        put(c.handoff(SID), section_text([KEEP_LINE]))
+        pre = pre_compact_at(c, SID)
+        if not step("the two compactions exit 0", exit_why(pre)):
+            return
+        proc = c.run(PRECOMPACT, "--audit-brief", {"session_id": SID, "hook_event_name": "PreCompact",
+                                                    "transcript_path": SESSION_TRANSCRIPT, "cwd": c.proj})
+        if not step("--audit-brief exits 0 after a cut", exit_why(proc)):
+            return
+        step("after a cut, the brief names the state file that holds the dropped lines",
+             "" if c.state("%s.json" % SID) in proc.stdout else "the brief names no state path: %r" % tail(proc.stdout, 160))
+        rules = dropped_rule_lines(proc.stdout)
+        step("after a cut, the brief asks for a dropped line as MISSING",
+             "" if any("MISSING" in line for line in rules) else "the dropped-line rule names no MISSING: %r" % rules)
+        step("the dropped-line rule offers no DONE mark",
+             "" if not any("DONE" in line and "no DONE" not in line for line in rules)
+             else "the dropped-line rule offers DONE: %r" % rules)
+        step("the brief does not paste the dropped line's text",
+             "" if ASK_PHRASE not in proc.stdout else "the brief pastes the dropped line: %r" % tail(proc.stdout, 160))
+        rc, out, err = audit_judged(c, {"session_id": SID, "tool_name": "Agent",
+                                        "tool_input": {"prompt": proc.stdout}, "transcript_path": SESSION_TRANSCRIPT})
+        step("the brief after a cut passes audit_spawn",
              "" if (rc == 0 and out == "true") else "rc=%r out=%r err=%r" % (rc, out, tail(err)))
     finally:
         c.cleanup()
@@ -3677,7 +3719,10 @@ def case_live_job_id_is_required():
 
 
 def case_missing_token_is_required():
-    """A token the audit lists MISSING is required in the rewrite."""
+    """A token the audit lists MISSING is required in the rewrite. A multi-word token (the brief asks for 3 to 6 words
+    in backticks) is required as a whole phrase: a rewrite that keeps it on one line passes, one that drops it is
+    refused. A phrase that is emphasised still counts as kept. A phrase the rewrite wraps across a line does not
+    count as kept, so Stop refuses it."""
     c = Case("missing")
     try:
         f = rewrite_flow(c, SID, without(KEPT, PR_MISSING))
@@ -3687,6 +3732,41 @@ def case_missing_token_is_required():
              rewrite_block_why(f["stop"], PR_MISSING))
     finally:
         c.cleanup()
+
+    phrase_reply = "\n".join([
+        "MISSING", "- `%s` open PR with no line in the handoff" % PR_MISSING,
+        "- `%s` owed by the owner" % ASK_PHRASE,
+        "STALE", "- `%s` no longer standing" % BASE_FB_STALE,
+        "DONE", "- `%s` merged" % BASE_PR_DONE, ""])
+    variants = (
+        ("kept", None, rewrite_passes_why, "a rewrite that keeps the multi-word MISSING phrase on one line passes Stop",
+         KEPT + (ASK_PHRASE,)),
+        ("dropped", None, None, "a rewrite that drops the multi-word MISSING phrase is refused at Stop, naming it",
+         KEPT),
+        ("wrapped", "wrap", None, "a MISSING phrase the rewrite wraps across a line is refused at Stop, naming it",
+         KEPT),
+        ("emphasised", "emph", rewrite_passes_why, "a MISSING phrase the rewrite emphasises is held: Stop passes",
+         KEPT),
+    )
+    for label, shape, verdict, claim, tokens in variants:
+        c = Case("missing-phrase-%s" % label)
+        try:
+            def rewrite_shape(case, shape=shape):
+                if shape is None:
+                    return
+                body = handoff_with(KEPT)
+                line = "- options as rows,\nrecency fold line\n" if shape == "wrap" else "- **%s** line\n" % ASK_PHRASE
+                put(case.handoff(SID), body + line)
+
+            f = rewrite_flow(c, SID, tokens, reply=phrase_reply, before_stop=rewrite_shape)
+            if not step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
+                continue
+            if verdict is None:
+                step(claim, rewrite_block_why(f["stop"], ASK_PHRASE))
+            else:
+                step(claim, verdict(f["stop"]))
+        finally:
+            c.cleanup()
 
 
 def case_unreadable_audit_falls_back():
@@ -5380,8 +5460,26 @@ def main() -> int:
     return 0
 
 
+def run_named(names):
+    """`python hooks/test_handoff_wave2.py <case> ...`: run only the named cases, so one case can be shown red or green
+    without the minutes of the full run."""
+    for name in names:
+        fn = globals().get(name)
+        if not (name.startswith("case_") and callable(fn)):
+            check("named case %s exists" % name, False, "this file has no case of that name")
+            continue
+        run_case(fn)
+    if FAILED:
+        print()
+        print("test_handoff_wave2 FAIL: %d failing check(s)" % len(FAILED))
+        return 1
+    print()
+    print("test_handoff_wave2 PASS: named cases right")
+    return 0
+
+
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        sys.exit(run_named(sys.argv[1:]) if sys.argv[1:] else main())
     finally:
         shutil.rmtree(RUN_FOLDER, ignore_errors=True)
