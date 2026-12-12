@@ -26224,12 +26224,17 @@ class ReviewNoRestart(ReviewEnv):
         self.assert_accepted(rc, out, err)
 
     def test_a_fresh_full_review_at_an_equal_top_of_three_is_accepted(self):
-        # Control: a one-round record after the same earlier record is refused, so the acceptance below is the equal-top exception at the
+        # Control: a one-round record after the same earlier record is refused, so the acceptances below are the equal-top exception at the
         # last allowed round. A head that moved after the last round owes a fresh full review, which repeats the earlier rounds (decision pr-review-record).
         earlier = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_FAILED_THREE)
         rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=self.host_with(earlier))
         self.assert_refused(rc, out, err)
         rc, out, err = self.run_args(*self.review_argv(*self.THREE_FAILED_ARGV), host=self.host_with(earlier))
+        self.assert_accepted(rc, out, err)
+        # The fresh full review after a passed second round: the real first-round line, a second-round line that passes, and a new third-round line.
+        # The earlier record holds a third-round line, the trigger that lifts the passed-second-round refusal (round_three_refusal).
+        fresh = ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:PASS", "3:reviewer:sonnet:PASS")
+        rc, out, err = self.run_args(*self.review_argv(*fresh), host=self.host_with(earlier))
         self.assert_accepted(rc, out, err)
 
     # the remedies' wording, each searched case-free. The refusal's cause already says "has no fix verifier", so remedy (b) is matched by its own
@@ -26268,6 +26273,7 @@ class ReviewNoRestart(ReviewEnv):
         self.assertGreaterEqual(fix, 0, "the restart refusal does not offer a fix verifier on the delta when the trees differ:\n" + err)
         self.assertLess(fix, recut, "the restart refusal names the new branch before the fix verifier:\n" + err)
         self.assertIn("last resort", err, "the restart refusal does not name the new branch as the last resort:\n" + err)
+        self.assert_printed_remedies_are_accepted_when_posted()  # the forms it names are posted through the same checks, not only named
 
     def test_replacement_8c_the_restart_refusal_offers_only_the_recut_when_neither_carry_nor_a_fix_verifier_applies(self):
         # the earlier record's fix check failed, so no fix verifier can start from it, and the trees differ: only the re-cut is left
@@ -26290,6 +26296,92 @@ class ReviewNoRestart(ReviewEnv):
         self.assertEqual(self.at(err, self.REMEDY_CARRY), -1, "the restart refusal offers carry by tree on a tree it could not read:\n" + err)
         self.assertIn("is unknown", err, "the restart refusal does not say the tree is unknown:\n" + err)
 
+    def round_strings(self, body):
+        """The --round values of a parsed record, in its own order, as the form takes them."""
+        return [f"{n}:{role}:{model}:{verdict}" for n, role, model, verdict in parse_text(self, body)["rounds"]]
+
+    def printed_fix_token(self, err):
+        """The --fix-check value a restart refusal prints, as `head:reviewer:model:VERDICT`, or None when it prints none."""
+        m = re.search(r"--fix-check ([0-9a-f]{40}:[a-z]+:[a-z]+:[A-Z]+)", err)
+        return m.group(1) if m else None
+
+    def assert_printed_remedies_are_accepted_when_posted(self):
+        # Each form a restart refusal prints for an earlier record's rounds is posted through the same checks and must be accepted (the debt on a
+        # fresh full review after a passed second round, its retire condition). The poster reads the printed text, so it posts whatever form the
+        # refusal names: the fix form posts the newest earlier record's rounds with the --fix-check value the refusal prints; the full form posts
+        # rounds 1..N, each FAIL but the last, which PASSes, with the grant when N is past the last round. Four rows, each one situation:
+        #   a. the newest earlier record is a full record with a third round, and its second round fails: the fix form;
+        #   b. the newest earlier record is a fresh full review, which passes the second round: the fix form;
+        #   c. the newest earlier record holds a third round alone: the full form, rounds 1-3;
+        #   d. the newest earlier record holds rounds 3 and 4, a granted fourth round: the printed form, whatever it is.
+        # A row whose refusal prints no postable form fails, so no row passes with nothing posted.
+        round_one, round_two_fail = "Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"
+        head_b, head_d = "3c" * 20, "4d" * 20  # the heads of the second earlier record in rows b and c, and of the granted record in row d
+        live = self.head()
+        full_three = record_text(head=REVIEW_OLD_HEAD, rounds=(round_one, round_two_fail, "Round 3: reviewer, sonnet, FAIL"))
+        fresh = record_text(head=head_b, rounds=(round_one, "Round 2: reviewer, sonnet, PASS", "Round 3: reviewer, sonnet, FAIL"))
+        two_fail = record_text(head=REVIEW_OLD_HEAD, rounds=(round_one, round_two_fail))
+        three_alone = record_text(head=head_b, rounds=("Round 3: reviewer, sonnet, FAIL",))
+        granted = record_text(head=head_d, rounds=("Round 3: reviewer, sonnet, FAIL", "Round 4: reviewer, sonnet, PASS"), grant=(f"Grant: {self.GRANT}",))
+        trees_a = {REVIEW_OLD_HEAD: SOURCE_TREE, live: OTHER_TREE}
+        trees_bc = {REVIEW_OLD_HEAD: SOURCE_TREE, head_b: SOURCE_TREE, live: OTHER_TREE}
+        trees_d = {REVIEW_OLD_HEAD: SOURCE_TREE, head_d: SOURCE_TREE, live: OTHER_TREE}
+
+        for body in (full_three, fresh, two_fail, three_alone, granted):
+            parse_text(self, body)  # a refusal below is the new record's, not a scope miss from an earlier record that does not parse (P7)
+
+        def restart_refusal(bodies, trees):
+            rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=self.host_with_trees(trees, *bodies))
+            self.assert_refused(rc, out, err)
+            return err
+
+        def printed_forms(err, newest):
+            """-> [(label, argv)] for each form the refusal `err` prints that a record can post: the fix form on the newest earlier record's rounds,
+            and the full form's rounds 1..N. Carry by tree names no record to post, so it is no form here."""
+            forms = []
+            token = self.printed_fix_token(err)
+            if token is not None:
+                grant = self.GRANT if parse_text(self, newest)["grant"] else None
+                forms.append(("the fix form", self.review_argv(*self.round_strings(newest), fix=token, grant=grant)))
+            m = re.search(r"rounds 1-(\d)", err)
+            if m:
+                last = int(m.group(1))
+                rounds = [f"{i}:reviewer:sonnet:{'PASS' if i == last else 'FAIL'}" for i in range(1, last + 1)]
+                grant = self.GRANT if last > merge.REVIEW_LAST_ROUND else None
+                forms.append((f"the full form, rounds 1-{last}", self.review_argv(*rounds, grant=grant)))
+            return forms
+
+        def assert_each_printed_form_is_accepted(row, err, newest, bodies, trees):
+            forms = printed_forms(err, newest)
+            self.assertTrue(forms, f"row {row}: the restart refusal prints no form a record can post:\n" + err)
+            for label, argv in forms:
+                with self.subTest(f"{row}: {label}"):
+                    rc, out, err_posted = self.run_args(*argv, host=self.host_with_trees(trees, *bodies))
+                    self.assert_accepted(rc, out, err_posted)
+
+        with self.subTest("a: the fix form after an earlier full round 3"):
+            err = restart_refusal((full_three,), trees_a)
+            token = self.printed_fix_token(err)
+            self.assertIsNotNone(token, "the restart refusal prints no fix form to post:\n" + err)
+            self.assertTrue(token.startswith(REVIEW_OLD_HEAD + ":"), "the printed fix form does not name the newest earlier record's head:\n" + err)
+            assert_each_printed_form_is_accepted("a", err, full_three, (full_three,), trees_a)
+
+        with self.subTest("b: the fix form after a fresh full review that passes round 2"):
+            err = restart_refusal((full_three, fresh), trees_bc)
+            token = self.printed_fix_token(err)
+            self.assertIsNotNone(token, "the restart refusal prints no fix form to post:\n" + err)
+            self.assertTrue(token.startswith(head_b + ":"), "the printed fix form does not name the newest earlier record's head:\n" + err)
+            assert_each_printed_form_is_accepted("b", err, fresh, (full_three, fresh), trees_bc)
+
+        with self.subTest("c: the full form after an earlier record that holds round 3 alone"):
+            err = restart_refusal((two_fail, three_alone), trees_bc)
+            self.assert_names_full_form(err)
+            assert_each_printed_form_is_accepted("c", err, three_alone, (two_fail, three_alone), trees_bc)
+
+        with self.subTest("d: the printed form after an earlier record that holds rounds 3 and 4, a granted fourth round"):
+            err = restart_refusal((two_fail, granted), trees_d)
+            assert_each_printed_form_is_accepted("d", err, granted, (two_fail, granted), trees_d)
+
     FIX_HEAD = "2e" * 20  # the reviewed head of a fix check record, which holds no round line
 
     def chain_host(self, *bodies):
@@ -26303,6 +26395,11 @@ class ReviewNoRestart(ReviewEnv):
         self.assertEqual(rc, 2, "the record was accepted, but it should be refused:\n" + out + err)
         self.assertEqual(out, "", "a refused record printed to stdout")
         self.assertNotIn("Traceback", err)
+
+    def assert_names_full_form(self, err):
+        """The refusal or remedy names the full form: rounds 1-3 in one record, with no Fix check line (decision pr-review-record)."""
+        self.assertRegex(err, re.compile(r"rounds 1-3", re.I), "the text does not name the full form, rounds 1-3:\n" + err)
+        self.assertRegex(err, re.compile(r"no Fix check line", re.I), "the text does not say the full form has no Fix check line:\n" + err)
 
     def test_round_three_after_round_one_and_a_failed_fix_verifier_is_accepted(self):
         # A failed first round, then a failed fix verifier with no second round written: the third round runs, and its record holds that round
@@ -26334,12 +26431,38 @@ class ReviewNoRestart(ReviewEnv):
         self.assert_refused_with_no_record(rc, out, err)
 
     def test_round_three_repeating_a_passed_round_two_is_refused(self):
-        # The same refusal for a record that repeats the earlier rounds before its third round, as a full record does. The repeat form after a
-        # failed second round is accepted by test_a_round_three_record_that_lists_the_earlier_rounds_is_accepted.
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, PASS"))
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:PASS", "3:reviewer:sonnet:PASS"),
-                                     host=self.chain_host(earlier))
-        self.assert_refused_with_no_record(rc, out, err)
+        # The full form: the real first-round line, a second-round line that passes, and a new third-round line, with no Fix check line. Without a
+        # trigger it is refused, since a pass ends the review. A trigger is an earlier record that holds a third-round line at a head that moved since,
+        # or an earlier fix verifier that FAILed (decision pr-review-record). A PASS fix verifier is no trigger. The repeat form after a failed second round is accepted by
+        # test_a_round_three_record_that_lists_the_earlier_rounds_is_accepted.
+        full = ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:PASS", "3:reviewer:sonnet:PASS")
+        passed_two = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, PASS"))
+        failed_two = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"))
+        failed_three = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL",
+                                                                 "Round 3: reviewer, sonnet, FAIL"))
+        pass_fix = record_text(head=self.FIX_HEAD, rounds=(), fix=(fix_verifier_line(head=REVIEW_OLD_HEAD, verdict="PASS"),))
+        fail_fix = record_text(head=self.FIX_HEAD, rounds=(), fix=(fix_verifier_line(head=REVIEW_OLD_HEAD, verdict="FAIL"),))
+        full_pass = ("1:reviewer:sonnet:PASS", "2:reviewer:sonnet:PASS", "3:reviewer:sonnet:PASS")
+        same_head_three = record_text(head=self.head(), rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL",
+                                                                "Round 3: reviewer, sonnet, FAIL"))
+        rows = (
+            ("no trigger", full, (passed_two,), False),
+            ("a PASS fix verifier is no trigger", full, (passed_two, pass_fix), False),
+            ("an earlier record that holds a round 3 is a trigger", full, (failed_three,), True),
+            ("an earlier fix verifier that FAILed is a trigger", full, (failed_two, fail_fix), True),
+            # a third-round line at this head is no trigger: the head was already reviewed, so the full review is refused
+            ("a third-round line at this head is no trigger", full_pass, (same_head_three,), False),
+            # a third-round line at a head that moved is the trigger: the full review of the new head is accepted
+            ("a third-round line at a moved head is a trigger", full_pass, (failed_three,), True),
+        )
+        for name, argv, bodies, accepted in rows:
+            with self.subTest(name):
+                rc, out, err = self.run_args(*self.review_argv(*argv), host=self.chain_host(*bodies))
+                if accepted:
+                    self.assert_accepted(rc, out, err)
+                else:
+                    self.assert_refused_with_no_record(rc, out, err)
+                    self.assertIn("round 3 follows a passed round 2", err, f"the refusal does not name the passed round 2 ({name}):\n" + err)
 
     def test_round_three_alone_on_haiku_is_refused(self):
         # The third round runs sonnet on the round row (decision agent-model-cap). The sonnet twin is test_round_three_alone_after_a_failed_round_two_is_accepted.
@@ -26416,6 +26539,7 @@ class ReviewNoRestart(ReviewEnv):
         rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(earlier_three))
         self.assert_refused_with_no_record(rc, out, err)
         self.assertIn("already holds a round 3", err, "the refusal does not name the third round the pull request already holds")
+        self.assert_names_full_form(err)  # the form a changed head takes instead: the full record, which the refusal must name (decision pr-review-record)
 
     def test_round_three_alone_after_a_passed_first_round_is_refused(self):
         # Control: a third round after a failed first round and a failed fix verifier is accepted, so the refusal below comes from the passed first
