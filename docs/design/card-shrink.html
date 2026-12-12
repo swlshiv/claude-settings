@@ -34,10 +34,10 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
 <body>
 <div class="sample" id="sampleBanner">Sample. No item, number, name, repo, lane or time on this page is real.</div>
 <header class="tool">
-  <h1>Waiting page card: a reply shows its first 3 lines behind Show more, and the card's own words are cut to the fewest</h1>
+  <h1>Waiting page card: an earlier reply shows its first 3 lines behind Show more, the newest reply shows in full, and the card's own words are cut to the fewest</h1>
   <div class="row" id="rowS"><span>State</span>
-    <button data-s="closed">Shrunk, reply closed</button>
-    <button data-s="open">Shrunk, reply opened</button>
+    <button data-s="closed">Shrunk, earlier reply folded</button>
+    <button data-s="open">Shrunk, earlier reply opened</button>
     <button data-s="today">Today (build/page-cue), for comparison</button>
   </div>
   <div class="row" id="rowK"><span>Keep</span>
@@ -58,14 +58,14 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
     <button data-t="light">Light</button><button data-t="dark">Dark</button>
     <button id="labBtn">Labels on</button>
   </div>
-  <p>Each Keep button puts back today's words for one group, so one press culls one cut. Deep links: <code>#s=closed|open|today</code>, <code>&amp;w=all|390|1280</code>, <code>&amp;t=light|dark</code>, <code>&amp;lab=off</code>, <code>&amp;keep=reply,ready,send,box,due,hints,dest,pill,fold</code>. In the frames, press Show more, Show 2 earlier, Details, the Answered card's fold, or a grey Send to see its reason. Drawn from skills/waiting-page/page.html at build/page-cue 11c573b8. Notes: card-shrink-notes.md.</p>
+  <p>Each Keep button puts back today's words for one group, so one press culls one cut. Deep links: <code>#s=closed|open|today</code>, <code>&amp;w=all|390|1280</code>, <code>&amp;t=light|dark</code>, <code>&amp;lab=off</code>, <code>&amp;keep=reply,ready,send,box,due,hints,dest,pill,fold</code>. In the frames, press Show more on an earlier reply, Show 2 earlier, the age (waited N days), Details, the Answered card's fold, or a grey Send to see its reason. Drawn from skills/waiting-page/page.html at build/page-cue 11c573b8. Notes: card-shrink-notes.md.</p>
 </header>
 <main id="stage"></main>
 
 <!-- The waiting page reads each state and focus from this static markup. In its frame, the script draws the state as the screen itself with the same ids. -->
 <div id="pics" hidden>
   <i data-state="closed"></i><i data-state="open"></i><i data-state="today"></i>
-  <i id="rp-41"></i><i id="b-morerp-41"></i><i id="item-41"></i>
+  <i id="rpe-41-0"></i><i id="b-more-rpe-41-0"></i><i id="rp-41"></i><i id="item-41"></i>
 </div>
 
 <script type="text/plain" id="pagecss">
@@ -1241,6 +1241,12 @@ html.nolab [data-new]::after, html.nolab [data-today]::after { display: none; }
 /* Show more sits flush under the clamped text, so it reads as the text's own end. A touch screen gets the 44 px floor (a11y.md, target size). */
 .msgtext > .morebtn { margin-top: -4px; }
 @media (pointer: coarse) { .msgtext > .morebtn, .msgrow.foldrow .morebtn, .bg > .morebtn { min-height: 44px; } }
+/* The age in the top row: plain text that shows its add time on hover, focus or tap, in the shape of the Send reason (.csend-why). */
+.age { position: relative; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+@media (pointer: coarse) { .age { min-height: 44px; } }
+.age .agetip { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 4; width: max-content; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); box-shadow: 0 4px 12px color-mix(in srgb, #000 20%, transparent); font-size: 13.5px; visibility: hidden; }
+.age:hover .agetip, .age:focus-visible .agetip, .age[aria-expanded="true"] .agetip { visibility: visible; }
+.age[data-new], .age[data-today] { position: relative; }
 </script>
 
 <script>
@@ -1273,6 +1279,9 @@ const A = {
     { key: "c", label: "One shared store", how: "All sessions read one store that a hook refreshes.", gain: "Fewest reads overall", lose: "A lock, and a store that can go stale" },
   ],
   rec: "b", recWhy: "One read per session and nothing to lock.", choice: "b",
+  earlier: [
+    { who: "triage", at: "Dec 10, 16:20 CST", text: "I timed the reader on three repos. A cold wake reads the roadmap in 1.1 s, the lane list in 0.6 s and the merge log in 0.4 s. A warm wake reads all three in under 0.2 s, so the cost is only on the first wake after the disk cache empties.\n\nThe merge log grows by about 40 lines a day. At that rate the cold read passes 3 s in about four months, which is why I am asking now and not later." },
+  ],
   you: { at: "Dec 11, 10:02 CST", note: "Does a per-session store survive a restart, and who clears it?" },
   reply: { at: "Dec 12, 09:40 CST", text: "No. A per-session store lives in the session's own folder and goes with it, so after a restart the reader reads the three files once again. Nothing clears it by hand.\n\nWhen a file changes, the store drops that file's entry and reads it again on the next wake. The change check reads each file's size and time: one stat call per file.\n\nIf two sessions run at once, each keeps its own copy. Neither writes the other's, so there is no lock. The cost is one extra read per session, about 2 s once.\n\nA shared store (C) saves those reads but needs a lock and a hook to refresh it. I would not take that on until more than five sessions run at once." },
 };
@@ -1322,7 +1331,10 @@ function topRow(it, o) {
   const holds = it.holds ? `<span class="stake holds">${G("holds")}<span>${esc(it.holds)}</span></span>` : "";
   const due = it.due ? `<span class="stake due"${tag("due", "Due, in")}>${G("due")}<span>${esc(W("due", it.due[0], it.due[1]))}</span></span>` : "";
   // The add time moves from the Lands-in line to the age's tooltip, so the age keeps it one hover away.
-  const age = `<span${isNew("dest") ? ` title="Added ${esc(it.added)}"` : ""}>${esc(it.waited)}</span>`;
+  // Shrunk: the age is a quiet button. Hover, focus or a tap shows "Added <time>" over it; a phone has no hover, so the tap carries it.
+  const age = isNew("dest")
+    ? `<button type="button" class="age" id="age-${it.n}" aria-expanded="false" aria-describedby="added-${it.n}"${tag("dest", "age shows Added on hover, focus, tap")}>${esc(it.waited)}<span class="agetip" id="added-${it.n}" role="tooltip">Added ${esc(it.added)}</span></button>`
+    : `<span>${esc(it.waited)}</span>`;
   const mins = it.minutes ? `<span>${esc(it.minutes)}</span>` : "";
   const stops = it.stops ? ` <span class="stops" title="Stops until you answer: lane status-cache and lane page-cue">stops ${it.stops}<span class="sr">: lane status-cache and lane page-cue</span></span>` : "";
   const goes = it.with ? `<span class="inbundle">goes with No. ${it.with}</span>` : "";
@@ -1336,13 +1348,16 @@ function context(it) {
 }
 // The reply row. Shrunk: every reply clamps to 3 lines, and Show more draws only when the text is taller than that (fitReplies measures it).
 // Today: only a reply over 220 characters clamps, with "More of the reply", and an earlier reply never clamps.
+// Shrunk (owner ruling, 14:40 CST Dec 11): the newest reply never folds and has no button, however long. Each earlier reply clamps to 3 lines,
+// and Show more draws only when its text is taller than that (fitReplies measures it). Today: only the newest reply clamps, when over 220 characters.
 function replyRow(it, r, id, earlier) {
-  const open = P.s === "open" && id === "rp-" + it.n;
-  const clamp = isNew("reply") ? !earlier && !open || earlier : r.text.length > 220 && !earlier;
-  const can = isNew("reply") ? true : r.text.length > 220 && !earlier;
-  const words = isNew("reply") ? ["Show more", "Show less"] : ["More of the reply", "Less"];
-  const btn = can ? `<button class="morebtn rpbtn" id="b-morerp-${id.slice(3)}" type="button" aria-expanded="${open}" aria-controls="${id}" data-show="${words[0]}" data-hide="${words[1]}"${tag("reply", "Show more, 3 lines")}><span class="lbl">${open ? words[1] : words[0]}</span>${isNew("reply") ? `<span class="sr"> of triage's reply on No. ${it.n}</span>` : ""}</button>` : "";
-  return `<div class="msgrow triage"><p class="msgwho"><b>Triage</b><span>${esc(r.at)}</span></p><div class="msgtext"><p class="ctx reply${clamp ? " clamp" : ""}" id="${id}"${can && isNew("reply") ? ' data-measure="1"' : ""}>${esc(r.text)}</p>${btn}</div></div>`;
+  const neu = isNew("reply"), open = P.s === "open" && earlier;
+  const can = neu ? earlier : r.text.length > 220 && !earlier;
+  const clamp = can && !open;
+  const words = neu ? ["Show more", "Show less"] : ["More of the reply", "Less"];
+  const btn = can ? `<button class="morebtn rpbtn" id="b-more-${id}" type="button" aria-expanded="${open}" aria-controls="${id}" data-show="${words[0]}" data-hide="${words[1]}"${tag("reply", "earlier reply: Show more, 3 lines")}><span class="lbl">${open ? words[1] : words[0]}</span>${neu ? `<span class="sr"> of triage's earlier reply on No. ${it.n}</span>` : ""}</button>` : "";
+  const mark = neu && !earlier && r.text.length > 220 ? tag("reply", "newest reply: never folds") : "";
+  return `<div class="msgrow triage"><p class="msgwho"><b>Triage</b><span>${esc(r.at)}</span></p><div class="msgtext"><p class="ctx reply${clamp ? " clamp" : ""}" id="${id}"${can && neu ? ' data-measure="1"' : ""}${mark}>${esc(r.text)}</p>${btn}</div></div>`;
 }
 function youRow(m) {
   return `<div class="msgrow you"><p class="msgwho"><b>You</b><span>${esc(m.at)}</span></p><div class="msgtext"><div class="receipt last">${m.line ? `<div class="line"><b>${esc(m.line)}</b></div>` : ""}<p class="rnote">${esc("Note: " + m.note)}</p></div></div></div>`;
@@ -1452,6 +1467,8 @@ function wire(doc) {
   doc.addEventListener("click", (e) => {
     const t = e.target.closest ? e.target : null; if (!t) return;
     if (t.closest("a")) e.preventDefault();
+    const age = t.closest(".age");
+    if (age) { age.setAttribute("aria-expanded", String(age.getAttribute("aria-expanded") !== "true")); return; }
     const b = t.closest(".morebtn, .unfold, .csend");
     if (!b) return;
     if (b.classList.contains("csend")) { if (b.getAttribute("aria-disabled") === "true") { const row = b.parentNode; row.classList.add("tip"); setTimeout(() => row.classList.remove("tip"), 3000); } return; }
@@ -1508,30 +1525,19 @@ function render() {
   document.getElementById("stage").replaceChildren();
   (P.w === "all" ? WIDTHS : [Number(P.w) || 390]).forEach(frame);
 }
-// Picture mode: inside the waiting page's frame, draw the state as the screen itself, so its focus id has a real box.
-function framed() { try { return self !== top; } catch (e) { return true; } }
-if (framed()) {
-  readHash();
-  document.getElementById("harnesscss").remove();
-  const st = document.createElement("style"); st.textContent = screenCss() + ".hdr { position: static; }"; document.head.append(st);
-  if (P.t) document.documentElement.dataset.theme = P.t;
-  if (P.lab === "off") document.documentElement.classList.add("nolab");
-  document.body.innerHTML = '<div class="samplebar">Sample. No item, number, name, repo, lane or time here is real.</div>' + screen();
-  wire(document);
-} else {
-  document.querySelector(".tool").addEventListener("click", (e) => {
-    const b = e.target.closest("button"); if (!b) return;
-    if (b.dataset.s) P.s = b.dataset.s;
-    if (b.dataset.w) P.w = b.dataset.w;
-    if (b.dataset.t) P.t = b.dataset.t;
-    if (b.id === "labBtn") P.lab = P.lab === "off" ? "on" : "off";
-    if (b.dataset.keep) { const g = b.dataset.keep; P.keep = P.keep.includes(g) ? P.keep.filter((x) => x !== g) : [...P.keep, g]; }
-    render();
-  });
-  addEventListener("hashchange", () => { readHash(); render(); });
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (!P.t) render(); });
-  readHash(); render();
-}
+// The toolbar and frames always draw, in a frame too: the page is published as an artifact, which frames it.
+document.querySelector(".tool").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.s) P.s = b.dataset.s;
+  if (b.dataset.w) P.w = b.dataset.w;
+  if (b.dataset.t) P.t = b.dataset.t;
+  if (b.id === "labBtn") P.lab = P.lab === "off" ? "on" : "off";
+  if (b.dataset.keep) { const g = b.dataset.keep; P.keep = P.keep.includes(g) ? P.keep.filter((x) => x !== g) : [...P.keep, g]; }
+  render();
+});
+addEventListener("hashchange", () => { readHash(); render(); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (!P.t) render(); });
+readHash(); render();
 </script>
 </body>
 </html>
