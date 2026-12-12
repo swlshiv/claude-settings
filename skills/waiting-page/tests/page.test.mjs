@@ -8913,6 +8913,34 @@ test("the overview rail scrolls on its own when it is taller than the window on 
   assert.ok(s.bottom <= s.bar + 0.5, `on the wide layout the rail's bottom is ${Math.round(s.bottom)} px, under the send bar's top at ${Math.round(s.bar)} px`);
 });
 
+// The picture sheet shows that it scrolls with a .dcue cue over its bottom edge, a thin scrollbar and a stable gutter. The rail uses that same cue: the case
+// reads #rail's own .dcue, so the builder reuses the picture sheet's cue home and adds none.
+test("the overview rail shows that it scrolls on the wide layout: a .dcue cue over its bottom edge shows until its end, with a thin scrollbar and a stable gutter", async (t) => {
+  const page = await open(t, { items: tallRailRows, viewport: { width: 1280, height: 900 } }); if (!page) return;
+  const scroll = await page.evaluate(() => { const rail = document.getElementById("rail"); return { overflowY: getComputedStyle(rail).overflowY, scrolls: rail.scrollHeight > rail.clientHeight }; });
+  assert.match(scroll.overflowY, /^(auto|scroll)$/, `on the wide layout the rail's overflow-y is ${scroll.overflowY}, not auto or scroll: it cannot scroll on its own`);
+  assert.ok(scroll.scrolls, "the rail's content fits its box, so the case shows no scroll");
+  // Null when the rail has no .dcue: the case fails on its assert, not on a read of a missing element.
+  const cue = () => page.evaluate(() => {
+    const rail = document.getElementById("rail"), c = rail.querySelector(".dcue");
+    if (!c) return null;
+    const r = rail.getBoundingClientRect(), cr = c.getBoundingClientRect(), cs = getComputedStyle(c);
+    return { display: cs.display, opacity: +cs.opacity, top: cr.top, bottom: cr.bottom, visTop: r.top + rail.clientTop, visBottom: r.top + rail.clientTop + rail.clientHeight };
+  });
+  const before = await cue();
+  assert.ok(before, "the rail draws no .dcue cue, so nothing shows that more of it lies below");
+  assert.ok(before.display !== "none" && before.opacity === 1, `the rail's .dcue cue is not shown before its end: display ${before.display}, opacity ${before.opacity}`);
+  assert.ok(before.bottom > before.visTop && before.top < before.visBottom, `the rail's .dcue cue sits at ${Math.round(before.top)} to ${Math.round(before.bottom)} px, off the rail's visible box at ${Math.round(before.visTop)} to ${Math.round(before.visBottom)} px`);
+  await page.evaluate(() => { const rail = document.getElementById("rail"); rail.scrollTop = rail.scrollHeight; });
+  // Two frames: the page's scroll handler runs before the first frame's callbacks, so the cue is read after it has updated.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const after = await cue();
+  assert.ok(after && after.opacity === 0, `the rail's .dcue cue is still shown at its end: opacity ${after && after.opacity}`);
+  const box = await page.evaluate(() => { const cs = getComputedStyle(document.getElementById("rail")); return { width: cs.scrollbarWidth, gutter: cs.scrollbarGutter }; });
+  assert.equal(box.width, "thin", `the rail's scrollbar is ${box.width}, not thin as the picture sheet's is`);
+  assert.match(box.gutter, /^stable/, `the rail's scrollbar gutter is ${box.gutter}, not stable as the picture sheet's is`);
+});
+
 test("a rail jump after Send lands on its card", async (t) => {
   const items = Array.from({ length: 14 }, (_, i) => noRec(mk("q" + i, i + 1, { context: LONG })));
   const page = await open(t, { items: inArrayOrder(items), viewport: { width: 1280, height: 800 } }); if (!page) return;
