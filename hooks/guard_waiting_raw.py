@@ -6,9 +6,11 @@ these names through `guard`.
 Rule index:
 
   waiting-raw-commit
-      deny. In a checkout whose tree holds a `waiting/` folder, a Write or Edit whose path is under that folder, and a Bash
-      `git add`, `git rm`, `git mv` or `git commit` that names a path under it. A bare `git commit -a` (no path) is refused
-      only when `git status --porcelain --untracked-files=no -- waiting/` lists a tracked change, since `-a` would commit it.
+      deny. In a checkout whose tree holds a `waiting/` folder (any letter case), a Write or Edit whose path is under that
+      folder, a Bash `git add`, `git rm`, `git mv` or `git commit` that names a path under it, and a shell write to a path
+      under it by any other verb (a remove, a move, `sed -i`, a redirect, a `git checkout` or `git restore` of the path).
+      A `git commit -a` that names no store path is refused only when one `git status --porcelain --untracked-files=no`
+      (over the commit's pathspec, else over `waiting/`) lists a tracked change under the store, since `-a` would commit it.
       The store writer's run (skills/waiting-page/export_page.py), a read, a path outside the folder, a string or comment
       that holds a git line, and a checkout with no `waiting/` folder pass. An owner override lifts it. The reason names no path.
 """
@@ -18,6 +20,7 @@ import os
 import re
 
 from guard_checkout import write_targets
+from guard_frozen import _shell_write_hit
 from guard_core import (
     WRITE_TOOLS, _absolute, _checkout_root_by_stat, _git, _resolved, _segment_git_c_target, dirs_before_segments,
     redirect_width, segment_tokens, split_segments,
@@ -30,9 +33,9 @@ from guard_merge import _add_shape, _commit_shape, git_call_of
 # and leaves the generated view stale (decision waiting-raw-commit).
 # Harm: the store's copy and its view disagree, and the owner reads a stale page.
 # A commit that names a store path is refused with or without -a: it commits the same hand-made change.
-# UNGUARDED GAP (passes): `git add .` or `-A` that reaches the store without naming it, a `bash -c` string, and a magic pathspec.
+# UNGUARDED GAP (passes): `git add .` or `-A` that reaches the store without naming it, and a magic pathspec.
 # Cost: one path match per Write, Edit or Bash call (a substring test first, a stat walk only for a path that holds the word),
-# and one `git status` only for a bare `git commit -a`. A failed status passes. No log, timer or process.
+# and one `git status` only for a `git commit -a` that names no store path. A failed status passes. No log, timer or process.
 STORE = "waiting"
 STORE_VERBS = ("add", "rm", "mv", "commit")
 GLOB_MARK = re.compile(r"[*?\[]")
@@ -51,9 +54,21 @@ def store_top(folder: str) -> str:
 
 
 def under_store(full: str, top: str) -> bool:
-    """True when the resolved path `full` is the store folder or sits under it, read from checkout root `top`."""
-    rel = os.path.relpath(full, os.path.normcase(top))
+    """True when the resolved path `full` is the store folder or sits under it, read from checkout root `top`. The folder
+    name is read in any letter case: a case-folding disk holds the same folder under `Waiting/`."""
+    rel = os.path.relpath(full, os.path.normcase(top)).lower()
     return rel == STORE or rel.startswith(STORE + os.sep)
+
+
+def path_in_store(path: str, where: str) -> bool:
+    """True when `path`, read from folder `where`, sits in the store of the checkout that holds it. A checkout with no
+    `waiting/` folder is False."""
+    try:
+        full = _resolved(path, where)
+        top = store_top(os.path.dirname(full))
+        return bool(top) and under_store(full, top)
+    except Exception:
+        return False
 
 
 def names_store(specs, where: str, top: str) -> bool:
@@ -86,13 +101,23 @@ def plain_specs(args):
     return specs
 
 
-def bare_commit_changes_store(top: str) -> bool:
-    """True when `git status` lists a tracked change under the store. A failed read is False, so the commit passes."""
+def status_path(line: str) -> str:
+    """The checkout-relative path a `git status --porcelain` line names (a rename's new name), unquoted."""
+    name = line[3:].split(" -> ")[-1].strip()
+    return name[1:-1] if len(name) > 1 and name[0] == name[-1] == '"' else name
+
+
+def commit_all_changes_store(where: str, specs) -> bool:
+    """True when the one `git status` over the commit's pathspec (else over the store) lists a tracked change under the
+    store, which `git commit -a` would take. A failed read is False, so the commit passes."""
     try:
-        done = _git(top, "status", "--porcelain", "--untracked-files=no", "--", STORE)
+        done = _git(where, "status", "--porcelain", "--untracked-files=no", "--", *(specs or [STORE]))
     except Exception:
         return False
-    return done is not None and done.returncode == 0 and bool(done.stdout.strip())
+    if done is None or done.returncode != 0:
+        return False
+    lines = [line for line in done.stdout.splitlines() if len(line) > 3]
+    return any((status_path(line).lower() + "/").startswith(STORE + "/") for line in lines)
 
 
 def segment_hit(segment: str, here: str) -> str:
@@ -110,26 +135,41 @@ def segment_hit(segment: str, here: str) -> str:
         specs = _add_shape(args)[1]
     elif verb == "commit":
         all_flag, specs = _commit_shape(args)
-        if not specs and all_flag and bare_commit_changes_store(top):
+        if all_flag and not names_store(specs, where, top) and commit_all_changes_store(where, specs):
             return "git commit -a with a change in the store"
     else:
         specs = plain_specs(args)
     return "git %s of a store path" % verb if names_store(specs, where, top) else ""
 
 
+def shell_write_in_store(stripped: str, cwd: str) -> bool:
+    """True when a shell command writes to a store path by any verb. The write forms are the protected-path rule's
+    (`protected=True`): a remove, a move, `sed -i`, a redirect, `git restore` and `git checkout` of a path. A command that
+    holds no `waiting` word, run from a folder whose path holds none, reads nothing."""
+    if STORE not in (stripped + " " + cwd).lower():
+        return False
+    try:
+        return bool(_shell_write_hit(stripped, cwd, path_in_store, follow_cd=True, command_position=True, protected=True))
+    except Exception:
+        return False
+
+
 def shell_hit(call):
-    """Refuse a Bash or PowerShell git call that hand-changes the store, read segment by segment from the folder the shell is
-    in when it runs. A call with no `git` word reads nothing."""
+    """Refuse a Bash or PowerShell call that hand-changes the store: a git call read segment by segment from the folder the
+    shell is in when it runs, and a shell write by any other verb."""
     stripped = getattr(call, "stripped", None)
-    if not stripped or "git" not in stripped:
+    if not stripped:
         return
-    ends = []
-    segments = split_segments(stripped, ends)
-    folders = dirs_before_segments(segments, call.cwd, ends)
-    for segment, (folder, _maybe) in zip(segments, folders):
-        matched = segment_hit(segment, folder or call.cwd)
-        if matched:
-            guard_core.refuse(call.tool, "deny", "waiting-raw-commit", WAITING_RAW_REASON, matched)
+    if "git" in stripped:
+        ends = []
+        segments = split_segments(stripped, ends)
+        folders = dirs_before_segments(segments, call.cwd, ends)
+        for segment, (folder, _maybe) in zip(segments, folders):
+            matched = segment_hit(segment, folder or call.cwd)
+            if matched:
+                guard_core.refuse(call.tool, "deny", "waiting-raw-commit", WAITING_RAW_REASON, matched)
+    if shell_write_in_store(stripped, call.cwd):
+        guard_core.refuse(call.tool, "deny", "waiting-raw-commit", WAITING_RAW_REASON, "shell write to a store path")
 
 
 def hit(call):
@@ -137,10 +177,6 @@ def hit(call):
     if call.tool not in WRITE_TOOLS or not isinstance(call.tool_input, dict) or not call.cwd:
         return
     for path in write_targets(call.tool_input):
-        if STORE not in path:
-            continue
-        full = _resolved(path, call.cwd)
-        top = store_top(os.path.dirname(full))
-        if top and under_store(full, top):
+        if STORE in path.lower() and path_in_store(path, call.cwd):
             guard_core.refuse(call.tool, "deny", "waiting-raw-commit", WAITING_RAW_REASON, "write to a store path")
 
