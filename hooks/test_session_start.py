@@ -2579,8 +2579,11 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         self.assertEqual(len(behind), 1, "scope: the pin is not behind origin/main, so the local-main reads do not run: %r"
                          % lines)
         names = [start.split()[0] for start in starts]
-        self.assertEqual(sorted(set(names) - self.BASE_GIT_NAMES), [],
+        # The one command a start adds is the roster's read of the hat lease refs (decision lease): one `for-each-ref`.
+        self.assertEqual(sorted(set(names) - self.BASE_GIT_NAMES - {"for-each-ref"}), [],
                          "a start runs a git command that origin/main does not: %r" % starts)
+        self.assertLessEqual(names.count("for-each-ref"), 2,
+                             "a start reads the hat lease refs at most twice (the roster read and the tracking-ref drop): %r" % starts)
         self.assertLessEqual(names.count("rev-parse"), self.RP_MAIN - 2,
                              "one start makes %d rev-parse calls, want at most %d (origin/main makes %d): %r"
                              % (names.count("rev-parse"), self.RP_MAIN - 2, self.RP_MAIN, starts))
