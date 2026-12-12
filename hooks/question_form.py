@@ -1536,6 +1536,27 @@ def judged_item_writes(writes, cwd=""):
     return judged
 
 
+def reply_item_writes(writes, cwd=""):
+    """The writes of a page item that the reply judge reads (decision page-reply-in-proportion). A set or update whose
+    data carries a non-blank `reply` is read as {"op", "doc_id", "data"}, the data cut to `reply` and `lastAnswer` (the
+    owner's comment), closed or not: an answer closes its item in the same write as its reply. A str_replace on `reply`
+    is read as {"op", "doc_id", "field", "new_str"}: its new_str alone. `cwd` reads a `file_path`, as
+    judged_item_writes does."""
+    found = []
+    for op, entry in writes:
+        if op == "str_replace":
+            if entry.get("field") == "reply" and isinstance(entry.get("new_str"), str) and entry["new_str"].strip():
+                found.append({"op": op, "doc_id": entry.get("doc_id"), "field": "reply", "new_str": entry["new_str"]})
+            continue
+        data = _write_data(entry, cwd)
+        if op not in ("set", "update") or not isinstance(data, dict):
+            continue
+        if isinstance(data.get("reply"), str) and data["reply"].strip():
+            found.append({"op": op, "doc_id": entry.get("doc_id"),
+                          "data": {key: data[key] for key in ("reply", "lastAnswer") if key in data}})
+    return found
+
+
 # ------------------------------------------------------------------ an option's key is its position's letter
 #
 # docs/decisions/option-keys-are-letters.md, rule `option-letter-keys`, built against a named incident

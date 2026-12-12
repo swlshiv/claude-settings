@@ -38,6 +38,13 @@ run (a model error, a source that exists and cannot be read, or a refusal that c
 shown), the question is refused with the Unvetted remedy, unless its own text carries an `Unvetted:` line. An absent
 source allows, with one stderr line.
 
+A page reply (question_form.reply_item_writes: a `reply` on a page item, closed or not) is judged beside the owner's
+`lastAnswer`, for proportion (decision page-reply-in-proportion, rule `page-reply-in-proportion`). The rule text is
+read at judge time from output-styles/shiv-stylisms.md (reply_rule), never copied here. A reply-only call runs on
+Sonnet, reads no past ruling and starts no git process. A call that also judges a question folds the replies into that
+one prompt, and a refusal marked `reply` names the reply rule. A missing file or anchor allows, with one stderr line
+that names it. Cost: one model call per hook run, and one read of the style file for a reply write; none for others.
+
 Fail open. Any other model error, odd answer or unreadable input allows, with one stderr line.
 
 The plain asks (decision owner-override) are the owner's own words, so a model error, a timeout or an odd answer never
@@ -77,6 +84,12 @@ SPAWN_RULE, QUESTION_RULE = "spawn-judge", "question-judge"
 # and the code rules question_form.chat_hit names) is the question reviewer's.
 SPAWN_CITE = "(decision haiku-prompt-hooks, the spawn judge refuses a brief that breaks the spawn rules)"
 QUESTION_CITE = "(decision question-reviewer-agent-hook, a question is reviewed before it reaches the owner)"
+REPLY_RULE = "page-reply-in-proportion"
+REPLY_CITE = "(decision page-reply-in-proportion, a reply on the page is in proportion to the owner's comment)"
+# The anchors of output-styles/shiv-stylisms.md the reply judge reads. Without REPLY_ANCHOR no reply is judged; a
+# neighbour that is missing is named on stderr and left out.
+REPLY_ANCHOR = REPLY_RULE
+REPLY_NEIGHBOURS = ("style-full-detail-on-request", "style-keep-critical-full", "style-correct-over-brief")
 # THE TIME BUDGET. One model call per hook run, and the settings.json PreToolUse entry for this hook takes the
 # command-hook-timeout row (ruling 86e). Each call waits that row's time left (call_timeout): the row less its margin row less
 # the time since the hook started, which ends the call before the app's cut and leaves its judge-call line, and a question's
@@ -201,6 +214,21 @@ PAGE_PROMPT = (
     "the Problem or a recommended option, because a task has none of them. "
     "Block only on a clear miss; when unsure answer {\"ok\": true}.\n" + JUDGE_ITEMS
 )
+# The reply check's text. The rule itself is read at judge time (reply_rule) into the first `%s`; the second holds the
+# reply writes. The answer line differs: a call that also judges a question marks which check missed.
+REPLY_PROMPT = (
+    "Judge each page reply to the owner against this rule:\n%s\n"
+    "The replies, each as {op, doc_id, data}: %s\n`data.reply` is what the page sends him. `data.lastAnswer` is his "
+    "latest comment on that item: `note`, and `messages` when he sent several, so read them all. A `choice` with no "
+    "note is a plain pick with no comment. An entry with no `lastAnswer` has a comment you cannot see (a str_replace "
+    "also carries only a fragment of the reply, in `new_str`): never refuse it for its length or detail. Block only "
+    "on a clear miss; when unsure answer {\"ok\": true}.\n"
+)
+REPLY_ANSWER = "Reply JSON only: {\"ok\": true} or {\"ok\": false, \"reason\": \"<the miss and the fix, one line>\"}."
+REPLY_WITH_QUESTION = (
+    "This call has a second check, apart from the items above. When a page reply misses it, answer "
+    "{\"ok\": false, \"reply\": true, \"reason\": \"<the miss and the fix, one line>\"} with no item.\n"
+)
 # A re-ask write gives an answered item new options and carries the owner's `lastAnswer` note with no picked choice. The text is appended to
 # the formatted PAGE_PROMPT, only for such a call (skill waiting-page, "Route and close"). It has no `%`, so it is
 # never formatted.
@@ -300,6 +328,29 @@ def is_reask(write):
         return False  # a task's answer: it gives no "none of these" direction
     note = answer.get("note")
     return isinstance(note, str) and bool(note.strip())
+
+
+def reply_rule():
+    """The rule text a page reply is judged by, read now from output-styles/shiv-stylisms.md. "" when it cannot be read:
+    one stderr line says why, a missing anchor by its name, and the replies pass unjudged."""
+    try:
+        root = shared_names.install_root(HERE)
+        lint = os.path.join(root, "lint")
+        if lint not in sys.path:
+            sys.path.insert(0, lint)
+        import rule_audit  # the one home of the anchor reader (lint/rule_audit.py)
+        with open(os.path.join(root, "output-styles", "shiv-stylisms.md"), encoding="utf-8") as handle:
+            found = rule_audit.anchor_sentences(handle.read(), None)
+        text = [found[REPLY_ANCHOR]]  # raises, naming the anchor, when it is missing
+        if not text[0]:
+            raise ValueError("anchor %s has no sentence" % REPLY_ANCHOR)
+    except Exception as exc:
+        print("call judge: %s not judged: %s" % (REPLY_RULE, " ".join(str(exc).split())), file=sys.stderr)
+        return ""
+    missing = [slug for slug in REPLY_NEIGHBOURS if not found.get(slug)]
+    if missing:
+        print("call judge: %s judged without anchor %s" % (REPLY_RULE, ", ".join(missing)), file=sys.stderr)
+    return "\n".join(text + [found[slug] for slug in REPLY_NEIGHBOURS if found.get(slug)])
 
 
 def invoke_model(*args, **kwargs):
@@ -406,7 +457,8 @@ def refuse(payload, tool, args, rule, reason, verdict=None):
     if reason.startswith(rule):
         reason = reason[len(rule):].lstrip(" :-")
     vetoed = explore_off_model(tool, args)
-    text = reason + " " + {SPAWN_RULE: SPAWN_CITE}.get(rule, QUESTION_CITE)  # the text both paths below carry
+    cite = {SPAWN_RULE: SPAWN_CITE, REPLY_RULE: REPLY_CITE}.get(rule, QUESTION_CITE)
+    text = reason + " " + cite  # the text both paths below carry
     try:
         import guard_core
         guard_core.set_log_session(payload.get("session_id"))
@@ -516,6 +568,8 @@ def main():
         prompt, model, timeout, rule, fallback = JUDGES[tool]
         units = []  # (Unvetted marker text, words) of each question this call asks the owner
         reask = widening = False
+        shown = ruled = ""  # `ruled` is the reply rule's text, set only when `replies` are judged
+        replies = []
         if tool == "AskUserQuestion":
             import question_form
             code_rule, matched = question_form.chat_hit(args)
@@ -536,9 +590,13 @@ def main():
             import override  # the writer's record id, as guard.py reads it; the payload's id is a local UUID
             hit, writes = question_form.page_item_hit(args, payload.get("cwd") or "", override.remote_session_id())
             judged = [] if hit[0] else question_form.judged_item_writes(writes, payload.get("cwd") or "")
-            if not judged:  # guard.py refuses a hit; no write carries options, context or steps
+            replies = [] if hit[0] else question_form.reply_item_writes(writes, payload.get("cwd") or "")
+            ruled = reply_rule() if replies else ""
+            if not ruled:
+                replies = []
+            if not (judged or replies):  # guard.py refuses a hit; no write carries a question or a reply to judge
                 return 0
-            shown = json.dumps(judged, ensure_ascii=False)
+            shown = json.dumps(judged, ensure_ascii=False) if judged else ""
             units = question_form.page_units(judged)
             reask = any(is_reask(w) for w in judged)
             widening = any(sets_options(w) for w in judged)
@@ -549,15 +607,23 @@ def main():
             tail, ids, unreadable, candidates = past_ruling_context(payload, units)
             if unreadable:
                 return unvetted(payload, tool, args, rule, "; ".join(unreadable), units)
-        full = prompt % shown
+        full = prompt % shown if shown else ""
         if reask:
             full += "\n" + NONE_DIRECTION_RULE  # after `%`, so the rule's text never meets the formatter
         if widening:
             full += "\n" + widening_rule()
+        full += tail  # the past rulings stay right after the judge items' reply line
+        if replies:
+            check = REPLY_PROMPT % (ruled, json.dumps(replies, ensure_ascii=False))
+            if shown:
+                full += "\n" + REPLY_WITH_QUESTION + check
+            else:
+                full, model, rule = check + REPLY_ANSWER, SPAWN_MODEL, REPLY_RULE
+                fallback = "the reply is not in proportion to the owner's comment."
         if timeout is None:
             timeout = call_timeout(tool, started)  # read last: the reads above count against the time left
         try:
-            verdict, error = invoke_model(full + tail, model=model, timeout=timeout, shape=OK_SHAPE, effort=None,
+            verdict, error = invoke_model(full, model=model, timeout=timeout, shape=OK_SHAPE, effort=None,
                                           log_as=(tool, payload.get("session_id")))
         except Exception as exc:  # the model call's own modules did not load (a lost limits.py is one cause)
             if not units:
@@ -575,6 +641,8 @@ def main():
     if verdict.get("ok") is False:
         reason = verdict.get("reason")
         reason = reason if isinstance(reason, str) and reason.strip() else fallback
+        if replies and verdict.get("reply") is True:  # a marked reply miss in a call that also judged a question
+            return refuse(payload, tool, args, REPLY_RULE, reason, verdict)
         cite = question_form.ruling_cite(reason, ids) if units else ""
         if cite == "bogus":  # the answer cites a record the model was not shown: no usable verdict
             return unvetted(payload, tool, args, rule, "the review cited a record that was not in the list", units, verdict)
