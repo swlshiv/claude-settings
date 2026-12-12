@@ -44,6 +44,8 @@ RU_START_DAY, RU_END_DAY = "2026-12-12T19:50:00.000Z", "2026-12-12T20:05:00.000Z
 RU_START_EARLY, RU_END_EARLY = "2026-12-11T17:40:00.000Z", "2026-12-11T18:00:00.000Z"
 RU_START_CDT, RU_END_CDT = "2026-07-01T05:10:00.000Z", "2026-07-01T05:30:00.000Z"
 RU_QUIET = "2026-12-01T12:00:00.000Z"  # the finish of an explore run that is no refuter
+RU_PROMPT = "Refute the plan."  # the brief of most runs; a refusal prints it under each run's copy line
+RU_PROMPT_B = "Re-check the plan's second step."  # the brief of run B, so each run's row names its own subject
 
 
 def ru_plan(line):
@@ -68,11 +70,11 @@ def ru_at(line, when):
     return json.dumps(rec)
 
 
-def ru_run(tool_id, role, report, start, end, agent=RU_RUN_A):
-    """One finished Agent run of `role`, named by the agent id `agent`: its call stamped `start`, and its result, whose text is
-    `report`, stamped `end`."""
+def ru_run(tool_id, role, report, start, end, agent=RU_RUN_A, prompt=RU_PROMPT):
+    """One finished Agent run of `role`, named by the agent id `agent`, briefed with `prompt`: its call stamped `start`, and its
+    result, whose text is `report`, stamped `end`."""
     result = {"status": "completed", "agentId": agent, "agentType": role, "resolvedModel": RU_MODEL}
-    return [ru_at(role_use(tool_id, "Agent", {"subagent_type": role, "prompt": "Refute the plan."}), start),
+    return [ru_at(role_use(tool_id, "Agent", {"subagent_type": role, "prompt": prompt}), start),
             ru_at(role_result(tool_id, report, result), end)]
 
 
@@ -124,7 +126,7 @@ RU_TRANSCRIPTS = {
     "heading": ru_run("r1", "refuter", "## Verdict\nrevise\n\nPremise 1 holds. Premise 2 holds.", RU_START_DAY, RU_END_DAY),
     "bold-verdict": ru_run("r1", "refuter", "**Verdict: revise.**\n\nPremise 1 holds.", RU_START_DAY, RU_END_DAY),
     "two": (ru_run("r1", "refuter", RU_HOLDS, RU_START_EARLY, RU_END_EARLY, agent=RU_RUN_A)
-            + ru_run("r2", "refuter", RU_REFUTED, RU_START_DAY, RU_END_DAY, agent=RU_RUN_B)),
+            + ru_run("r2", "refuter", RU_REFUTED, RU_START_DAY, RU_END_DAY, agent=RU_RUN_B, prompt=RU_PROMPT_B)),
     "many": _ru_quiet_runs() + ru_run("r1", "refuter", RU_HOLDS, RU_START_DAY, RU_END_DAY),
     "compacted": (ru_run("r1", "refuter", RU_HOLDS, RU_START_EARLY, RU_END_EARLY)
                   + [ru_at(json.dumps({"type": "system", "subtype": "compact_boundary"}), RU_START_DAY),
@@ -295,13 +297,15 @@ ru_refuse("a line dated the UTC day of a run that finished at 21:30 Central is r
 ru_refuse("a verdict the run's report did not give is refused", "1212-holds", "refuted", ru_gives("2026-12-12, refuted"))
 ru_refuse("a verdict word the report names only in its body is refused", "1212-holds", "body", ru_gives("2026-12-12, revise"))
 ru_refuse("a run id with another run's date is refused, and prints each run's line, newest first", "1212-holds", "two",
-          ru_gives("2026-12-11, holds"), more=("- " + RU_COPY_B + "\n- " + RU_COPY_A,))
+          ru_gives("2026-12-11, holds"),
+          more=("- " + RU_COPY_B + "\n    brief: " + RU_PROMPT_B + "\n- " + RU_COPY_A + "\n    brief: " + RU_PROMPT,))
 ru_refuse("a date from one run and a verdict from another run is refused", "1211-refuted-b", "two",
           ru_gives("2026-12-12, refuted", RU_RUN_B))
 ru_refuse("a line dated the day before a run that finished at 00:30 CDT is refused", "0630-holds", "cdt",
           ru_gives("2026-07-01, holds"))
 ru_refuse("a resumed refuter's two finishes both print a line to copy, newest first", "1212-holds", "resumed",
-          ru_gives("2026-12-12, refuted; 2026-12-11, holds"), more=("- " + RU_LINE["1212-refuted"] + "\n- " + RU_COPY_A,))
+          ru_gives("2026-12-12, refuted; 2026-12-11, holds"),
+          more=("- " + RU_LINE["1212-refuted"] + "\n    brief: " + RU_PROMPT + "\n- " + RU_COPY_A + "\n    brief: " + RU_PROMPT,))
 ru_refuse("one run id on two plans in one commit is refused", "two-plans", "day",
           "run %s is named by %s as well" % (RU_RUN_A, RU_PLAN_B))
 ru_refuse("a line whose verdict changes from the one its parent holds is still refused", "verdict-change", "eve",
