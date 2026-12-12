@@ -358,6 +358,7 @@ class T(unittest.TestCase):
                 proc.wait(timeout=60)
             except subprocess.TimeoutExpired:
                 self.fail("verdict did not exit within 60 s of INT")
+            self.assertEqual(proc.returncode, 130, "INT to verdict is Ctrl-C: verdict must exit 130, got %s" % proc.returncode)
             self.assertTrue(wait_gone(child, 30), "INT to verdict did not end its child %d, which runs after verdict returned" % child)
             self.assertTrue(wait_gone(grand, 30), "INT to verdict did not end the child's child %d, which runs after verdict returned" % grand)
 
