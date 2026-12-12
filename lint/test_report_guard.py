@@ -8563,5 +8563,119 @@ class HassioPagePathTests(unittest.TestCase):
         self.assert_not_flagged("The log holds `GET /hassio/ingress/core_configurator 200` from the old page.")
 
 
+# ------------------------------------------------------------------ a queue merge the turn's own output shows
+# A notice begins a turn: the app's side-sessions-event frame, or a background listener's task notification. The turn
+# lands when its own output says the queue merged this session's pull request (rule output-landing-turn-ends-with-report):
+# a read of pull request 12 that reads MERGED with a merge time inside the turn, the after-merge output of
+# `merge 12 --confirm`, or the merge tool's "merged as" notice. A turn with none of those is a tracking turn (rule
+# output-tracking-turn-one-line). The one-line relay cases sit in lint/test_report_guard_relay.py. The side-sessions frame
+# below is written as that file's side_frame writes it: that file imports this one, so its helper cannot come back here.
+
+APP_BLOCK = "<system-reminder>\nThe desktop app's notes for this session.\n</system-reminder>\n\n"
+OWNER_STAMP = "2026-12-12T20:00:00Z"  # 14:00 CST, the owner's prompt
+ENQUEUE_STAMP = "2026-12-12T20:01:00Z"  # 14:01 CST, this session enqueues pull request 12
+EARLIER_MERGE = "2026-12-12T20:31:05Z"  # 14:31:05 CST, a merge in an earlier turn: before the notice turn
+NOTICE_STAMP = "2026-12-12T22:08:00Z"  # 16:08 CST, the notice that begins the turn
+MERGED_AT = "2026-12-12T22:09:41Z"  # 16:09:41 CST, inside the notice turn
+REPLY_STAMP = "2026-12-12T22:10:30Z"  # 16:10:30 CST, the reply that ends the turn
+QUEUED_OUT = ("merge: enqueued, not merged. The merge queue merges the pull request when its group run is green. "
+              "Run `merge 12 --confirm` again once it reads MERGED: that run does the after-merge steps. "
+              "Nothing waits for the group run.")  # the merge tool's own enqueue line (merge/merge.py QUEUED_LINE)
+REPORT_LANDED = "> **Done** BUILT PR #12, merged by the queue as 1a2b3c4d5\n> **Next** none"
+ONE_LINE = "Waiting on the queue."
+THREE_LINES = "Still working through the cases.\nThe second file is next.\nNothing needs you yet."
+ONE_LINE_RE = re.compile(r"one[ -]line", re.I)  # the one-line refusal's own words
+QUEUE_MERGED_OUTPUTS = (
+    # (label, the call, its output): each output says the queue merged pull request 12 in this turn
+    ("a read of pull request 12 that reads MERGED with a time in the turn",
+     "gh pr view 12 --json state,mergedAt", '{"mergedAt":"%s","state":"MERGED"}' % MERGED_AT),
+    ("the after-merge run of merge 12 --confirm", "merge 12 --confirm",
+     "merge: #12 was merged by the queue as 1a2b3c4d5. Running the after-merge steps only."),
+    ("the merge tool's merged-as notice", "merge 12 --confirm", "merge: #12 merged as 1a2b3c4d5."),
+)
+
+
+def stamped(rec, stamp):
+    rec["timestamp"] = stamp
+    return rec
+
+
+def bash_call(command, output, stamp, tid):
+    """A Bash call and its result, both at `stamp`."""
+    return [stamped(tool_use_msg("Bash", {"command": command}, id_=tid), stamp),
+            stamped(tool_result_msg(tid, output), stamp)]
+
+
+def side_notice(body, stamp):
+    """The app's side-sessions-event frame as a user record: an app block, then the frame element."""
+    frame = "<side-sessions-event>%s</side-sessions-event>" % body
+    return stamped({"type": "user", "isSidechain": False,
+                    "message": {"role": "user", "content": APP_BLOCK.rstrip("\n") + "\n" + frame}}, stamp)
+
+
+def listener_notice(body, stamp):
+    """A background listener's notice: a task notification queued while the session runs."""
+    prompt = "<task-notification>\n<summary>%s</summary>\n</task-notification>" % body
+    return stamped({"type": "attachment", "isSidechain": False,
+                    "attachment": {"type": "queued_command", "prompt": prompt}}, stamp)
+
+
+def enqueued_history():
+    """The owner's prompt, then this session enqueues pull request 12 with `merge 12 --confirm`: enqueued, not merged."""
+    return ([stamped(human("merge it"), OWNER_STAMP)]
+            + bash_call("merge 12 --confirm", QUEUED_OUT, ENQUEUE_STAMP, "tu_enqueue")
+            + [stamped(assistant_text("Queued #12. The queue merges it when its group run is green."), ENQUEUE_STAMP)])
+
+
+def notice_turn(notice, calls, reply):
+    """A turn that a notice begins: the notice, each (command, output) call in order, then the reply."""
+    records = [notice]
+    for n, (command, output) in enumerate(calls):
+        records += bash_call(command, output, MERGED_AT, "tu_turn%d" % n)
+    return records + [stamped(assistant_text(reply), REPLY_STAMP)]
+
+
+class QueueMergeTurnTests(unittest.TestCase):
+    def verdict(self, records):
+        """(decision, reason) the Stop guard gives this transcript. A crash fails the case, not the verdict."""
+        path = write_transcript(records, tempfile.mkdtemp(dir=RUN_FOLDER))
+        hook = {"hook_event_name": "Stop", "transcript_path": path, "stop_hook_active": False}
+        run = run_guard(REPORT_GUARD, hook)
+        self.assertEqual(run.returncode, 0, "the guard crashed: %s" % run.stderr[-300:])
+        if not run.stdout.strip():
+            return None, ""
+        out = json.loads(run.stdout)
+        return out.get("decision"), out.get("reason", "")
+
+    def assert_asks_for_report(self, records, label):
+        decision, reason = self.verdict(records)
+        self.assertEqual(decision, "block", "%s: a one-line reply on a turn that landed the merge passed without the report" % label)
+        self.assertIn("does not end with the report", reason, "%s: the refusal does not ask for the report: %r" % (label, reason))
+
+    def assert_passes(self, records, label):
+        decision, reason = self.verdict(records)
+        self.assertNotEqual(decision, "block", "%s: the full report on a turn that landed the merge was refused: %r" % (label, reason))
+
+    def test_ql_red_queue_merge_in_a_notice_turn_lands_the_turn(self):
+        # Catches: a turn a notice begins is read as tracking when its own output says the queue merged this session's pull
+        # request, so its full report is refused for its length, and a one-line reply passes with no report asked for.
+        # Scope first: the notice is a relay frame, the merge this session enqueued is pull request 12, and the merge time
+        # reads inside the notice turn, so the window the check reads is the turn's own.
+        notices = (("side-sessions-event frame", side_notice("Pull request 12 changed state.", NOTICE_STAMP)),
+                   ("background listener's task notification", listener_notice("Pull request 12 changed state.", NOTICE_STAMP)))
+        for label, notice in notices:
+            self.assertTrue(RG.one_line_turn_opened(notice), "scope: the %s begins a relay turn" % label)
+        self.assertIn("merge 12 --confirm", json.dumps(enqueued_history()), "scope: this session enqueued pull request 12")
+        self.assertGreater(MERGED_AT, NOTICE_STAMP, "scope: the merge time reads inside the notice turn")
+        for notice_label, notice in notices:
+            for label, command, output in QUEUE_MERGED_OUTPUTS:
+                with self.subTest(notice=notice_label, output=label):
+                    history = enqueued_history()
+                    self.assert_passes(history + notice_turn(notice, [(command, output)], REPORT_LANDED),
+                                       "%s, %s, full report" % (notice_label, label))
+                    self.assert_asks_for_report(history + notice_turn(notice, [(command, output)], ONE_LINE),
+                                                "%s, %s, one line" % (notice_label, label))
+
+
 if __name__ == "__main__":
     unittest.main()
