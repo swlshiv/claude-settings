@@ -25,9 +25,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit e494773e6488101a34fd1e2aa796016cec2ac655
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit ffe8cb5b7998acc2f00d357f05f7ce9e3c9c0f9b
+Built from records commit e41cb4f16d12087a71fbc71cc3cd6e0ea4d2a582
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -68,6 +68,7 @@ Built from records commit ffe8cb5b7998acc2f00d357f05f7ce9e3c9c0f9b
 - record, no date: "Act leases release" — lease, no step
 - record, no date: "The roster lists local sessions too" — lease, no step
 - record, no date: "The owner lifts any lease" — lease, no step
+- record, no date: "Roster removal is retired; hatless roles keep no hand row" — lease, no step
 - record, 2026-11-15: "The lease replaces the tier file" — lease, no step
 - record, no date: "Unknown reads refuse, except for the compile kind" — lease, no step
 - record, no date: "The lost-work list skips lease branches" — lease, no step
