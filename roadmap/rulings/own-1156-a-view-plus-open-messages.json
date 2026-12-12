@@ -1,0 +1,11 @@
+{
+  "id": "own-1156-a-view-plus-open-messages",
+  "at": "2026-12-11T19:10:00-06:00",
+  "title": "Phone page read route returns the view plus open page messages, up to 100 (his page pick a, with a question)",
+  "ruling": "Owner, page item 1156 (phone-page-state-route-reads-mail), option a, saved 19:04:10 CST Dec 11, with the note 'why up to 100': the new read route returns the page view plus the owner's open page messages (answers, asks, read marks), capped at 100 files. His question on why 100 is answered on the item; the number is the lane's, with no cited reason yet.",
+  "quote": "A: Return the view plus your open page messages, up to 100",
+  "source": "Owner page save 19:04:10 CST Dec 11 (01:04:10Z Dec 12), comment thread 2813ab51, 'Items: 1154 c, 1113 comment, 1158 comment, 1142 c, 1156 a, 1063 comment, 1155 b, 1153 comment, 1114 comment, 1164 a'; waiting/answers/phone-page-state-route-reads-mail.json. Owner. Filed by triage at 19:10 CST Dec 11.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "page-moves-off-artifacts"
+}

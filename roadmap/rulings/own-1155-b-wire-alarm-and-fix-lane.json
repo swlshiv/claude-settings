@@ -1,0 +1,11 @@
+{
+  "id": "own-1155-b-wire-alarm-and-fix-lane",
+  "at": "2026-12-11T19:10:00-06:00",
+  "title": "Wire the red-run alarm and start a fix lane now (his page pick b)",
+  "ruling": "Owner, page item 1155 (red-scheduled-full-run-reaches-owner), option b, saved 19:04:10 CST Dec 11 with no note: do a (wire the built alarm into the scheduled and dispatched full runs, name the coordinator as reader, rerun first), and start a fix lane now for the sim-test timing case and the Windows file rename. The Coordinator's 18:14 CST report names two other red Windows guard jobs (spawn prior-work cases); whether the fix lane covers them is for the Coordinator to say.",
+  "quote": "B: Do a, and start a fix lane now for the sim-test timing case and the Windows file rename",
+  "source": "Owner page save 19:04:10 CST Dec 11 (01:04:10Z Dec 12), comment thread 2813ab51, 'Items: 1154 c, 1113 comment, 1158 comment, 1142 c, 1156 a, 1063 comment, 1155 b, 1153 comment, 1114 comment, 1164 a'; waiting/answers/red-scheduled-full-run-reaches-owner.json. Owner. Filed by triage at 19:10 CST Dec 11.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "scheduled-full-run-red-owner"
+}

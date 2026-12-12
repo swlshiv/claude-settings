@@ -8,7 +8,7 @@
   "lane": "local_12ce42be-f511-4857-942f-6cc01fa2bbd9",
   "blockedBy": [],
   "why": "Lane coordinator-role (draft PR 4561): decision session-tiers marks the coordinator doing it \"Reading, not ruled\".",
-  "note": "Waits on the owner on the waiting page. The PR does not wait on it.",
+  "note": "Waits on the owner on the waiting page. The PR does not wait on it. 19:10 CST Dec 11: his page pick c on item 1154 (measure first with one throwaway Haiku lane, then a or b), ruling own-1154-c-measure-first-self-archive. The probe ran once (lane coordinator-role, relayed): no report reached the parent. The a-or-b pick is still open.",
   "source": "triage, 16:03 CST Dec 9",
-  "updatedAt": "2026-12-09T16:03:53-06:00"
+  "updatedAt": "2026-12-11T19:10:00-06:00"
 }

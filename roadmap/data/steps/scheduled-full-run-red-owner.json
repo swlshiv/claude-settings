@@ -3,10 +3,10 @@
   "phase": "now",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-11T17:44:32-06:00",
+  "updatedAt": "2026-12-11T19:10:00-06:00",
   "id": "scheduled-full-run-red-owner",
   "title": "A red scheduled full run on main wakes someone and has a named owner",
   "why": "Owner, 17:22 CST Dec 11, page item 1108: \"I need someone on top of fixing the red shards ... we need to address the full run being red right now and why is that and how to fix it.\"",
-  "note": "Coordinator's report, 17:36 CST Dec 11 (read from GitHub; I did not re-read): scheduled full runs on main red Dec 5, 8, 9, 11 (four different causes), green Dec 4, 6, 7; a dispatched full run at 02:27 UTC Dec 11 passed every job, so the Dec 11 red (sim-test case 128, an 8 s bound) looks like a flake. Nobody owns the full shards; a red scheduled job wakes no one. Existing action ci-alarm is built but no workflow calls it. Ruling own-1015-a-rerun-first (Dec 6): a red main gets a rerun first. Question for him is page item 1155. Windows has nobody on the shards (step mutation-shard-rebalance, no builder). No builder until his pick.",
+  "note": "Coordinator's report, 17:36 CST Dec 11 (read from GitHub; I did not re-read): scheduled full runs on main red Dec 5, 8, 9, 11 (four different causes), green Dec 4, 6, 7; a dispatched full run at 02:27 UTC Dec 11 passed every job, so the Dec 11 red (sim-test case 128, an 8 s bound) looks like a flake. Nobody owns the full shards; a red scheduled job wakes no one. Existing action ci-alarm is built but no workflow calls it. Ruling own-1015-a-rerun-first (Dec 6): a red main gets a rerun first. Question for him is page item 1155. Windows has nobody on the shards (step mutation-shard-rebalance, no builder). No builder until his pick. 19:10 CST Dec 11: his page pick b on item 1155 (wire the alarm and start a fix lane now for the sim-test timing case and the Windows file rename; ruling own-1155-b-wire-alarm-and-fix-lane). The Coordinator starts it.",
   "source": "Coordinator report relayed 17:4x CST Dec 11 and Windows mail 3ffa865a5316"
 }

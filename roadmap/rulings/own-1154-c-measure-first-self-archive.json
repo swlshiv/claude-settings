@@ -1,0 +1,11 @@
+{
+  "id": "own-1154-c-measure-first-self-archive",
+  "at": "2026-12-11T19:10:00-06:00",
+  "title": "Measure first on lane self-archive: one throwaway Haiku lane, then pick a or b (his page pick c)",
+  "ruling": "Owner, page item 1154 (archive-guard-covers-lane-self-archive), option c, saved 19:04:10 CST Dec 11 with no note: measure first, run one throwaway Haiku lane, then pick a or b. The probe ran once at 18:14 CST (lane coordinator-role's report, relayed): a lane that calls archive on itself in its last turn sends no report to its parent. The a-or-b pick after the measure is still open. Triage read none of the probe.",
+  "quote": "C: Measure first: run one throwaway Haiku lane, then pick a or b",
+  "source": "Owner page save 19:04:10 CST Dec 11 (01:04:10Z Dec 12), comment thread 2813ab51, 'Items: 1154 c, 1113 comment, 1158 comment, 1142 c, 1156 a, 1063 comment, 1155 b, 1153 comment, 1114 comment, 1164 a'; waiting/answers/archive-guard-covers-lane-self-archive.json. Owner. Filed by triage at 19:10 CST Dec 11.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "lane-no-pr-archiver"
+}

@@ -1,0 +1,11 @@
+{
+  "id": "own-1164-a-every-page-write-reaches-git",
+  "at": "2026-12-11T19:10:00-06:00",
+  "title": "Every page write reaches git with no export step; sequence it under the off-artifacts move (his page pick a, with a note)",
+  "ruling": "Owner, page item 1164 (waiting-page-data-home-store), option a, saved 19:04:10 CST Dec 11, with the note: 'A is correct, but it might go under the transition of off-artifacts first (ie maybe working on this for claude artifacts is far too large of an ask)'. Read: git is the one home and a page write reaches it with no export step (what ruling R28 says); build it inside the move off Claude artifacts, not on the current page. Triage read neither R28 nor the earlier picks.",
+  "quote": "A: Every page write reaches git with no export step",
+  "source": "Owner page save 19:04:10 CST Dec 11 (01:04:10Z Dec 12), comment thread 2813ab51, 'Items: 1154 c, 1113 comment, 1158 comment, 1142 c, 1156 a, 1063 comment, 1155 b, 1153 comment, 1114 comment, 1164 a'; waiting/answers/waiting-page-data-home-store.json. Owner. Filed by triage at 19:10 CST Dec 11.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "page-copy-stays-in-sync"
+}

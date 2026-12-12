@@ -1,0 +1,11 @@
+{
+  "id": "own-1142-c-keep-todays-set",
+  "at": "2026-12-11T19:10:00-06:00",
+  "title": "Phone page history: keep today's set (his page pick c)",
+  "ruling": "Owner, page item 1142 (phone-page-history-length), option c, saved 19:04:10 CST Dec 11 with no note: keep today's set, open items, rulings and unread closed lines. The off-artifacts lane builds the phone page's history that way.",
+  "quote": "C: Keep today's set: open items, rulings and unread closed lines",
+  "source": "Owner page save 19:04:10 CST Dec 11 (01:04:10Z Dec 12), comment thread 2813ab51, 'Items: 1154 c, 1113 comment, 1158 comment, 1142 c, 1156 a, 1063 comment, 1155 b, 1153 comment, 1114 comment, 1164 a'; waiting/answers/phone-page-history-length.json. Owner. Filed by triage at 19:10 CST Dec 11.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "page-moves-off-artifacts"
+}
