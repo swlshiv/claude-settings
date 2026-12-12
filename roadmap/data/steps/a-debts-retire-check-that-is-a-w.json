@@ -1,12 +1,12 @@
 {
   "id": "a-debts-retire-check-that-is-a-w",
   "title": "A debt's Retire check that is a whole suite cannot close under load: decision `debt-close-runs-retire` wants a deleted",
-  "status": "todo",
+  "status": "folded",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-11T18:28:04-06:00",
   "why": "A debt's Retire check that is a whole suite cannot close under load: decision `debt-close-runs-retire` wants a deleted debt's Retire check proven on the head. Debt `agent-session-tools` names all of `hooks/test_guard.py` as its check.",
-  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none. FOLDED 18:28 CST Dec 11 (Coordinator 18:27, relayed from the session-start lane's reply; triage read none): the work is in lane debt-retire-cases-2 (local_2d85302d), on his own ask of 18:09 CST Dec 11 ('entirely fixed'). The lane covers route a (the retire check accepts a span naming one case and runs only it; a named case that does not exist reads red; the whole-file form stays for fast suites; merge tool and CI give one verdict), has a refuter pick on the 1800 s cap, and asks him before lifting a cap. Its refuter said revise: the Retire line is read from the base tip, and CI and the merge tool run different copies until stable moves. No PR yet; a test author is writing red cases. The lane's own step is not named in the relay.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 285, row id step:a-debts-retire-check-that-is-a-w"
 }
