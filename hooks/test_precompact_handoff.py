@@ -2993,8 +2993,8 @@ def case_prompt_names_audit_agent():
         prompt = " ".join(f.read().split())
     for name, needle in (
             ("the compaction trigger, not a Stop checkpoint",
-             "After a compaction, also send one Explore agent"),
-            ("one Explore agent on Sonnet", "one Explore agent on Sonnet"),
+             "After a compaction, also send two Explore agents on Sonnet"),
+            ("two Explore agents on Sonnet", "two Explore agents on Sonnet"),
             ("no earlier marker reads from the start", "with no earlier marker, from the start"),
             ("the transcript's path", "<session_id>.jsonl"),
             ("a marker is a compact_boundary record, never quoted text",
