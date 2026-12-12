@@ -275,7 +275,100 @@ def agent_rows(c, tpath):
           after[1] is not None and after[1] != before[1], "state now: %s" % short(after[1]))
 
 
+# --------------------------------------------------------------------------- dropped lines
+# From the second compaction on, PreCompact stores the handoff's text and the lines the rewrite dropped since the
+# compaction before, in the state file: state["dropped"] holds one item per dropped line, and an item's strings
+# name the line and its section. The shape is read loosely (strings, or objects holding strings), and whitespace
+# is folded, so a case reads what an item says, not how it is keyed.
+
+ASK_PHRASE = "options as rows, recency fold"
+ASK_LINE = "- `lane:card-wording-shrink` (approved 14:00 CST, not started): " + ASK_PHRASE
+KEEP_PHRASE = "`lane:keep-me` stays in the handoff"
+KEEP_LINE = "- " + KEEP_PHRASE
+SECTION = "Work in flight"
+
+
+def folded(text):
+    return " ".join((text or "").split())
+
+
+def section_text(lines):
+    """A handoff whose one section holds `lines`, each on a line of its own."""
+    return "# Handoff\n\n## %s\n" % SECTION + "".join(line + "\n" for line in lines)
+
+
+def dropped_of(state):
+    """The state's dropped list as one folded string per item, or None when the state holds no list."""
+    if not isinstance(state, dict) or not isinstance(state.get("dropped"), list):
+        return None
+    return [folded(" ".join(flat_values(item))) for item in state["dropped"]]
+
+
+def drops(state, phrase):
+    """True when one dropped item holds `phrase` and names SECTION, whitespace folded."""
+    return any(folded(phrase) in item and SECTION in item for item in (dropped_of(state) or []))
+
+
+def tree_bytes(root):
+    """Every file under `root`: {absolute path: bytes}."""
+    out = {}
+    for dp, _, names in os.walk(root):
+        for name in names:
+            path = os.path.join(dp, name)
+            with open(path, "rb") as f:
+                out[path] = f.read()
+    return out
+
+
+def changed_paths(before, after):
+    """The paths that the run made or changed: `before` maps a path to its bytes, a missing path to None."""
+    return sorted(p for p in after if before.get(p) != after[p])
+
+
+def dropped_transcript(c):
+    tpath = os.path.join(c.root, "transcript.jsonl")
+    write_transcript(tpath, [transcript_line("user", [{"type": "text", "text": "hello"}])])
+    return tpath
+
+
+def compact_twice(c, tpath, first, second):
+    """PreCompact with the handoff at `first`, then with the handoff rewritten to `second` and PreCompact again.
+    Returns the two runs, the state after the second run, and the config dir's bytes before and after the second run.
+    The snapshot is taken after the rewrite, so the rewrite itself is not in the changes."""
+    put(c.handoff_path(), first)
+    p1 = c.run_precompact(tpath)
+    put(c.handoff_path(), second)
+    before = tree_bytes(c.cfg)
+    p2 = c.run_precompact(tpath)
+    return p1, p2, c.read_state(), before, tree_bytes(c.cfg)
+
+
+def check_cut_between_compactions():
+    """A line the rewrite cuts is stored under its section. The second compaction writes only the digest and the state
+    file: the cost of the drop list is one state field, and no new file."""
+    c = Case("cut")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, before, after = compact_twice(
+            c, tpath, section_text([ASK_LINE, KEEP_LINE]), section_text([KEEP_LINE]))
+        check("cut: the second PreCompact exits 0", p2.returncode == 0,
+              "returncode=%r stderr=%r" % (p2.returncode, p2.stderr[-300:]))
+        check("cut: the second PreCompact stores the cut line under its section", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+        added = [p for p in after if p not in before]
+        check("cut: the second PreCompact makes no new file under the config dir", not added,
+              "new files: %r" % [os.path.relpath(p, c.cfg) for p in added])
+        written = changed_paths(before, after)
+        check("cut: the second PreCompact changes only the digest and the state file",
+              set(written) <= {c.digest_path(), c.state_path()},
+              "changed files: %r" % [os.path.relpath(p, c.cfg) for p in written])
+    finally:
+        c.cleanup()
+
+
 def case_precompact_writes_digest_and_state():
+    """The digest and the state file, and the dropped list: a line cut between two compactions is stored under its
+    section, and the second compaction writes no file but those two."""
     c = Case("basic")
     try:
         old_block = "OLDBLOCK" + ("A" * 40000)
@@ -332,6 +425,7 @@ def case_precompact_writes_digest_and_state():
             check("basic: state names the repo top level",
                   state_names_path(state, c.repo), "state: %r" % state)
         agent_rows(c, tpath)
+        check_cut_between_compactions()
     finally:
         c.cleanup()
 
