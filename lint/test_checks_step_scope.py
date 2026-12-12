@@ -31,6 +31,7 @@ stated limit. Item 6 follows imports
 and read calls (open, run, join and the like), so a read one or two files down is seen. A comment names nothing in Python.
 """
 import ast
+import json
 import os
 import posixpath
 import re
@@ -54,8 +55,12 @@ from test_windows_split import PUSH_RULING, top_level_conjuncts, top_level_disju
 from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACOS_SLICE_ENV, VERDICT_FULL_LOG_VAR, VERDICT_RUN, all_jobs, windows_jobs  # noqa: E402  the six steps' commands and env, the verdict prefix, the job readers
 from test_windows_split import MUTATE_JOBS  # noqa: E402  the three mutation shard jobs, in shard order (shard i/3 runs in job i)
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
+from test_ci_scope import runs_suite  # noqa: E402  the one home of the test-suite step reader (SUITE_CMD: a step that runs a test_*.py file)
 
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
+sys.path.insert(0, os.path.join(ROOT, "merge"))
+sys.path.insert(0, os.path.join(ROOT, "hooks"))
+import merge  # noqa: E402  the one home of the ready pass's job split (merge.ready_job_groups, READY_JOB_PREFIX)
 WORKFLOW = ".github/workflows/checks.yml"
 JOB = "checks"
 # The old checks job split into the lint family and the two suite jobs. The lint family is read from merge.lintJobs, so a job
@@ -1378,15 +1383,20 @@ def keeps_running(expr):
     return KEEP_RUNNING in top_level_conjuncts(expr)
 
 
-def family_steps(text):
-    """The steps of each lint family job (LINT_FAMILY), job by job in family order. A job the workflow lacks adds none; the
-    presence test names it."""
-    steps = []
-    for job in LINT_FAMILY:
+def family_job_steps(text, jobs=LINT_FAMILY):
+    """(job, step) for each step of each job in `jobs` (the lint family by default), job by job in family order. A job the workflow
+    lacks adds none; the presence test names it."""
+    pairs = []
+    for job in jobs:
         block = ws.job_block(text, job)
         if block is not None:
-            steps += ws.step_blocks(block)
-    return steps
+            pairs += [(job, st) for st in ws.step_blocks(block)]
+    return pairs
+
+
+def family_steps(text):
+    """The steps of each lint family job (LINT_FAMILY), job by job in family order (family_job_steps without the job)."""
+    return [st for _, st in family_job_steps(text)]
 
 
 class KeepRunningAfterFailure(unittest.TestCase):
@@ -1855,6 +1865,199 @@ class MutateVerdictCache(unittest.TestCase):
                     self.assertRegex(key, github_expr(name), "%s: the save key %r does not name github.%s" % (job, key, name))
                 self.assertEqual(yaml_scalar(with_.get("path")), folder, "%s: the save step's path is %r, want the shard folder %r"
                                  % (job, with_.get("path"), folder))
+
+
+# The ready pass runs merge.readyChecks in .github/stamp.json. Each quick check of the lint family is named there, or in READY_LIST_SKIPS
+# with its reason. A quick check is a lint-family step that is none of: a setup or install step, a mutation test, a step that runs only
+# after a failure, or a test suite. The first three are read from the step's uses:, run: and if:. A step that runs a test file is a
+# suite only when its name says so: a whole-tree check can live in a test file (lint/test_no_window_spawn.py), and its name says check.
+# A test-file step whose name says neither is reported, so no step is skipped in silence.
+READY_LIST_SKIPS = {
+    "Python 3.9 floor check": "exits 2 on this Mac: lint/check_python_floor.py refuses the cache folder floor-vermin-<pin>-py<ver> under the "
+                              "temp root, because it holds other files, and prints 'cannot check' (its exit 2).",
+}
+SETUP_USES = ("actions/checkout", "actions/setup-")
+INSTALL_LINE = re.compile(r"\b(?:npm|pnpm|yarn)\s+(?:ci|install)\b|\b(?:pip3?|pipx)\s+install\b")
+AFTER_FAILURE_IF = re.compile(r"(?<![!\w])failure\(\)")  # failure() as a call; !failure() is not after a failure
+SUITE_LAST = ("suite", "suites", "fixture", "fixtures", "test", "tests")  # the last word of a suite's name
+CHECK_LAST = ("check", "checks", "lint", "lints", "audit", "bump", "census")  # the last word of a check's name
+
+
+def ready_entries():
+    """merge.readyChecks of .github/stamp.json, as the list of names the ready pass runs."""
+    with open(os.path.join(ROOT, ".github", "stamp.json"), encoding="utf-8") as f:
+        return json.load(f)["merge"]["readyChecks"]
+
+
+def ready_pairs(names):
+    """(job, step name) of each readyChecks name, split as the ready pass splits it (merge.ready_job_groups): a bare name is a step of job
+    checks, `<job>:<step>` names its job."""
+    return [(job, bare) for job, pairs in merge.ready_job_groups(names).items() for _, bare in pairs]
+
+
+def ready_string(job, name):
+    """The readyChecks name that runs step `name` of `job`: the bare name for job checks, `<job>:<name>` for any other job."""
+    return name if job == "checks" else "%s:%s" % (job, name)
+
+
+def step_name(st):
+    """A step's name as YAML reads it, quotes and comment off, or None for a step with no name."""
+    raw = ws.step_key(st, "name")
+    return None if raw is None else yaml_scalar(raw)
+
+
+def name_kind(name):
+    """'suite' or 'check' by the last word of a step name, or None when that word says neither. A trailing parenthesised note is set
+    aside first: `Silent undo fixture suite (shard 1 of 4)` is a suite. Only the last word counts, so `Made-up test-file check`
+    is no suite."""
+    words = re.findall(r"[A-Za-z]+", re.sub(r"\([^()]*\)\s*$", "", name or ""))
+    last = words[-1].lower() if words else ""
+    return "suite" if last in SUITE_LAST else "check" if last in CHECK_LAST else None
+
+
+def step_kind(st):
+    """What a lint-family step is: 'setup', 'install', 'mutation', 'after-failure' or 'suite', or None for a quick check, or 'unclear'
+    for a test-file step whose name says neither suite nor check. Setup, install, mutation and after-failure come from the step's own
+    uses:, run: and if:; a test-file step takes its kind from its name."""
+    if (value(st, "uses") or "").startswith(SETUP_USES):
+        return "setup"
+    if any(INSTALL_LINE.search(line) for line in run_lines(st)) and not entries(st):
+        return "install"  # an install command and no file run; a PATH echo beside it is part of the setup
+    if any(os.path.basename(e).startswith("mutate") for e in entries(st)):
+        return "mutation"
+    if AFTER_FAILURE_IF.search(value(st, "if") or ""):
+        return "after-failure"
+    if not runs_suite(st):
+        return None
+    kind = name_kind(step_name(st))
+    return "suite" if kind == "suite" else None if kind == "check" else "unclear"
+
+
+def family_kinds(text, jobs=LINT_FAMILY):
+    """(job, step name, kind) for each step of `jobs`, job by job: kind is step_kind's, and the name is None for an unnamed step."""
+    return [(job, step_name(st), step_kind(st)) for job, st in family_job_steps(text, jobs)]
+
+
+def ready_problems(text, names, skips, jobs=LINT_FAMILY):
+    """The steps of `jobs` that the ready list gets wrong, as (job, step name, cause). 'missing': a quick check named neither in `names`
+    (readyChecks) nor in `skips` (READY_LIST_SKIPS). 'unclear': a test-file step whose name says neither suite nor check, and that
+    `names` does not name either (a name that is listed is run by the ready pass already)."""
+    named = set(ready_pairs(names))
+    problems = []
+    for job, name, kind in family_kinds(text, jobs):
+        if kind is None and (job, name) not in named and name not in skips:
+            problems.append((job, name, "missing"))
+        elif kind == "unclear" and (job, name) not in named:
+            problems.append((job, name, "unclear"))
+    return problems
+
+
+def problem_message(job, name, cause):
+    """The failure text of one ready_problems row: it names the step, the exact readyChecks name to add, and the other route."""
+    if cause == "unclear":
+        return ("step %r of job %s runs a test file, and its name says neither suite (suite, fixture, test) nor check (check, lint, audit, "
+                "bump, census). Rename it to say which, or add its name to merge.readyChecks" % (name, job))
+    if name is None:
+        return "an unnamed quick check in job %s: give the step a name, then add that name to merge.readyChecks" % job
+    return ("step %r of job %s is a quick check, and is in neither merge.readyChecks nor READY_LIST_SKIPS. Add \"%s\" to merge.readyChecks "
+            "in .github/stamp.json, or give the step a READY_LIST_SKIPS entry with a reason in lint/test_checks_step_scope.py"
+            % (name, job, ready_string(job, name)))
+
+
+class ReadyListMatchesCi(unittest.TestCase):
+    """The ready pass's list (merge.readyChecks, .github/stamp.json) against the lint family's steps in checks.yml. Each case reads the
+    real files."""
+
+    def test_each_quick_check_of_the_lint_family_is_named_or_skipped(self):
+        for job, name, cause in ready_problems(read_repo(WORKFLOW), ready_entries(), READY_LIST_SKIPS):
+            with self.subTest(job=job, step=name, cause=cause):
+                self.fail(problem_message(job, name, cause))
+
+    def test_each_ready_check_names_a_step_of_its_job(self):
+        text = read_repo(WORKFLOW)
+        for entry in ready_entries():
+            job, name = ready_pairs([entry])[0]
+            with self.subTest(entry=entry):
+                block = ws.job_block(text, job)
+                self.assertIsNotNone(block, "merge.readyChecks names %r, and %s has no job %s" % (entry, WORKFLOW, job))
+                names = [step_name(st) for st in ws.step_blocks(block)]
+                self.assertIn(name, names, "merge.readyChecks names %r, and job %s has no step named %r" % (entry, job, name))
+
+    def test_each_skip_is_a_quick_check_with_a_reason_and_no_ready_entry(self):
+        text = read_repo(WORKFLOW)
+        kinds = family_kinds(text)
+        named = set(ready_pairs(ready_entries()))
+        for name, reason in READY_LIST_SKIPS.items():
+            with self.subTest(step=name):
+                self.assertTrue(reason.strip(), "READY_LIST_SKIPS[%r] has no reason" % name)
+                jobs = [job for job, step, kind in kinds if step == name and kind is None]
+                self.assertTrue(jobs, "READY_LIST_SKIPS names %r, which is no quick check of the lint family" % name)
+                for job in jobs:
+                    self.assertNotIn((job, name), named, "%r is in merge.readyChecks too: drop its READY_LIST_SKIPS entry" % name)
+
+
+# A made-up workflow: a quick check, a suite, a check that runs a test file, a step whose name says neither, a `#` inside quotes in a
+# name and in a run line, and a step of a second job (named by `<job>:<step>`).
+MADE_UP_WORKFLOW = """jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Made-up tools
+        run: |
+          npm ci --prefix lint/tools
+          echo "$PWD/lint/tools" >> "$GITHUB_PATH"
+      - name: Made-up quick check
+        run: python3 lint/check_made_up.py
+      - name: Made-up fixture suite
+        run: python3 lint/test_made_up.py
+      - name: Made-up test-file check
+        run: python3 lint/test_made_up_check.py
+      - name: Made-up step
+        run: python3 lint/test_made_up_step.py
+      - name: "Quick # check with a hash"
+        run: python3 lint/check_hash.py --note "# not a comment"
+  checks-2:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Made-up second-job check
+        run: python3 lint/check_second.py
+"""
+MADE_UP_JOBS = ("checks", "checks-2")
+MADE_UP_NAMES = ["Quick # check with a hash", "checks-2:Made-up second-job check"]
+
+
+class ReadyListRulesOnAMadeUpWorkflow(unittest.TestCase):
+    def test_a_quick_check_not_listed_fails_by_name_with_the_string_to_add(self):
+        problems = ready_problems(MADE_UP_WORKFLOW, MADE_UP_NAMES, {}, MADE_UP_JOBS)
+        self.assertIn(("checks", "Made-up quick check", "missing"), problems, problems)
+        self.assertIn(("checks", "Made-up test-file check", "missing"), problems, problems)
+        self.assertIn(("checks", "Made-up step", "unclear"), problems, problems)
+        message = problem_message("checks", "Made-up quick check", "missing")
+        self.assertIn("'Made-up quick check'", message, message)
+        self.assertIn('"Made-up quick check" to merge.readyChecks', message, message)
+
+    def test_an_install_step_is_no_quick_check(self):
+        self.assertNotIn(("checks", "Made-up tools", "missing"), ready_problems(MADE_UP_WORKFLOW, [], {}, MADE_UP_JOBS))
+
+    def test_a_test_suite_step_fails_nothing(self):
+        suite_only = "jobs:\n  checks:\n    steps:\n      - name: Made-up fixture suite\n        run: python3 lint/test_made_up.py\n"
+        self.assertEqual(ready_problems(suite_only, [], {}, MADE_UP_JOBS), [])
+
+    def test_a_hash_in_quotes_reads_whole_in_the_name(self):
+        self.assertIn(("checks", "Quick # check with a hash", "missing"), ready_problems(MADE_UP_WORKFLOW, [], {}, MADE_UP_JOBS))
+        self.assertNotIn(("checks", "Quick # check with a hash", "missing"), ready_problems(MADE_UP_WORKFLOW, MADE_UP_NAMES, {}, MADE_UP_JOBS))
+
+    def test_a_bare_name_does_not_name_a_second_job_step(self):
+        problems = ready_problems(MADE_UP_WORKFLOW, ["Made-up second-job check"], {}, MADE_UP_JOBS)
+        self.assertIn(("checks-2", "Made-up second-job check", "missing"), problems, problems)
+
+    def test_listed_names_and_a_skip_clear_every_problem(self):
+        names = MADE_UP_NAMES + ["Made-up quick check", "Made-up test-file check", "Made-up step"]
+        self.assertEqual(ready_problems(MADE_UP_WORKFLOW, names, {}, MADE_UP_JOBS), [])
+        self.assertEqual(ready_problems(MADE_UP_WORKFLOW, MADE_UP_NAMES[:1], {"Made-up quick check": "a reason"}, MADE_UP_JOBS),
+                         [("checks", "Made-up test-file check", "missing"), ("checks", "Made-up step", "unclear"),
+                          ("checks-2", "Made-up second-job check", "missing")])
 
 
 if __name__ == "__main__":
