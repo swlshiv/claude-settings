@@ -1,0 +1,1 @@
+- ready-line-sits-high-in-row: on a question card the "Ready to send" line sits about 15 px above the centre line of the None of these, Park and Send buttons, with a wide gap to its left and a tight gap above the footer divider (owner screenshot, 16:08 CST Dec 10). Seen: 2026-12-10 x1
