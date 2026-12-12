@@ -38,7 +38,8 @@ run (a model error, a source that exists and cannot be read, or a refusal that c
 shown), the question is refused with the Unvetted remedy, unless its own text carries an `Unvetted:` line. An absent
 source allows, with one stderr line.
 
-A page reply (question_form.reply_item_writes: a `reply` on a page item, closed or not, or on an ask) is judged beside
+A page reply (question_form.reply_item_writes: an update or str_replace of `reply` on a page item, closed or not, or on an ask;
+a set writes a whole document, such as a restore, and its reply is not judged) is judged beside
 the owner's words, an item's `lastAnswer` or an ask's `text`, for proportion (decision page-reply-in-proportion, rule `page-reply-in-proportion`). The rule text is
 read at judge time from output-styles/shiv-stylisms.md (reply_rule), never copied here. A reply-only call runs on
 Sonnet, reads no past ruling and starts no git process. A call that also judges a question folds the replies into that
@@ -47,8 +48,9 @@ that names it. Cost: one model call per hook run, and one read of the style file
 
 A session never writes an ask's `text`, and a hook cannot read the page's database, so the words are read from the last
 read of that ask in the writer's transcript (ask_words). A transcript that holds no such read refuses the write, with no
-model call, and says to read the ask. No readable transcript allows it, with one stderr line. Cost: one backwards read of
-the transcript for each ask reply, as far as that read.
+model call, and says to read each such ask. No readable transcript allows it, with one stderr line. Cost: one backwards read
+of the transcript for each ask reply, as far as that read, and the whole file when there is none. An agent's own transcript
+is read first, then the main one.
 
 Fail open. Any other model error, odd answer or unreadable input allows, with one stderr line.
 
@@ -285,8 +287,8 @@ JUDGES = {
 }
 # The refusal of an ask's reply whose words the session never read.
 ASK_UNREAD = (
-    "this session has not read ask %s, so the owner's words on it are unknown. Run ArtifactData get on collection "
-    "`asks` with that doc_id and no out_dir, then send this write again. Never write `text`: it is the owner's."
+    "this session has not read ask %s, so the owner's words there are unknown. Run ArtifactData get on collection "
+    "`asks` with each doc_id named and no out_dir, then send this write again. Never write `text`: it is the owner's."
 )
 # The ArtifactData actions that write an item. Any other action exits before a heavy import.
 PAGE_WRITE_ACTIONS = ("set", "update", "str_replace", "batch")
@@ -408,10 +410,10 @@ def ask_words(payload, doc_id):
 
 
 def ask_replies(payload, entries):
-    """(entries to judge, id of the first ask the session never read) for the reply `entries` of collection `asks`. Each
+    """(entries to judge, ids of the asks the session never read) for the reply `entries` of collection `asks`. Each
     judged entry holds the owner's words in `ask`, only as a read of the ask showed them: a `text` in the write is the
     session's own, so it is never taken for his."""
-    judged = []
+    judged, unread = [], []
     for entry in entries:
         words = ask_words(payload, entry.get("doc_id"))
         if words is None:
@@ -419,12 +421,13 @@ def ask_replies(payload, entries):
                   % (REPLY_RULE, entry.get("doc_id")), file=sys.stderr)
             continue
         if not words:
-            return judged, entry.get("doc_id")
+            unread.append(str(entry.get("doc_id")))
+            continue
         if "data" in entry:
             judged.append(dict(entry, data=dict(entry["data"], ask=words)))
         else:
             judged.append(dict(entry, ask=words))
-    return judged, None
+    return judged, unread
 
 
 def invoke_model(*args, **kwargs):
@@ -671,8 +674,8 @@ def main():
             if not ruled:
                 replies = asked = []
             asked, unread = ask_replies(payload, asked)
-            if unread is not None:
-                return refuse(payload, tool, args, REPLY_RULE, ASK_UNREAD % unread)
+            if unread:
+                return refuse(payload, tool, args, REPLY_RULE, ASK_UNREAD % ", ".join(unread))
             replies += asked
             if not (judged or replies):  # guard.py refuses a hit; no write carries a question or a reply to judge
                 return 0

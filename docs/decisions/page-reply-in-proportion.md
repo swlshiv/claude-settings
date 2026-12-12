@@ -20,6 +20,7 @@ Measured at 20:55 CST Dec 11 on the live page: 94 of 110 items carried a `reply`
 ## Where it is built
 
 - A reply with no comment in the write (an item `reply` with no `lastAnswer`, or a `str_replace` on an item's `reply`) is judged, and is never refused for its length or detail: what he asked is unseen.
+- A `set` writes a whole document, a new item or a restore of the repo copy (merge or rebuild), and its `reply` is not judged. A session replies with `update` or `str_replace`.
 - An ask's `reply` is judged beside the ask's `text`. No session writes `text`, and a hook cannot read the page's database, so the judge reads the words from the writer's last read of that ask in its transcript. A reply to an ask the session never read is refused, and the refusal says to read it.
 - Cost of that read: one backwards read of the transcript for each ask reply, as far as the last read of the ask, and the whole file when the session never read it.
 
