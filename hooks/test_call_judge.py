@@ -119,7 +119,8 @@ with open(os.path.join(PAGE_REPO, ".claude", "layout-extras.json"), "w", encodin
 # ------------------------------------------------------------------ real git fixtures (past rulings)
 #
 # make_repo builds a real git repo under ROOT. `decisions` maps a slug to its ruling paragraph (docs/decisions/<slug>.md).
-# `steps` maps a step id to its note (roadmap/data/steps/<id>.json on a local `roadmap` branch). Every repo carries the
+# `steps` maps a step id to its note (roadmap/data/steps/<id>.json on a local `roadmap` branch), and `statuses` maps a
+# step id to its status (done when absent). Every repo carries the
 # waiting page (PAGE_URL) in .claude/layout-extras.json, unless the `page` option names another url or None
 # (no page key). The `visibility` option ("public" or "private") writes the repo's visibility key, which lint/layout.py
 # reads; None writes no such key. These git calls run in the test process, not in the hook.
@@ -135,7 +136,8 @@ def git(repo, *args):
                           capture_output=True, text=True, env=GIT_ENV, check=True)
 
 
-def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visibility=None, notes=None, todo=None):
+def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visibility=None, notes=None, todo=None,
+              statuses=None):
     """`page` is the repo's waiting-page url. None writes no page key: a repo with no page, which layout reads as unknown.
     `visibility` is "public" or "private", or None for no visibility key (layout reads that as unknown).
     `notes` maps a slug to the one line of docs/notes/<slug>.md, and `todo` is the text of docs/todo.md. Both default to
@@ -182,7 +184,8 @@ def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visib
         os.makedirs(folder)
         for step_id, note in steps.items():
             with open(os.path.join(folder, step_id + ".json"), "w", encoding="utf-8") as f:
-                json.dump({"title": "Step " + step_id, "phase": "test", "status": "done", "note": note, "why": ""}, f)
+                json.dump({"title": "Step " + step_id, "phase": "test", "note": note, "why": "",
+                           "status": (statuses or {}).get(step_id, "done")}, f)
         git(repo, "add", "roadmap")
         git(repo, "commit", "-q", "-m", "step notes")
         git(repo, "checkout", "-q", "-")
@@ -2691,7 +2694,7 @@ def case_past_ruling_cite_of_a_record_cut_from_the_block_is_bogus():
     repo = make_repo("past-cut-cite",
                      decisions={"rq-%03d" % i: "Owner ruling: merge item %03d. " % i + "stays pinned as recorded " * 36
                                 for i in range(CUT_RECORDS)},
-                     steps={"st-%02d" % i: "Ruling (owner): merge and pull item %02d, %s." % (
+                     steps={"st-%02d" % i: "Ruling (owner, Dec 12): merge and pull item %02d, %s." % (
                          i, "stays pinned as recorded " * 65) for i in range(CUT_STEPS)})
     units = [("", CUT_QUESTION)]
     with mock.patch("guard_pointer.pointer_checkout", return_value=repo):
