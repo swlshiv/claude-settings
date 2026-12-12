@@ -109,6 +109,11 @@ FG_NAMES_GIT = ("This agent is isolated in the worktree /work/agent-tree, but th
 
 
 FG_QUOTED = ("Exit code 1\nthe run printed: this command is too complex to verify that it stays inside the worktree")
+# The main session's wording, measured in transcripts: the opening names the session, not an agent.
+FG_SESSION_TOO_COMPLEX = ("This session is isolated in the worktree /x, but this command is too complex to verify that it stays "
+                          "inside the worktree. Refusing to run it; the session's git operations must target its own worktree.")
+FG_SESSION_NAMES_GIT = ("This session is isolated in the worktree /x, but this command names git in a form too complex to verify "
+                        "that it stays inside the worktree. Refusing to run it.")
 
 
 def fg_refusal(call_id, command, text, background=True):
@@ -186,6 +191,9 @@ FG_LINES = {
     # A background run failed and its output quotes the worktree phrase, after an exit code. The harness's refusal opens
     # with the isolation sentence, so this result is no refusal; no job starts.
     "bg-quoted": fg_launched("bgqt1") + fg_refusal("quote-bg", "python3 hooks/test_guard.py", FG_QUOTED),
+    "bg-refused-session": fg_launched("bgrs1") + fg_refusal("refuse-session", "npm test", FG_SESSION_TOO_COMPLEX),
+    "bg-refused-session-git": fg_launched("bgrsg1") + fg_refusal("refuse-session-git", "git log --oneline -1 && npm test",
+                                                                 FG_SESSION_NAMES_GIT),
 }
 
 
@@ -477,6 +485,12 @@ fg_refuse("fg-bash-while-bg: a foreground npm test is refused after a foreground
 # with the isolation sentence. A foreground retry of its text is still refused.
 fg_refuse("fg-bash-while-bg: a foreground python3 hooks/test_guard.py is refused after a background run failed quoting the too-complex phrase",
           "python3 hooks/test_guard.py", fg_path("bg-quoted"))
+# The main session's opening, not the agent's: a foreground retry of a background refusal's text is allowed, for the
+# too-complex sentence and for the names-git sentence. Both are the anchor the exemption must accept.
+fg_allow("fg-bash-while-bg: a foreground npm test is allowed after a background npm test was refused as too complex in the main session's wording",
+         "npm test", fg_path("bg-refused-session"))
+fg_allow("fg-bash-while-bg: a foreground git log and npm test chain is allowed after the same chain was refused as naming git in the main session's wording",
+         "git log --oneline -1 && npm test", fg_path("bg-refused-session-git"))
 
 # POWERSHELL PINS. The PowerShell tool is judged the same as Bash: a long form with no background flag is refused
 # while background work runs, and the same form with run_in_background is allowed.
