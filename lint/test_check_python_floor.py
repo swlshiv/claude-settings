@@ -791,7 +791,7 @@ class OneHome(unittest.TestCase):
 
 class CacheFolder(unittest.TestCase):
     """FLOOR_VENV_DIR may name a folder that already exists. The check refuses one that holds someone's files, and
-    builds in an empty one, in one that holds an old venv, and where nothing exists."""
+    builds in an empty one, in one that holds an old venv or only what is left of one, and where nothing exists."""
 
     def fixture_folder(self):
         return os.path.join(tempfile.mkdtemp(prefix="folder_", dir=RUN_FOLDER), "vermin")
@@ -818,15 +818,27 @@ class CacheFolder(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(folder, ".ok")),
                         "the empty folder has no .ok marker after the build")
 
-    def test_a_folder_with_an_old_pyvenv_cfg_is_rebuilt(self):
+    def test_a_folder_holding_only_what_is_left_of_a_venv_is_rebuilt(self):
         python = bare_python()
-        folder = self.fixture_folder()
-        os.makedirs(folder)
-        with open(os.path.join(folder, "pyvenv.cfg"), "w", encoding="utf-8") as handle:
-            handle.write("home = /nowhere\n")
-        code, out = run_check(tree({"hooks/x.py": IGLOB}), env={"FLOOR_VENV_DIR": folder}, python=python)
-        self.assertEqual(code, 1, "a folder holding an old venv was not rebuilt: exit %d, output %r" % (code, out))
-        self.assertTrue(os.path.isfile(os.path.join(folder, ".ok")), "the rebuilt folder has no .ok marker")
+        leftovers = (("pyvenv.cfg",), ("bin",), ("include",), ("lib",), ("bin", "include", "lib"))
+        for names in leftovers:
+            with self.subTest(holds=" ".join(names)):
+                folder = self.fixture_folder()
+                os.makedirs(folder)
+                for name in names:
+                    if name == "pyvenv.cfg":
+                        with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+                            handle.write("home = /nowhere\n")
+                    else:
+                        os.makedirs(os.path.join(folder, name))
+                        with open(os.path.join(folder, name, "cut-short"), "w", encoding="utf-8") as handle:
+                            handle.write("an install cut short\n")
+                code, out = run_check(tree({"hooks/x.py": IGLOB}), env={"FLOOR_VENV_DIR": folder}, python=python)
+                self.assertEqual(code, 1, "a folder holding %s was not rebuilt: exit %d, output %r"
+                                 % (" ".join(names), code, out))
+                self.assertTrue(any("iglob" in line for line in naming(out, "x.py")),
+                                "the rebuilt check did not flag hooks/x.py's iglob: %r" % out)
+                self.assertTrue(os.path.isfile(os.path.join(folder, ".ok")), "the rebuilt folder has no .ok marker")
 
     def test_a_missing_folder_is_built(self):
         python = bare_python()
