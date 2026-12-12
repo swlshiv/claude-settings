@@ -227,6 +227,7 @@ class Fixture(unittest.TestCase):
         self.repo = make_repo(self.tmp.name, steps=self.STEPS)
         self.data = self.repo / "roadmap" / "data"
         self.out = pathlib.Path(self.tmp.name) / "page.html"
+        self.status = pathlib.Path(self.tmp.name) / "status.json"
         self.live = pathlib.Path(self.tmp.name) / "live.json"
         # The one home of the GitHub read's environment and seam: no case reads a caller's token or the network.
         # A case that needs a read sets a token and serves pages through serve_pulls (UpkeepFixture).
@@ -261,6 +262,16 @@ class Fixture(unittest.TestCase):
         self.code = code
         self.assertIn(code, expect, out)
         return self.out.read_text(encoding="utf-8"), out
+
+    def status_from_main(self, *extra):
+        """(text, output) of a build from main that writes --status-json to self.status, with no --out. The build must take
+        the flag and write the file; both are checked before any content is read."""
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--status-json", str(self.status), *extra)
+        self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+        self.assertIn(code, (0, None), out)
+        self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+        return self.status.read_text(encoding="utf-8"), out
 
     def write_live(self, value):
         self.live.write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
@@ -5134,6 +5145,8 @@ class BlockOnly(Fixture):
         got, want = baked(block, "window.ROADMAP_BUILD = "), build_info(page)
         got.pop("builtAt"), want.pop("builtAt")  # the build time differs between the two builds
         self.assertEqual(got, want)
+        status, _ = self.status_from_main()
+        self.assertEqual(json.loads(status), data, "--status-json wrote other data than render_block embeds")
 
     def test_no_record_branch_bakes_null_data_and_says_why(self):
         self.on_main()
@@ -5147,12 +5160,20 @@ class BlockOnly(Fixture):
         steps = next(p for p in baked(block, "window.ROADMAP_BUILD = ")["panels"] if p["name"] == "Steps")
         self.assertTrue(steps["read"].startswith("unknown"), steps)
         self.assertIn("no-such-branch", steps["read"])
+        text, _ = self.status_from_main("--record-branch", "no-such-branch")
+        self.assertIsNone(json.loads(text), "--status-json wrote data where the block bakes null")
 
     def test_on_the_record_branch_it_still_writes_only_the_out_file(self):
         code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out))
         self.assertIn(code, (0, None), out)
         self.assertTrue(self.out.exists())
         self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "the page was written too")
+        with self.subTest(flag="--status-json"):
+            code, out = run_build("--repo", str(self.repo), "--status-json", str(self.status))
+            self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+            self.assertIn(code, (0, None), out)
+            self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+            self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "--status-json wrote the page too")
 
     def test_markup_in_the_data_cannot_end_the_block_early(self):
         # A closing script tag, comment openers, a lone quote and a second line, all in one note.
@@ -5163,6 +5184,63 @@ class BlockOnly(Fixture):
         self.assertEqual(block.count("</script>"), 1)
         self.assertEqual(block.count("<!--"), 2, "a comment opener from the data reached the block")
         self.assertEqual(baked(block, "window.ROADMAP_DATA = ")["steps"]["c1"]["note"], note)
+
+
+def unsorted_keys(text):
+    """The key lists, in file order, of each JSON object in `text` whose keys are not sorted. Canonical JSON sorts them."""
+    bad = []
+
+    def pairs_hook(pairs):
+        keys = [k for k, _ in pairs]
+        if keys != sorted(keys):
+            bad.append(keys)
+        return dict(pairs)
+
+    json.loads(text, object_pairs_hook=pairs_hook)
+    return bad
+
+
+class StatusJson(Fixture):
+    """--status-json PATH writes the data render_block embeds (window.ROADMAP_DATA) to PATH, as canonical JSON. The data and
+    the page rule are pinned in BlockOnly; these cases pin determinism, a folder that is missing, and the flag with --block."""
+
+    def test_two_runs_on_one_store_write_identical_bytes_in_sorted_key_order(self):
+        # Two clocks hours apart: a build time in the file would make the two runs write different bytes.
+        with mock.patch.object(build, "datetime", fixed_clock("2026-12-11T10:00:00Z")):
+            first_text, _ = self.status_from_main()
+        first = self.status.read_bytes()
+        self.status.unlink()
+        with mock.patch.object(build, "datetime", fixed_clock("2026-12-11T16:30:00Z")):
+            self.status_from_main()
+        self.assertEqual(self.status.read_bytes(), first, "two runs on one store wrote different bytes")
+        self.assertIn("c1", json.loads(first_text)["steps"], "the status file holds no steps, so the order check would pass")
+        self.assertEqual(unsorted_keys(first_text), [], "the status file does not sort its keys at every level")
+
+    def test_missing_folder_fails_clearly_and_writes_nothing(self):
+        folder = pathlib.Path(self.tmp.name) / "no-such-folder"
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--status-json", str(folder / "status.json"))
+        self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+        self.assertNotIn(code, (0, None), "the build exited 0 with no folder to write into:\n" + out)
+        self.assertNotIn("Traceback", out, "the build crashed instead of saying why:\n" + out)
+        self.assertNotIn("usage:", out, "the message is argparse's usage text, not the build's own message")
+        self.assertIn(str(folder), out, "the message does not name the folder")
+        self.assertFalse(folder.exists(), "the build made the missing folder")
+        self.assertEqual(git(self.repo, "status", "--porcelain").strip(), "", "the build wrote into the checkout")
+        self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "the build wrote the page")
+
+    def test_block_and_status_json_together_each_give_their_output(self):
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out), "--status-json", str(self.status))
+        self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+        self.assertIn(code, (0, None), out)
+        self.assertTrue(self.out.exists(), "--block wrote no file:\n" + out)
+        self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+        block = self.out.read_text(encoding="utf-8")
+        data = baked(block, "window.ROADMAP_DATA = ")
+        self.assertEqual(data["steps"]["c1"], STEP, "the block holds no step, so the equality below would pass on two empties")
+        self.assertEqual(json.loads(self.status.read_text(encoding="utf-8")), data, "the two outputs carry different data")
+        self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "the build wrote the page")
 
 
 class ForkRecord(Fixture):
