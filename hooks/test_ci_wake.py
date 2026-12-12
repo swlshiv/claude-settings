@@ -630,6 +630,15 @@ def fake_main_run_verdict(*args, **kwargs):
     return outcome, line
 
 merge.main_run_verdict = fake_main_run_verdict
+
+_real_load_config = merge.load_config
+def counted_load_config(*args, **kwargs):
+    # One line per read of a merge config, in MAIN_VERDICT_CONFIG_LOG: a case counts the reads a watch makes.
+    if os.environ.get("MAIN_VERDICT_CONFIG_LOG"):
+        with open(os.environ["MAIN_VERDICT_CONFIG_LOG"], "a", encoding="utf-8") as f:
+            f.write("read\n")
+    return _real_load_config(*args, **kwargs)
+merge.load_config = counted_load_config
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 '''
@@ -897,7 +906,17 @@ def verdict_env(outcome, line, run=None, still_calls=0, still_line=None, fast=Fa
             "MAIN_VERDICT_RUN": str(run or ""), "MAIN_VERDICT_STILL_CALLS": str(still_calls),
             "MAIN_VERDICT_STILL_LINE": still_line or "main run %s: unknown. still going" % SHA9,
             "MAIN_VERDICT_SLEEPS": os.path.join(folder, "sleeps.jsonl"),
+            "MAIN_VERDICT_CONFIG_LOG": os.path.join(folder, "config-reads.txt"),
             "MAIN_VERDICT_FAST": "1" if fast else ""}
+
+
+def config_reads(env):
+    """How many times the run that `env` belongs to read a merge config (the launcher's counted_load_config)."""
+    path = env["MAIN_VERDICT_CONFIG_LOG"]
+    if not os.path.isfile(path):
+        return 0
+    with open(path, encoding="utf-8") as f:
+        return sum(1 for line in f if line.strip())
 
 
 def verdict_records(env):
@@ -3532,6 +3551,33 @@ def case_merge_watch_unreadable_merge_config_wakes_once_as_unknown_with_no_verdi
     check("merge watch, unreadable stamp: the merge tool's verdict is never asked", verdict_records(env) == [], why(res))
 
 
+def case_hung_pages_run_beside_green_checks_run_ends_green_and_reads_the_config_once():
+    """A pages run of the merge commit that hangs (in progress, never completing) beside a green checks run. merge.ignoreChecks
+    names pages, so the watch leaves that run out of its wait and of its verdict: the checks run ends the watch green, silent,
+    exit 0, and not unknown at the deadline the hung run would reach. The verdict is asked three times (two still going), each
+    with pages ignored, and the merge config is read once for the watch, not once per verdict read."""
+    green = merge_tool_outcome("RUN_GREEN")
+    if green is None:
+        check("merge tool loads for the green word", False, "guard_merge.merge_module() is None")
+        return
+    hung = run(935, "pages", None, [], status="in_progress", sha=MERGE_SHA, event="push")
+    # The still-going line the fake gives twice before its answer. The checks run is complete; the fake's still calls are what is counted.
+    still = "main run %s: unknown. run 930 (attempt 1) is still in_progress, so it has no verdict yet" % SHA9
+    env = verdict_env(green, merge_line(green), still_calls=2, still_line=still, fast=True)
+    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN, hung]), extra=dict(env, CI_WAKE_DEADLINE="8"),
+                   launcher=VERDICT_LAUNCHER)
+    expect_silent("hung pages run beside a green checks run", res)
+    check("hung pages run beside a green checks run: only the checks run is watched, the pages run never is",
+          watched(res) == [str(PUSH_GREEN["databaseId"])], why(res))
+    recs = verdict_records(env)
+    check("hung pages run beside a green checks run: the verdict is asked three times (two still going)",
+          len(recs) == 3, why(res))
+    check("hung pages run beside a green checks run: every verdict read leaves pages out",
+          bool(recs) and all("pages" in r["ignore"] for r in recs), why(res))
+    check("hung pages run beside a green checks run: the merge config is read once for the watch, not once per read",
+          config_reads(env) == 1, "reads=%d %s" % (config_reads(env), why(res)))
+
+
 def case_merge_confirm_watches_the_push_run_of_the_merge_commit():
     """`merge N --confirm` on a merged PR watches the push run of the merge commit, not the PR head: one REST read of
     the PR, one status read of the push run, and the merge tool judges the merge commit's sha. A green push run ends the
@@ -4138,6 +4184,7 @@ def main():
     case_merge_confirm_watches_the_push_run_of_the_merge_commit()
     case_merge_verdict_host_holds_the_ignore_list_read_from_origin_main()
     case_merge_watch_unreadable_merge_config_wakes_once_as_unknown_with_no_verdict_call()
+    case_hung_pages_run_beside_green_checks_run_ends_green_and_reads_the_config_once()
     case_each_main_run_outcome_wakes_or_stays_silent()
     case_carried_merges_stay_silent_and_a_new_break_wakes_once()
     case_push_run_still_going_at_the_deadline_wakes_unknown()
