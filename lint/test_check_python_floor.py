@@ -957,6 +957,68 @@ class CacheFolder(unittest.TestCase):
         self.assertIn(path, out, "the refusal does not name the symlink %s: %r" % (path, out))
 
 
+class StaleWorkFolders(unittest.TestCase):
+    """Before an install the check removes its own stage (.tmp-) and .old- folders that are older than four install
+    timeouts, so no run still uses them. A young one, a symlink, and a folder of another name stay. The clock is
+    synthetic: the sweep reads NOW, never the real time."""
+
+    NOW = 2_000_000_000.0
+
+    def setUp(self):
+        self.parent = tempfile.mkdtemp(prefix="stale_", dir=RUN_FOLDER)
+        self.cache = os.path.join(self.parent, "floor-cache")
+        self.module = load_check_module()
+        self.old = 4 * self.module.TIMEOUT + 1  # just past the cutoff
+        self.young = 60
+
+    def folder_aged(self, name, age):
+        """A real folder under the parent, with one file in it, its mtime `age` seconds before NOW."""
+        path = os.path.join(self.parent, name)
+        os.makedirs(path)
+        with open(os.path.join(path, "left-over"), "w", encoding="utf-8") as handle:
+            handle.write("a killed run's install\n")
+        os.utime(path, (self.NOW - age, self.NOW - age))
+        return path
+
+    def sweep(self):
+        with mock.patch.object(self.module.time, "time", return_value=self.NOW):
+            self.module.clear_stale_work_folders(self.cache)
+
+    def test_an_old_stage_or_old_folder_of_this_cache_is_removed(self):
+        for name in ("floor-cache.tmp-a1b2c3d4", "floor-cache.old-e5f6a7b8"):
+            with self.subTest(folder=name):
+                path = self.folder_aged(name, self.old)
+                self.sweep()
+                self.assertFalse(os.path.exists(path), "the check kept the old folder %s from a killed run" % path)
+
+    def test_a_young_stage_folder_is_kept(self):
+        path = self.folder_aged("floor-cache.tmp-a1b2c3d4", self.young)
+        self.sweep()
+        self.assertTrue(os.path.isfile(os.path.join(path, "left-over")),
+                        "the check removed the young stage folder %s, which a run may still use" % path)
+
+    def test_a_symlink_named_like_a_stage_folder_is_kept(self):
+        target = self.folder_aged("target", self.old)
+        link = os.path.join(self.parent, "floor-cache.tmp-a1b2c3d4")
+        try:
+            os.symlink(target, link)
+        except (OSError, NotImplementedError):
+            self.skipTest("this platform cannot make symlinks")
+        self.sweep()
+        self.assertTrue(os.path.islink(link), "the check removed the symlink %s" % link)
+        self.assertTrue(os.path.isfile(os.path.join(target, "left-over")),
+                        "the check deleted through the symlink into %s" % target)
+
+    def test_a_folder_of_another_name_is_kept(self):
+        kept = [self.folder_aged("floor-cache2.tmp-a1b2c3d4", self.old),
+                self.folder_aged("floor-vermin-0.0.1-py315.tmp-a1b2c3d4", self.old),
+                self.folder_aged("floor-cache", self.old)]  # the cache itself is no stage
+        self.sweep()
+        for path in kept:
+            self.assertTrue(os.path.isfile(os.path.join(path, "left-over")),
+                            "the check removed %s, a folder that is not this cache's stage or old folder" % path)
+
+
 class StartCount(unittest.TestCase):
     """The bootstrap's process starts, counted at the check's one no-window run. First use starts three processes
     the check makes itself (venv create, pip install, import probe); a reused cache starts one import probe."""
