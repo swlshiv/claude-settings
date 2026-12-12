@@ -287,10 +287,9 @@ def diagnostic_lines(output: str) -> list:
 
 def print_saw(lines) -> None:
     """Print the first WRONG_CAUSE_LINES_SHOWN of `lines` as `saw:` lines, then a count of the rest."""
-    for line in lines[:WRONG_CAUSE_LINES_SHOWN]:
-        print("            saw: %s" % line.strip(), flush=True)
-    if len(lines) > WRONG_CAUSE_LINES_SHOWN:
-        print("            saw: ... and %d more" % (len(lines) - WRONG_CAUSE_LINES_SHOWN), flush=True)
+    from cut_list import render
+    for line in render([l.strip() for l in lines], WRONG_CAUSE_LINES_SHOWN):
+        print("            saw: %s" % line, flush=True)
 
 
 def control_verdict(code, red, seen=(), ran=None):
