@@ -174,8 +174,10 @@ def audit_then_pass(c, sid, label):
           audit_blocks(stop), "rc=%r out=%r" % (stop.returncode, tail(stop.stdout)))
     why = allowed_why(guard_call(c, sid, "Agent", AUDIT_SPAWN))
     check("%s, then the Audit: spawn is allowed" % label, why == "", why)
+    why = allowed_why(guard_call(c, sid, "Agent", AUDIT_WORDS_SPAWN))
+    check("%s, then the owner-words Audit: spawn is allowed" % label, why == "", why)
     after = c.stop(sid)
-    check("%s, then the Audit: spawn: the next Stop passes" % label, passes(after),
+    check("%s, then both Audit: spawns: the next Stop passes" % label, passes(after),
           "rc=%r out=%r" % (after.returncode, tail(after.stdout)))
 
 
@@ -620,6 +622,23 @@ def case_session_end_clear_writes_pointer():
         check("session-end clear: a file holds the old session id and the project dir",
               any(holds_pointer(d, "old-1", c.proj) for d in new),
               "changed files: %d" % len(new))
+    finally:
+        c.cleanup()
+
+
+def case_session_end_clear_drops_the_words_file():
+    """SessionEnd with reason clear drops the ending session's words file and leaves another session's file in place."""
+    c = Case("end_clear_words")
+    try:
+        put(c.state("old-1.words"), "extract")
+        put(c.state("other-1.words"), "extract")
+        proc = c.session_end("old-1", "clear")
+        check("session-end clear with a words file: exits 0", proc.returncode == 0,
+              "rc=%r err=%r" % (proc.returncode, tail(proc.stderr)))
+        check("session-end clear drops the ending session's words file",
+              not os.path.exists(c.state("old-1.words")), "still on disk")
+        check("session-end clear keeps another session's words file",
+              os.path.exists(c.state("other-1.words")), "removed")
     finally:
         c.cleanup()
 
@@ -1352,6 +1371,11 @@ def case_stale_audit_flag_is_swept():
     sweep_flag_step(".audit")
 
 
+def case_stale_words_file_is_swept():
+    """A stale .words file (the owner-words extract) goes in a reorient run, and one under STALE_AGE old stays."""
+    sweep_flag_step(".words")
+
+
 def case_failed_pointer_delete_is_logged():
     """A pointer that cannot be deleted is logged to stderr, naming the pointer. The reorient
     still exits 0. Silence hides the stale pointer."""
@@ -1409,6 +1433,11 @@ BASH = {"command": "echo hi"}
 SESSION_TRANSCRIPT = "transcript-%s.jsonl" % SID
 AUDIT_SPAWN = {"description": "audit", "subagent_type": "Explore", "model": "sonnet",
                "prompt": "Audit: check the handoff against the repo. Transcript: " + SESSION_TRANSCRIPT}
+# The second audit's brief (decision precompact-handoff, item 16): its first line is `Audit: owner words`, and it names the
+# same transcript. A compaction sends both kinds; the hold and the rewrite check need a spawn of each.
+AUDIT_WORDS_SPAWN = {"description": "audit words", "subagent_type": "Explore", "model": "sonnet",
+                     "prompt": "Audit: owner words and handoff history: list what the handoff lost of his words.\n"
+                               "Transcript: " + SESSION_TRANSCRIPT}
 # The same Audit: brief with no transcript path: the stray spawn that the path rule refuses.
 PATHLESS_SPAWN = {"description": "audit", "subagent_type": "Explore", "model": "sonnet",
                   "prompt": "Audit: check the handoff against the repo."}
@@ -3320,6 +3349,8 @@ AUDIT_REPLY = "\n".join([
     "MISSING", "- `%s` open PR with no line in the handoff" % PR_MISSING,
     "STALE", "- `%s` no longer standing" % BASE_FB_STALE,
     "DONE", "- `%s` merged" % BASE_PR_DONE, ""])
+# The owner-words audit's reply for the flows that do not test its tokens: it lists nothing the handoff lacks.
+AUDIT_WORDS_REPLY = "\n".join(["DONE", "- `#40002` merged", ""])   # a DONE id the flows never drop: #3840 stays the handoff audit's
 TRANSCRIPT_NAME = os.path.basename(SESSION_TRANSCRIPT)
 TRANSCRIPT_PROBE_SRC = (probe_preamble("os.path.basename(s) == %r" % TRANSCRIPT_NAME, watch_stat=False)
                         + "\n" + ROOMY_DISK_SRC)
@@ -3418,7 +3449,7 @@ def state_json(c, sid):
 
 
 def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseline=BASELINE, chained=False,
-                 full=False, baseline_text=None, rewrite_text=None, before_stop=None):
+                 full=False, baseline_text=None, rewrite_text=None, before_stop=None, words_reply=None):
     """One compaction, one audit and one rewrite. The handoff holds `baseline` at PreCompact. The audit's result is
     `mode`: sync (`reply`, or AUDIT_REPLY when none is given, as its tool result), async (the audit still runs: its
     launch result only), or null (a result the transcript cannot read). Then the handoff becomes handoff_with(tokens),
@@ -3449,6 +3480,9 @@ def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseli
     else:
         after.append(spawn_result("tu-audit", "Async agent launched", toolUseResult={
             "isAsync": True, "status": "async_launched", "agentId": AUDIT_AGENT, "outputFile": "/wave2/audit.output"}))
+    # The second audit (owner words) is sent in the same message, and its reply is in by the Stop.
+    guard_call(c, sid, "Agent", AUDIT_WORDS_SPAWN)
+    after += [spawn_call("tu-words", AUDIT_WORDS_SPAWN), spawn_result("tu-words", words_reply or AUDIT_WORDS_REPLY)]
     after += [finish(JOB_DEAD)] + launch_shell(JOB_NEW, "tu-new")
     write_transcript_at(c, before + after)
     window = write = None
@@ -3531,18 +3565,42 @@ def without(tokens, *drop):
 
 
 def case_audit_brief_names_paths():
-    """The helper's brief names the session's transcript path, and its first line passes audit_spawn."""
+    """The helper prints two briefs after a divider. The first names the session's transcript path and passes audit_spawn.
+    The second is the owner-words brief: its first line is `Audit: owner words`, it names the transcript path and the
+    words file, the words file is written, and it passes audit_spawn."""
     c = Case("brief")
+    divider = "=== BRIEF 2 OF 2"
+    transcript = os.path.join(c.root, "session.jsonl")   # on disk: the words file is written only from a real transcript
+    put(transcript, '{"type":"user","message":{"content":"a line he typed"}}\n')
     try:
         proc = c.run(PRECOMPACT, "--audit-brief", {"session_id": SID, "hook_event_name": "PreCompact",
-                                                    "transcript_path": SESSION_TRANSCRIPT, "cwd": c.proj})
+                                                    "transcript_path": transcript, "cwd": c.proj})
         if not step("--audit-brief exits 0", exit_why(proc)):
             return
-        step("the audit brief names the session's transcript path",
-             "" if SESSION_TRANSCRIPT in proc.stdout else "the brief names no transcript path: %r" % tail(proc.stdout, 160))
+        first, found, rest = proc.stdout.partition(divider)
+        if not step("the brief prints a second brief after the divider",
+                    "" if found else "no %r divider in the output: %r" % (divider, tail(proc.stdout, 160))):
+            return
+        second = rest.split("\n", 1)[1] if "\n" in rest else ""   # the brief starts on the line after the divider
+        step("the first brief names the session's transcript path",
+             "" if transcript in first else "the first brief names no transcript path: %r" % tail(first, 160))
         rc, out, err = audit_judged(c, {"session_id": SID, "tool_name": "Agent",
-                                        "tool_input": {"prompt": proc.stdout}, "transcript_path": SESSION_TRANSCRIPT})
-        step("the audit brief passes audit_spawn",
+                                        "tool_input": {"prompt": first}, "transcript_path": transcript})
+        step("the first brief passes audit_spawn",
+             "" if (rc == 0 and out == "true") else "rc=%r out=%r err=%r" % (rc, out, tail(err)))
+        lines = [ln for ln in second.splitlines() if ln.strip()]
+        step("the second brief's first line is the owner-words marker",
+             "" if lines and lines[0].startswith("Audit: owner words") else "first line: %r" % (lines[:1],))
+        step("the second brief names the session's transcript path",
+             "" if transcript in second else "the second brief names no transcript path: %r" % tail(second, 160))
+        words = c.state("%s.words" % SID)
+        step("the second brief names the words file",
+             "" if words in second else "the second brief names no words file: %r" % tail(second, 160))
+        step("the words file is written when the brief prints",
+             "" if os.path.isfile(words) else "no words file at %s" % words)
+        rc, out, err = audit_judged(c, {"session_id": SID, "tool_name": "Agent",
+                                        "tool_input": {"prompt": second}, "transcript_path": transcript})
+        step("the second brief passes audit_spawn",
              "" if (rc == 0 and out == "true") else "rc=%r out=%r err=%r" % (rc, out, tail(err)))
     finally:
         c.cleanup()
@@ -4172,6 +4230,39 @@ def case_drop_merged_pr_may_go():
         if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
             return
         step("a rewrite that drops #3840, which REST shows merged, passes Stop", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+WORDS_FRAGMENT = "keep the rewrite check on his words"   # seven words of his, as the second audit copies them
+WORDS_MISSING_REPLY = "MISSING\n- `%s` said at 12:01, transcript L40\n" % WORDS_FRAGMENT
+
+
+def case_words_missing_fragment_refuses_the_rewrite():
+    """The second audit lists a fragment of his words as MISSING. A rewrite whose handoff lacks the fragment is refused at
+    Stop, and the block names it."""
+    c = Case("words-missing")
+    try:
+        f = rewrite_flow(c, SID, (JOB_NEW,), reply=NO_LIST, words_reply=WORDS_MISSING_REPLY,
+                         baseline_text=handoff_with((WORDS_FRAGMENT, JOB_NEW)))
+        if not step("the compaction, the read, the audit spawns and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite without the fragment of his words that the second audit lists is refused at Stop",
+             rewrite_block_why(f["stop"], WORDS_FRAGMENT))
+    finally:
+        c.cleanup()
+
+
+def case_words_missing_fragment_kept_passes():
+    """GREEN control. The same second-audit reply, with the fragment written into the rewritten handoff: Stop passes."""
+    c = Case("words-kept")
+    try:
+        f = rewrite_flow(c, SID, (WORDS_FRAGMENT, JOB_NEW), reply=NO_LIST, words_reply=WORDS_MISSING_REPLY,
+                         baseline_text=handoff_with((WORDS_FRAGMENT, JOB_NEW)))
+        if not step("the compaction, the read, the audit spawns and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that keeps the fragment of his words the second audit lists passes Stop",
+             rewrite_passes_why(f["stop"]))
     finally:
         c.cleanup()
 
@@ -5174,6 +5265,7 @@ def main() -> int:
     sys.stderr.reconfigure(line_buffering=True)
     print("Part 1: SessionEnd pointer, SessionStart reorient (hooks/precompact_handoff.py)")
     run_case(case_session_end_clear_writes_pointer)
+    run_case(case_session_end_clear_drops_the_words_file)
     run_case(case_session_end_other_reason_writes_no_pointer)
     run_case(case_reorient_names_newest_pointer_same_dir)
     run_case(case_fork_ignores_stale_pointer)
@@ -5189,6 +5281,7 @@ def main() -> int:
     run_case(case_stale_records_are_swept)
     run_case(case_stale_rewrite_flag_is_swept)
     run_case(case_stale_audit_flag_is_swept)
+    run_case(case_stale_words_file_is_swept)
     run_case(case_stale_checkpoint_flag_is_swept)
     run_case(case_failed_pointer_delete_is_logged)
 
@@ -5317,6 +5410,8 @@ def main() -> int:
 
     print("Part 12: the drop check, a proof from REST or the owner-feedback inbox (hooks/guard_handoff.py, hooks/reread_check.py)")
     run_case(case_drop_merged_pr_may_go)
+    run_case(case_words_missing_fragment_refuses_the_rewrite)
+    run_case(case_words_missing_fragment_kept_passes)
     run_case(case_drop_closed_pr_may_go)
     run_case(case_drop_open_pr_is_kept)
     run_case(case_drop_rest_failure_keeps)
