@@ -1,6 +1,12 @@
 {
   "added": "2026-12-07T06:11:42-06:00",
   "context": "Goal: a report to you does not state a never-checked fact as settled.\nProblem (rule): you picked a refusal for a sentence that names a cause without saying it is unchecked or how it was measured, with its false alarms measured first. Most hits turned out false and no pass mark for shipping is on record, so it needs your word.\nBased on (ruling): your waiting-page pick for this refusal (2026-12-06 17:27), may be stale: it was made before any false-alarm number existed.\nBased on (measured): on Dec 7 a strict word match found 15 hits in 13 of 1607 reports and 2 were real. Of the 13 false hits, 8 are the required agent model names and 1 is the Handoff gave line; skipping those leaves 2 real of 6. Small sample, labelled by one agent in the Lucidity lane; I did not re-run it.\nDeparts from: main \u2014 adds a check on reports to you that can refuse one.\nWaiting on: nothing stopped; the Lucidity lane builds nothing on this until you pick.",
+  "earlier": [
+    {
+      "replied": "2026-12-07T17:46:00-06:00",
+      "reply": "Your 17:43 CST words, relayed by the Lucidity lane: you leave this question unanswered for now because it does not block the build, and will consider it after the fact. It stays open and is not blocking; the lane builds nothing on it."
+    }
+  ],
   "home": "report-claim-from-unchecked-premise",
   "kind": "decision",
   "n": 1055,
@@ -35,8 +41,8 @@
   "rankWhy": "The page-redesign lane builds nothing on this until you pick.",
   "recommended": "a",
   "ref": "Check on claims made from an unchecked premise (Lucidity lane)",
-  "replied": "2026-12-07T17:46:00-06:00",
-  "reply": "Your 17:43 CST words, relayed by the Lucidity lane: you leave this question unanswered for now because it does not block the build, and will consider it after the fact. It stays open and is not blocking; the lane builds nothing on it.",
+  "replied": "2026-12-11T18:38:32-06:00",
+  "reply": "Your 17:43 CST words, relayed by the Lucidity lane: you leave this question unanswered for now because it does not block the build, and will consider it after the fact. It stays open and is not blocking; the lane builds nothing on it. Update 18:38 CST Dec 11, his words typed in the Lucidity lane's chat at 18:36 and relayed: 'i think since then others have already started on this so this may be stale now'. I have not checked whether others started; the item stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Report claim check",
   "shown": [
