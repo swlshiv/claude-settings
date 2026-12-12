@@ -419,7 +419,7 @@ test("a card's own Send sends that card alone, folds it to a receipt with Undo a
   assert.notEqual(await sectionOf(page, d1), "tier-answered", `No. ${d1.n} moved to Answered at once, not from its own slot`);
   await need(card(page, d1).locator(".receipt"), `No. ${d1.n} shows no receipt in its own slot`);
   assert.match(await card(page, d1).locator(".receipt").innerText(), /^Sent alone\. You picked B/, `No. ${d1.n}'s receipt does not say what was sent alone`);
-  assert.match(await card(page, d1).locator(".receipt").innerText(), /moves to Answered in \d+ s/, `No. ${d1.n}'s receipt holds no count`);
+  assert.match(await card(page, d1).locator(".receipt").innerText(), /moves to Sent in \d+ s/, `No. ${d1.n}'s receipt does not count down to Sent`);
   await need(card(page, d1).getByRole("button", { name: "Undo", exact: true }), `No. ${d1.n}'s receipt has no Undo`);
   await page.clock.runFor(9000); // the count runs out, with the page's timers on a fake clock
   assert.equal(await sectionOf(page, d1), "tier-answered", `No. ${d1.n} did not move to Answered when its count ended`);
@@ -5705,14 +5705,14 @@ test("Answered section: with the receipts held, an item whose reply to its quest
   assert.equal(await sectionOf(page, asked), held, `No. ${asked.n} moved when the receipts arrived, though no receipt files it`);
 });
 
-test("Answered section: a fully answered group's bundle head reads Answered together, not Answer these together", async (t) => {
+test("Sent section: a fully answered group's bundle head reads Sent together, not Answer these together", async (t) => {
   const all = [mk("bundle-a", 1, { group: "all", added: at(5) }), mk("bundle-b", 2, { group: "all", added: at(6) })];
   const page = await open(t, { items: [...all, mk("bundle-open", 3, { added: NEW_ADDED })], answers: { ...answerOf(all[0]), ...answerOf(all[1]) } }); if (!page) return;
   assert.equal(await sectionOf(page, all[0]), "tier-answered", `No. ${all[0].n} is not in the Answered section`);
   const head = page.locator("#tier-answered #group-all > header > b");
   await need(head, "the fully answered group has no bundle head in the Answered section");
   const words = (await head.textContent()).trim();
-  assert.equal(words, "Answered together", `the bundle head reads "${words}"`);
+  assert.equal(words, "Sent together", `the bundle head reads "${words}"`);
 });
 
 // ---------------------------------------------------------------- round 2 looks
@@ -5829,6 +5829,7 @@ async function mustHaveNamed(scope, name, what) {
 }
 // Types an ask and presses Add to list: the words leave the box and wait in the list, and nothing is written.
 async function addToList(page, text) {
+  await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
   await page.fill(ASK.box, text);
   await mustHave(page, ASK.add, "Add to list button");
@@ -5836,6 +5837,7 @@ async function addToList(page, text) {
 }
 // Types an ask and presses Send, then waits for its write. The button must be on, so a press that cannot go fails by name.
 async function sendTyped(page, text) {
+  await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
   await page.fill(ASK.box, text);
   await mustHave(page, ASK.send, "Send ask button");
@@ -6808,14 +6810,12 @@ test("reply to an answer: a refused reply keeps focus in the reply form", async 
   assert.ok([`rt-${RPL_ROOT}`, `rs-${RPL_ROOT}`].includes(active), "after the refused reply focus is on " + active + ", not the reply form");
 });
 
-// ---------------------------------------------------------------- Mark read on an answered ask (step ask-dismiss)
-// Contract: docs/design/ask-dismiss-notes.md, sections 1-8; the mockup is docs/design/ask-dismiss.html.
-// Mark read writes `dismissed` (an ISO time) on the thread's root ask, with update. Mark unread writes `dismissed: null`. Nothing is deleted.
-// Per thread, keyed by the root ask id <k>: #dis-<k> (Mark read), #dw-<k> (the reason while it is off), #res-<k> (Mark unread),
-// li#row-<k>.askc.dropped (the Marked read line). The unfold is #askDismissed, and the read list is ol#askDList.
+// ---------------------------------------------------------------- Read on open, and Mark unread, on an answered ask (step ask-dismiss; sheet design)
+// Contract: docs/design/replies-and-settled-notes.md, items 3, 11, 12, 14, 15 and 16 (the design branch design/replies-and-settled-kept).
+// Opening an answered ask writes `dismissed` (an ISO time) on the thread's root ask, with update. Mark unread writes `dismissed: null`. Nothing is deleted.
+// Per thread, keyed by the root ask id <k>: #res-<k> (Mark unread on the opened ask). There is no Mark read button, no read-asks fold
+// (#askDismissed) and no read list: a read ask leaves the page at the next load.
 const DIS_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
-const DIS_OFF = "your reply waits: no Mark read until it has its answer";
-const DIS_EMPTY = "No ask on the list. Type above, and a session answers here.";
 // The rows of the main list that are asks, not a Marked read line (its .dt holds the root text) and not the read list.
 const DIS_SHOWN = "ol.asklist:not(.dlist) > li.askc:not(.dropped)";
 // DIS_KEEP is the control: it has no dismissed field, so it shows on load in every case.
@@ -6840,14 +6840,6 @@ const dismissWrites = (page) => page.evaluate(() => window.__log.filter((l) => l
 const waitUpdates = (page, n) => page.waitForFunction((k) => window.__log.filter((l) => l[0] === "update" && l[1] === "asks").length >= k, n, { timeout: 1500 }).catch(() => {});
 // The record as the store holds it, from the stub's kept copy. Null when the store has no such record.
 const storedAsk = (page, id) => page.evaluate((k) => ((JSON.parse(localStorage.getItem("__stub.asks") || "null")) || {})[k] || null, id);
-// Presses Mark read on the thread and waits for its update. The button must be on, so a press that cannot go fails by name.
-async function pressDismiss(page, root) {
-  await mustHave(page, `#dis-${root}`, "Mark read on the answered ask");
-  assert.notEqual(await page.getAttribute(`#dis-${root}`, "aria-disabled"), "true", "Mark read is off on the answered ask");
-  const before = (await dismissWrites(page)).length;
-  await page.click(`#dis-${root}`);
-  await waitUpdates(page, before + 1);
-}
 
 test("dismiss control: a thread with no dismissed field shows on load, and no Show read unfold draws", async (t) => {
   const page = await open(t, { dbExtra: { asks: { [ASK_ANSWERED.id]: ASK_ANSWERED, [DIS_KEEP.id]: DIS_KEEP } }, storage: RPL_NEW }); if (!page) return;
@@ -6856,61 +6848,51 @@ test("dismiss control: a thread with no dismissed field shows on load, and no Sh
   assert.equal(await page.locator("#askDismissed").count(), 0, "a Show read unfold draws with nothing dismissed");
 });
 
-test("dismiss: the open card's Mark read sits at the thread's end beside Reply, Reply first, and names its ask", async (t) => {
+// Opening the answered ask's one line reads it (notes item 3; the Frame's "an Ask entry opens and marks read"). It waits for the update and
+// fails by name when opening wrote none, so a case built on it fails on the open, not on a later locator.
+async function openAsk(page, root) {
+  await mustHave(page, `button.frow[data-ask="${root}"]`, "the one line of the answered ask");
+  const before = (await dismissWrites(page)).length;
+  await page.click(`button.frow[data-ask="${root}"]`);
+  await waitUpdates(page, before + 1);
+  assert.ok((await dismissWrites(page)).length > before, "opening the answered ask wrote no update on asks: it does not mark read");
+}
+
+test("dismiss: an open ask card has no Mark read: Reply is its last control, at the thread's end", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW }); if (!page) return;
-  // A routed ask is one line until it is opened: its card, with Reply and Mark read at the end, is what this case reads.
+  // A routed ask is one line until it is opened: its card, with Reply at the end, is what this case reads.
   await mustHave(page, `button.frow[data-ask="${root}"]`, "the one line of the routed ask");
   await page.click(`button.frow[data-ask="${root}"]`);
-  await mustHave(page, `#dis-${root}`, "Mark read on the answered ask");
-  const at = await page.locator(`#dis-${root}`).evaluate((b, id) => {
-    const row = b.closest(".endrow"), end = b.closest(".replyend"), reply = document.getElementById("reply-" + id);
-    return { tag: b.tagName, inRow: !!row && !!end && end.contains(row), replyFirst: !!reply && !!row && row.contains(reply) && !!(reply.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING), label: b.getAttribute("aria-label") };
-  }, root);
-  assert.equal(at.tag, "BUTTON", "Mark read is a " + at.tag + ", not a button");
-  assert.equal(at.inRow, true, "Mark read is not in the thread's .endrow, under .replyend");
-  assert.equal(at.replyFirst, true, "Mark read does not come after Reply in the same .endrow");
-  assert.equal(at.label, "Mark read: " + AP_ASK.text, "Mark read is labelled " + JSON.stringify(at.label));
+  await mustHave(page, `#reply-${root}`, "Reply on the open card");
+  assert.equal(await page.locator(`#dis-${root}`).count(), 0, "the open card draws a Mark read; the sheet design has none (notes items 3 and 11)");
+  const atEnd = await page.locator(`#reply-${root}`).evaluate((b) => !!b.closest(".replyend"));
+  assert.equal(atEnd, true, "Reply is not at the thread's end, under .replyend");
 });
 
-test("dismiss: Mark read writes dismissed, an ISO time, on the root ask with update, never set or delete, and the owner's text and the reply survive", async (t) => {
+test("dismiss: opening an answered ask writes dismissed, an ISO time, on the root ask with update, never set or delete, and the owner's text and the reply survive", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW }); if (!page) return;
-  await pressDismiss(page, root);
+  await openAsk(page, root);
   const ups = await dismissWrites(page);
-  assert.equal(ups.length, 1, "Mark read made " + ups.length + " update writes on asks, not one");
-  assert.equal(ups[0].id, root, "Mark read updated " + ups[0].id + ", not the root ask " + root);
+  assert.equal(ups.length, 1, "opening made " + ups.length + " update writes on asks, not one");
+  assert.equal(ups[0].id, root, "opening updated " + ups[0].id + ", not the root ask " + root);
   assert.deepEqual(Object.keys(ups[0].body), ["dismissed"], "the update writes " + Object.keys(ups[0].body).join(", ") + ", not only dismissed");
   assert.match(ups[0].body.dismissed, DIS_ISO, "dismissed is not an ISO time: " + ups[0].body.dismissed);
   const bad = await page.evaluate(() => window.__log.filter((l) => (l[0] === "set" || l[0] === "delete") && l[1] === "asks"));
-  assert.deepEqual(bad, [], "Mark read made set or delete writes on asks: " + JSON.stringify(bad.map((l) => [l[0], l[2]])));
+  assert.deepEqual(bad, [], "opening made set or delete writes on asks: " + JSON.stringify(bad.map((l) => [l[0], l[2]])));
   const kept = await storedAsk(page, root);
   assert.equal(kept && kept.text, AP_ASK.text, "the stored text is " + JSON.stringify(kept && kept.text) + ", not the owner's words");
   assert.equal(kept && kept.reply, AP_ASK.reply, "the stored reply is " + JSON.stringify(kept && kept.reply) + ", not the session's reply");
   assert.equal(kept && kept.dismissed, ups[0].body.dismissed, "the stored dismissed is " + JSON.stringify(kept && kept.dismissed));
 });
 
-test("dismiss: the thread stays in place as a Marked read line with Mark unread and no Undo count, and focus moves to the line", async (t) => {
+test("dismiss: an opened ask stays in place, with Mark unread, and no Marked read line replaces it", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW }); if (!page) return;
-  // Each focus move from the press on, so a miss names where focus went and what took it.
-  await page.evaluate(() => {
-    const name = (e) => (e ? (e.id ? "#" + e.id : e.tagName.toLowerCase()) + (e.isConnected ? "" : "(removed)") : "none");
-    window.__focusMoves = [];
-    for (const k of ["focusin", "focusout"]) document.addEventListener(k, (e) => window.__focusMoves.push(k.slice(5) + " " + name(e.target)), true);
-    for (const k of ["blur", "focus"]) window.addEventListener(k, (e) => { if (e.target === window) window.__focusMoves.push("window " + k); });
-  });
-  await pressDismiss(page, root);
-  await mustHave(page, `li#row-${root}.askc.dropped`, "the Marked read line in the thread's place");
-  // One step reads the line and focus together. A locator found in one step and read in a second can hold a line a re-render has replaced.
-  const line = await page.evaluate((id) => { const r = document.getElementById("row-" + id), sl = r ? r.querySelector(":scope > p.sline:not(.dline)") : null, a = document.activeElement; return { text: r ? r.textContent.replace(/\s+/g, " ").trim() : "", tabindex: r ? r.getAttribute("tabindex") : null, liRole: r ? r.getAttribute("role") : null, lineRole: sl ? sl.getAttribute("role") : null, focused: !!r && a === r, at: a ? (a.id ? "#" + a.id : a.tagName.toLowerCase()) : "none", moves: (window.__focusMoves ? window.__focusMoves.join(", ") : "trace lost, the page reloaded") + " (document has focus: " + document.hasFocus() + ")", restore: !!r && !!r.querySelector("#res-" + id), undo: !!document.getElementById("dun-" + id) }; }, root);
-  assert.ok(line.text.startsWith("Marked read. " + AP_ASK.text), "the Marked read line reads " + JSON.stringify(line.text));
-  assert.equal(line.restore, true, "the Marked read line has no Mark unread");
-  assert.equal(line.undo, false, "the Marked read line has an Undo count, not Mark unread alone");
-  assert.equal(line.tabindex, "-1", "the Marked read line has tabindex " + line.tabindex + ", not -1");
-  assert.equal(line.lineRole, "status", "the Marked read line's p.sline has role " + line.lineRole + ", not status");
-  assert.equal(line.liRole, null, "the Marked read line's li has role " + line.liRole + ", not none: its p.sline carries status");
-  assert.equal(line.focused, true, "focus is not on the Marked read line: it is on " + line.at + "; focus moves: " + line.moves);
+  await openAsk(page, root);
+  assert.equal(await page.locator(`li#row-${root}.askc.dropped`).count(), 0, "the opened ask became a Marked read line in its place; the sheet design keeps the row in place until Close or reload (notes item 3)");
+  await mustHave(page, `#res-${root}`, "Mark unread on the opened ask");
 });
 
 test("dismiss: a dismissed thread is hidden on load, and one with an answer later than its dismissed, or a reply waiting, shows again", async (t) => {
@@ -6933,127 +6915,84 @@ test("dismiss: a read ask leaves the Ask area at the next load, with no Show rea
   assert.equal(await page.locator("#asks").getByText(DIS_HIDDEN.text, { exact: true }).count(), 0, "a read ask still shows at the next load");
 });
 
-test("dismiss: Mark unread writes dismissed null with update, the line says the thread joins the list at the next load, and it returns after a reload", async (t) => {
+test("dismiss: Mark unread on an opened ask writes dismissed null with update, and the ask is back on the list after the next load", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW }); if (!page) return;
-  await pressDismiss(page, root);
-  await mustHave(page, `#res-${root}`, "Mark unread on the Marked read line");
+  await openAsk(page, root);
+  await mustHave(page, `#res-${root}`, "Mark unread on the opened ask");
   const before = (await dismissWrites(page)).length;
   await page.click(`#res-${root}`);
   await waitUpdates(page, before + 1);
   const ups = await dismissWrites(page);
   assert.equal(ups.length - before, 1, "Mark unread made " + (ups.length - before) + " update writes, not one");
   assert.deepEqual(ups.at(-1).body, { dismissed: null }, "Mark unread wrote " + JSON.stringify(ups.at(-1).body) + ", not dismissed: null");
-  // The line stays where it is and says when the thread returns. Mark read takes Mark unread's place.
-  await mustHave(page, `li#row-${root} #dis-${root}`, "Mark read in place of Mark unread on the line");
-  assert.equal(await page.locator(`li#row-${root} #res-${root}`).count(), 0, "Mark unread is still on the line");
-  const said = ((await page.locator(`li#row-${root}`).textContent()) || "").replace(/\s+/g, " ").trim();
-  assert.ok(said.includes("It joins the list at the next load."), "the line reads " + JSON.stringify(said));
-  // The next load draws the thread again, and the stored record has dismissed null.
+  // The next load draws the thread again, with no read-asks fold for it (notes item 15), and the stored record has dismissed null.
   await page.reload();
   await shownBox(page, AP_ASK.text, DIS_SHOWN);
-  assert.equal(await page.locator("#askDismissed").count(), 0, "the restored thread is still under Show read asks after a reload");
+  assert.equal(await page.locator("#askDismissed").count(), 0, "a read-asks fold draws after the next load; the sheet design has none (notes item 15)");
   const kept = await storedAsk(page, root);
   assert.ok(kept && kept.dismissed === null, "the stored dismissed is " + JSON.stringify(kept && kept.dismissed) + ", not null");
 });
 
-test("dismiss: a thread dismissed at load and restored this visit shows in the main list when a reply in it then waits", async (t) => {
+test("dismiss: a read ask that gets a reply this visit shows in the main list, with no read-asks fold", async (t) => {
   const page = await open(t, { dbExtra: { asks: { [DIS_KEEP.id]: DIS_KEEP, [DIS_HIDDEN.id]: DIS_HIDDEN } }, storage: RPL_NEW }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
-  await mustHave(page, "#askDismissed", "Show read asks unfold");
-  await page.click("#askDismissed");
-  await mustHave(page, `ol#askDList #res-${DIS_HIDDEN.id}`, "Mark unread in the read list");
-  const before = (await dismissWrites(page)).length;
-  await page.click(`ol#askDList #res-${DIS_HIDDEN.id}`);
-  await waitUpdates(page, before + 1);
-  const said = await page.waitForFunction(() => document.body.textContent.includes("It joins the list at the next load."), null, { timeout: 3000 }).then(() => true, () => false);
-  assert.equal(said, true, "the restore does not say It joins the list at the next load.");
-  // A reply comes in after the restore, as a session's write after the page loaded, and waits for its answer.
+  assert.equal(await page.locator("#askDismissed").count(), 0, "a read-asks fold draws over the read ask; the sheet design has none (notes item 15)");
+  // A reply comes in after the page loaded, as a session's write, and waits for its answer: the thread shows in the main list again.
   await page.evaluate((r) => window.__putDoc("asks", r.id, r), DIS_HIDDEN_REPLY);
-  // The main list is the scope, so it is asserted before the read list is checked away.
-  await mustHave(page, `${DIS_SHOWN}#row-${DIS_HIDDEN.id}`, "restored thread in the main list");
-  assert.equal(await page.locator("#askDismissed").count(), 0, "the restored thread is still under Show read asks");
+  await mustHave(page, `${DIS_SHOWN}#row-${DIS_HIDDEN.id}`, "the read ask in the main list once its reply waits");
 });
 
-test("dismiss: while a reply in the thread waits, Mark read is off and says why, and a folded row with that reply has no Mark read", async (t) => {
+test("dismiss: a thread with a reply waiting draws no Mark read, on its open card or its folded row", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK, [DIS_WAIT.id]: DIS_WAIT } }, storage: RPL_NEW }); if (!page) return;
-  await mustHave(page, `#dis-${root}`, "Mark read on the answered ask with a reply waiting");
-  assert.equal(await page.getAttribute(`#dis-${root}`, "aria-disabled"), "true", "Mark read is on while its reply waits");
-  const reason = ((await page.textContent(`#dw-${root}`)) || "").trim();
-  assert.equal(reason, DIS_OFF, "the reason reads " + JSON.stringify(reason));
-  assert.ok(((await page.getAttribute(`#dis-${root}`, "aria-describedby")) || "").split(" ").includes(`dw-${root}`), "Mark read is not described by its reason");
-  // The press is read straight after it, in a second evaluate, so a write the handler makes has landed.
-  await page.evaluate((id) => document.getElementById(id).click(), `dis-${root}`);
-  const writes = await page.evaluate(() => window.__log.filter((l) => l[0] === "update").length);
-  assert.equal(writes, 0, "a press on the off Mark read wrote " + writes + " update(s)");
+  await mustHave(page, `button.frow[data-ask="${root}"]`, "the one line of the answered ask");
+  await page.click(`button.frow[data-ask="${root}"]`);
+  await mustHave(page, `#reply-${root}`, "Reply on the open card, with a reply waiting");
+  assert.equal(await page.locator(`#dis-${root}`).count(), 0, "the open card draws a Mark read while its reply waits; the sheet design has none (notes item 11)");
   const folded = await open(t, { dbExtra: { asks: { [root]: AP_ASK, [DIS_WAIT.id]: DIS_WAIT } }, storage: RPL_SEEN_AP }); if (!folded) return;
   await mustHave(folded, `button.frow[data-ask="${root}"]`, "the folded row of the answered ask");
   await mustHave(folded, "li.askc.folded .fwait", "the waiting reply line under the folded row");
   assert.equal(await folded.locator(`[id="dis-${root}"]`).count(), 0, "a folded row with a waiting reply has a Mark read");
 });
 
-test("dismiss: on a folded answered row, Mark read sits beside the row button, never inside it, and writes dismissed", async (t) => {
+test("dismiss: opening a folded answered row writes dismissed, and no Mark read sits beside its button", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_SEEN_AP }); if (!page) return;
   await mustHave(page, `button.frow[data-ask="${root}"]`, "folded row of the answered ask");
-  await mustHave(page, `#dis-${root}`, "Mark read on the folded row");
-  const at = await page.locator(`#dis-${root}`).evaluate((b) => { const li = b.closest("li.askc"), row = li && li.querySelector(".frow"); return { withd: !!li && li.classList.contains("folded") && li.classList.contains("withd"), inRow: !!row && row.contains(b), beside: !!row && b.parentElement === row.parentElement }; });
-  assert.equal(at.withd, true, "the folded row lacks the li.askc.folded.withd classes");
-  assert.equal(at.inRow, false, "Mark read is inside the folded row's button");
-  assert.equal(at.beside, true, "Mark read is not beside the folded row's button");
-  await pressDismiss(page, root);
+  assert.equal(await page.locator(`#dis-${root}`).count(), 0, "the folded row draws a Mark read beside its button; the sheet design has none (notes items 3 and 11)");
+  await openAsk(page, root);
   const ups = await dismissWrites(page);
-  assert.equal(ups.length, 1, "Mark read on the folded row made " + ups.length + " update writes, not one");
-  assert.equal(ups[0].id, root, "Mark read on the folded row updated " + ups[0].id + ", not " + root);
+  assert.equal(ups.length, 1, "opening the folded row made " + ups.length + " update writes, not one");
+  assert.equal(ups[0].id, root, "opening the folded row updated " + ups[0].id + ", not " + root);
   assert.match(ups[0].body.dismissed, DIS_ISO, "dismissed is not an ISO time: " + ups[0].body.dismissed);
 });
 
-test("dismiss: when the write is refused, the thread stays on the list, Mark read stays on, and the line says why", async (t) => {
+test("dismiss: when the write of opening is refused, the thread stays on the list and the line says why", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW, failUpdate: true }); if (!page) return;
-  // The refused line sits in the open card's reply end, so the one line is opened first.
+  // The refused line sits in the open card's reply end, so the one line is opened, and that open is the write that is refused.
   await mustHave(page, `button.frow[data-ask="${root}"]`, "the one line of the routed ask");
   await page.click(`button.frow[data-ask="${root}"]`);
-  await mustHave(page, `#dis-${root}`, "Mark read on the answered ask");
-  await page.click(`#dis-${root}`);
-  assert.equal(await rplLineHas(page, "Not marked read (permission-denied)"), true, "the refused Mark read does not say Not marked read (permission-denied)");
-  assert.equal(await rplLineHas(page, "It stays on the list."), true, "the refused Mark read does not say It stays on the list.");
+  assert.equal(await rplLineHas(page, "Not marked read (permission-denied)"), true, "the refused open does not say Not marked read (permission-denied)");
+  assert.equal(await rplLineHas(page, "It stays on the list."), true, "the refused open does not say It stays on the list.");
   await shownBox(page, AP_ASK.text, DIS_SHOWN);
-  assert.notEqual(await page.getAttribute(`#dis-${root}`, "aria-disabled"), "true", "Mark read is off after a refused write, so it cannot try again");
 });
 
-test("dismiss: when Mark unread is refused, the thread stays read and the line says it stays read", async (t) => {
-  const page = await open(t, { dbExtra: { asks: { [DIS_HIDDEN.id]: DIS_HIDDEN } }, storage: RPL_NEW, failUpdate: true }); if (!page) return;
-  await mustHave(page, "#askDismissed", "Show read asks unfold");
-  await page.click("#askDismissed");
-  await mustHave(page, `ol#askDList #res-${DIS_HIDDEN.id}`, "Mark unread in the read list");
-  await page.click(`ol#askDList #res-${DIS_HIDDEN.id}`);
-  const said = await page.waitForFunction(() => document.body.textContent.includes("Not marked unread (permission-denied). It stays read."), null, { timeout: 3000 }).then(() => true, () => false);
-  assert.equal(said, true, "the refused Mark unread does not say Not marked unread (permission-denied). It stays read.");
-  await mustHave(page, `ol#askDList #res-${DIS_HIDDEN.id}`, "the thread still in the read list after the refused Mark unread");
-});
-
-test("dismiss: with every ask dismissed, the list says No ask on the list, and the Show read unfold stays", async (t) => {
+test("dismiss: with every ask dismissed, the Ask area says No ask is open. and draws no read-asks fold", async (t) => {
   const page = await open(t, { dbExtra: { asks: { [DIS_HIDDEN.id]: DIS_HIDDEN, [DIS_OLD.id]: DIS_OLD } }, storage: RPL_NEW }); if (!page) return;
-  await mustHave(page, "#askDismissed", "Show read asks unfold, with nothing else on the list");
+  assert.equal(await page.locator("#askDismissed").count(), 0, "a read-asks fold draws with every ask dismissed; the sheet design has none (notes item 15)");
   const list = ((await page.textContent("#askList")) || "").replace(/\s+/g, " ").trim();
-  assert.ok(list.includes(DIS_EMPTY), "the list reads " + JSON.stringify(list) + ", not the empty sentence");
-  assert.equal(await page.locator("#askList li.askc").count(), 0, "a thread is still drawn on the list");
+  assert.ok(list.includes("No ask is open."), "the Ask area reads " + JSON.stringify(list) + ", not No ask is open. (notes item 19)");
 });
 
-test("dismiss: a read list of 12 threads draws all 12, newest first", async (t) => {
+test("dismiss: twelve read asks leave the page at load, with no read-asks fold and no read list", async (t) => {
   const many = Array.from({ length: 12 }, (_, i) => ({ id: "ask-dis-m" + String(i).padStart(2, "0"), text: "Dismissed ask " + (i + 1), at: new Date(Date.UTC(2026, 8, 1 + i, 9)).toISOString(), owner: "triage", answered: new Date(Date.UTC(2026, 8, 1 + i, 10)).toISOString(), reply: "Answer " + (i + 1), dismissed: new Date(Date.UTC(2026, 8, 1 + i, 11)).toISOString() }));
   const asks = Object.fromEntries([DIS_KEEP, ...many].map((a) => [a.id, a]));
   const page = await open(t, { dbExtra: { asks }, storage: RPL_NEW }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
-  await mustHave(page, "#askDismissed", "Show read asks unfold");
-  const label = ((await page.textContent("#askDismissed")) || "").replace(/\s+/g, " ").trim();
-  assert.ok(label.includes("Show 12 read asks"), "the unfold reads " + JSON.stringify(label));
-  await page.click("#askDismissed");
-  await mustHave(page, "ol#askDList.asklist.dlist", "read list");
-  const order = await page.$$eval("ol#askDList .frow", (rows) => rows.map((r) => r.dataset.ask));
-  assert.deepEqual(order, [...many].reverse().map((a) => a.id), "the read list holds " + order.length + " rows, not the 12 threads newest first");
+  assert.equal(await page.locator("#askDismissed").count(), 0, "a read-asks fold draws over the twelve read asks; the sheet design has none (notes item 15)");
+  assert.equal(await page.locator(DIS_SHOWN).count(), 1, "a read ask of the twelve is drawn on the list at load, not only " + DIS_KEEP.text);
 });
 
 test("dismiss: with no store, the list says it cannot be read and no Mark read is drawn", async (t) => {
@@ -7127,13 +7066,11 @@ test("ask-phase-out: a routed ask shows one line with its home and its short rep
   assert.equal(await row.locator(`#reply-${AP_ASK.id}`).count(), 0, "the routed ask is drawn in full, with its Reply button, not as one line");
 });
 
-test("ask-phase-out: a routed ask answered before READ_FROM reads as read: no line on the list, and it sits under Show read asks", async (t) => {
+test("ask-phase-out: a routed ask answered before READ_FROM reads as read: no line on the list, and no read-asks fold draws", async (t) => {
   const page = await open(t, { items: [AP_OPEN], dbExtra: { asks: { [AP_EARLY.id]: AP_EARLY, [DIS_KEEP.id]: DIS_KEEP } }, storage: RPL_SEEN }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN); // the list has drawn, so the absence below is real
   assert.equal(await page.locator(`${DIS_SHOWN}#row-${AP_EARLY.id}`).count(), 0, `the routed ask ${AP_EARLY.id}, answered before READ_FROM, is drawn as a line on the list`);
-  await mustHave(page, "#askDismissed", "Show read asks unfold, which holds the read asks");
-  await page.click("#askDismissed");
-  await mustHave(page, `ol#askDList li#row-${AP_EARLY.id}`, `the routed ask ${AP_EARLY.id} in the read list`);
+  assert.equal(await page.locator("#askDismissed").count(), 0, "a read-asks fold draws over the read ask; the sheet design has none (notes item 15)");
 });
 
 test("ask-phase-out: Mark read on a routed ask writes dismissed with update, deletes nothing, keeps the record, and the ask leaves the list at the next load", async (t) => {
@@ -7158,15 +7095,11 @@ test("ask-phase-out: Mark read on a routed ask writes dismissed with update, del
   assert.equal(await page.locator(`${DIS_SHOWN}#row-${AP_ASK.id}`).count(), 0, "the marked ask is still on the list after the next load");
 });
 
-test("ask-phase-out: the read asks list is labelled Read asks, each row says Mark unread, and no Dismiss or Restore word is on the Ask area", async (t) => {
+test("ask-phase-out: the Ask area draws no read-asks fold, and no Dismiss or Restore word is on it", async (t) => {
   const page = await open(t, { items: [AP_OPEN], dbExtra: { asks: { [DIS_KEEP.id]: DIS_KEEP, [DIS_HIDDEN.id]: DIS_HIDDEN, [DIS_OLD.id]: DIS_OLD } }, storage: RPL_NEW }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
   const fold = page.getByRole("button", { name: /Show \d+ read asks?/ });
-  assert.equal(await fold.count(), 1, "no Show read asks fold: the read threads are not behind one button");
-  await fold.click();
-  const list = page.locator('ol[aria-label="Read asks, newest first"]');
-  assert.equal(await list.count(), 1, "the read list is not labelled Read asks, newest first");
-  assert.equal(await list.getByRole("button", { name: /^Mark unread/ }).count(), 2, "read list rows do not each have a Mark unread");
+  assert.equal(await fold.count(), 0, "a Show read asks fold is drawn; the sheet design has none (notes item 15)");
   const words = (await page.locator("#askList").textContent()) || "";
   assert.doesNotMatch(words, /Dismiss|Restore|Dismissed/, "the Ask area still says Dismiss, Dismissed or Restore");
 });
@@ -7348,15 +7281,13 @@ test("ask-phase-out: a read item that a session gives waits is counted in the An
 });
 
 // ---------------------------------------------------------------- ask-phase-out: the line head, the read list's Mark unread, the rail's order
-test("ask-phase-out: Mark unread in the read asks list is quiet, not the loud bordered press", async (t) => {
-  const page = await open(t, { items: [AP_OPEN, AP_READ], dbExtra: { asks: { [DIS_KEEP.id]: DIS_KEEP, [DIS_HIDDEN.id]: DIS_HIDDEN } }, storage: RPL_NEW }); if (!page) return;
-  await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
-  await mustHave(page, "#askDismissed", "Show read asks unfold");
-  await page.click("#askDismissed");
-  await mustHave(page, `ol#askDList #res-${DIS_HIDDEN.id}`, "Mark unread in the read asks list");
-  const askCls = await page.locator(`ol#askDList #res-${DIS_HIDDEN.id}`).getAttribute("class");
-  assert.doesNotMatch(askCls, /\balt\b/, "Mark unread in the read asks list is the loud bordered press: " + askCls);
-  assert.match(askCls, /\bquiet\b/, "Mark unread in the read asks list is not quiet: " + askCls);
+test("ask-phase-out: Mark unread on an opened ask in the Ask area is quiet, not the loud bordered press", async (t) => {
+  const page = await open(t, { items: [AP_OPEN, AP_READ], dbExtra: { asks: { [AP_ASK.id]: AP_ASK, [DIS_KEEP.id]: DIS_KEEP } }, storage: RPL_NEW }); if (!page) return;
+  await openAsk(page, AP_ASK.id);
+  await mustHave(page, `#res-${AP_ASK.id}`, "Mark unread on the opened ask in the Ask area");
+  const askCls = await page.locator(`#res-${AP_ASK.id}`).getAttribute("class");
+  assert.doesNotMatch(askCls, /\balt\b/, "Mark unread on the opened ask is the loud bordered press: " + askCls);
+  assert.match(askCls, /\bquiet\b/, "Mark unread on the opened ask is not quiet: " + askCls);
 });
 
 for (const width of [768, 1280]) {
