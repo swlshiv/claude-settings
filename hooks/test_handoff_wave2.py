@@ -4017,6 +4017,10 @@ def case_f6_missing_handoff_passes_and_keeps_flag():
             return
         if not step("the audit spawn marks the audit flag sent, the hold", audit_sent(c, SID)):
             return
+        write_transcript_at(c, [spawn_call("t1", AUDIT_SPAWN), spawn_result("t1", AUDIT_REPORT)])
+        if not step("the next call, with the audit's report in the transcript, opens the hold: Bash is allowed",
+                    allowed_why(guard_call(c, SID, "Bash", BASH))):
+            return
         os.remove(c.handoff(SID))
         stop = stop_at(c, SID)
         step("F6: with the handoff file gone, Stop passes", rewrite_passes_why(stop))
@@ -4777,10 +4781,20 @@ def reorient_at(c, sid):
                                             "source": "compact", "cwd": c.proj})
 
 
+def plan_prior_runs():
+    """The --prior-work runs the plan cases' spawns rest on: one for the plan's brief, one for the plain brief. Each backs
+    its brief's Prior work line (spawn-searches-existing-builds), so the spawns that the cases allow pass that rule."""
+    runs = [("pw-plan", "reread slice"), ("pw-plain", "repo tests list")]
+    lines = []
+    for tu, words in runs:
+        lines += prior_run_records(tu, words, "sources searched: 9/9\n0 hits in docs/decisions for %s" % words)
+    return lines
+
+
 def start_plan_case(c, label, precompact=False):
     """The shared opening: an optional PreCompact, a handoff that names the plan, PostCompact, the handoff's Read, and the
-    audit's settle (an Audit: spawn, then a call with no transcript that opens the hold). The plan is the caller's to put.
-    True when every step held."""
+    audit's settle (an Audit: spawn, its report written to the transcript, then a call that opens the hold). The plan is the
+    caller's to put. True when every step held."""
     if precompact:
         write_transcript_at(c, [rec("user", [{"type": "text", "text": "hello"}])])
         if not step("%s: PreCompact exits 0" % label, exit_why(pre_compact_at(c, SID))):
@@ -4794,7 +4808,8 @@ def start_plan_case(c, label, precompact=False):
         return False
     if not step("%s: the Audit: spawn is allowed" % label, allowed_why(guard_call(c, SID, "Agent", AUDIT_SPAWN))):
         return False
-    return step("%s: the next call, with no transcript to read, opens the audit hold" % label,
+    write_transcript_at(c, plan_prior_runs() + [spawn_call("t1", AUDIT_SPAWN), spawn_result("t1", AUDIT_REPORT)])
+    return step("%s: the next call, with the audit's report in the transcript, opens the audit hold" % label,
                 allowed_why(guard_call(c, SID, "Bash", BASH)))
 
 
