@@ -30529,11 +30529,12 @@ def setUpModule():
 class ProseJudgeFixture(Env):
     """The prose judge's fixtures: the merge run with a faked judge call, and the UNKNOWN count assertions. No test lives here: ProseJudge and
     ProseJudgeVerdicts each take this one home."""
-    def setup_range(self, main_files, feat_files, links=None, later=None, renames=None):
+    def setup_range(self, main_files, feat_files, links=None, later=None, renames=None, removes=()):
         """main gains `main_files` ({path: text}), so their lines are in no added line. Then feat removes the pending record
         (second.md, governed prose with no cite) and changes `feat_files`, and makes each `links` ({path: target}) a symlink to
-        target. Feat then takes main's base, and `later` ({path: text}) is one more feat commit after that: the lines it adds to
-        a prose file are selected through the diff base, and a cited line through the backing file it cites. `renames` ({old: new})
+        target. `removes` is a tuple of paths feat deletes too, each one main keeps, so the change deletes it. Feat then takes main's
+        base, and `later` ({path: text}) is one more feat commit after that: the lines it adds to a prose file are selected through
+        the diff base, and a cited line through the backing file it cites. `renames` ({old: new})
         is one more feat commit after the base too: a git mv of each old path to its new one."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
@@ -30543,6 +30544,8 @@ class ProseJudgeFixture(Env):
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "prose on main"); sh(o, "git", "push", "-q", "origin", "main")
         sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
         sh(o, "git", "rm", "-q", "docs/decisions/second.md")
+        for path in removes:
+            sh(o, "git", "rm", "-q", path)
         for path, text in feat_files.items():
             put(os.path.join(o, path), text)
         for path, target in (links or {}).items():
@@ -31313,6 +31316,19 @@ class ProseJudge(ProseJudgeFixture):
         self.assertNotIn(marker, stub.prompts[0], "the prompt carries text read through the symlink %s to a file outside the repo" % BACKING)
         self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file %s cannot be read" % (PROSE, BACKING)],
                          "the unbacked line over the symlinked %s does not read unknown with the reason the tool recorded\n%s" % (BACKING, out))
+
+    def test_a_cite_to_a_file_this_change_deletes_stays_unbacked(self):
+        # The change deletes docs/decisions/first.md, which main keeps, and this line cites it: a dead cite, not a source the prompt left out. Its
+        # unbacked verdict stays unbacked, where the symlinked file above, which is there but unread, reads unknown.
+        deleted = "docs/decisions/first.md"
+        self.setup_range({PROSE: "# Cloud notes\n\nCloud sessions cannot push to main (read %s:3).\n" % deleted}, {BACKING: BACKING_TEXT}, removes=(deleted,))
+        stub, rc, out = self.judge(verdict_for(3, "unbacked", "no cited file backs the line"))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the line cites the file this change deletes" % len(stub.prompts))
+        self.assertIn("cited text of %s" % deleted, stub.prompts[0], "scope: the prompt has no cited-text section for the deleted file")
+        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unbacked: no cited file backs the line" % PROSE],
+                         "the unbacked line that cites a deleted file does not stay unbacked\n" + out)
+        self.assertEqual(prose_unknown_lines(out), [], "a dead cite added an UNKNOWN line\n" + out)
+        self.assertEqual(rc, 0, out)
 
     def test_a_control_character_in_the_prose_line_is_not_sent(self):
         prose = "# Cloud notes\n\nCloud sessions\x1b[31m cannot push to main (read src/widget.py:4).\n"
