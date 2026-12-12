@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T22:01:08-06:00",
+  "context": "Goal: No session names a model in a brief or an agent call by habit; one place decides.\nProblem (rule): you said the gap is that sessions dictate models for some reason, and that it is a gap everywhere; the rule that names a different model for each review round can only be carried out by naming a model in the agent call, so sessions write models into calls and briefs.\nBased on (notes): your words as the messaging lane quoted them: \"the gap is that you are dictating models for some reason, whats inclining u to cite models like that in ur brief,s thats the real problem and its a gap everywhere\" (21:58 CST Dec 11); I did not see them typed.\nBased on (ruling): decisions/agent-model-cap (2026-11-10), may be stale: it sets which model each agent role runs, including a step up to a stronger model in the third review round, and says nothing about who writes the model into the call.\nDeparts from: main \u2014 the third-round rule names a model per review round and a session writes it into the agent call; this moves the choice into the spawn hook, or drops the step-up, or only stops one lane.\nWaiting on: step agent-model-drift-guard is on hold and nothing is built for it; the messaging lane acts after your pick.",
+  "home": "step agent-model-drift-guard",
+  "kind": "decision",
+  "n": 1180,
+  "options": [
+    {
+      "gain": "No session dictates models, and there is one place to change them.",
+      "how": "The hook picks each agent's model from its role and the review-round marker in the brief, and refuses a call that names a model unless you named or held it.",
+      "id": "the-spawn-hook",
+      "key": "a",
+      "label": "The spawn hook picks the model",
+      "lose": "It is one lane of work, and every brief must carry the round marker."
+    },
+    {
+      "gain": "Nothing to build.",
+      "how": "Every role runs its default model in every round, so no model needs to be named.",
+      "id": "drop-the-step",
+      "key": "b",
+      "label": "Drop the step-up",
+      "lose": "Review rounds 2 and 3 run on the weakest model."
+    },
+    {
+      "gain": "No change anywhere else.",
+      "how": "The step-up rule stays and only the messaging lane stops naming models.",
+      "id": "keep-the-rule",
+      "key": "c",
+      "label": "Keep the rule, stop one lane",
+      "lose": "The gap stays in every other session."
+    }
+  ],
+  "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
+  "port": false,
+  "rank": 77,
+  "rankWhy": "Nothing is stopped; it decides who picks agent models.",
+  "recommended": "a",
+  "ref": "step agent-model-drift-guard (messaging lane's message 21:58 CST Dec 11 (relayed by triage; his words quoted by that lane))",
+  "repo": "swlshiv/claude-settings",
+  "short": "Who picks agent models",
+  "shown": [
+    {
+      "id": "the-spawn-hook",
+      "key": "a",
+      "label": "The spawn hook picks the model"
+    },
+    {
+      "id": "drop-the-step",
+      "key": "b",
+      "label": "Drop the step-up"
+    },
+    {
+      "id": "keep-the-rule",
+      "key": "c",
+      "label": "Keep the rule, stop one lane"
+    }
+  ],
+  "status": "open",
+  "title": "Where should the choice of which model an agent runs on be made?",
+  "why": "It removes the cause: no session has a reason to name a model, and the hook is the one home."
+}
