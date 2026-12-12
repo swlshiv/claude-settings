@@ -1,7 +1,7 @@
 # Waiting page rail strip polish: design notes (informed designer 1)
 
 Mockup: `docs/design/page-strip-polish.html`. Screen: `skills/waiting-page/page.html` at main d5d16bf8df:
-the rail CSS (lines 72 to 109), the turn mark CSS (lines 892 to 906), `TURN` and `turnShape` (line 2212), and `renderRail` (line 2945).
+the rail CSS (`.rail`, `.chips-n`, `.nchip`, `.pairchips` and the two width media queries), the turn mark CSS (the `.turn` rules and `.tlegend`), `TURN` and `turnShape`, and `renderRail`.
 Deep links: `#s=open|wait|mate|repos|send|long|empty|cbefore|cafter`, `&v=new|today`, `&t=auto|light|dark|both`, `&w=all|390|700|1020|1100`, `&p=auto|coarse|fine`,
 `&hide=quiet` (or `&o=disc`), `&lab=off`, `&check=1`, `&focus=<id>`.
 States: `open` is the owner's screenshot (27 open, 2 of 29 sent). `wait` puts 1093 and 1079 in "Waiting on triage".
@@ -26,9 +26,9 @@ The CSS the builder needs is in `<style id="newcss">`. Its `.v-new` scope is for
 ## 1. One centre line for each chip row
 
 - What: `.chips-n { align-items: center; }`. A chip in a dashed group frame now shares its row's centre line.
-  Today `.chips-n` (line 87) sets no `align-items`, so a framed chip sits 5.5 px lower: 4 px padding plus a 1.5 px border.
+  Today `.chips-n` sets no `align-items`, so a framed chip sits 5.5 px lower: 4 px padding plus a 1.5 px border.
   The frame keeps its padding and border.
-  A repo run (`.rrun`, line 1135) is its own flex row inside `.chips-n`, so it gets the same rule and the same gaps: `.rrun { align-items: center; gap: 12px 8px; }`.
+  A repo run (`.rrun`) is its own flex row inside `.chips-n`, so it gets the same rule and the same gaps: `.rrun { align-items: center; gap: 12px 8px; }`.
   In the side rail it stays a column with a 4 px gap.
 - Gain: every chip on a row lines up, on touch (44 px) and with a mouse (32 px).
 - Loss: a row with a frame stands 11 px taller than a row without one.
@@ -37,10 +37,10 @@ The CSS the builder needs is in `<style id="newcss">`. Its `.v-new` scope is for
 ## 2. More room
 
 - What:
-  - Chips are 56 px wide (line 88, today 48).
-  - The gap between chips is 8 px, both outside and inside a frame. Today it is 6 px outside (line 87) and 4 px inside (line 94).
+  - Chips are 56 px wide (`.nchip`, today 48).
+  - The gap between chips is 8 px, both outside and inside a frame. Today it is 6 px outside (`.chips-n`) and 4 px inside (`.pairchips`).
   - Rows wrap 12 px apart.
-  - At 960 px and narrower, the rail keeps 16 px padding and a 16 px gap (line 109, today 12 px and 10 px). Each tier gets a 12 px top padding and a 12 px gap (today 8 px).
+  - At 960 px and narrower, the rail keeps 16 px padding and a 16 px gap (the 960 px media query's `.main > .rail` rule, today 12 px and 10 px). Each tier gets a 12 px top padding and a 12 px gap (today 8 px).
   - The `○` before an Answered number gets a 4 px gap.
 - Gain: the strip reads as separate targets, and a number with a disc still fits in its chip.
 - Loss: at 390 a row holds 5 chips, not 6, so the phone rail grows by about one chip row per long tier. The height in pixels is unmeasured.
@@ -49,7 +49,7 @@ The CSS the builder needs is in `<style id="newcss">`. Its `.v-new` scope is for
 ## 3. Side rail: framed numbers on the same left edge
 
 - What: at 961 px and wider, the frame takes `margin-inline: -5.5px`. It sits in the rail's 16 px padding, so 1091 starts on the same edge as 1075.
-  Today a framed number sits 5.5 px to the right (line 94 with the column block at line 99).
+  Today a framed number sits 5.5 px to the right (`.pairchips`, with the column block in the 961 px media query).
   The negative margin offsets one box on purpose, which `ux-gap-on-parent` allows.
 - Gain: the side list reads as one column of numbers.
 - Loss: the dashed frame comes within 10.5 px of the rail's edge.
@@ -69,7 +69,7 @@ The CSS the builder needs is in `<style id="newcss">`. Its `.v-new` scope is for
 ## 5. Legend: one entry, only while a disc shows
 
 - What: the legend holds one entry, the disc and "Triage's turn". It shows only while a chip on the rail carries a disc.
-  Departs from: `renderRail` line 2983, which names both shapes whenever any chip has a turn mark. Not blocking.
+  Departs from: `renderRail`'s `tlegend` line, which names both shapes whenever any chip has a turn mark. Not blocking.
 - Gain: in the common state (`#s=open`) the legend is gone. That is one line less, with nothing on the rail for it to explain.
 - Loss: the disc's meaning shows only while a disc is on screen. That is also the only time it is needed.
 - Pick: this one. Owner grant: yes (the same record as item 4).
@@ -86,12 +86,12 @@ The CSS the builder needs is in `<style id="newcss">`. Its `.v-new` scope is for
 
 ## 7. "Waiting on triage" when empty: no change
 
-- What: the group prints nothing when it has no item, as today (`if (by.wait.length)`, line 2981). No empty line is drawn.
+- What: the group prints nothing when it has no item, as today (`if (by.wait.length)` in `renderRail`). No empty line is drawn.
 - Pick: keep today's behaviour (coordinator correction, Dec 10).
 
 ## 8. Ask row: no change, and one icon now has two meanings
 
-- What: the "Ask 0" row (`askRailRow`, line 3349) keeps its half disc, and it lines up with the other row heads (checked).
+- What: the "Ask 0" row (`askRailRow`) keeps its half disc, and it lines up with the other row heads (checked).
 - Open question: the legend now says the disc means "Triage's turn", and the Ask row shows the same shape. Rule `ux-one-plain-name` says each icon has one meaning.
 - Options:
   - (a) Keep both. Both mean "with someone else".
@@ -112,14 +112,14 @@ The CSS the builder needs is in `<style id="newcss">`. Its `.v-new` scope is for
 Owner, 16:05 to 16:09 CST Dec 10: "weird spacing here too" (the foot of a question card).
 
 - Cause:
-  - The ready line lives in `.readybox` (page.html line 279). It is a grid cell shared with hidden copies of every line the item could show (`readyFits`, line 1878), so the card never moves.
+  - The ready line lives in the `.readybox` rule. It is a grid cell shared with hidden copies of every line the item could show (`readyFits`), so the card never moves.
   - When one hidden copy wraps to two lines, the cell grows to two lines.
-  - The live line (`.ready`, line 275) stretches to the cell and draws its text at the top.
+  - The live line (the `.ready` rule) stretches to the cell and draws its text at the top.
   - Measured in the mockup at 1100 px: the text sits 12 px above Send's centre (`#s=send&v=today&w=1100&check=1`).
 - Fix: `.readybox > .ready { align-self: center; }`.
   - The cell keeps its reserved height, so nothing moves.
   - The live line sits on the cell's centre. Beside the buttons that is their centre line.
-  - Under the buttons (a card under 700 px, line 294) the line sits in the middle of its reserved row.
+  - Under the buttons (a card under 700 px, the `@container (max-width: 699px)` rule) the line sits in the middle of its reserved row.
 - The divider:
   - `.sendrow { padding-bottom: 8px; }` puts 22 px between Send and the "Lands in" rule. Today it is 14 px, the card's gap.
   - The other gaps in the row stay at 8 px.
@@ -143,27 +143,33 @@ Owner, 16:05 to 16:09 CST Dec 10: "weird spacing here too" (the foot of a questi
 The owner sent a comment with no pick. The rail counted it in "2 of 29 sent", and the receipt said "Sent", so it read as answered. The card goes to Waiting on triage.
 
 - Count:
-  - The rail's "N of 29 sent" counts an answer only when it does not wait on triage (`!withTriage(it)`, line 1635).
+  - The rail's "N of 29 sent" counts an answer only when it does not wait on triage (`!withTriage(it)`, the `withTriage` helper).
   - A comment-only Send leaves the count as it was.
-  - Today `renderRail` (line 2948) counts `isAnswered`, so every saved answer counts.
+  - Today `renderRail` counts `isAnswered`, so every saved answer counts.
   - The count rises when triage replies and the owner answers with a pick, done or park.
 - Departs from: `renderRail`'s `sent`. Not blocking.
 - Open case: "None of these" with a note also waits on triage (decision `answered-returns-waiting`), so under this rule it is not counted either.
   The brief names only a pick, done or park. I count it with the comment, because triage still owes a reply.
-- Receipt (`soloCard`, line 2306):
+- Receipt (`soloCard`):
   - Same style and the same Undo. The bold line reads "Comment sent. Waiting on triage." A "None of these" with a note and a note-only task read "Note sent. Waiting on triage."; an add to a waiting question reads "Message added. Waiting on triage."
   - Built, not drawn: every Send keeps its own receipt in the panel above the Send bar, oldest first, each with its own Undo and its own 8 s. A receipt is never replaced by a later card Send (round 2 of review; the mockup drew it inside the card).
   - Built after round 2 of review, not drawn: the receipt box is capped at 40% of the screen height and scrolls inside itself, scrolled to the newest receipt (designer's pick; the other choice was one folded line per older receipt, each keeping its Undo). An older receipt's stamp never replays when a newer one arrives. The bar's height pushes the page's bottom padding, so no card's Send sits under it.
-  - The "N earlier" line sits in its own 24 px row above the list, as a plain line, not a button. With two or more receipts the row is always there at that height. It reads "N earlier" when N is 1 or more, and nothing when N is 0. N counts the receipts whose bottom edge is at or above the list's top edge. With one receipt the row is gone.
+  - The "N earlier" line sits in its own 24 px row above the list, as a plain line, not a button. With two or more receipts the row is always there at that height. It reads "N earlier" when N is 1 or more, and nothing when N is 0. N counts the receipts whose top edge lies more than 0.5 px above the list's top edge. A receipt cut by that edge counts. A receipt whose top sits at the edge does not, so a landing at a receipt's top edge counts none. With one receipt the row is gone.
+  - Pinned by the sweep tests `strip polish: earlier line: 390 by 844, three comment receipts swept 2 px at a time` and its `(control)` twin.
+  - Departs from: `updateEarlier` on this branch, which counts by the bottom edge.
   - A receipt that leaves at or above the list's top edge does not move the receipts in view, since the list's scroll takes its footprint. The row appears or goes only when the receipts go from one to two or from two to one. A close, an Undo or an expiry that leaves one receipt lands it by the Send rule, since the row goes with it.
   - After a Send the list lands at its bottom stop. When the newest receipt plus 16 px is taller than the list, it lands at that receipt's top edge.
   - The chip list inside a receipt has no cap of its own. Only the receipt box scrolls.
-  - At rest the page makes no layout reads. A Send makes only a short fixed set of layout reads; the page test `strip polish: earlier line: six comment receipts at rest` is the one place that pins the count.
+  - At 390 px, Undo and Close sit in the receipt's head row, so a tall receipt lands with both in view, before any scroll. Pinned by `strip polish: earlier line: 390 by ${h}, a bar Send of 14 picks with 2 blocking items` for h 844, 700 and 600.
+  - Departs from: `.sent-one`, which by my read of its CSS puts `.row` on a second line below `.sent-head` at 390 px. Unmeasured.
+  - At rest the page makes no layout reads. A Send's reads grow with the receipts: `updateEarlier` reads the list's rect, then one rect per receipt up to the one its count stops at. The page test `strip polish: earlier line: six comment receipts at rest` pins it: one more receipt on six makes at most `CHANGE_READS` (24) layout reads, the Send's and the line's together, and the page makes none at rest.
   - At 640 x 300 and 667 x 280, a 14-pick receipt's stamp sits at the top of the head, in view at landing.
   - The stamp sits at the top of the head, aligned with the headline. At 700 it draws 17.2 px higher, and at 1020 and 1100 5.6 px higher, than in the strip tree; the strip mockup draws no stamp. A receipt landing at the list's top edge hides its own top rule, so one rule shows under the "N earlier" row.
   - Drawn but not built: the second line "It moves there in 8 s." The builder found it would be false, since a comment-only Send asks back and never folds in its slot. What the built receipt says there is a review point.
   - The wake line stays as today ("A wake was sent.").
-  - By my read of `pickedWords` (line 2298), today's bold line for a comment is "Sent alone. You picked , .", because a comment saves `choice: "none"` with no letter. Unmeasured on a live page.
+  - A comment-only receipt carries no SENT stamp. A receipt with a pick keeps it. Pinned by `comment receipt: a comment-only Send reads Comment sent. Waiting on triage., carries no SENT stamp, ...` and `comment receipt: a Send with a pick still counts ...`.
+  - Departs from: `sentBlock`, which stamps every receipt with a live item, comments included.
+  - By my read of `pickedWords`, today's bold line for a comment is "Sent alone. You picked , .", because a comment saves `choice: "none"` with no letter. Unmeasured on a live page.
   - The mockup's Today view draws only "Sent alone.".
 - During the Undo window, the card's rail chip shows the Triage's-turn disc in its tier. It moves to "Waiting on triage" when the window ends.
 - States:
