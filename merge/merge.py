@@ -5417,7 +5417,8 @@ def prose_judge_calls(decision_watch, prompts):
     running ones so no thread outlives the return, and then propagates. The merge has landed by then, so it stays whole."""
     def call(prompt):
         try:
-            return decision_watch.invoke_model(prompt, timeout=PROSE_JUDGE_TIMEOUT, shape=decision_watch.LINE_VERDICTS)
+            return decision_watch.invoke_model(prompt, timeout=PROSE_JUDGE_TIMEOUT, shape=decision_watch.LINE_VERDICTS,
+                                               row="merge prose judge")
         except Exception:
             return None
     if not prompts:
@@ -5645,7 +5646,7 @@ def where_else_run(plan, n):
                 report.append(item)
                 continue
             try:
-                verdict, error = decision_watch.invoke_model(item[1], shape=decision_watch.PLACES)
+                verdict, error = decision_watch.invoke_model(item[1], shape=decision_watch.PLACES, row="merge where-else judge")
             except Exception:  # a model that cannot run is unknown, never a refusal
                 verdict, error = None, "model call raised"
             places = readable_places(verdict) if verdict is not None else None

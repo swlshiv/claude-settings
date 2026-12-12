@@ -54,7 +54,6 @@ OK_SHAPE = {"ok": (True, False)}
 RULINGS_TIMEOUT = 5  # one deadline for the whole past-ruling read (ref list, then one grep of about 150 small files)
 BUSY_MARGIN_ROW = "judge-margin-send-busy"
 WORDING_MARGIN_ROW = "judge-margin-send-wording"
-WORDING_MODEL = "claude-sonnet-5-5"  # at the model's default effort (docs/decisions/agent-model-cap.md)
 RULE = "parallelism-no-mid-task-talk"
 # The cite names the record, not the rule: the deny prefix already carries the rule id once.
 RULE_CITE = "(decision haiku-prompt-hooks, the SendMessage wording judge holds a peer message to what changes its work)"
@@ -168,11 +167,12 @@ def build_wording_prompt(tool_input, message):
     return WORDING_PROMPT % shown
 
 
-def ask(answers, key, prompt, **kwargs):
-    """One judge call into answers[key]: (verdict, error). Never raises."""
+def ask(answers, key, prompt, log_as, timeout):
+    """One wording-judge call into answers[key]: (verdict, error). Never raises."""
     try:
         import decision_watch
-        answers[key] = decision_watch.invoke_model(prompt, shape=OK_SHAPE, **kwargs)
+        answers[key] = decision_watch.invoke_model(prompt, shape=OK_SHAPE, row="sendmessage wording judge", log_as=log_as,
+                                                   timeout=timeout)
     except Exception as exc:
         answers[key] = (None, "%s: %s" % (type(exc).__name__, exc))
 
@@ -357,8 +357,7 @@ def main():
 
     answers = {}
     wording = threading.Thread(target=ask, daemon=True, args=(answers, "wording", build_wording_prompt(tool_input, message)),
-                               kwargs={"model": WORDING_MODEL, "effort": None, "log_as": log_as,
-                                       "timeout": max(0.0, left() - wording_margin)})
+                               kwargs={"log_as": log_as, "timeout": max(0.0, left() - wording_margin)})
     wording.start()
     wording.join(left())
     answers.setdefault("wording", (None, "the wording call did not return"))

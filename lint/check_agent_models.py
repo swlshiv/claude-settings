@@ -20,9 +20,17 @@ none while the row names an effort level (pin_effort_problem; a row whose cell i
 claude-code-remote server withheld), and the model record
 docs/decisions/agent-model-cap.md when its `lane` row's effort cell does not start
 with the guard's LANE_EFFORT.
+
+With no argument it also reads the judge calls of the repository (decision agent-model-cap, "All should be in one spot only"):
+a Python call to invoke_model names its row of the model table with a literal `row=` key and types no model or effort, a typed
+`--model` argument, a mod's `$.model.complete` model and a settings.json env copy are each compared with the row that names
+them, and a row whose file is gone is red. Exit 1 names each red as file:line. Exit 2 means a row or model that is no literal
+could not be read; a red wins over it.
 """
+import ast
 import glob
 import importlib.util
+import json
 import os
 import re
 import sys
@@ -37,6 +45,7 @@ from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model
 _spec = importlib.util.spec_from_file_location("guard", os.path.join(ROOT, "hooks", "guard.py"))
 _guard = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_guard)
+import guard_agent_spawn as _spawn  # noqa: E402  the one reader of the judge rows, beside the role rows (hooks/guard_agent_spawn.py)
 HAIKU_ROLES = tuple(role.lower() for role in _guard.HAIKU_ROLES)
 LANE_EFFORT = _guard.LANE_EFFORT
 REMOTE_SERVER = _guard.REMOTE_SERVER
@@ -245,6 +254,372 @@ def round_row_problems() -> list:
     return lines
 
 
+# THE JUDGE CALLS (decision agent-model-cap). One table holds each judge's model and effort, and no call types them.
+# Red is exit 1 with file:line. A row or model that is no literal cannot be read: exit 2, and a red wins over it.
+SCAN_SKIP_DIRS = ("node_modules", "__pycache__", "testing")  # a dot folder (.git, .claude) is skipped too
+TEST_FILE = re.compile(r"(?:^|/)(?:test_[^/]*|_test[^/]*|[^/]*_test\.py|[^/]*\.test\.[a-z]+)$")
+MOD_FOLDER = "mods"  # a mod's source is read here; a mod cannot read the table
+JS_SUFFIXES = (".mjs", ".js", ".cjs")
+JS_REGEX_AFTER = ("return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do")
+MOD_CALL = re.compile(r"\$\s*\.\s*model\s*\.\s*complete\s*\(")
+MOD_MODEL_KEY = re.compile(r"model\s*:")
+PATH_TOKEN = re.compile(r"`([^`\s]+)`")
+JUDGE_CALL_WORDS = ("invoke_model", "model.complete", "set in the call")  # a row's model cell says it is a call's model
+FILE_SUFFIX = re.compile(r"\.(?:py|mjs|js|cjs|sh|md|json)$")
+MODEL_ARGV_FLAG = "--model"
+FALLBACK_NAME = "JUDGE_FALLBACK_MODEL"  # the reader's one fallback (hooks/guard_agent_spawn.py); a call that uses it is a copy
+assert hasattr(_spawn, FALLBACK_NAME), "hooks/guard_agent_spawn.py no longer holds %s" % FALLBACK_NAME
+
+
+def rel_path(path):
+    return os.path.relpath(path, ROOT).replace(os.sep, "/")
+
+
+def source_files():
+    """[(relative path, text)] of each file the call scan reads: every .py file but a test file, and the extensionless scripts of bin/
+    that start with a python shebang; the mods' .mjs, .js and .cjs files but a test file. A dot folder, node_modules, testing/ and a
+    symlink loop are skipped. A symlinked folder is followed."""
+    found, seen = [], set()
+    for folder, dirs, names in os.walk(ROOT, followlinks=True):
+        real = os.path.realpath(folder)
+        if real in seen:
+            dirs[:] = []
+            continue
+        seen.add(real)
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in SCAN_SKIP_DIRS)
+        for name in sorted(names):
+            path = os.path.join(folder, name)
+            rel = rel_path(path)
+            if TEST_FILE.search(rel):
+                continue
+            top = rel.split("/")[0]
+            wanted = name.endswith(".py") or (top == "bin" and rel.count("/") == 1 and "." not in name)
+            wanted = wanted or (top == MOD_FOLDER and name.endswith(JS_SUFFIXES))
+            if not wanted:
+                continue
+            try:
+                with open(path, encoding="utf-8-sig") as handle:
+                    text = handle.read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            if "." not in name and not text.startswith("#!") or ("." not in name and "python" not in text.split("\n", 1)[0]):
+                continue
+            found.append((rel, text))
+    return found
+
+
+def js_code_only(text):
+    """`text` with each comment, string, template literal and regex literal blanked to spaces, the quotes, the newlines and every
+    offset kept. A comment opener inside a string, a lone quote inside a comment and a multi-line template literal hide nothing and
+    open nothing (rule building-scanner-respects-strings)."""
+    out, n, i, last_char, word, last_word = list(text), len(text), 0, "", "", ""
+
+    def blank(start, end):
+        for k in range(start, min(end, n)):
+            if out[k] != "\n":
+                out[k] = " "
+
+    while i < n:
+        c = text[i]
+        if c.isalnum() or c in "_$":
+            word += c
+            i += 1
+            continue
+        if word:
+            last_word, word = word, ""
+        if c == "/" and text[i + 1:i + 2] == "/":
+            end = text.find("\n", i)
+            end = n if end < 0 else end
+            blank(i, end)
+            i = end
+            continue
+        if c == "/" and text[i + 1:i + 2] == "*":
+            end = text.find("*/", i + 2)
+            end = n if end < 0 else end + 2
+            blank(i, end)
+            i = end
+            continue
+        if c in "'\"":
+            j = i + 1
+            while j < n and text[j] != c and text[j] != "\n":
+                j += 2 if text[j] == "\\" else 1
+            blank(i + 1, j)
+            i, last_char, last_word = min(j + 1, n), c, ""
+            continue
+        if c == "`":
+            j, depth = i + 1, 0
+            while j < n:
+                if text[j] == "\\":
+                    j += 2
+                    continue
+                if text[j:j + 2] == "${":
+                    depth, j = depth + 1, j + 2
+                    continue
+                if text[j] == "}" and depth:
+                    depth -= 1
+                elif text[j] == "`" and not depth:
+                    break
+                j += 1
+            blank(i + 1, j)
+            i, last_char, last_word = min(j + 1, n), c, ""
+            continue
+        if c == "/" and (last_char == "" or last_char in "(,=:[!&|?{};" or last_word in JS_REGEX_AFTER and last_char.isalnum()):
+            j, in_class = i + 1, False
+            while j < n and text[j] != "\n":
+                if text[j] == "\\":
+                    j += 2
+                    continue
+                if text[j] == "[":
+                    in_class = True
+                elif text[j] == "]":
+                    in_class = False
+                elif text[j] == "/" and not in_class:
+                    break
+                j += 1
+            blank(i, j + 1)
+            i, last_char, last_word = min(j + 1, n), "/", ""
+            continue
+        if not c.isspace():
+            last_char = c
+        i += 1
+    return "".join(out)
+
+
+def js_call_end(masked, start):
+    """The index just past the `)` that closes the `(` at masked[start], or None when it never closes."""
+    depth = 0
+    for k in range(start, len(masked)):
+        if masked[k] in "([{":
+            depth += 1
+        elif masked[k] in ")]}":
+            depth -= 1
+            if depth == 0:
+                return k + 1
+    return None
+
+
+def mod_model_literal(masked, text, open_at, end):
+    """The string literal that the `model:` key of the call whose `(` is at open_at holds, or None when the key is missing, shorthand
+    or holds anything but a quoted string. `masked` is js_code_only(text), so a key inside a string or a comment is never read."""
+    depth, k = 0, open_at + 1
+    while k < end - 1:
+        ch = masked[k]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif depth == 1:
+            found = MOD_MODEL_KEY.match(masked, k) if not (masked[k - 1].isalnum() or masked[k - 1] in "_$.") else None
+            if found:
+                stop, inner = found.end(), 0
+                while stop < end - 1:
+                    cur = masked[stop]
+                    if cur in "([{":
+                        inner += 1
+                    elif cur in ")]}":
+                        if inner == 0:
+                            break
+                        inner -= 1
+                    elif cur == "," and inner == 0:
+                        break
+                    stop += 1
+                literal = re.fullmatch(r"""\s*(['"])([^'"]*)\1\s*""", text[found.end():stop])
+                return literal.group(2) if literal else None
+        k += 1
+    return None
+
+
+def mod_calls(text):
+    """[(line, model literal or None)] for each `$.model.complete(` call of a mod source. None: the call's `model` is no string literal, or
+    it has none to read."""
+    masked, calls = js_code_only(text), []
+    for hit in MOD_CALL.finditer(masked):
+        end = js_call_end(masked, hit.end() - 1)
+        model = mod_model_literal(masked, text, hit.end() - 1, end) if end is not None else None
+        calls.append((text.count("\n", 0, hit.start()) + 1, model))
+    return calls
+
+
+def judge_call_rows():
+    """({key: (model, effort)}, {file path: [model words of the rows that name it]}, [problems]) of the model record, or (None, {}, []) when
+    it cannot be read (role_list_problems says so). A row names a file in a backticked path of its first cell. A row that is a call's row
+    (its model cell says so) whose file is gone is a problem."""
+    cells = _spawn.judge_row_cells(ROOT)
+    if cells is None:
+        return None, {}, []
+    rows, by_file, problems = {}, {}, []
+    record = os.path.join(ROOT, LANE_RECORD)
+    for key, model, effort, row in cells:
+        rows.setdefault(key, (model, effort))
+        for token in PATH_TOKEN.findall(row[0]):
+            if "/" not in token and not FILE_SUFFIX.search(token):
+                continue
+            by_file.setdefault(token, []).append(model)
+            if any(word in row[1] for word in JUDGE_CALL_WORDS) and not os.path.exists(os.path.join(ROOT, token)):
+                problems.append("%s: judge row %r names %s, which does not exist." % (record, key, token))
+    return rows, by_file, problems
+
+
+def constants_of(tree):
+    """{name: string value, or None for a name that holds anything else} of a module's top-level assignments."""
+    found = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    found[target.id] = node.value.value if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str) else None
+    return found
+
+
+class CallScan(ast.NodeVisitor):
+    """The invoke_model calls, the invoke_model definitions and the `--model` argument lists of one Python source, as (line, kind, text)
+    findings, kind "red" or "unknown"."""
+
+    def __init__(self, rel, rows, by_file, modules, own):
+        self.rel, self.rows, self.by_file, self.modules, self.own = rel, rows, by_file, modules, own
+        self.found, self.params = [], []
+
+    def add(self, node, kind, text):
+        self.found.append((node.lineno, kind, text))
+
+    def resolve(self, node):
+        """("literal", value), ("fallback", None) for the reader's fallback name, or ("unknown", None)."""
+        if isinstance(node, ast.Constant):
+            return ("literal", node.value) if isinstance(node.value, str) or node.value is None else ("unknown", None)
+        name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
+        if name == FALLBACK_NAME:
+            return ("fallback", None)
+        if isinstance(node, ast.Name):
+            if any(node.id in frame for frame in self.params):
+                return ("unknown", None)
+            value = self.own.get(node.id)
+            return ("literal", value) if isinstance(value, str) else ("unknown", None)
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            value = self.modules.get(node.value.id, {}).get(node.attr)
+            return ("literal", value) if isinstance(value, str) else ("unknown", None)
+        return ("unknown", None)
+
+    def visit_FunctionDef(self, node):
+        names = {a.arg for a in node.args.args + node.args.kwonlyargs + node.args.posonlyargs}
+        for extra in (node.args.vararg, node.args.kwarg):
+            if extra:
+                names.add(extra.arg)
+        if node.name == "invoke_model":
+            positional = node.args.posonlyargs + node.args.args
+            defaults = [None] * (len(positional) - len(node.args.defaults)) + list(node.args.defaults)
+            pairs = list(zip(positional, defaults)) + list(zip(node.args.kwonlyargs, node.args.kw_defaults))
+            for arg, default in pairs:
+                if arg.arg in ("model", "effort") and isinstance(default, ast.Constant) and isinstance(default.value, str):
+                    self.add(node, "red", "def invoke_model types a default %s %r. The table holds it." % (arg.arg, default.value))
+        self.params.append(names)
+        self.generic_visit(node)
+        self.params.pop()
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_Call(self, node):
+        func = node.func
+        name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+        if name == "invoke_model":
+            self.check_call(node)
+        self.generic_visit(node)
+
+    def check_call(self, node):
+        keywords = {kw.arg: kw.value for kw in node.keywords}
+        if None in keywords or any(isinstance(arg, ast.Starred) for arg in node.args):
+            self.add(node, "unknown", "invoke_model call passes *args or **kwargs, so its row and model cannot be read")
+            return
+        red = []
+        for field in ("model", "effort"):
+            if field in keywords:
+                kind, value = self.resolve(keywords[field])
+                if kind == "unknown":
+                    self.add(node, "unknown", "invoke_model call's %s is no literal, so it cannot be read" % field)
+                else:
+                    red.append("types its %s%s. The row holds it" % (field, " " + repr(value) if kind == "literal" else ""))
+        for extra in node.args[1:]:
+            kind, value = self.resolve(extra)
+            if kind != "unknown":
+                red.append("types an argument %r after the prompt. The row holds the model and effort" % (value,))
+        key = keywords.get("row")
+        if key is None:
+            red.append("names no row (row='<its key>')")
+        elif isinstance(key, ast.Constant) and isinstance(key.value, str):
+            if key.value.lower() not in self.rows:
+                red.append("names row %r, which the model table does not hold" % key.value)
+        else:
+            self.add(node, "unknown", "invoke_model call's row is no literal, so it cannot be read")
+        for text in red:
+            self.add(node, "red", "invoke_model call " + text + ".")
+
+    def visit_List(self, node):
+        self.argv(node)
+        self.generic_visit(node)
+
+    visit_Tuple = visit_List
+
+    def argv(self, node):
+        for index, element in enumerate(node.elts[:-1]):
+            if not (isinstance(element, ast.Constant) and element.value == MODEL_ARGV_FLAG):
+                continue
+            nxt = node.elts[index + 1]
+            if isinstance(nxt, ast.Name) and any(nxt.id in frame for frame in self.params):
+                continue  # the one model caller passes the model it was handed; its callers are judged
+            kind, value = self.resolve(nxt)
+            if kind == "unknown":
+                self.add(node, "unknown", "`%s` argument's model is no literal, so it cannot be read" % MODEL_ARGV_FLAG)
+                continue
+            rows = self.by_file.get(self.rel)
+            if not rows:
+                self.add(node, "red", "`%s %s` is a model call, and no row of the model table names this file." % (MODEL_ARGV_FLAG, value))
+            elif str(value).lower() not in rows:
+                self.add(node, "red", "`%s %s` differs from its row, which says %s." % (MODEL_ARGV_FLAG, value, " or ".join(rows)))
+
+
+def judge_call_problems():
+    """([(path:line: text) of each red], [... of each unknown]) of the judge calls, mods and settings.json env copies of this repository."""
+    rows, by_file, row_problems = judge_call_rows()
+    red, unknown = list(row_problems), []
+    if rows is None:
+        return red, unknown
+    parsed, modules = [], {}
+    for rel, text in source_files():
+        if rel.endswith(JS_SUFFIXES):
+            for line, model in mod_calls(text):
+                where = "%s:%d" % (rel, line)
+                named = by_file.get(rel)
+                if model is None:
+                    unknown.append("%s: unknown: this mod call's model is no string literal, so it cannot be compared with its row." % where)
+                elif not named:
+                    red.append("%s: this mod call types model %r, and no row of the model table names this file." % (where, model))
+                elif model.lower() not in named:
+                    red.append("%s: this mod call types model %r, and its row says %s." % (where, model, " or ".join(named)))
+            continue
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            unknown.append("%s: unknown: this file does not parse, so its model calls cannot be read." % rel)
+            continue
+        parsed.append((rel, tree))
+        modules.setdefault(os.path.splitext(os.path.basename(rel))[0], constants_of(tree))
+    for rel, tree in parsed:
+        scan = CallScan(rel, rows, by_file, modules, constants_of(tree))
+        scan.visit(tree)
+        for line, kind, text in sorted(scan.found):
+            (red if kind == "red" else unknown).append("%s:%d: %s%s" % (rel, line, "unknown: " if kind == "unknown" else "", text))
+    settings = os.path.join(ROOT, "settings.json")
+    try:
+        with open(settings, encoding="utf-8-sig") as handle:
+            env = json.load(handle).get("env")
+    except (OSError, ValueError, AttributeError):
+        env = None
+    for name, value in (env.items() if isinstance(env, dict) else ()):
+        row = rows.get(name.lower())
+        if row and isinstance(value, str) and value.strip().lower() != row[0].lower():
+            red.append("settings.json: env %s is %r, and its row of the model table says %s." % (name, value, row[0]))
+    return red, unknown
+
+
 def main(argv) -> int:
     files = argv or sorted(
         glob.glob(os.path.join(ROOT, "agents", "*.md"))
@@ -277,11 +652,17 @@ def main(argv) -> int:
             for line, problem in body_problems(text):
                 print("%s:%d: %s" % (path, line, problem))
                 bad = 1
+    unknown = 0
     if not argv:  # the role lists belong to the whole repository, so a run on named files leaves them alone
         for line in role_list_problems() + round_row_problems():
             print(line)
             bad = 1
-    return bad
+        red, vague = judge_call_problems()
+        for line in red + vague:
+            print(line)
+        bad = 1 if red else bad
+        unknown = 1 if vague else 0
+    return 1 if bad else 2 if unknown else 0
 
 
 if __name__ == "__main__":

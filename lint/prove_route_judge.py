@@ -97,7 +97,7 @@ def judge_group(rev, path, rows):
         return out, None
     prompt = merge.prose_judge_prompt(os.getcwd(), path, by_line, read=reader_at(rev))
     try:
-        verdict, error = decision_watch.invoke_model(prompt, shape=decision_watch.LINE_VERDICTS)
+        verdict, error = decision_watch.invoke_model(prompt, shape=decision_watch.LINE_VERDICTS, row="prove route judge")
     except Exception as exc:
         return out, (str(exc).splitlines() or [type(exc).__name__])[0]
     entries = merge.readable_verdicts(verdict) if verdict is not None else None

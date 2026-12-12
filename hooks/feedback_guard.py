@@ -175,7 +175,7 @@ Repeats (decision owner-feedback-inbox, "Repeats"): on every Stop, `stop_hook_ac
 guard judges the well-formed, open items, except `[repo]` items (feedback for another repo), whose ids
 the turn state's `judged` list does not hold. A
 state file that predates the key counts every item there as judged. One model call per Stop covers
-all new items (`invoke_model`, model REPEAT_MODEL, the command-hook-timeout row's time left less limits row judge-margin-repeat-check, no effort). The model
+all new items (`invoke_model`, the feedback guard row's model and effort, the command-hook-timeout row's time left less limits row judge-margin-repeat-check, no effort). The model
 compares each item's owner message by meaning with at most REPEAT_MAX candidates (REPEAT_SHARES per
 source) of REPEAT_CUT
 characters: roadmap steps at the local ref (one `git grep`, never fetched), the layout's backlog files
@@ -1497,7 +1497,6 @@ def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", sessio
 
 
 # ---------------------------------------------------------------------------- repeats
-REPEAT_MODEL = "claude-haiku-5-5"
 REPEAT_MARGIN_ROW = "judge-margin-repeat-check"
 HOOK_STARTED = []  # [the hook's time.monotonic reading at the start of main()]: the repeat check waits the time left after it
 REPEAT_CUT = 300  # characters of one candidate in the prompt
@@ -1759,8 +1758,8 @@ def judge(homes, inbox, blocks, new):
               + "\nCANDIDATES\n" + "".join("[%s] %s\n" % (ref, text) for ref, _, text in found if ref in used))
     import limits  # the one home of the judge's time left
     started = HOOK_STARTED[0] if HOOK_STARTED else time.monotonic()
-    answer, err = invoke_model(prompt, model=REPEAT_MODEL, timeout=limits.judge_seconds_left(REPEAT_MARGIN_ROW, started),
-                               shape=REPEAT_SHAPE, effort=None, log_as=("Stop", sid))
+    answer, err = invoke_model(prompt, timeout=limits.judge_seconds_left(REPEAT_MARGIN_ROW, started),
+                               shape=REPEAT_SHAPE, row="feedback guard", log_as=("Stop", sid))
     if err is not None or not isinstance(answer, dict) or not isinstance(answer.get("repeats"), list):
         return [], " ".join(str(err or "odd answer").split())
     hits = {}

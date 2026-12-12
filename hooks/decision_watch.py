@@ -119,7 +119,9 @@ from _transcript import last_human_epoch, head_moved_since, is_last_human  # noq
 # a run first. A direct run with no split flag also makes one model call (MODEL_TIMEOUT, 120s).
 # Changing these numbers means re-checking the mod's timers. A model timeout is an error from
 # invoke_model, which the caller reports as UNKNOWN, never ALLOW.
-MODEL = "haiku"
+from guard_agent_spawn import JUDGE_FALLBACK_MODEL as MODEL  # noqa: E402  the model of a table that cannot be read; the model table holds every other
+DECISION_WATCH_ROW = "decision watch"  # the row of a call that names none: this script's own judge
+DECISION_WATCH_MOD_ROW = "decision watch mod"  # the row the split run's emitted model is read from
 MODEL_TIMEOUT = 120
 GIT_TIMEOUT = 10
 MAX_DIFFED_FILES = 8
@@ -754,7 +756,18 @@ def log_judge_call(log_as, verdict, error, timeout, model):
         pass
 
 
-def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE, effort="xhigh", log_as=None):
+_FROM_ROW = object()  # the `effort` of a call that does not set one: the row's effort stands, and None means no effort
+
+
+def judge_row(key):
+    """(model, effort) of judge row `key`, read from the model table when the call runs (hooks/guard_agent_spawn.py judge_model_effort,
+    the one reader; a table that cannot be read gives its fallback and says so on stderr). Loaded here so a path that makes no call reads
+    no table."""
+    import guard_agent_spawn
+    return guard_agent_spawn.judge_model_effort(key)
+
+
+def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE, effort=_FROM_ROW, log_as=None, row=None):
     """Run the judgment prompt through `claude -p`, isolated. Return (verdict_dict, error).
 
     `verdict_dict` is `{"verdict": "ALLOW"}` or `{"verdict": "FLAG", "why": "..."}` on
@@ -764,11 +777,17 @@ def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE
 
     `shape` is the caller's accepted answer: one key and the values it may hold. The default
     is this hook's own ALLOW/FLAG verdict. `hooks/reply_judge.py` passes `{"ok": (True, False)}`.
-    `effort` None passes no --effort, so the model runs at its default, as a prompt hook does.
+    `row` is the key of the call's row of the model table (decision agent-model-cap). The call takes its model and effort from that row,
+    read now; a call with no row takes this script's own row, DECISION_WATCH_ROW. A caller types neither (lint/check_agent_models.py reds
+    one that does); a `model` or `effort` argument that is given stands in for the row's, and effort None passes no --effort, so the
+    model runs at its default, as a prompt hook does.
     A verdict carries the envelope's `duration_ms` and `duration_api_ms` when it holds both (DURATION_FIELDS); the return stays two values.
     `log_as` is (label, session id) for a judge hook's call: the call then writes its line (log_judge_call) on every path
     where _run_model returns. An exception that escapes _run_model propagates, and no line is written.
     """
+    row_model, row_effort = judge_row(row or DECISION_WATCH_ROW)
+    model = row_model if model is None else model
+    effort = row_effort if effort is _FROM_ROW else effort
     verdict, error = _run_model(prompt, model, timeout, shape, effort)
     if log_as is not None:
         log_judge_call(log_as, verdict, error, timeout, model)
@@ -1345,7 +1364,7 @@ def main():
             # is already recorded). Silence here would read as an ALLOW. Say it was lost.
             message = LOST_MESSAGE
     except NeedsModel as need:
-        print(json.dumps({"needs_model": True, "prompt": need.args[0], "model": MODEL, "key": need.args[1]}))
+        print(json.dumps({"needs_model": True, "prompt": need.args[0], "model": judge_row(DECISION_WATCH_MOD_ROW)[0], "key": need.args[1]}))
         sys.exit(0)
     except Exception as exc:
         print(json.dumps({"systemMessage": UNKNOWN_PREFIX + "the watch itself raised (%s)." % exc}))

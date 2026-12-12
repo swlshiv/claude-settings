@@ -11,14 +11,12 @@ readers (`role_round_drift`, `role_list_drift`, with `ROLE_BUILTINS`). The merge
 import re
 
 from guard_agent_spawn import (
-    EXPLORE_ROLE, OPUS_STANDING_ROLES, ROLE_DEFAULT, ROLE_FIRST_WORD, ROLE_MODEL_RANK, _role_record_text, _role_rows,
+    EFFORT_LEVELS, EXPLORE_ROLE, OPUS_STANDING_ROLES, ROLE_DEFAULT, ROLE_FIRST_WORD, ROLE_MODEL_RANK, _role_record_text, _role_rows,
     role_agent_keys, role_model_table, role_round_rows,
-)
+)  # EFFORT_LEVELS: its home is guard_agent_spawn; guard.EFFORT_LEVELS keeps binding through this import
 from guard_core import layout_module as _layout_module
 from guard_merge import DEFAULT_RECORD_BRANCH
 from guard_rule9 import HAIKU_ROLES
-
-EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")  # the words an effort cell or an `effort:` key can hold
 
 
 def record_branch_of(root):

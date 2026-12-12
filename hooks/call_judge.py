@@ -81,8 +81,10 @@ QUESTION_CITE = "(decision question-reviewer-agent-hook, a question is reviewed 
 # command-hook-timeout row (ruling 86e). Each call waits that row's time left (call_timeout): the row less its margin row less
 # the time since the hook started, which ends the call before the app's cut and leaves its judge-call line, and a question's
 # refusal, room to print (ruling 92, pick 92b). The spawn call fails open on a timeout, the question call fails closed.
-SPAWN_MODEL = "claude-sonnet-5-5"
-QUESTION_MODEL = "claude-opus-5-5"  # at the model's default effort
+# Each judge's model and effort are its row of the model table (decision agent-model-cap), read when the call runs. SPAWN_ROW and QUESTION_ROW
+# key the JUDGES table, and judge_call below is the one place that passes each. The plain asks use the `local_time` row.
+SPAWN_ROW = "agent spawn judge"
+QUESTION_ROW = "question reviewer"
 QUESTION_MARGIN_ROW = "judge-margin-question"
 SPAWN_MARGIN_ROW = "judge-margin-spawn-check"
 
@@ -156,9 +158,8 @@ PAST_RULING_ITEM = (
     "also carries \"item\": 8, and \"questions\": the labels of every question the ruling covers, such as [\"Q2\"]. "
     "Never count the questions yourself."
 )
-# The question-judge call of lint/report_guard.py (a Stop whose reply asks the owner something): Sonnet. It waits the row's
+# The question-judge call of lint/report_guard.py (a Stop whose reply asks the owner something; its own row). It waits the row's
 # time left less limits row PAST_RULING_MARGIN_ROW (limits.judge_seconds_left, called there).
-PAST_RULING_MODEL = SPAWN_MODEL
 PAST_RULING_MARGIN_ROW = "judge-margin-past-ruling"
 # The seven items, then the eighth, a question to the owner is judged on: one text, for the chat box and the page.
 JUDGE_ITEMS = (
@@ -238,15 +239,15 @@ def __getattr__(name):  # PEP 562: the module constant WIDENING_RULE costs no im
     raise AttributeError("module %r has no attribute %r" % (__name__, name))
 
 
-# tool name -> (prompt, model, timeout, rule, fallback reason)
+# tool name -> (prompt, model row, timeout, rule, fallback reason)
 JUDGES = {
-    "Agent": (SPAWN_PROMPT, SPAWN_MODEL, None, SPAWN_RULE,  # None: main reads call_timeout() for this call
+    "Agent": (SPAWN_PROMPT, SPAWN_ROW, None, SPAWN_RULE,  # None: main reads call_timeout() for this call
               "the spawn brief breaks roles-brief-contents or the Explore row of agent-model-cap "
               "(an audit Explore: model sonnet or opus with effort high, and `" + EXPLORE_AUDIT_MARKER
               + "` on the brief's first non-blank line)."),
-    "AskUserQuestion": (QUESTION_PROMPT, QUESTION_MODEL, None, QUESTION_RULE,
+    "AskUserQuestion": (QUESTION_PROMPT, QUESTION_ROW, None, QUESTION_RULE,
                         "the question box misses an item of the question format."),
-    DATA_TOOL: (PAGE_PROMPT, QUESTION_MODEL, None, QUESTION_RULE,
+    DATA_TOOL: (PAGE_PROMPT, QUESTION_ROW, None, QUESTION_RULE,
                 "the waiting-page item misses an item of the question format."),
 }
 # The ArtifactData actions that write an item. Any other action exits before a heavy import.
@@ -308,12 +309,18 @@ def invoke_model(*args, **kwargs):
     return home(*args, **kwargs)
 
 
+def judge_call(row, prompt, timeout, log_as):
+    """The one model call of a JUDGES entry: its row's model and effort, with the row key written out for each judge so
+    lint/check_agent_models.py can read it."""
+    if row == SPAWN_ROW:
+        return invoke_model(prompt, timeout=timeout, shape=OK_SHAPE, row="agent spawn judge", log_as=log_as)
+    return invoke_model(prompt, timeout=timeout, shape=OK_SHAPE, row="question reviewer", log_as=log_as)
+
+
 def _ask_verdict(head, text):
     """The model's parsed answer, a dict with a true or false `ok`, to the owner's prompt `text` read under the prompt
     `head`: the one call of the plain asks. Raises ValueError for an error, a timeout or an answer with no true or false ok."""
-    import decision_watch  # lazy: the one home of the model's name
-    verdict, error = invoke_model(head + text, model=decision_watch.MODEL,
-                                  timeout=OPUS_ASK_TIMEOUT, shape=OK_SHAPE, effort="low")
+    verdict, error = invoke_model(head + text, timeout=OPUS_ASK_TIMEOUT, shape=OK_SHAPE, row="local_time")
     if error:
         raise ValueError(" ".join(str(error).split()))
     ok = verdict.get("ok") if isinstance(verdict, dict) else None
@@ -372,12 +379,10 @@ def opus_scope(text, context):
     as the model's raw role strings (a list), or None for every role. Fails open to None with one stderr line: an
     error, a timeout or an odd answer. It does not filter: override._scoped_roles is the one filter, against ASK_ROLES."""
     try:
-        import decision_watch  # lazy: the one home of the model's name
         from override import ASK_ROLES  # the one home of the roles; a copy would drift
         prompt = (OPUS_SCOPE_PROMPT % ", ".join(ASK_ROLES) + text + "\n\nEarlier prompts:\n"
                   + "\n".join("- " + " ".join(entry.split()) for entry in context))
-        verdict, error = invoke_model(prompt, model=decision_watch.MODEL, timeout=OPUS_SCOPE_TIMEOUT,
-                                      shape=OK_SHAPE, effort="low")
+        verdict, error = invoke_model(prompt, timeout=OPUS_SCOPE_TIMEOUT, shape=OK_SHAPE, row="local_time")
         if error:
             raise ValueError(" ".join(str(error).split()))
         if verdict.get("ok") is not True:
@@ -513,7 +518,7 @@ def main():
                 return 0
         if not isinstance(args, dict):
             raise ValueError("tool_input is not an object")
-        prompt, model, timeout, rule, fallback = JUDGES[tool]
+        prompt, row, timeout, rule, fallback = JUDGES[tool]
         units = []  # (Unvetted marker text, words) of each question this call asks the owner
         reask = widening = False
         if tool == "AskUserQuestion":
@@ -557,8 +562,7 @@ def main():
         if timeout is None:
             timeout = call_timeout(tool, started)  # read last: the reads above count against the time left
         try:
-            verdict, error = invoke_model(full + tail, model=model, timeout=timeout, shape=OK_SHAPE, effort=None,
-                                          log_as=(tool, payload.get("session_id")))
+            verdict, error = judge_call(row, full + tail, timeout, (tool, payload.get("session_id")))
         except Exception as exc:  # the model call's own modules did not load (a lost limits.py is one cause)
             if not units:
                 raise
