@@ -378,6 +378,8 @@ def condition(text, pr, unknown=" T "):
     expr = SCOPE_TERM.sub(lambda m: scope_term(m, unknown), expr)
     expr = re.sub(r"github\.event_name\s*==\s*'pull_request'", " T " if pr else " F ", expr)
     expr = re.sub(r"github\.event_name\s*!=\s*'pull_request'", " F " if pr else " T ", expr)
+    expr = re.sub(r"github\.event_name\s*==\s*'merge_group'", " F ", expr)  # a lint run is a pull request run, never a merge queue run
+    expr = re.sub(r"github\.event_name\s*!=\s*'merge_group'", " T ", expr)
     expr = re.sub(r"github\.event\.pull_request\.draft", " F ", expr)  # a lint run reads a ready pull request
     expr = re.sub(r"\b(?:cancelled|always|success|failure)\(\)", lambda x:" F " if x.group(0) in ("cancelled()", "failure()") else " T ", expr)
     expr = expr.replace("&&", " and ").replace("||", " or ").replace("!", " not ")
@@ -401,10 +403,21 @@ def other_job_value(expr):
     return "" if not re.sub(r"==|!=|&&|\|\||!|[\s()]", "", OTHER_JOB_REF.sub("", bare)) else None
 
 
+def known_value(expr, values):
+    """The value of one ${{ }} read, or None when this runner cannot read it. `A || B` reads as A when A has a non-empty value here
+    (a merge queue run has no pull request, so CI falls to B; a lint run is a pull request run, so it never does)."""
+    if expr in values:
+        return values[expr]
+    first, fallback, _ = expr.partition(" || ")
+    if fallback and values.get(first.strip()):
+        return values[first.strip()]
+    return other_job_value(expr)
+
+
 def expand(value, values):
     """value with each known ${{ }} replaced, or None when one is unknown. A ${{ }} that reads only other jobs' results
     and outputs reads as other_job_value says."""
-    read = {m.group(1): values[m.group(1)] if m.group(1) in values else other_job_value(m.group(1)) for m in EXPR.finditer(value)}
+    read = {m.group(1): known_value(m.group(1), values) for m in EXPR.finditer(value)}
     return None if any(v is None for v in read.values()) else EXPR.sub(lambda m: read[m.group(1)], value)
 
 
