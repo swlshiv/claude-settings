@@ -97,7 +97,7 @@
     "file": "hooks/test_lease.py",
     "group": "LeaseSweep",
     "name": "test_clear_stale_deletes_a_lock_past_its_age_limit",
-    "text": "def test_clear_stale_deletes_a_lock_past_its_age_limit(self):\n    path = self.make_lock(age_seconds=LOCK_LIMIT + 5)\n    self.assertEqual(lease.clear_stale(self.dir), [path])\n    self.assertFalse(os.path.exists(path))"
+    "text": "def test_clear_stale_deletes_a_lock_past_its_age_limit(self):\n    path = self.make_lock(age_seconds=LOCK_LIMIT + 1)\n    self.assertEqual(lease.clear_stale(self.dir), [path])\n    self.assertFalse(os.path.exists(path))"
    }
   },
   {

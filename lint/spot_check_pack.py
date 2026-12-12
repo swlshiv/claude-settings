@@ -1,30 +1,34 @@
 #!/usr/bin/env python3
 """The weekly test spot check: pack every test added or edited since a commit, and score the agents' answers.
 
-    python3 lint/spot_check_pack.py --since COMMIT --out DIR [--head REV]
-    python3 lint/spot_check_pack.py --score DIR --answers ANSWERS [--retry RETRY] [--stamp FILE]
+    python3 lint/spot_check_pack.py --since COMMIT --out DIR [--key KEYDIR] [--head REV]
+    python3 lint/spot_check_pack.py --score KEYDIR --answers ANSWERS [--retry RETRY] [--stamp FILE]
 
 Pack mode ranks every test added or edited since COMMIT against every test in the tree at --head (default HEAD), old and
-new, by shared words, and writes DIR/pack-NN.md plus DIR/key.json. Each target is packed with its 5 nearest, so a repeat
+new, by shared words, and writes DIR/pack-NN.md, and KEYDIR/key.json in another folder. Each target is packed with its 5 nearest, so a repeat
 from another pull request, or an old twin, sits beside it. The rank is never cut by a likeness: the agent reads the nearest
 5 whatever their score. A pack holds about PACK_TOKENS tokens. Each pack also holds a few planted pairs from
-lint/spot_check_labelled.json under neutral ids; the answers to them go in key.json, never in a pack. Give an agent one
+lint/spot_check_labelled.json under neutral ids; the answers to them go in KEYDIR/key.json, never in a pack. Give an agent one
 pack file only. It replies with one JSON object, {"repeats": [["T001", "T004"], ...]}, in the form the pack header asks for.
 
-Score mode reads one answer file per pack (ANSWERS/pack-NN.json), scores each against the key, and writes the stamp that the
+Score mode reads one answer file per pack (ANSWERS/pack-NN.json), scores each against KEYDIR/key.json, and writes the stamp that the
 roadmap build's upkeep row "test spot check" reads (skills/roadmap/build.py spot_check_summary). A pack that missed a planted
 repeat is read once more: pass the second read's answers as --retry. It never loops: a pack still missing a plant is
 untrusted. The stamp is written to --stamp (default roadmap/data/meta/test-spot-check.json, under the checkout of the record
 branch); this script never commits it.
 
-What it reads. Python tests go by the `ast` parser: a `test*` function in a class or at module level, a module-level
-`case_*` function, and, in tests/guard/, each top-level call or compound statement (one guard case row). Test paths are
-`hooks/guard_paths.is_test_rel`, the one home of that predicate. Any other test file that changed (JS, shell, or a Python file
-the parser cannot split) has no case splitter: the lines added since COMMIT go in raw, with no old twins, and the run prints
-which files. Test-path files that are not code (JSON, Markdown) are counted and not read.
+What it reads. Python tests go by the `ast` parser: a `test*` function in a class or at module level (also under an `if`,
+`try`, `with`, `for` or `while` block), a module-level `case_*` function, and, in tests/guard/, each top-level call or
+compound statement (one guard case row). Test paths are `hooks/guard_paths.is_test_rel`, the one home of that predicate. Any
+other text file on a test path that changed (JS, shell, PowerShell, Go, JSON, Markdown, or a Python file the parser cannot
+split) has no case splitter: the lines added since COMMIT go in raw, with no old twins, and the run prints which files. A file
+that stays out is named with its reason: it is binary, or it has no added line.
+
+The answers go in a key folder apart from the packs (--key, default OUT-key): only --score takes that path, and no agent is
+given it. The run prints both paths.
 
 Exit codes: 0 done; 1 (score only) some pack not trusted, stamp still written; 2 unknown: a commit, plant, key or answer it
-cannot read. An unknown read prints `unknown: <why>` and writes no pack and no stamp, never an empty pack.
+cannot read (an answer file that is not UTF-8 included). An unknown read prints `unknown: <why>` and writes no stamp.
 
 Cost: git processes (a handful, plus one diff per raw file) and file reads, once per run, by the person or agent who runs it.
 It adds no timer, log or long-lived process.
@@ -54,9 +58,9 @@ NEAREST = 5  # the brief: each target is packed with its 5 nearest
 COMMON_SHARE = 0.10  # a word in this share of the cases or more counts toward no match (it names the suite, not the case)
 CHARS_PER_TOKEN = 4  # an assumption, as the plan's own estimate (bytes / 4); the run prints it as an estimate
 
-CODE_EXTENSIONS = {".py", ".mjs", ".js", ".ts", ".tsx", ".sh", ".swift", ".java"}
 GUARD_ROWS_DIR = "tests/guard/"
-COMPOUND = (ast.For, ast.While, ast.If, ast.With, ast.Try)
+COMPOUND = (ast.For, ast.AsyncFor, ast.While, ast.If, ast.With, ast.AsyncWith, ast.Try) + (
+    (ast.TryStar,) if hasattr(ast, "TryStar") else ())
 
 QUESTION = """\
 You are reading tests for repeats. Below, each target test is shown with its nearest tests by shared words. A target marked
@@ -159,6 +163,11 @@ def py_units(path, text):
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if node.name.startswith("test") or (not group and node.name.startswith("case_")):
                     found.append(unit(node, group, node.name))
+            elif isinstance(node, COMPOUND):  # a case under `if`, `try`, `with`, a loop is still a case of its class
+                for part in ("body", "orelse", "finalbody"):
+                    walk(getattr(node, part, []), group)
+                for handler in getattr(node, "handlers", []):
+                    walk(handler.body, group)
 
     walk(tree.body, "")
     seen = {}
@@ -267,26 +276,36 @@ def changed_test_files(repo, since, head, paths_mod):
 
 
 def added_lines(repo, since, head, old, new):
+    """(lines added to the file since `since`, why there are none or None). Only a line inside a hunk counts, so an added
+    line that itself starts with "++" is kept; the "+++ b/path" header sits before the first hunk."""
     out = git(repo, "diff", "-U0", "--no-color", "-M", since, head, "--", old, new)
-    return [l[1:] for l in out.splitlines() if l.startswith("+") and not l.startswith("+++")]
+    lines, in_hunk = [], False
+    for line in out.split("\n"):
+        if line.startswith("Binary files "):
+            return [], "a binary file"
+        if line.startswith("diff --git "):
+            in_hunk = False
+        elif line.startswith("@@"):
+            in_hunk = True
+        elif in_hunk and line.startswith("+"):
+            lines.append(line[1:])
+    if not lines:
+        return [], "no line was added (a deletion, a mode change or an empty file)"
+    return lines, None
 
 
 def targets_of(repo, since, head, files, units_at_head, unsplit):
-    """(targets, raw, notes): the units added or edited since `since` (each with a `status`), the raw items for files with no
-    case splitter, and the lines that say what was and was not read. `unsplit` is [(path, why)] for the Python files the
-    parser could not read: each changed one goes in raw here, once, with the parser's reason."""
-    notes, targets, raw = [], [], []
+    """(targets, raw, notes, left_out): the units added or edited since `since` (each with a `status`), the raw items for
+    every changed test-path text file with no case splitter, the lines that say what was read, and [(path, why)] for each
+    file left out. `unsplit` is [(path, why)] for the Python files the parser could not read: each changed one goes in raw
+    here, once, with the parser's reason."""
+    notes, targets, raw, left_out = [], [], [], []
     by_path = {}
     for u in units_at_head:
         by_path.setdefault(u["path"], []).append(u)
-    code = [f for f in files if os.path.splitext(f[2])[1] in CODE_EXTENSIONS]
-    skipped = [f[2] for f in files if os.path.splitext(f[2])[1] not in CODE_EXTENSIONS]
-    if skipped:
-        notes.append("test-path files not read (not code): %d (%s)" % (len(skipped), ", ".join(sorted(set(
-            os.path.splitext(p)[1] or "none" for p in skipped)))))
-    py = [f for f in code if f[2].endswith(".py")]
+    py = [f for f in files if f[2].endswith(".py")]
     base = blobs(repo, since, sorted(set(f[1] for f in py))) if py else {}
-    for status, old, new in code:
+    for status, old, new in files:
         if new.endswith(".py") and new in by_path:
             base_units = None
             if status != "A" and base.get(old) is not None:
@@ -304,10 +323,12 @@ def targets_of(repo, since, head, files, units_at_head, unsplit):
             continue
         why = dict(unsplit).get(new) or ("no case splitter for %s files" % (os.path.splitext(new)[1] or "this kind of")
                                          if not new.endswith(".py") else "the file yields no case the parser can split")
-        added = added_lines(repo, since, head, old, new)
+        added, left = added_lines(repo, since, head, old, new)
         if added:
             raw.append({"path": new, "why": why, "lines": added})
-    return targets, raw, notes
+        else:
+            left_out.append((new, left))
+    return targets, raw, notes, left_out
 
 
 # ---- plants ---------------------------------------------------------------------------------------------------------
@@ -455,7 +476,9 @@ def render_pack(pack_id, blocks, chosen, pack_no, new_keys):
             continue
         a = ident(("plant", item["id"], "a"), "planted %s (%s)" % (item["id"], item["kind"]))
         b = ident(("plant", item["id"], "b"), "planted %s (%s)" % (item["id"], item["kind"]))
-        pg_a, pg_b = ("plant", item["id"]), ("plant", item["id"], "old")
+        # A plant's group is its own file and class, numbered with the real ones, so a group number tells nothing.
+        pg_a = (item["a"].get("file", item["id"]), item["a"].get("group", "a"))
+        pg_b = (item["b"].get("file", item["id"]), item["b"].get("group", "b"))
         out += ["### %s [new] group %s" % (a, group(pg_a)), "```", item["a"]["text"].rstrip(), "```", "",
                 "Nearest to %s, most alike first:" % a, "",
                 "### %s [old] group %s" % (b, group(pg_b)), "```", item["b"]["text"].rstrip(), "```", ""]
@@ -473,14 +496,18 @@ def run_pack(args):
     paths_mod = guard_paths_module()
     units, unsplit = corpus(repo, head, paths_mod)
     files = changed_test_files(repo, since, head, paths_mod)
-    targets, raw, notes = targets_of(repo, since, head, files, units, unsplit)
+    targets, raw, notes, left_out = targets_of(repo, since, head, files, units, unsplit)
     raw = [r for r in raw if r["lines"]]
     index = Index(units)
     pos = dict((key_of(u), i) for i, u in enumerate(units))
     new_keys = dict((key_of(t), t["status"]) for t in targets)
     blocks = build_blocks(targets, raw, index, pos, new_keys)
     packs, oversize = split_packs(blocks, want, plants)
+    key_dir = os.path.abspath(args.key or (os.path.abspath(args.out).rstrip(os.sep) + "-key"))
+    if key_dir == os.path.abspath(args.out) or key_dir.startswith(os.path.abspath(args.out).rstrip(os.sep) + os.sep):
+        raise Unknown("the key folder %s must lie apart from the packs folder %s" % (key_dir, args.out))
     os.makedirs(args.out, exist_ok=True)
+    os.makedirs(key_dir, exist_ok=True)
     key = {"since": since, "head": head, "packs": {}}
     total = 0
     for n, (pack_blocks, chosen) in enumerate(packs):
@@ -490,7 +517,7 @@ def run_pack(args):
             fh.write(text)
         key["packs"][pack_id] = entry
         total += entry["tokens"]
-    with open(os.path.join(args.out, "key.json"), "w", encoding="utf-8") as fh:
+    with open(os.path.join(key_dir, "key.json"), "w", encoding="utf-8") as fh:
         json.dump(key, fh, indent=1)
     packed = set(key_of(b["target"]) for _, (bl, _) in enumerate(packs) for b in bl if "target" in b)
     lost = [key_of(t) for t in targets if key_of(t) not in packed]
@@ -501,7 +528,9 @@ def run_pack(args):
         for b in pack_blocks:
             if "target" in b:
                 split.setdefault((b["target"]["path"], b["target"]["group"]), set()).add("pack-%02d" % (n + 1))
-    print("since %s, head %s (%s)" % (since[:10], head[:10], args.out))
+    print("since %s, head %s" % (since[:10], head[:10]))
+    print("packs folder (give an agent one pack file from it): %s" % os.path.abspath(args.out))
+    print("key folder (for --score only; give it to no agent): %s" % key_dir)
     print("tests added: %d, edited: %d, packed: %d (every one)" % (
         sum(1 for t in targets if t["status"] == "new"), sum(1 for t in targets if t["status"] == "edited"), len(packed)))
     print("tests with fewer than %d neighbours: %d (alone, with none: %d); a test that shares no telling word with another "
@@ -510,6 +539,9 @@ def run_pack(args):
     print("raw files (no case splitter, added lines only, no old twins): %d" % len(raw))
     for r in raw:
         print("  %s: %d lines (%s)" % (r["path"], len(r["lines"]), r["why"]))
+    print("test-path files left out: %d" % len(left_out))
+    for path, why in left_out:
+        print("  %s: %s" % (path, why))
     print("packs: %d, estimated tokens: %d (characters / %d, an estimate; a pack holds about %d)" % (
         len(packs), total, CHARS_PER_TOKEN, PACK_TOKENS))
     for pack_id, entry in sorted(key["packs"].items()):
@@ -533,8 +565,11 @@ def read_answer(folder, pack_id):
     path = os.path.join(folder, pack_id + ".json") if folder else None
     if not path or not os.path.isfile(path):
         return None
-    with open(path, encoding="utf-8") as fh:
-        text = fh.read()
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except (OSError, UnicodeDecodeError) as err:
+        raise Unknown("the answer file %s cannot be read as UTF-8 text (%s)" % (path, err))
     decoder, found = json.JSONDecoder(), None
     for m in re.finditer(r"\{", text):  # an agent may wrap its object in prose or a code fence: the last object wins
         try:
@@ -567,15 +602,14 @@ def run_score(args):
         since, head, packs = key["since"], key["head"], key["packs"]
     except (OSError, ValueError, KeyError) as err:
         raise Unknown("the key file in %s cannot be read (%s)" % (args.score, err))
-    stamped, again, claims = [], [], []
+    stamped, again, named = [], [], {}
     for pack_id in sorted(packs):
         entry = packs[pack_id]
-        pairs = read_answer(args.answers, pack_id)
-        twice = False
-        if pairs is None or judge(entry, pairs)[0] < judge(entry, pairs)[1]:
+        first = read_answer(args.answers, pack_id)
+        second = None
+        if first is None or judge(entry, first)[0] < judge(entry, first)[1]:
             second = read_answer(args.retry, pack_id)
-            if second is not None:
-                pairs, twice = second, True
+        pairs, twice = (second, True) if second is not None else (first, False)
         if pairs is None:
             stamped.append({"pack": pack_id, "score": "unknown: no answer file read", "trusted": False})
             again.append(pack_id)
@@ -587,11 +621,15 @@ def run_score(args):
         stamped.append({"pack": pack_id, "score": score, "trusted": trusted})
         if not trusted:
             again.append(pack_id)
-        if trusted:
-            planted = set(i for p in entry["plants"] for i in p["ids"])
-            for pair in sorted(sorted(p) for p in pairs):
+        # Every read's claims are kept: a second read replaces the first read's score, never what the first claimed.
+        planted = set(i for p in entry["plants"] for i in p["ids"])
+        for read, got in (("first read", first), ("second read", second)):
+            for pair in sorted(sorted(p) for p in (got or ())):
                 if not (set(pair) & planted):
-                    claims.append((pack_id, [entry["locations"].get(i, "unknown id " + i) for i in pair]))
+                    where = tuple(entry["locations"].get(i, "unknown id " + i) for i in pair)
+                    named.setdefault((pack_id, where), []).append(read)
+    claims = [(pack_id, where, reads, next(s["trusted"] for s in stamped if s["pack"] == pack_id))
+              for (pack_id, where), reads in sorted(named.items())]
     all_trusted = all(s["trusted"] for s in stamped)
     stamp = {"commit": head if all_trusted else since,
              "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -609,8 +647,9 @@ def run_score(args):
         print("read once more with a second agent, then score again with --retry: %s" % ", ".join(again))
     elif again:
         print("still not trusted after the second read: %s" % ", ".join(again))
-    for pack_id, locs in claims:
-        print("claimed repeat (%s): %s" % (pack_id, "  <->  ".join(locs)))
+    for pack_id, locs, reads, trusted in claims:
+        print("claimed repeat (%s, named by the %s, pack %s): %s" % (
+            pack_id, " and the ".join(reads), "trusted" if trusted else "NOT TRUSTED", "  <->  ".join(locs)))
     return 0 if all_trusted else 1
 
 
@@ -618,9 +657,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--repo", default=".", help="the checkout to read (default: the current folder)")
     ap.add_argument("--since", help="pack mode: the last commit judged")
-    ap.add_argument("--out", help="pack mode: the folder to write the packs and key.json to")
+    ap.add_argument("--out", help="pack mode: the folder to write the packs to")
+    ap.add_argument("--key", help="pack mode: the folder to write key.json to, apart from the packs (default: OUT-key)")
     ap.add_argument("--head", default="HEAD", help="pack mode: the tree to rank against (default HEAD)")
-    ap.add_argument("--score", metavar="DIR", help="score mode: the pack folder that holds key.json")
+    ap.add_argument("--score", metavar="DIR", help="score mode: the key folder that holds key.json (the pack run prints it)")
     ap.add_argument("--answers", help="score mode: the folder of pack-NN.json answers")
     ap.add_argument("--retry", help="score mode: the folder of the second read's answers")
     ap.add_argument("--stamp", default=STAMP_FILE, help="score mode: the stamp file to write")
