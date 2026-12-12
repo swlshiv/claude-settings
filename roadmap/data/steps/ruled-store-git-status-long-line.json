@@ -1,12 +1,12 @@
 {
   "id": "ruled-store-git-status-long-line",
   "title": "ruled_store.py passes 846 paths to git status on one command line and hits a length limit on Windows",
-  "status": "todo",
+  "status": "done",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-11T19:05:56-06:00",
+  "updatedAt": "2026-12-11T21:45:20-06:00",
   "why": "Windows mail b8babab5f3f4 (16:35 CST Dec 10): PR 4589's Windows ready pass is blocked by a command-length limit in lint/ruled_store.py (git status gets 846 paths on one line).",
-  "note": "Unverified here, read from the Windows mail only. Windows proposed a fix lane as card task_31198fdd; it needs his click. Next: read lint/ruled_store.py on main, batch the paths or pass them on stdin. 19:05 CST Dec 11 (Windows consultant mail 8c5d55df3c08, read by triage, not checked on GitHub): subagents of its session land this on a local branch (head 1e648cdc02), no PR yet; test author and builder done, round 1 FAIL, round 2 FAIL (a merge commit loses to its parent when batched); fix next (stdin for git log), then round 3, push, draft PR, ready, merge. Waiting on it: drafts #4635, #4623, #4589, #4588, #4585 and note PR #4646. Card task_31198fdd needs no click.",
+  "note": "Unverified here, read from the Windows mail only. Windows proposed a fix lane as card task_31198fdd; it needs his click. Next: read lint/ruled_store.py on main, batch the paths or pass them on stdin. 19:05 CST Dec 11 (Windows consultant mail 8c5d55df3c08, read by triage, not checked on GitHub): subagents of its session land this on a local branch (head 1e648cdc02), no PR yet; test author and builder done, round 1 FAIL, round 2 FAIL (a merge commit loses to its parent when batched); fix next (stdin for git log), then round 3, push, draft PR, ready, merge. Waiting on it: drafts #4635, #4623, #4589, #4588, #4585 and note PR #4646. Card task_31198fdd needs no click. 21:46 CST Dec 11: PR 4669 merged (GitHub REST, merged_at 03:43:47Z Dec 12, merge commit 18ff4aabe3; Windows consultant's report, read by triage). Done.",
   "source": "Windows consultant mail b8babab5f3f4, 16:35 CST Dec 10."
 }
