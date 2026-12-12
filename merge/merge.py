@@ -333,7 +333,7 @@ except Exception as e:  # a missing or broken module: one line, no traceback whe
     raise ImportError(_why) from e  # an importer, such as the merge guard, must see a failed load, not a process exit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))  # required_check, pin_note and git_reads, loaded below
-from shared_names import GH_DEFAULT_LOGIN, SETTINGS_REPO  # noqa: E402  the owner's login (hooks/shared_names.py)
+from shared_names import GH_DEFAULT_LOGIN, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO  # noqa: E402  the owner's login and the two merged lines (hooks/shared_names.py)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
 import stale_cites  # noqa: E402  the one home of the rule dirs (lint/stale_cites.py); the lint dir is on sys.path from the records import above
@@ -7347,7 +7347,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                      (f"The merge of #{n} may have landed. Check the pull request #{n} on GitHub before you rerun merge.\n" if merging else "") + f"{type(e).__name__}: {e}")
         except Exception as e:
             fail(f"unexpected {type(e).__name__} after the claim was pushed: {e}")
-        say(f"merge: #{n} merged as {commit[:9]}.")
+        say(MERGED_AS_LINE.format(n=n, commit=commit[:9]))
         code, judge, where_else = after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c)
     finally:
         if wt:
@@ -7373,7 +7373,7 @@ def confirm_merged(root, cfg, n, host, lock, info, session=""):
     host.before_wait = getattr(lock, "extend_for", None)
     tmp = wt = None
     try:
-        say(f"merge: #{n} was merged by the queue as {commit[:9]}. Running the after-merge steps only.")
+        say(MERGED_BY_QUEUE_LINE.format(n=n, commit=commit[:9]))
         for ref in (f"+refs/heads/{base}:refs/remotes/origin/{base}", f"+refs/pull/{n}/head:refs/remotes/origin/pull/{n}"):  # the head is on the base through the merge commit; the pull ref covers a squash
             c, out = git(root, "fetch", "-q", "origin", ref)
             if c and ref.startswith("+refs/heads/"):

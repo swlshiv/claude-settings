@@ -539,14 +539,31 @@ def _segment_lands_a_git_write(segment):
     return False
 
 
-# A queue merge the turn's own tool output shows (rule output-landing-turn-ends-with-report). The merge tool prints these
-# two lines for a pull request the queue merged (merge/merge.py `say(...)` in the after-merge run and in the merge run).
-# They are copied here, not read from a constant: merge.py holds them inline in f-strings, and loading that module costs more
-# than a Stop hook may spend. lint/test_report_guard.py class QueueMergeTurnTests holds each line as the tool prints it.
-QUEUE_MERGED_LINE_RES = (
-    re.compile(r"^merge: #(\d+) was merged by the queue as [0-9a-f]+\.", re.M),
-    re.compile(r"^merge: #(\d+) merged as [0-9a-f]+\.", re.M),
-)
+# A queue merge the turn's own tool output shows (rule output-landing-turn-ends-with-report). The merge tool prints
+# MERGED_BY_QUEUE_LINE and MERGED_AS_LINE (hooks/shared_names.py, the one home of both) for a pull request that is merged; the
+# patterns below are built from them.
+_merged_line_res = []
+
+
+def _merged_line_re(template):
+    """The pattern for one merged line: `template` with {n} read as a number and {commit} as a hex word. The line starts a line."""
+    before, rest = template.split("{n}", 1)
+    between = rest.split("{commit}", 1)[0]
+    return re.compile("^" + re.escape(before) + r"(\d+)" + re.escape(between) + "[0-9a-f]+", re.M)
+
+
+def queue_merged_line_res():
+    """The patterns of the merged lines, read once. A shared_names that lacks the constants (an older install) is UNKNOWN: no
+    pattern, so no merge is read from a result and the verdicts are today's."""
+    if not _merged_line_res:
+        try:
+            from shared_names import MERGED_AS_LINE, MERGED_BY_QUEUE_LINE
+            _merged_line_res.extend(_merged_line_re(t) for t in (MERGED_BY_QUEUE_LINE, MERGED_AS_LINE))
+        except Exception as err:
+            print("queue-merge read: UNKNOWN, the merged lines could not be read from shared_names (%s), so a merge shown "
+                  "in a tool result counts as no landing." % type(err).__name__, file=sys.stderr)
+            _merged_line_res.append(None)
+    return [rx for rx in _merged_line_res if rx is not None]
 
 
 def _pr_calls(command):
@@ -580,14 +597,33 @@ def _bash_commands(records):
                 yield b.get("id"), cmd
 
 
-def own_merge_prs(records):
-    """The pull request numbers this session ran the merge tool on, anywhere in `records` (the whole transcript): the pull
-    requests that are this session's own."""
+def own_prs(records):
+    """The pull request numbers that are this session's own, read from the whole transcript `records`: each one the session
+    ran the merge tool on, and each one a pull request create of the session printed."""
     if guard is None:
         _load_guard()
     if guard is None:
         return set()
-    return {n for _, cmd in _bash_commands(records) if "merge" in cmd for kind, n in _pr_calls(cmd) if kind == "merge"}
+    own, creates = set(), set()
+    for rec in records:
+        if rec.get("isSidechain"):
+            continue
+        for b in tool_uses(rec):
+            cmd = (b.get("input") or {}).get("command")
+            if b.get("name") != "Bash" or not isinstance(cmd, str) or ("merge" not in cmd and "create" not in cmd):
+                continue
+            own.update(n for kind, n in _pr_calls(cmd) if kind == "merge")
+            segments = guard.split_segments(guard.strip_heredoc_bodies(cmd))
+            if any((rest := guard.gh_call_of(seg)) is not None and rest[:2] == ["pr", "create"] for seg in segments):
+                creates.add(b.get("id"))
+        for result in tool_results(rec):
+            if result.get("tool_use_id") in creates and result.get("is_error") is not True:
+                own.update(int(n) for n in PR_URL_NUMBER_RE.findall(_result_text(result.get("content"))))
+    return own
+
+
+# The pull request a create prints: its URL.
+PR_URL_NUMBER_RE = re.compile(r"/pull/(\d+)\b")
 
 
 def _view_reads_merged(text, since):
@@ -606,7 +642,7 @@ def _view_reads_merged(text, since):
 def _queue_merge_shown(records, since, history):
     """True when a main-session Bash result in `records` shows this session's own pull request merged in the turn: the
     merge tool's merged-by-the-queue or merged-as line for the pull request its call named, or a `gh pr view` of a pull
-    request in `own_merge_prs(history)` that reads MERGED with a merge time at or after `since`. A result stamped before `since` is not this
+    request in `own_prs(history)` that reads MERGED with a merge time at or after `since`. A result stamped before `since` is not this
     turn's. An enqueue line, another session's pull request, and an agent's report read none of these."""
     calls = {id_: _pr_calls(cmd) for id_, cmd in _bash_commands(records)}
     own = None   # read from the whole transcript, and only when a view result reads MERGED
@@ -619,10 +655,10 @@ def _queue_merge_shown(records, since, history):
             if result.get("is_error") is True or not text:
                 continue
             for kind, n in calls.get(result.get("tool_use_id"), ()):
-                if kind == "merge" and any(int(m.group(1)) == n for rx in QUEUE_MERGED_LINE_RES for m in rx.finditer(text)):
+                if kind == "merge" and any(int(m.group(1)) == n for rx in queue_merged_line_res() for m in rx.finditer(text)):
                     return True
                 if kind == "view" and _view_reads_merged(text, since):
-                    own = own_merge_prs(history) if own is None and history is not None else (own or set())
+                    own = own_prs(history) if own is None and history is not None else (own or set())
                     if n in own:
                         return True
     return False
@@ -631,7 +667,7 @@ def _queue_merge_shown(records, since, history):
 def turn_landed(records, since=None, history=None):
     """True when the turn's `records` landed something: a git or gh write, a landing tool, or a tool result that shows this
     session's own pull request merged in the turn (_queue_merge_shown). `since` is the turn's start in epoch seconds and
-    `history` the whole transcript, which says what pull requests are this session's own (own_merge_prs)."""
+    `history` the whole transcript, which says what pull requests are this session's own (own_prs)."""
     if not any(b.get("name") == "Bash" or b.get("name") in LANDING_TOOLS
                for rec in records for b in tool_uses(rec)):
         return False

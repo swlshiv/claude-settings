@@ -8,6 +8,12 @@ import os
 import re
 from typing import Any, Optional
 
+# The two lines the merge tool prints for a pull request that is merged: the merge it made ({n} the pull request, {commit} the
+# first nine characters of the merge commit), and the after-merge run on a pull request the queue merged. merge/merge.py
+# prints them; lint/report_guard.py reads them in a tool result as the turn's landing (rule output-landing-turn-ends-with-report).
+MERGED_AS_LINE = "merge: #{n} merged as {commit}."
+MERGED_BY_QUEUE_LINE = "merge: #{n} was merged by the queue as {commit}. Running the after-merge steps only."
+
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")
 
