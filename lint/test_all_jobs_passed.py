@@ -40,6 +40,9 @@ sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the Git Bash looku
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py); a bare "bash" can be the WSL launcher on Windows
 
 PIN = "08c6903cd8c0fde910a37f88322edcfb5dd907a8"
+# The accepted all-jobs-passed if: a merge queue run (merge_group) or a ready pull request, never a draft. The one home of the form for
+# this file's fixtures; all_jobs_passed_rules.ALL_JOBS_PASSED_IF must read the same text.
+ROLLUP_IF = "${{ always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}"
 # A minimal checks.yml that passes. Its comment openers sit inside quotes and in a block body, a lone quote sits in
 # text, and a trailing comment follows a value: each must read as the value it is, not as a defect.
 GOOD = """jobs:
@@ -74,7 +77,7 @@ GOOD = """jobs:
   all-jobs-passed:
     runs-on: ubuntu-latest
     timeout-minutes: 5 # the cap
-    if: ${{ always() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}
+    if: @IF@
     needs:
       - scope
       # - retired-job
@@ -98,7 +101,7 @@ GOOD = """jobs:
       - all-jobs-passed
     steps:
       - run: echo done
-""".replace("@PIN@", PIN)
+""".replace("@PIN@", PIN).replace("@IF@", ROLLUP_IF)
 
 MUTATIONS = [
     ("a needed job missing from all-jobs-passed's needs", "      - checks-macos\n    steps:\n      - uses: actions/checkout",
@@ -112,10 +115,15 @@ MUTATIONS = [
      "  checks-macos:\n    runs-on: macos-latest\n    if: ${{ github.event_name != 'pull_request' }}\n"),
     ("a shard added to all-jobs-passed's needs", "      - checks-macos\n    steps:\n      - uses: actions/checkout",
      "      - checks-macos\n      - checks-windows-guard-2\n    steps:\n      - uses: actions/checkout"),
-    ("all-jobs-passed's always() dropped", "if: ${{ always() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}",
-     "if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}"),
-    ("the old if runs all-jobs-passed on push too", "if: ${{ always() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}",
-     "if: ${{ always() && !github.event.pull_request.draft }}"),
+    ("all-jobs-passed's always() dropped", "if: " + ROLLUP_IF,
+     "if: ${{ github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}"),
+    ("the if runs all-jobs-passed on push too", "if: " + ROLLUP_IF,
+     "if: ${{ always() && (github.event_name == 'merge_group' || !github.event.pull_request.draft) }}"),
+    ("the if runs all-jobs-passed on a draft pull request", "if: " + ROLLUP_IF,
+     "if: ${{ always() && (github.event_name == 'merge_group' || github.event_name == 'pull_request') }}"),
+    # Named failure on the old rules: the old form (no merge group) is accepted, so a merge queue run skips all-jobs-passed.
+    ("the if drops the merge group", "if: " + ROLLUP_IF,
+     "if: ${{ always() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}"),
     ("all-jobs-passed sets a name", "  all-jobs-passed:\n    runs-on", "  all-jobs-passed:\n    name: All jobs passed\n    runs-on"),
     ("all-jobs-passed runs on macOS", "  all-jobs-passed:\n    runs-on: ubuntu-latest", "  all-jobs-passed:\n    runs-on: macos-latest"),
     ("a timeout that is only a comment", "timeout-minutes: 5 # the cap", "timeout-minutes: # the cap"),
@@ -174,6 +182,17 @@ class AllJobsPassedJob(unittest.TestCase):
 
     def test_ci_done_needs_all_jobs_passed(self):
         self.assertEqual(ci_done_problems(self.text), [])
+
+    def test_all_jobs_passed_runs_on_a_merge_group_and_skips_a_draft_pr(self):
+        # Named failure: all-jobs-passed skips a merge queue run, so the queue reads its one required check as skipped; or it runs on
+        # a draft pull request, which GitHub never merges. Scope first: the job has a job-level if to read.
+        expr = all_jobs(self.text).get(ALL_JOBS_PASSED_JOB, {}).get("if")
+        self.assertIsNotNone(expr, f"{ALL_JOBS_PASSED_JOB} has no job-level if")
+        for event, draft, want in (("pull_request", False, True), ("pull_request", True, False), ("merge_group", False, True),
+                                   ("push", False, False)):
+            with self.subTest(event=event, draft=draft):
+                got = eval_with(expr, event, {}, draft=draft)
+                self.assertEqual(got, want, f"{ALL_JOBS_PASSED_JOB} on {event} (draft {draft}) is {got}, want {want}: {expr}")
 
 
 # R61 planned shape, built from the real checks.yml: the nightly-skip job with scope waiting on it (part 3). The helper returns a
@@ -238,7 +257,7 @@ class PushOffRollup(unittest.TestCase):
         if job_if is not None:
             lines.append(f"    if: {job_if}")
         lines += ["    steps:", "      - run: echo ok", "  all-jobs-passed:", "    runs-on: ubuntu-latest",
-                  "    if: ${{ always() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}",
+                  f"    if: {ROLLUP_IF}",
                   "    needs:", f"      - {name}", "    steps:", "      - run: echo ok"]
         return "\n".join(lines) + "\n"
 
@@ -613,7 +632,8 @@ class ChildWorkflow(unittest.TestCase):
 
     def test_the_harness_runs_this_script_from_its_path(self):
         # Green control: the subprocess that the child cases start reaches this script. The selector runs one case that starts nothing.
-        done = subprocess.run([sys.executable, os.path.abspath(__file__), "-k", "test_the_passing_fixture_is_green"],
+        # It names a case that holds on every all-jobs-passed if, so this control reads red only when the script does not run.
+        done = subprocess.run([sys.executable, os.path.abspath(__file__), "-k", "test_the_fixture_keeps_its_scanner_cases"],
                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
         self.assertEqual(done.returncode, 0, "the script does not run from its path: " + done.stdout + done.stderr)
 
