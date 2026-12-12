@@ -21,7 +21,7 @@ Premise checked: decision `agent-model-cap` gives haiku to the test-author, the 
 The one home is the `**Output.**` paragraph of CLAUDE.md. Its first sentence is rule `output-write-in-ste` (the one-line writing standard). Who reads it:
 
 - Main session: loads CLAUDE.md at start.
-- Subagents: load CLAUDE.md. Seen by the planner on 2026-12-12: a local Plan agent and a refuter, with no output style. Other agent types and cloud: unknown until the probe.
+- Subagents: load CLAUDE.md. Measured: a local Plan agent and a refuter load it (Plan by the planner; refuter by the coordinator's report). Other types and cloud: unknown until the probe.
 - Output style `shiv-stylisms`: the main session only. It keeps the chat-only rules as real text: the question form, hand-offs, times, costs and the report blockquote. Its front-matter `description` stays, because the interface shows it.
 - Judges: load nothing. `decision_watch.invoke_model` runs with an empty config dir, `--safe-mode` and no tools (hooks/reply_judge.py:8-10). Code must put the text into the judge prompt.
 
@@ -31,6 +31,16 @@ What a pointer costs a reader that does not follow it:
 - Judge: an unresolved pointer is an empty word, so code must resolve it.
 - Person: an id with a short gloss (rule `speak-cite-id-plus-gloss`).
 
+## Coverage
+
+Owner, 2026-12-12 14:49 CST: "My expectaiton is that this change results in every question, every reply, every output to me, every agent brief, messages from agents to agents, ltierally every single spot tokens are written they'd all know/see this from our one shared spot, i understand in very few areas it may not be possible".
+
+Answer: not every spot. The home reaches every writer that loads CLAUDE.md. Two code changes reach writers that do not. Each claim is marked measured, read, or unknown.
+
+- Judges: read. Every judge call goes through `decision_watch.invoke_model` (hooks/decision_watch.py:757). A judge runs with an empty `CLAUDE_CONFIG_DIR` and `--safe-mode` (lines 695, 794), so it sees no home today. The change adds the home sentence, read through `anchor_sentences`, once, at that one call point. The spawn judge needs no second copy: `SPAWN_PROMPT` (hooks/call_judge.py) already goes through that call. Cost: about 40 words per call, not measured. Owner question Q1: recommend yes.
+- Agent types: the home sentence goes into `COMMON` in hooks/agent_brief.py, which the start hook gives every agent type at start (read). It goes in whether or not the type loads CLAUDE.md, so no probe gates it. Plan and refuter agents load CLAUDE.md (measured: Plan by the planner; refuter by the coordinator's report).
+- Stays uncovered: fixed text in code, written ahead of time, so no run-time reader reaches it: hook and guard refusal text, the start-hook text itself, compaction nudges, and CI's pull request comments; the advisor model (unknown); the compaction summary and the handoff it writes (unknown); WebFetch's own model (it sees only the fetch prompt); cloud sessions (unknown, never measured); workflow agents (unknown: one check still needed); commit messages, pull request text and artifacts (read: no check finds them; owner question Q3, recommend no check, since each costs a model call per write); code comments (read: the STE lint's source mode ships off, decision `source-prose-lint-ships-dark`; owner question Q2, recommend no). Agent-to-agent messages are covered when the writer loads CLAUDE.md (read), with no check.
+
 ## The five habits and their anchors
 
 Each habit names its anchor, the rule id that a check or a judge reads. Moved anchors keep their words. None is deleted.
@@ -39,11 +49,11 @@ Each habit names its anchor, the rule id that a check or a judge reads. Moved an
 |---|---|---|---|
 | answer first | `output-start-with-point` | shiv-stylisms.md:13 | move to CLAUDE.md |
 | one idea per sentence, plus the STE nudge | `output-write-in-ste` | CLAUDE.md:92 | reword (owner 14:31) |
-| everyday words | `style-plain-words` | shiv-stylisms.md:34 | move |
+| everyday words | `style-plain-words` | shiv-stylisms.md:34 | move (see the next paragraph) |
 | one name per thing | `speak-one-name-per-thing` | CLAUDE.md:88 | already there |
 | nothing nobody asked for | `style-cut-narration` | shiv-stylisms.md:14 | move |
 
-Anchor `style-simple-answer-short` (answer a simple question in 1 to 3 sentences) stays in the style. Owner question: it moves with the habits, or it stays (not blocking).
+Branch `build/plain-writing-nudge` (3f0108a7b0, unmerged) puts one idea per sentence and everyday words into `output-write-in-ste`. If it lands, only `output-start-with-point` and `style-cut-narration` move. Anchor `style-simple-answer-short` (answer a simple question in 1 to 3 sentences) stays in the style. Owner question: it moves with the habits, or it stays (not blocking).
 
 ## Judges and checks
 
@@ -59,7 +69,7 @@ Owner question: option a (the pick above), or option b: a new model judge also r
 
 - Deleted now, in 12 agent files: "Keep the report succinct and to the big rocks; the brief may name a size for it." Hooks `agent_brief` `COMMON` gives it at start, whether or not CLAUDE.md loads. So the open premise below does not bind this delete.
 - Not deleted yet: "Write plainly (rule output-write-in-ste). Start with the point. No preamble." Delete it only after the probe shows each agent type loads CLAUDE.md.
-- Probe (Act 0, owner standing grant of 2026-12-04 23:12 CST): run `claude -p` with a scratch CLAUDE.md that holds a marker word, and a `--plugin-dir` mod that defines the agent type. Check: the type echoes the marker. Run only the types not yet seen: builder, reviewer, explore, test-author, designer, design-reviewer, record-writer, general-purpose, claude-code-guide, claude. Cloud stays unknown.
+- Probe (Act 0, owner standing grant of 2026-12-04 23:12 CST): run `claude -p` with a scratch CLAUDE.md that holds a marker word, and a `--plugin-dir` mod that defines the agent type. Check: the type echoes the marker. Run only the types not yet seen: builder, reviewer, explore, test-author, designer, design-reviewer, record-writer, general-purpose, claude-code-guide, claude. Plan and refuter are seen. Cloud stays unknown. The probe now gates PR 4 only, since `COMMON` gives every type the home sentence.
 - After the move, answer first and nothing unasked bind agents too. Everyday words bind them too, because their anchor moves with them.
 
 Departs from: CLAUDE.md's sentence "Rules for replies to me, and not to agents, live in the `shiv-stylisms` output style." After the move, agents follow answer first, everyday words and nothing unasked. This follows the owner's 2026-12-11 "everywhere" ruling. Not blocking.
@@ -73,14 +83,15 @@ Departs from: CLAUDE.md's sentence "Rules for replies to me, and not to agents, 
    - `output-styles/shiv-stylisms.md`: one pointer line per moved anchor. Chat-only text stays.
    - `docs/decisions/plain-prose-lint.md` line 8: rewritten in place (owner 14:31 ruling).
    - `lint/test_rule_audit.py:2448`: re-point the `style-cut-narration` assertion to an anchor that stays in the style (decision `test-practices` P12, remold before add).
-   - The page-reply judge needs no change for the move. The plan's one-line `reply_rule()` change is dropped.
-   - CLAUDE.md's "Rules for replies to me" sentence ends before the `output-never-paste-passing-output` anchor. Compare each anchor's `anchor_sentences` text before and after (`stale_cites` `anchor_report`).
+   - The page-reply judge needs no change for the move. The plan's one-line `reply_rule()` change is dropped: it reads `style-simple-answer-short` and three neighbours, and the move leaves them in the style.
+   - CLAUDE.md's "Rules for replies to me" sentence ends before the `output-never-paste-passing-output` anchor. Compare each anchor's `anchor_sentences` text before and after (`stale_cites` `anchor_report`). Rewriting that sentence changes the prose of the `output-never-paste-passing-output` anchor and prints one stale_cites report line. Nothing fails.
    - Keep the three pins in `lint/rule_audit.py`: `RULE_FLOOR` 98, `UNMECHANIZED_EXPECTED` 60, `JUDGMENT_EXPECTED` 29.
    - Review: one fresh reviewer, since it files an owner ruling.
 4. PR 3, judges read anchors. Replace each hand copy with the anchor sentence, read at run time. Keep judge-only text beside it:
    - `hooks/reply_judge.py` `INSTRUCTIONS_OLDER` (hand copies of 11 style rules). Keep "narration means lines like I will now...".
    - `hooks/call_judge.py` `JUDGE_ITEMS` items 3-5.
    - `hooks/prose_judge.py` line 52.
+   - `hooks/decision_watch.py` `invoke_model` (line 757): the home sentence, once, for every judge call. `hooks/agent_brief.py` `COMMON`: the home sentence, for every agent type.
    - A builder (sonnet) and a test-author. The test-author remolds the prompt-text cases in `hooks/test_reply_judge.py` and `hooks/test_call_judge.py` (P12). Each case is red on main and green on the head (`bin/red-run`).
    - Review rounds apply. Risk: a missing anchor makes a judge go dark. `check_prompt_rule_ids` fails CI first.
 5. PR 4, after Act 0 proves each type: delete "Write plainly (rule output-write-in-ste). Start with the point. No preamble." from the agent files.
@@ -89,6 +100,7 @@ PR 2 and PR 3 wait for the branches under Collisions.
 
 ## Collisions
 
+- `build/plain-writing-nudge` (3f0108a7b0) edits CLAUDE.md, `output-styles/shiv-stylisms.md`, `lint/rule_mechanisms.json` and decision `plain-prose-lint`. Merge status unknown.
 - `build/reply-judge` and `build/question-form-shorten` edit `output-styles/shiv-stylisms.md`. PR 2 waits for both, and for the unpushed wording change. `build/reply-judge` also edits `hooks/call_judge.py`.
 - `claude/report-claim-check-e3abf0` edits `hooks/reply_judge.py` (PR 3).
 - `claude/question-to-writer-4270a3` edits `hooks/call_judge.py` (PR 3).
@@ -134,7 +146,7 @@ What the cite-and-confirm check leaves open, so a reader knows the limit:
 - a restatement under the wrong id;
 - text built at run time from non-constant parts.
 
-Open premise: whether every agent type, local and cloud, loads root `CLAUDE.md`. Seen by the planner: local Plan and refuter agents load it, with no output style. Until that is proven per type, no brief line is shortened. Lines keep their full text and gain the id.
+Open premise: whether every agent type, local and cloud, loads root `CLAUDE.md`. Measured: a local Plan agent and a refuter load it. Until that is proven per type, no brief line is shortened. Lines keep their full text and gain the id.
 
 ## Cost
 
