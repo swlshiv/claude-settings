@@ -157,14 +157,20 @@ def load_module():
     return module
 
 
-def cli(*args):
+def cli(*args, cwd=None):
     return _nowindow.run([sys.executable, MODULE, *args], capture_output=True, text=True, env=fixture.ENV,
-                         timeout=60)
+                         timeout=60, cwd=cwd)
 
 
 def role_args(repo, role, *extra):
     """The printer's arguments for one role's brief on step SLUG, with any extra flags."""
     return [SLUG, "--repo", repo, "--ref", REF, "--role", role] + list(extra)
+
+
+def refuter_args(*extra):
+    """The refuter's arguments on step SLUG, with any extra flags. No --repo or --ref: the refuter reads no step, and
+    the printer refuses both (decision plan-refuter)."""
+    return [SLUG, "--role", "refuter"] + list(extra)
 
 
 def role_json(out, case):
@@ -607,8 +613,13 @@ class Cli(BriefCase):
         # The refuter's brief is the task brief and the plan word for word, under two headings, one report-cap line and
         # the verdict instruction (decision plan-refuter). Nothing else from the step: no rulings, files or failure classes.
         repo = self.make_repo(step=step_doc(note=note_with_block()), rulings=two_rulings())
+        fixture.git(repo, "update-ref", "refs/remotes/origin/roadmap", "refs/heads/roadmap")  # the printer's default ref
         task, plan = self.refuter_files()
-        done = cli(*role_args(repo, "refuter", "--task-file", task, "--plan-file", plan))
+        # The refuter reads no step, so the absence claims below need a step it could reach. From this repo the printer's
+        # defaults print the step (control); the refuter run takes the same folder and no step flag.
+        step = cli(SLUG, cwd=repo)
+        self.assertIn(TITLE, step.stdout, "control: the printer's defaults from the repo do not print the step")
+        done = cli(*refuter_args("--task-file", task, "--plan-file", plan), cwd=repo)
         self.assertNotIn("unrecognized", done.stderr, "the printer takes no --task-file flag on this checkout")
         self.assertEqual(done.returncode, 0, "--role refuter with both files did not exit 0 (exit %d): %s"
                          % (done.returncode, done.stderr.strip()))
@@ -632,17 +643,16 @@ class Cli(BriefCase):
         self.assertIn("succinct", rest.lower(), "the refuter brief has no report-cap line")
 
     def test_refuter_with_a_missing_file_fails_with_a_message_and_prints_no_partial_brief(self):
-        repo = self.make_repo(step=step_doc())
         task, plan = self.refuter_files()
         missing = os.path.join(self.root, "no-such-file.md")
-        control = cli(*role_args(repo, "refuter", "--task-file", task, "--plan-file", plan))
+        control = cli(*refuter_args("--task-file", task, "--plan-file", plan))
         self.assertNotIn("unrecognized", control.stderr, "the printer takes no --task-file flag on this checkout")
         self.assertEqual(control.returncode, 0, "control: --role refuter with both files did not exit 0 (exit %d)"
                          % control.returncode)
         for label, args in (("task", ("--task-file", missing, "--plan-file", plan)),
                             ("plan", ("--task-file", task, "--plan-file", missing))):
             with self.subTest(missing=label):
-                done = cli(*role_args(repo, "refuter", *args))
+                done = cli(*refuter_args(*args))
                 self.assertNotEqual(done.returncode, 0, "a refuter with a missing %s file exited 0" % label)
                 self.assertEqual(done.stdout, "", "a refuter with a missing %s file printed a partial brief: %r"
                                  % (label, done.stdout[:200]))
