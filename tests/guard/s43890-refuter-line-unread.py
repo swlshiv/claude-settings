@@ -30,6 +30,9 @@ RU_START_DAY, RU_END_DAY = "2026-12-12T19:50:00.000Z", "2026-12-12T20:05:00.000Z
 RU_START_EARLY, RU_END_EARLY = "2026-12-11T17:40:00.000Z", "2026-12-11T18:00:00.000Z"
 RU_START_CDT, RU_END_CDT = "2026-07-01T05:10:00.000Z", "2026-07-01T05:30:00.000Z"
 RU_QUIET = "2026-12-01T12:00:00.000Z"  # the finish of an explore run that is no refuter
+RU_OTHER_BRIEF = "Refute docs/plans/launch-week.md."  # a brief that names another plan by its file name
+RU_NAMED_BRIEF = "Refute docs/plans/trial-day.md."  # a brief that names this plan by its file name
+RU_NAMED_REPORT = "holds\n\nThe trial-day plan holds: no premise fails."  # a report that names this plan by its slug
 
 
 def ru_plan(line):
@@ -37,30 +40,31 @@ def ru_plan(line):
     return "# Trial day\n\n" + line + "\n"
 
 
-def ru_stamp(line, when):
+def ru_at(line, when):
     """A transcript line with the timestamp the harness gives each record."""
     rec = json.loads(line)
     rec["timestamp"] = when
     return json.dumps(rec)
 
 
-def ru_run(tool_id, role, report, start, end):
-    """One finished Agent run of `role`: its call stamped `start`, and its result, whose text is `report`, stamped `end`."""
+def ru_run(tool_id, role, report, start, end, brief="Refute the plan."):
+    """One finished Agent run of `role`: its call stamped `start`, its brief `brief`, and its result, whose text is `report`,
+    stamped `end`."""
     result = {"status": "completed", "agentId": RU_AGENT, "agentType": role}
-    return [ru_stamp(role_use(tool_id, "Agent", {"subagent_type": role, "prompt": "Refute the plan."}), start),
-            ru_stamp(role_result(tool_id, report, result), end)]
+    return [ru_at(role_use(tool_id, "Agent", {"subagent_type": role, "prompt": brief}), start),
+            ru_at(role_result(tool_id, report, result), end)]
 
 
 def ru_unfinished(tool_id, role, start):
     """An Agent call with no result yet: the run has not finished."""
-    return [ru_stamp(role_use(tool_id, "Agent", {"subagent_type": role, "prompt": "Refute the plan."}), start)]
+    return [ru_at(role_use(tool_id, "Agent", {"subagent_type": role, "prompt": "Refute the plan."}), start)]
 
 
 def ru_async(tool_id, role, start):
     """An Agent call whose start result launches a background run: that run has not finished either."""
     text = "Async agent launched successfully.\nagentId: " + RU_AGENT
     launched = {"isAsync": True, "status": "async_launched", "agentId": RU_AGENT, "agentType": role}
-    return ru_unfinished(tool_id, role, start) + [ru_stamp(role_result(tool_id, text, launched), start)]
+    return ru_unfinished(tool_id, role, start) + [ru_at(role_result(tool_id, text, launched), start)]
 
 
 def _ru_quiet_runs():
@@ -85,11 +89,19 @@ RU_TRANSCRIPTS = {
             + ru_run("r2", "refuter", RU_REFUTED, RU_START_DAY, RU_END_DAY)),
     "many": _ru_quiet_runs() + ru_run("r1", "refuter", RU_HOLDS, RU_START_DAY, RU_END_DAY),
     "compacted": (ru_run("r1", "refuter", RU_HOLDS, RU_START_EARLY, RU_END_EARLY)
-                  + [ru_stamp(json.dumps({"type": "system", "subtype": "compact_boundary"}), RU_START_DAY),
-                     ru_stamp(json.dumps({"type": "user", "message": {"role": "user", "content":
+                  + [ru_at(json.dumps({"type": "system", "subtype": "compact_boundary"}), RU_START_DAY),
+                     ru_at(json.dumps({"type": "user", "message": {"role": "user", "content":
                                           "This session is being continued from a previous conversation that ran out of context."}}),
                               RU_START_DAY),
-                     ru_stamp(role_use("b2", "Bash", {"command": "git status"}), RU_START_DAY)]),
+                     ru_at(role_use("b2", "Bash", {"command": "git status"}), RU_START_DAY)]),
+    "other-plan": (ru_run("r1", "refuter", RU_HOLDS, RU_START_EARLY, RU_END_EARLY, brief=RU_OTHER_BRIEF)
+                   + ru_run("r2", "refuter", RU_HOLDS, RU_START_DAY, RU_END_DAY)),
+    "named-brief": (ru_run("r1", "refuter", RU_HOLDS, RU_START_EARLY, RU_END_EARLY, brief=RU_NAMED_BRIEF)
+                    + ru_run("r2", "refuter", RU_HOLDS, RU_START_DAY, RU_END_DAY)),
+    "named-report": (ru_run("r1", "refuter", RU_NAMED_REPORT, RU_START_EARLY, RU_END_EARLY)
+                     + ru_run("r2", "refuter", RU_HOLDS, RU_START_DAY, RU_END_DAY)),
+    "two-named": (ru_run("r1", "refuter", RU_HOLDS, RU_START_EARLY, RU_END_EARLY, brief=RU_NAMED_BRIEF)
+                  + ru_run("r2", "refuter", RU_REFUTED, RU_START_DAY, RU_END_DAY, brief=RU_NAMED_BRIEF)),
 }
 RU_TRANSCRIPT_PATHS = {key: os.path.join(RU_ROOT, "transcript", key + ".jsonl")
                        for key in list(RU_TRANSCRIPTS) + ["bad"]}
@@ -157,7 +169,7 @@ def _ru_build():
 lazy_fixture(list(RU_REPOS.values()) + list(RU_TRANSCRIPT_PATHS.values()), _ru_build)
 
 
-def ru_deny(name, repo, transcript, cause, agent_id=None):
+def ru_refuse(name, repo, transcript, cause, agent_id=None):
     """A commit the rule refuses. `cause` is the one reason the refusal names: RU_NONE, or RU_MISMATCH when a run finished."""
     other = RU_MISMATCH if cause == RU_NONE else RU_NONE
     add("refuter-line-unread: " + name, "deny", rule=RU_RULE, carries=(RU_REMEDY, cause), lacks=(other,), tool="Bash",
@@ -176,26 +188,34 @@ def ru_unknown(name, repo, transcript, stderr):
         transcript=RU_TRANSCRIPT_PATHS[transcript] if transcript else None, stderr_carries=stderr, command=RU_COMMIT)
 
 
-ru_deny("a Refuter line with no finished refuter in the session is refused", "1211-holds", "none", RU_NONE)
-ru_deny("a refuter spawned and not yet finished does not back the line", "1212-holds", "unfinished", RU_NONE)
-ru_deny("a refuter whose start result is a background launch does not back the line", "1212-holds", "async", RU_NONE)
-ru_deny("a finished explore run with the same date does not back the line", "1212-holds", "explore", RU_NONE)
-ru_deny("a bold Refuter line with no finished refuter is refused", "bold-1211-holds", "none", RU_NONE)
-ru_deny("an agent's commit is refused when the parent's transcript holds no finished refuter", "1211-holds", "none", RU_NONE,
+ru_refuse("a Refuter line with no finished refuter in the session is refused", "1211-holds", "none", RU_NONE)
+ru_refuse("a refuter spawned and not yet finished does not back the line", "1212-holds", "unfinished", RU_NONE)
+ru_refuse("a refuter whose start result is a background launch does not back the line", "1212-holds", "async", RU_NONE)
+ru_refuse("a finished explore run with the same date does not back the line", "1212-holds", "explore", RU_NONE)
+ru_refuse("a bold Refuter line with no finished refuter is refused", "bold-1211-holds", "none", RU_NONE)
+ru_refuse("an agent's commit is refused when the parent's transcript holds no finished refuter", "1211-holds", "none", RU_NONE,
         agent_id=RU_AGENT)
-ru_deny("a line dated the day before a refuter finished at 14:05 Central is refused", "1211-holds", "day", RU_MISMATCH)
-ru_deny("a line dated the UTC day of a run that finished at 21:30 Central is refused", "1212-holds", "eve", RU_MISMATCH)
-ru_deny("a verdict the refuter's report did not give is refused", "1212-holds", "refuted", RU_MISMATCH)
-ru_deny("a verdict word the report names only in its body, not as its verdict, is refused", "1212-holds", "body", RU_MISMATCH)
-ru_deny("a date from one run and a verdict from another run is refused", "1211-refuted", "two", RU_MISMATCH)
-ru_deny("a line dated the day before a run that finished at 00:30 CDT is refused", "0630-holds", "cdt", RU_MISMATCH)
+ru_refuse("a line dated the day before a refuter finished at 14:05 Central is refused", "1211-holds", "day", RU_MISMATCH)
+ru_refuse("a line dated the UTC day of a run that finished at 21:30 Central is refused", "1212-holds", "eve", RU_MISMATCH)
+ru_refuse("a verdict the refuter's report did not give is refused", "1212-holds", "refuted", RU_MISMATCH)
+ru_refuse("a verdict word the report names only in its body, not as its verdict, is refused", "1212-holds", "body", RU_MISMATCH)
+ru_refuse("a date from one run and a verdict from another run is refused", "1211-refuted", "two", RU_MISMATCH)
+ru_refuse("a line dated the day before a run that finished at 00:30 CDT is refused", "0630-holds", "cdt", RU_MISMATCH)
+ru_refuse("a refuter run for another plan, with the line's date and verdict, does not back the line when the newest run names no plan",
+          "1211-holds", "other-plan", RU_MISMATCH)
+ru_refuse("a line matches the older of two runs that both name the plan, and the newer one does not match", "1211-holds",
+          "two-named", RU_MISMATCH)
+ru_refuse("a line that matches the first of two refuter runs, neither naming the plan, is refused: the newest run decides",
+          "1211-holds", "two", RU_MISMATCH)
 
 ru_allow("a line dated the Central day of a run that finished at 21:30 Central is allowed", "1211-holds", "eve")
 ru_allow("a line dated the day of a run that finished at 14:05 Central is allowed", "1212-holds", "day")
 ru_allow("a refuted line backed by a refuted report is allowed", "1212-refuted", "refuted")
 ru_allow("a line dated the summer-time day of a run that finished at 00:30 CDT is allowed", "0701-holds", "cdt")
 ru_allow("a line that matches one of forty explore runs and one refuter run is allowed", "1212-holds", "many")
-ru_allow("a line that matches the first of two refuter runs is allowed", "1211-holds", "two")
+ru_allow("a refuter run whose brief names the plan backs the line though a newer run names no plan", "1211-holds", "named-brief")
+ru_allow("a refuter run whose report names the plan by its slug backs the line though a newer run names no plan", "1211-holds",
+         "named-report")
 ru_allow("a line that matches the second of two refuter runs is allowed", "1212-refuted", "two")
 ru_allow("a bold Refuter line backed by a finished run is allowed", "bold-1211-holds", "eve")
 ru_allow("an agent's commit is allowed when the parent's transcript holds the finished run", "1212-holds", "day",
