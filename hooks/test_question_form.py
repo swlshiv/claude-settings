@@ -308,6 +308,32 @@ FORM_VARIANTS = [
      parts(based=["Based on (read): skills/waiting-page/export_page.py:1046 writes the page."]), None),
     ("a notes premise with no line passes",
      parts(based=["Based on (notes): an Explore summary says the runner merges alone."]), None),
+    # One plain sentence per form line (decision question-form). A refusal names its line. A pass holds a break that the
+    # check must not count: an abbreviation, a number, a code span, quoted words, a semicolon, a URL, a comment opener.
+    ("two sentences in a Goal line",
+     parts(goal="Goal: the batch runner merges each batch. The coordinator never waits."), (FORM_RULE, "Goal")),
+    ("two sentences in a Problem line",
+     parts(problem="Problem (rule): auto mode refuses the merge. The lane needs your word."), (FORM_RULE, "Problem")),
+    ("two sentences in a Based on line",
+     parts(based=["Based on (measured): auto mode refused the merge at 03:04 CDT. It refused again at 03:20 CDT."]),
+     (FORM_RULE, "Based on")),
+    ("two sentences in a Departs from line",
+     parts(departs="Departs from: lint/stamp.py:run_stamp — the stamp check moves to the lint job. It runs first."),
+     (FORM_RULE, "Departs")),
+    ("an e.g. and a No. 5 in a line pass",
+     parts(goal="Goal: ship the change today, e.g. for the runner.",
+           problem="Problem (rule): this is No. 5 in the queue, so it needs your word."), None),
+    ("a dotted version in a line passes",
+     parts(problem="Problem (risk): the pin moves to 4.149.0, so it needs your word."), None),
+    ("a code span with a full stop and a space passes",
+     parts(goal="Goal: run `merge. --confirm` once the lane is up."), None),
+    ("quoted owner words with a full stop and a space pass",
+     parts(problem='Problem (rule): you wrote "Merge it. Then stop." so it needs your word.'), None),
+    ("a semicolon, a dash and a URL in a line pass",
+     parts(goal="Goal: the batch runner merges each batch; the coordinator waits no more.",
+           based=["Based on (read): see https://github.com/o/r/blob/main/hooks/guard.py:120 for the check."]), None),
+    ("a comment opener, a JSX lone quote and a hash in a line pass",
+     parts(goal="Goal: fix the <p>Don't</p> text, keep // and /* and # as plain text, and ship it."), None),
 ]
 for _kind in PREMISE_KINDS:
     FORM_VARIANTS.append(("a Based on kind %s" % _kind, parts(based=["Based on (%s): the premise (hooks/guard.py:120)." % _kind]), None))
@@ -316,10 +342,84 @@ for _stake in OWNER_STAKES:
                           parts(problem="Problem (%s): the pick needs your word." % _stake), None))
 
 
+# An option's Gain and Lose text, on the page (its how, gain and lose) or in a chat description. A row gives both
+# surfaces, and None where a surface has no such text. page_pair edits ITEM92's two options; chat_pair makes two chat options.
+GAIN_LOSE_A = "Gain: the change lands today. Lose: nobody reads it first."
+GAIN_LOSE_B = "Gain: a reviewer reads it first. Lose: the change lands a day later."
+
+
+def page_pair(first=None, second=None):
+    options = copy.deepcopy(ITEM92["options"])
+    options[0].update(first or {})
+    options[1].update(second or {})
+    return options
+
+
+def chat_pair(first, second):
+    """Two chat options, the first Recommended, each with its description."""
+    return [{"label": "Ship it (Recommended)", "description": first}, {"label": "Hold it", "description": second}]
+
+
+OPTION_VARIANTS = [
+    ("an option's how with two sentences", page_pair({"how": "The coordinator merges each batch. The runner waits."}),
+     chat_pair("The coordinator merges each batch. The runner waits. " + GAIN_LOSE_A, GAIN_LOSE_B), (FORM_RULE, "how")),
+    ("an option's gain with two sentences", page_pair({"gain": "The change lands today. It lands first."}),
+     chat_pair("Gain: the change lands today. It lands first. Lose: nobody reads it first.", GAIN_LOSE_B),
+     (FORM_RULE, "gain")),
+    ("an option's lose with two sentences", page_pair(second={"lose": "The change lands a day later. Nobody sees it."}),
+     chat_pair(GAIN_LOSE_A, "Gain: a reviewer reads it first. Lose: the change lands a day later. Nobody sees it."),
+     (FORM_RULE, "lose")),
+    ("a chat option's widening mark sentence after its Lose text passes", None,
+     chat_pair(GAIN_LOSE_A, "Gain: a reviewer reads it first. Lose: the change lands a day later. " + WIDE + "."), None),
+]
+
+# Page item rows that set one field or the lines of the context (page_item keywords).
+WAITING_TWO = "Waiting on: the change waits until your answer. The session acts next."
+PAGE_VARIANTS = [
+    ("two sentences in a why", {"why": "A ships the change today. Nothing else waits on it."}, (FORM_RULE, "why")),
+    ("two sentences in a Waiting on line", {"lines": [GOAL, PROBLEM, *BASED, DEPARTS, WAITING_TWO]},
+     (FORM_RULE, "Waiting")),
+    ("an unlabelled context line beside the form passes",
+     {"lines": [GOAL, PROBLEM, *BASED, DEPARTS, WAITING, "The lane merge-role-allow would do it."]}, None),
+]
+
+# Chat question text added after the form lines. The box has no Details, so an unlabelled line is refused there.
+CHAT_QUESTION_VARIANTS = [
+    ("an unlabelled line in the question text is refused", "The lane merge-role-allow would do it.", (FORM_RULE, None)),
+    ("Meanwhile and Page item lines beside the labelled lines pass",
+     "Meanwhile: the runner keeps merging batch two.\nPage item: 928 holds the decision.", None),
+]
+
+
 def case_form_lines():
     for name, found, want in FORM_VARIANTS:
         page(name, "set", entry_of(page_item(**found)), want)
         chat(name, chat_box(**found), want)
+    for name, options, chat_options, want in OPTION_VARIANTS:
+        if options is not None:
+            page(name, "set", entry_of(page_item(options=options)), want)
+        if chat_options is not None:
+            chat(name, chat_box(options=chat_options), want)
+    for name, kwargs, want in PAGE_VARIANTS:
+        page(name, "set", entry_of(page_item(**kwargs)), want)
+    for name, extra, want in CHAT_QUESTION_VARIANTS:
+        box = chat_box()
+        box["questions"][0]["question"] += "\n" + extra
+        chat(name, box, want)
+    context_replace("that swaps the Problem line for two sentences is refused", PROBLEM,
+                    "Problem (money): the lane costs runner time. It needs your word.", (FORM_RULE, "Problem"))
+    # item-placed and item-home-step judge a set added after the placement cutoff, so these rows carry rank, rankWhy and
+    # a record home, and the clock is pinned: only the sentence check can refuse. The rows' times straddle the sentence cutoff.
+    two = "Problem (rule): auto mode refuses the merge. The lane needs your word."
+    for name, added, want in (
+            ("a set added after the 20:55 CST Dec 11 cutoff with two sentences in a line is refused",
+             "2026-12-11T21:00:00-06:00", (FORM_RULE, "Problem")),
+            ("a set added before the 20:55 CST Dec 11 cutoff with two sentences in a line passes",
+             "2026-12-11T20:50:00-06:00", None),
+            ("an old-item rebuild set with two sentences in a line passes", tcj.FIXTURE_ADDED, None)):
+        item = page_item(problem=two, added=added, home=PLACED_HOME, rank=3, rankWhy="Blocks the release.")
+        with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+            page(name, "set", entry_of(item), want)
 
 
 def case_form_placeholders_on_edits():
