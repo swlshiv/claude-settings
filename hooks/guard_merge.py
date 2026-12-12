@@ -3424,6 +3424,9 @@ def trust_card_hit(tool: str, transcript: str) -> str:
 
 # ---- archive_session: a lane closes only after its records pull request has left the open list
 ARCHIVE_TOOL = "mcp__claude-code-remote__archive_session"
+ARCHIVE_DESKTOP_TOOL = "mcp__ccd_session_mgmt__archive_session"  # the desktop app's archive tool: the same act, the same checks
+ARCHIVE_TOOLS = (ARCHIVE_TOOL, ARCHIVE_DESKTOP_TOOL)
+ARCHIVE_SELF = "self"  # the desktop tool's session_id for the calling session
 ARCHIVE_LANE_TAG = LANE_TAG
 ARCHIVE_STEP_PREFIX, ARCHIVE_REPO_PREFIX = STEP_TAG, REPO_TAG
 ARCHIVE_CITE = (
@@ -3446,6 +3449,11 @@ ARCHIVE_TAGS_REASON = (
 ARCHIVE_READ_REASON = (
     "the open pull requests of the lane's repo could not be read, so the guard cannot tell whether its "  # glossary-ok: session-tiers is the decision's file name
     "records have landed. {remedy} (decision session-tiers, a lane closes only after its records pull request has landed)"  # glossary-ok: session-tiers is the decision's file name
+)
+ARCHIVE_SELF_REASON = (
+    "the archive names the session as self, and the guard cannot resolve self to this session's own id (a local session has "
+    "no remote session id for it to read), so it cannot read the own session's record. Pass the session's explicit id as "
+    "session_id instead of self: run get_session on that id in one message, then archive it in the next message. " + ARCHIVE_CITE
 )
 ARCHIVE_NO_PR_REASON = (
     "a branch of the lane is ahead of its repo's default branch and has no pull request that covers it, so closing "
@@ -3743,9 +3751,18 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
     (_stranded_branch). Fails closed: any error in the reads is a refusal, because the guard-wide crash path fails
     open. A failed open-list read (the list and the draft compares) and a failed branch read each refuse with their
     own reason. All the gh reads share one MERGE_READ_TIMEOUT."""
-    if tool != ARCHIVE_TOOL:
+    if tool not in ARCHIVE_TOOLS:
         return None
     target = tool_input.get("session_id") if isinstance(tool_input, dict) else None
+    if tool == ARCHIVE_DESKTOP_TOOL and target == ARCHIVE_SELF:
+        # The desktop tool's "self" is the calling session: resolve it as every other own-session read does, else refuse.
+        try:
+            from override import remote_session_id
+            target = remote_session_id()
+        except Exception:
+            target = None
+        if not target:
+            return "archive of self with no resolvable own session", ARCHIVE_SELF_REASON
     try:  # cost: one read of each transcript per archive call (two for an agent's call), for the tags and the branches
         ccrs = _archive_records(transcript, target, agent_id) if transcript and isinstance(target, str) and target else []
     except Exception:
