@@ -620,6 +620,16 @@ class PackModeTests(unittest.TestCase):
         self.assertIn("holds 2 repeat plants, and a pack takes 3", text)
         self.assertEqual(glob.glob(os.path.join(self.out, "pack-*.md")), [])
 
+    def test_a_key_folder_inside_the_packs_folder_stops_with_exit_2(self):
+        repo, base = history(self.root)
+        for key in (self.out, os.path.join(self.out, "keys")):
+            with self.subTest(key=os.path.basename(key)):
+                rc, text = pack_cli(repo, base, self.out, key=key)
+                self.assertEqual(rc, 2, text)
+                self.assertIn("unknown:", text)
+                self.assertIn("apart from the packs folder", text)
+                self.assertEqual(glob.glob(os.path.join(self.out, "pack-*.md")), [])
+
 
 # ---- score mode -----------------------------------------------------------------------------------------------------
 
