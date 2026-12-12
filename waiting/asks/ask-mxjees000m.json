@@ -1,0 +1,9 @@
+{
+  "answered": "2026-12-11T17:44:40-06:00",
+  "at": "2026-12-11T19:48:08.640Z",
+  "id": "ask-mxjees000m",
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "read": "2026-12-11T17:44:30-06:00",
+  "reply": "Answered on the waiting page, item 1108 (the session start lane's reply): no, a session's checkout does not move after a merge; a lane cut from main stays where it was cut, and stable lags main by a median of 35 minutes. It was taken late (three hours): the ask had no owner on it.",
+  "text": "After a successful merge to main from a session/worktree, does that session/worktree get auto updated to be fast forwarded to main then too, yes or no, and if no, why, and would that be a problem if there were multiple PRs in a session? i really like that we stopped having to merge main into every single pr when main moved a hundred times on a sesssion for like reayd checks, buti. am seeing some sessions/lanes that have done so much work that now over days of being alive their checkout is just so behind i guess? is there some truth to this or im misunderstanding, and is there some balance to land here? maybe plan?"
+}
