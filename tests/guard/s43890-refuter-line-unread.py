@@ -204,7 +204,7 @@ RU_LINE = {
 RU_REPOS = {key: os.path.join(RU_ROOT, "repo", key)
             for key in list(RU_LINE) + ["noline", "head", "outside", "moved-plain", "moved-rewrite", "merge", "merge-new",
                                         "rewrap", "rewrap-joined", "verdict-change", "two-plans", "two-ids", "head-id",
-                                        "deleted", "dir-link"]}
+                                        "deleted", "dir-link", "own-verdict", "moved-verdict"]}
 
 
 def _ru_git(where, *args):
@@ -287,6 +287,10 @@ def _ru_build():
     # HEAD already holds a plan that names run A; the staged plan names run A too.
     _ru_checkout(RU_REPOS["head-id"], {RU_HEAD_PLAN: ru_plan(RU_LINE["1212-holds"])}, {RU_PLAN: ru_plan(RU_LINE["1212-holds"])})
     _ru_checkout(RU_REPOS["deleted"], {RU_PLAN: ru_plan(RU_LINE["1211-holds"])}, {}, removed=[RU_PLAN])
+    # HEAD holds the plan with run A's line at holds; the change moves the verdict to refuted, which run A gives.
+    _ru_checkout(RU_REPOS["own-verdict"], {RU_PLAN: ru_plan(RU_LINE["1212-holds"])}, {RU_PLAN: ru_plan(RU_LINE["1212-refuted"])})
+    _ru_checkout(RU_REPOS["moved-verdict"], {RU_OLD_PLAN: ru_plan(RU_LINE["1212-holds"])}, {RU_PLAN: ru_plan(RU_LINE["1212-refuted"])},
+                 removed=[RU_OLD_PLAN])
     if LINKS_MADE:  # the link fixture needs a symlink; the cases that read it are registered only where one can be made
         _ru_link_repo(RU_REPOS["dir-link"])
     for key, lines in RU_TRANSCRIPTS.items():
@@ -407,6 +411,10 @@ if LINKS_MADE:
         command=VCS + ' commit -a -m "add the trial-day plan"')
 # A plan the commit deletes adds no line, and the commit passes silently.
 ru_allow("a plan the commit deletes adds no line and passes silently", "deleted", "none")
+# The excuse for a plan's own HEAD copy, and for the plan it was renamed from: a changed verdict the run gives is allowed. Each case
+# needs its own excuse, so cutting either one refuses only its case.
+ru_allow("a plan's own HEAD copy of a run's line may change to the verdict that run gives", "own-verdict", "refuted")
+ru_allow("a plan renamed with its run's line may change to the verdict that run gives", "moved-verdict", "refuted")
 # A control: the refusal names the cause only, so it stays green on a reader that names no remedy for a silent run.
 add("refuter-line-unread: a report with no readable verdict: a line naming a run no finished refuter holds is still refused", "deny",
     rule=RU_RULE, carries=(ru_none(RU_RUN_X),), tool="Bash", cwd=RU_REPOS["1212-holds-x"],
