@@ -1,0 +1,12 @@
+{
+  "id": "full-read-before-cross-branch-push",
+  "title": "A push that copies files from another branch of a public repo is refused unless a full read of those files is on record",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-11T20:15:00-06:00",
+  "why": "Private lines were copied to more public branches after only a pattern scan had run.",
+  "note": "20:15 CST Dec 11 (lane Lucidity, relayed; not checked by triage): the mistake: the lane pushed the 316 group plan files, copied from the ledger branch, to a new public branch before anyone had read them in full; only a pattern scan had run, and a later full read found an employer name, client names and billing figures. The harm: private lines copied to more public branches (here they were already public on the ledger branch). The guard: refuse a push that adds files copied from another branch of a public repo unless a full read of those files is on record. Related: page item 1167 (old unredacted lines on three branches) and rule 'Read each file before you commit it or publish it'. Lane Lucidity does not take this step. No builder.",
+  "source": "Lucidity lane message 20:10 CST Dec 11"
+}
