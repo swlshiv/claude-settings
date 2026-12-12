@@ -391,17 +391,30 @@ CHAT_QUESTION_VARIANTS = [
 ]
 
 
+def sentence_item(**over):
+    """A page item added after the sentence cutoff. The placement and home rules judge an item added after their own
+    cutoffs too, so it carries a rank, its rankWhy and a record home (PLACED_HOME, a checkout with no roadmap)."""
+    return page_item(added=PLACED_NEW, home=PLACED_HOME, rank=3, rankWhy="Blocks the release.", **over)
+
+
+def sentence_page(name, item, want):
+    """page() on a sentence_item, with the clock pinned so `added` is not ahead of it. An item added before the cutoff
+    is never sentence-judged, so these rows must be added after it; then only the sentence rule can refuse them."""
+    with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+        page(name, "set", entry_of(item), want)
+
+
 def case_form_lines():
     for name, found, want in FORM_VARIANTS:
-        page(name, "set", entry_of(page_item(**found)), want)
+        sentence_page(name, sentence_item(**found), want)
         chat(name, chat_box(**found), want)
     for name, options, chat_options, want in OPTION_VARIANTS:
         if options is not None:
-            page(name, "set", entry_of(page_item(options=options)), want)
+            sentence_page(name, sentence_item(options=options), want)
         if chat_options is not None:
             chat(name, chat_box(options=chat_options), want)
     for name, kwargs, want in PAGE_VARIANTS:
-        page(name, "set", entry_of(page_item(**kwargs)), want)
+        sentence_page(name, sentence_item(**kwargs), want)
     for name, extra, want in CHAT_QUESTION_VARIANTS:
         box = chat_box()
         box["questions"][0]["question"] += "\n" + extra
@@ -937,7 +950,9 @@ def case_line_order_and_prose():
         page(name, "set", entry_of(page_item(lines=lines + [WAITING])), want)
         box = tcj.good_box()
         box["questions"][0]["question"] = "\n".join(lines)
-        chat(name, box, want)
+        # The box has no Details, so a line with no form label is refused there. Prose that starts with Based on has
+        # no label: the page reads it as evidence and passes it, and the box refuses it.
+        chat(name, box, (FORM_RULE, "Based on") if PROSE in lines else want)
 
 
 # ------------------------------------------------------------------ a press the session makes needs no link
