@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T19:49:57-06:00",
+  "context": "Goal: keep private details (an employer name and an internal link, client names, a business name and city, employer security tool names, billing figures, an app install id) off this public repo.\nProblem (cannot undo): the group plans now sit on the record branch with those lines redacted, but the original lines are still public on three branches, the repo is public, and a branch that is deleted can still be fetched by anyone who has a commit id.\nBased on (notes): the Lucidity lane's list, relayed by the Coordinator at 19:45 CST Dec 11: the old ledger branch has held the lines since before today, its archive copy and the lane's own move branch hold them too; I did not read the branches.\nBased on (measured): four Sonnet agents read all 316 plan files before they went in; my check of the redacted commit at 19:31 CST found two accepted hits, a redaction marker and a bare tool name.\nDeparts from: main \u2014 adds removal of the lane's two move branches, a redacted archive branch and deletion of the old ledger branch (option a); today all three keep the original lines.\nWaiting on: nothing stopped; the Lucidity lane builds its next slice and deletes nothing until you answer.",
+  "home": "step group-plans-to-record-branch",
+  "kind": "decision",
+  "n": 1167,
+  "options": [
+    {
+      "gain": "No branch tip shows the lines any more.",
+      "how": "The lane deletes its two move branches, replaces the archive branch with a redacted copy, and deletes the old ledger branch once its next slice has landed.",
+      "id": "delete-the-move",
+      "key": "a",
+      "label": "Delete the move branches, redact the archive, delete the old ledger branch after the next slice",
+      "lose": "The old commits stay fetchable by anyone who already has their ids; only GitHub support can remove those."
+    },
+    {
+      "gain": "Nothing is lost; no history is rewritten.",
+      "how": "Nothing is deleted or rewritten.",
+      "id": "leave-the-branches",
+      "key": "b",
+      "label": "Leave the branches as they are",
+      "lose": "The lines stay public on three branches."
+    },
+    {
+      "gain": "The commits can disappear from the public repo for good.",
+      "how": "Same as a, plus you send GitHub support a request to remove the unreachable commits; the lane writes the request text.",
+      "id": "do-option-a",
+      "key": "c",
+      "label": "Do option a, and you ask GitHub support to purge the old commits",
+      "lose": "It takes an act of yours with GitHub, and the support reply time is not known."
+    }
+  ],
+  "owner": "local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5",
+  "port": false,
+  "rank": 5,
+  "rankWhy": "The repo is public; each hour the lines stay on a branch tip they can be read.",
+  "recommended": "a",
+  "ref": "step group-plans-to-record-branch (Lucidity lane, 19:45 CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Private details in publi",
+  "shown": [
+    {
+      "id": "delete-the-move",
+      "key": "a",
+      "label": "Delete the move branches, redact the archive, delete the old ledger branch after the next slice"
+    },
+    {
+      "id": "leave-the-branches",
+      "key": "b",
+      "label": "Leave the branches as they are"
+    },
+    {
+      "id": "do-option-a",
+      "key": "c",
+      "label": "Do option a, and you ask GitHub support to purge the old commits"
+    }
+  ],
+  "status": "open",
+  "title": "Should the branches that still show private details in this public repo be removed?",
+  "why": "a removes the visible copies at once at low cost; c adds the only way to remove the commits themselves, at your own effort."
+}

@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T19:49:57-06:00",
+  "context": "Goal: see everything Claude changed.\nProblem (goal): the pane uses git diff against the last commit, so a file Claude just created is invisible until it is added to git, and the pane never says so, which makes a partial list look complete.\nBased on (read): mods/plain-diff/hooks/lib.mjs:277, and register.mjs has no handling for untracked files, as the mods lane read them at main e0973199f0; I did not re-read them.\nDeparts from: main \u2014 adds a note or the new-file diffs of untracked files to the pane, which shows tracked changes only today.\nWaiting on: nothing stopped; the mods lane starts no plain-diff build until you answer.",
+  "home": "step cloud-mod-bands-missing",
+  "kind": "decision",
+  "n": 1171,
+  "options": [
+    {
+      "gain": "No work.",
+      "how": "No change.",
+      "id": "leave-it",
+      "key": "a",
+      "label": "Leave it",
+      "lose": "The pane stays silent about new files."
+    },
+    {
+      "gain": "The pane stops looking complete.",
+      "how": "The pane prints N untracked files not shown.",
+      "id": "add-one-line",
+      "key": "b",
+      "label": "Add one line saying how many untracked files are not shown",
+      "lose": "The new files still get no note of what they hold."
+    },
+    {
+      "gain": "The pane shows what Claude created.",
+      "how": "List untracked files with git and show each as a new-file diff, after the secret filter.",
+      "id": "show-them-as",
+      "key": "c",
+      "label": "Show them as new-file diffs, secret filter first",
+      "lose": "More Haiku calls, and more exposure to whatever the secret filter still misses."
+    }
+  ],
+  "owner": "local_0d731ff2-f5c2-42f3-9d26-84000d144fa9",
+  "port": false,
+  "rank": 67,
+  "rankWhy": "A smaller gap than the secret filter.",
+  "recommended": "c",
+  "ref": "step cloud-mod-bands-missing (mods lane, 19:4x CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "plain-diff untracked fil",
+  "shown": [
+    {
+      "id": "leave-it",
+      "key": "a",
+      "label": "Leave it"
+    },
+    {
+      "id": "add-one-line",
+      "key": "b",
+      "label": "Add one line saying how many untracked files are not shown"
+    },
+    {
+      "id": "show-them-as",
+      "key": "c",
+      "label": "Show them as new-file diffs, secret filter first"
+    }
+  ],
+  "status": "open",
+  "title": "Should the plain-diff pane show files Claude just created that git does not track yet?",
+  "why": "c shows what was created; pair it with the filter fix on the secret-filter question, because it sends more files to Haiku."
+}

@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T19:49:57-06:00",
+  "context": "Goal: know the plain-diff pane works on your Mac.\nProblem (goal): two checks can only be settled for sure by you: opening the pane once on the desktop app, and one diff larger than the host's output limit, so two open notes stay unproven.\nBased on (read): mods/plain-diff/hooks/register.mjs:172 and the test file's line 224, which uses a fake host, as the mods lane read them at main e0973199f0; I did not re-read them.\nDeparts from: main \u2014 adds a one-time real check of the pane, which is tested only against a fake host today.\nWaiting on: nothing stopped; the mods lane waits for the check.",
+  "home": "step cloud-mod-bands-missing",
+  "kind": "decision",
+  "n": 1172,
+  "options": [
+    {
+      "gain": "Both notes close with proof.",
+      "how": "You open /plain-diff on the desktop app once, on one diff over the output limit.",
+      "id": "you-open-the",
+      "key": "a",
+      "label": "You open the pane once with one huge diff",
+      "lose": "About 10 minutes of your time."
+    },
+    {
+      "gain": "None of your time.",
+      "how": "A session runs the pane under your standing probe grant.",
+      "id": "a-session-probes",
+      "key": "b",
+      "label": "A session probes it under the Haiku-probe grant",
+      "lose": "It may cover only the truncation flag and cannot show the desktop pane."
+    },
+    {
+      "gain": "A shorter list.",
+      "how": "Drop the two open notes without checking.",
+      "id": "delete-both-notes",
+      "key": "c",
+      "label": "Delete both notes",
+      "lose": "You may find a broken pane or a false complete count on a real day."
+    }
+  ],
+  "owner": "local_0d731ff2-f5c2-42f3-9d26-84000d144fa9",
+  "port": false,
+  "rank": 68,
+  "rankWhy": "Low urgency; it only matters when you next use the pane.",
+  "recommended": "a",
+  "ref": "step cloud-mod-bands-missing (mods lane, 19:4x CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "plain-diff check on the ",
+  "shown": [
+    {
+      "id": "you-open-the",
+      "key": "a",
+      "label": "You open the pane once with one huge diff"
+    },
+    {
+      "id": "a-session-probes",
+      "key": "b",
+      "label": "A session probes it under the Haiku-probe grant"
+    },
+    {
+      "id": "delete-both-notes",
+      "key": "c",
+      "label": "Delete both notes"
+    }
+  ],
+  "status": "open",
+  "title": "Do you want to open the plain-diff pane once on your Mac, or have a session probe it?",
+  "why": "Only a real open on the desktop proves the pane; ten minutes closes two notes with proof."
+}

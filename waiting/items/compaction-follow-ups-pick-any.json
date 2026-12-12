@@ -1,0 +1,80 @@
+{
+  "added": "2026-12-11T19:49:57-06:00",
+  "context": "Goal: act on the compaction measurements so each compaction costs what it earns.\nProblem (goal): the lane measured 60 session compactions and nothing is built yet, so it needs to know which follow-ups you want; you asked for proposals and said the analysis was not on the page.\nBased on (notes): the compaction-settings lane's own measurements, relayed at 19:4x CST Dec 11, built from agent-made tables and not re-checked by it: all 60 compactions (Dec 4 to 6) fell at 487,000 tokens or more; the audit that follows costs a median of 137,000 tokens and 3.7 minutes; the Stop reminder is a median of 3,452 tokens; the handoff is a median of 26 minutes old at compaction.\nDeparts from: main \u2014 adds, for each option you tick, an on-demand reader of compactions and a measure of what the audit finds; the window stays at 550000 tokens with the 92 percent override.\nWaiting on: nothing stopped; the lane builds nothing until you tick.",
+  "home": "step compaction-audit-before-reply",
+  "kind": "decision",
+  "multi": true,
+  "n": 1168,
+  "options": [
+    {
+      "gain": "No churn.",
+      "how": "No change to when a compaction fires.",
+      "id": "keep-the-window",
+      "key": "a",
+      "label": "Keep the window and the threshold as they are",
+      "lose": "Nothing new is measured about the settings."
+    },
+    {
+      "gain": "Replaces the agent-made tables and gives the skipped-compaction notice something to check against.",
+      "how": "A script reads session transcripts and prints, for each compaction, its time, tokens before and after, handoff age and audit cost; it keeps no new log.",
+      "id": "build-a-reader",
+      "key": "b",
+      "label": "Build a reader that prints each compaction on demand",
+      "lose": "One script to build and test."
+    },
+    {
+      "gain": "Shows whether to keep, shrink or skip a step that costs about 137,000 tokens.",
+      "how": "One read pass over past audits, counting the ones that found something missing.",
+      "id": "measure-how-often",
+      "key": "c",
+      "label": "Measure how often the audit finds anything the handoff lacks",
+      "lose": "One read pass of work."
+    },
+    {
+      "gain": "Nothing to build.",
+      "how": "The reminder that tells a session to rewrite its handoff stays as it is.",
+      "id": "leave-the-stop",
+      "key": "d",
+      "label": "Leave the Stop reminder alone",
+      "lose": "Its cost stays unmeasured."
+    }
+  ],
+  "owner": "local_8db367c0-e4c0-4315-9ae0-42ce4f33f85b",
+  "port": false,
+  "rank": 75,
+  "rankWhy": "The lane waits for your ticks.",
+  "recommended": [
+    "a",
+    "b",
+    "c",
+    "d"
+  ],
+  "ref": "step compaction-audit-before-reply (compaction-settings lane, 19:4x CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Compaction follow-ups",
+  "shown": [
+    {
+      "id": "keep-the-window",
+      "key": "a",
+      "label": "Keep the window and the threshold as they are"
+    },
+    {
+      "id": "build-a-reader",
+      "key": "b",
+      "label": "Build a reader that prints each compaction on demand"
+    },
+    {
+      "id": "measure-how-often",
+      "key": "c",
+      "label": "Measure how often the audit finds anything the handoff lacks"
+    },
+    {
+      "id": "leave-the-stop",
+      "key": "d",
+      "label": "Leave the Stop reminder alone"
+    }
+  ],
+  "status": "open",
+  "title": "Which compaction follow-ups do you want built: keep the settings, a reader, an audit-value check, or leave the Stop reminder?",
+  "why": "The lane's recommendation: all four; b and c are cheap reads and the other two change nothing."
+}
