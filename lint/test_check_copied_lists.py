@@ -758,5 +758,93 @@ class ValuesPassing(unittest.TestCase):
         self.assert_only_the_control_refused(root, base_sha)
 
 
+class ValuesStated(unittest.TestCase):
+    """Behaviour 7, 8 and 9: a copy-of marker that fails its check is refused, with the line that says why. A home that changes
+    refuses the marked copy the range never touched. An edited line of a pair the base already held is judged."""
+
+    def test_marker_that_fails_its_check_is_refused_with_the_reason(self):
+        copy_at = lambda marker, body: marker + body  # the copy's constant is on line 2 when a marker is on line 1
+        rows = [
+            ("no reason", VALUE_HOME, copy_at("# copy-of: %s\n" % VALUE_HOME_PATH, BRANCH_LINE),
+             "hooks/copy_m.py:2: copied-values: the copy-of marker on line 1 gives no reason. Fix: write it as "
+             "`# copy-of: <home-path>: <reason>`, or import the home."),
+            ("names its own file", VALUE_HOME, copy_at("# copy-of: hooks/copy_m.py: because\n", BRANCH_LINE),
+             "hooks/copy_m.py:2: copied-values: copy-of names its own file, which is no home. Fix: name the file that holds the value, "
+             "or import the home."),
+            ("home holds another value", 'DEFAULT_BRANCH = "trunk-lane"\n', copy_at("# copy-of: %s: because\n" % VALUE_HOME_PATH, BRANCH_LINE),
+             "hooks/copy_m.py:2: copied-values: copy-of names %s, which no longer holds 'trunk-main'. Fix: name the file that holds it, "
+             "or import the home." % VALUE_HOME_PATH),
+            ("home holds the number as a float", "GIT_TIMEOUT_LIMIT = 10.0\n",
+             copy_at("# copy-of: %s: because\n" % VALUE_HOME_PATH, "GIT_TIMEOUT_LIMIT = 10\n"),
+             "hooks/copy_m.py:2: copied-values: copy-of names %s, which no longer holds 10. Fix: name the file that holds it, "
+             "or import the home." % VALUE_HOME_PATH),
+        ]
+        for kind, home, head_text, want in rows:
+            with self.subTest(kind=kind):
+                root, base_sha = make_repo("marker-" + kind.replace(" ", "-"), base={VALUE_HOME_PATH: home},
+                                           head={"hooks/copy_m.py": head_text})
+                rc, out = check_range(root, base_sha, kept={})
+                self.assertEqual(rc, 1, out)
+                self.assertEqual(value_refusals(out), [want], out)
+
+    def test_home_change_refuses_the_marked_copy_the_range_never_touches(self):
+        base = {VALUE_HOME_PATH: BRANCH_LINE, "hooks/copy_marked.py": VALUE_MARK + BRANCH_LINE}
+        head = {VALUE_HOME_PATH: 'DEFAULT_BRANCH = "trunk-lane"\n'}
+        root, base_sha = make_repo("home-changes", base=base, head=head)
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), [
+            "hooks/copy_marked.py:2: copied-values: copy-of names %s, which no longer holds 'trunk-main'. Fix: name the file that holds "
+            "it, or import the home." % VALUE_HOME_PATH], out)
+
+    def test_edited_line_of_a_pair_the_base_held_is_refused(self):
+        # The base holds the pair. The range edits the copy's line and keeps its value, and the edit alone makes the line judged.
+        base = {VALUE_HOME_PATH: BRANCH_LINE, "hooks/copy_pair.py": BRANCH_LINE}
+        head = {"hooks/copy_pair.py": 'DEFAULT_BRANCH = "trunk-main"  # kept in step\n'}
+        root, base_sha = make_repo("edited-pair", base=base, head=head)
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), [value_line("hooks/copy_pair.py", 1, "DEFAULT_BRANCH", "trunk-main", VALUE_HOME_PATH, 1)],
+                         out)
+
+
+class ValuesScanning(unittest.TestCase):
+    """Behaviour 15: a comment opener, a lone apostrophe, `#` or `//` inside a string, and a string wrapped over lines are read right.
+    A marker-shaped text inside a string is no marker."""
+
+    def test_strings_with_comment_openers_and_quotes_are_read_right(self):
+        special = "cpl#01 // cpl/*03 don't edit"  # the home's value; a copy under another name is refused as SPECIAL_TEXT
+        root, base_sha = make_repo("special", base={VALUE_HOME_PATH: VALUE_HOME},
+                                   head={"hooks/copy_special.py": "OTHER_TEXT = %r\n" % special})
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), [value_line("hooks/copy_special.py", 1, "OTHER_TEXT", special, VALUE_HOME_PATH,
+                                                          line_of(VALUE_HOME, "SPECIAL_TEXT = "), "SPECIAL_TEXT")], out)
+        # A lone apostrophe in a comment above the copy is no marker, so the copy below is refused.
+        root, base_sha = make_repo("apostrophe", base={VALUE_HOME_PATH: VALUE_HOME},
+                                   head={"hooks/copy_apos.py": "# don't edit by hand: the copy is read\n" + BRANCH_LINE})
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), [value_line("hooks/copy_apos.py", 2, "DEFAULT_BRANCH", "trunk-main", VALUE_HOME_PATH, 4)],
+                         out)
+
+    def test_string_wrapped_over_lines_is_read_as_one_value(self):
+        wrapped = 'OTHER_TEXT = (\n    "cpl-long-part-one "\n    "cpl-long-part-two"\n)\n'
+        root, base_sha = make_repo("wrapped", base={VALUE_HOME_PATH: VALUE_HOME}, head={"hooks/copy_wrapped.py": wrapped})
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), [value_line("hooks/copy_wrapped.py", 1, "OTHER_TEXT", "cpl-long-part-one cpl-long-part-two",
+                                                          VALUE_HOME_PATH, line_of(VALUE_HOME, "LONG_TEXT = "), "LONG_TEXT")], out)
+
+    def test_marker_text_inside_a_string_is_no_marker(self):
+        # The line above the copy is a string, not a comment, so it excuses nothing: the copy is refused as a same-name copy.
+        head = {"hooks/copy_note.py": '"# copy-of: %s: the reason sits in a string"\n%s' % (VALUE_HOME_PATH, BRANCH_LINE)}
+        root, base_sha = make_repo("marker-in-string", base={VALUE_HOME_PATH: VALUE_HOME}, head=head)
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), [value_line("hooks/copy_note.py", 2, "DEFAULT_BRANCH", "trunk-main", VALUE_HOME_PATH,
+                                                          line_of(VALUE_HOME, "DEFAULT_BRANCH = "))], out)
+
+
 if __name__ == "__main__":
     unittest.main()
