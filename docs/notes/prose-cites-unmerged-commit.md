@@ -1,0 +1,1 @@
+- prose-cites-unmerged-commit: decision `plain-prose-lint` cites commit d35d5bc8ac, which is on an unmerged branch until record `page-reply-in-proportion` lands. From the review of pull request #4702. Home: decision `plain-prose-lint`.

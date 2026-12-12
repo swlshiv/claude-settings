@@ -1,0 +1,1 @@
+- r37-lift-reads-as-anchor-rename: the restart plan (docs/plans/restart-plan.md) R37 line "lifted for rule output-write-in-ste" can be read as also lifting item 2's anchor rename, which it does not. From the review of pull request #4702. Home: decision `plain-prose-lint`.
