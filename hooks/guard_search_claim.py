@@ -37,14 +37,15 @@ Rule index:
       form) to a plan directly in the plans home, unless the run it names rests the line: that agent id is a refuter run of
       this session that finished with a date in US Central time (hooks/local_time.py central_parts) of <date> and a report
       that opens with <verdict>. Nothing else picks the run: no plan name, no newest run. A line with no run id is refused,
-      and so is one run id on two plans in one commit. The refusal prints, newest first, the line each finished refuter run
+      and so is one run id that another plan in the commit, or in HEAD's plans home (one `git grep -F` of `(run <id>`; a plan the
+      change moves is no second plan), already names. The refusal prints, newest first, the line each finished refuter run
       of the session gives. A run counts when its Agent result is not a background launch, or when its task-notification
       says completed, keyed by the notice's task id (the agent id), so a resumed refuter finishes again; the session
       transcript is the parent's when an agent commits. A line that any parent of the commit holds (HEAD, MERGE_HEAD,
       CHERRY_PICK_HEAD), in the form a rewrap leaves it (the text through its verdict word, whitespace collapsed, a verdict
       wrapped onto the next line joined back), a plan moved with its line (git's rename detection, or a plan the commit
       deletes that held it), a commit that adds no such line and a call with no `commit` word pass. A missing or unreadable
-      transcript and any failed read pass, with one stderr line. An override lifts it. (decision plan-needs-refuter)
+      transcript and any failed read, the grep included, pass, with one stderr line. An override lifts it. (decision plan-needs-refuter)
 
 Cost: a send with no `Sheet check:` text stops at one regex and reads nothing. A send with the line reads the session
 transcript once; the transcripts of agents the session spawned are listed and read only for a line that the session's own
@@ -389,10 +390,15 @@ def central_day(epoch):
     return local_time.central_parts(datetime.fromtimestamp(epoch, timezone.utc))[0].strftime("%Y-%m-%d")
 
 
+def _git_run(top, *args):
+    """The finished process of one git read in `top`, or None when git did not run."""
+    import guard_merge
+    return guard_merge._git(top, *args)
+
+
 def _git_text(top, *args):
     """The text of one git read in `top`, or None when it failed (a missing blob included)."""
-    import guard_merge
-    done = guard_merge._git(top, *args)
+    done = _git_run(top, *args)
     return done.stdout if done is not None and done.returncode == 0 else None
 
 
@@ -469,10 +475,28 @@ def added_refuter_lines(top, ref, path, plan, others):
     return [whole for claim, whole in found if claim not in held]
 
 
+def other_plan_with_run(top, ref, path, plan, agent):
+    """The plan other than `path` that HEAD's plans home already gives the run id `agent` on a Refuter line, or None. One
+    `git grep -F`; the plans the change moves `path` from (`_moved_from`) are the same plan, no second one. Raises OSError when
+    the grep fails (exit 1 is no match)."""
+    done = _git_run(top, "grep", "-n", "-F", "-e", "(run " + agent, "HEAD", "--", plan.layout.path(top, "plans"))
+    if done is None or done.returncode not in (0, 1):
+        raise OSError("cannot grep HEAD for the run id")
+    prefix = len("HEAD:")
+    found = set()
+    for row in done.stdout.splitlines():
+        name, _, rest = row[prefix:].partition(":")
+        text = rest.partition(":")[2]
+        if plan.REFUTER.match(text) and plan.run_id(text) == agent and plan.in_plans_home(name, plan.layout.path(top, "plans")):
+            found.add(name)
+    found -= {path, *_moved_from(top, ref, path)} if found else set()
+    return min(found) if found else None
+
+
 def refuter_line_hit(call):
     """Refuse a `git commit` that adds a Refuter line to a plan when the line does not name a finished refuter run of the
-    session whose date (US Central) and verdict it gives, or names a run that another plan in the commit names. See the rule
-    index."""
+    session whose date (US Central) and verdict it gives, or names a run that another plan in the commit, or in HEAD, names.
+    See the rule index."""
     raw = getattr(call, "raw", None)
     if not raw or not REFUTER_CUE.search(raw):
         return
@@ -486,7 +510,7 @@ def refuter_line_hit(call):
                 homes[top] = plan.layout.path(top, "plans")
             return plan.in_plans_home(rel, homes[top])
 
-        added = [(path, line) for top, ref, paths in guard_merge.commit_plan_changes(call.stripped, call.cwd, in_home)
+        added = [(path, line, top, ref) for top, ref, paths in guard_merge.commit_plan_changes(call.stripped, call.cwd, in_home)
                  for path in paths for line in added_refuter_lines(top, ref, path, plan, others)]
         if not added:
             return
@@ -497,10 +521,10 @@ def refuter_line_hit(call):
         runs = [(central_day(when), verdict, agent, model) for when, verdict, agent, model
                 in finished_refuter_runs(read_transcript(call.transcript))]
         plans_of = {}
-        for path, line in added:
+        for path, line, _, _ in added:
             plans_of.setdefault(plan.run_id(line), set()).add(path)
         unbacked = []
-        for path, line in added:
+        for path, line, top, ref in added:
             agent, said = plan.run_id(line), plan.date_and_verdict(line)
             gives = [(day, verdict) for day, verdict, who, _ in runs if who == agent]
             if agent is None:
@@ -512,7 +536,10 @@ def refuter_line_hit(call):
             elif len(plans_of[agent]) > 1:
                 cause = "run %s is named by %s as well" % (agent, ", ".join(sorted(plans_of[agent] - {path})))
             else:
-                continue
+                held = other_plan_with_run(top, ref, path, plan, agent)
+                if held is None:
+                    continue
+                cause = "run %s is already named by %s" % (agent, held)
             unbacked.append((path, line, cause))
     except Exception as error:
         print("refuter-line-unread check failed open: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
