@@ -1108,6 +1108,16 @@ class QueueDeferredJob(unittest.TestCase):
                 got = eval_with(expr, event, {PR_FULL: flag}, default="false", draft=draft)
                 self.assertEqual(got, want, f"{QUEUE_DEFERRED_JOB} on {event} (draft {draft}, {PR_FULL} {flag}) is {got}, want {want}: {expr}")
 
+    # Named failure: the marker is a needed job of all-jobs-passed, so its skip on every other run reads red on the rollup; or it needs a
+    # job other than scope, so the pr_full it reads is not the one scope wrote.
+    def test_queue_deferred_needs_only_scope_and_is_no_rollup_need(self):
+        block = job_block(self.text, QUEUE_DEFERRED_JOB)
+        self.assertIsNotNone(block, f"no {QUEUE_DEFERRED_JOB} job in checks.yml")
+        self.assertEqual(needs_of(block), ["scope"], f"{QUEUE_DEFERRED_JOB} needs are not [scope]")
+        rollup = needs_of(job_block(self.text, ALL_JOBS_PASSED_JOB) or "") or []
+        self.assertTrue(rollup, "the rollup's needs were not read: an empty match would prove nothing")
+        self.assertNotIn(QUEUE_DEFERRED_JOB, rollup, f"{ALL_JOBS_PASSED_JOB} needs {QUEUE_DEFERRED_JOB}: its skip reads red on every other run")
+
 
 if __name__ == "__main__":
     unittest.main()
