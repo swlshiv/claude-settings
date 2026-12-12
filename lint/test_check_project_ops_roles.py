@@ -641,6 +641,22 @@ SHAPE_PHRASES = (r"keeps only", r"hands the rest", r"one agent per[^.;]*\bread",
                  r"one agent per[^.;]*\bcheck")
 FORM_PHRASES = (r"record-writer", r"Audit:", r"item-search --prior-work")
 LANE_LOOK_PHRASES = (r"\blook\b[^.]*\bdesigns\b|\bdesigns\b[^.]*\blook\b",)
+STRATEGIC_PHRASES = (r"(?i)\bstrategic\b", r"(?i)\bmundane\b")
+JUDGMENT_RE = r"(?i)\bjudgment\b[^.;]*\bTriage\b|\bTriage\b[^.;]*\bjudgment\b"
+ARTIFACTDATA_SUBAGENT_PHRASES = (r"(?i)\bArtifactData\b[^.;]*\bsubagents?\b|\bsubagents?\b[^.;]*\bArtifactData\b",)
+MUNDANE_PHRASES = (
+    r"(?i)\bexports?\b",
+    r"(?i)\b(?:PRs?|pull requests?)\b[^.;]*(?<![\w-])states?\b|(?<![\w-])states?\b[^.;]*\b(?:PRs?|pull requests?)\b",
+    r"(?i)\brecord[- ]files?\b",
+    r"(?i)\bhandoffs?\b[^.;]*\b(?:upkeep|keep\w*|updat\w*)\b|\b(?:upkeep|keep\w*|updat\w*)\b[^.;]*\bhandoffs?\b",
+)
+CAN_DO_PHRASES = (
+    r"(?i)\bsubagents?\b[^.;]*\bcan\b",
+    r"(?i)\brun\b[^.;]*\bexports?\b",
+    r"(?i)\bcommit\b[^.;]*\bpush\b",
+    r"(?i)\bread\b[^.;]*\b(?:PRs?|pull requests?)\b",
+)
+BRIEF_PHRASES = (r"(?i)\bstrategic\b", JUDGMENT_RE)
 
 
 def repo_live(case, rel):
@@ -737,6 +753,30 @@ class TriageHat(unittest.TestCase):
     def test_triage_brief_keeps_only_its_work_and_hands_the_rest_to_agents(self):
         # Pins the same delegation shape in the brief, so the brief and the bullet agree.
         assert_each(self, one_line(self.read(TRIAGE_BRIEF)), SHAPE_PHRASES, TRIAGE_BRIEF)
+
+    def test_triage_bullet_splits_strategic_work_from_mundane_process_work(self):
+        # Pins the split: Triage keeps the strategic work, and the mundane process work goes to subagents.
+        assert_each(self, self.bullet(), STRATEGIC_PHRASES, "the Triage bullet")
+
+    def test_triage_bullet_keeps_the_judgment_with_triage(self):
+        # Pins that Triage keeps the judgment: what the owner meant, rulings, routing, lane messages, the question text.
+        assert_each(self, self.bullet(), (JUDGMENT_RE,), "the Triage bullet")
+
+    def test_triage_bullet_sends_artifactdata_page_reads_to_subagents(self):
+        # Pins that page reads through ArtifactData go to subagents. Page writes stay with Triage until tested.
+        assert_each(self, self.bullet(), ARTIFACTDATA_SUBAGENT_PHRASES, "the Triage bullet")
+
+    def test_triage_bullet_names_each_mundane_task_a_subagent_takes(self):
+        # Pins the four mundane tasks by name: the export, the PR states, the record file edits, the handoff upkeep.
+        assert_each(self, self.bullet(), MUNDANE_PHRASES, "the Triage bullet")
+
+    def test_triage_bullet_says_what_a_triage_subagent_can_do(self):
+        # Pins what a triage subagent can do: run the export, commit and push, and read PRs.
+        assert_each(self, self.bullet(), CAN_DO_PHRASES, "the Triage bullet")
+
+    def test_triage_brief_carries_the_strategic_split_and_the_judgment(self):
+        # Pins the same split in the brief, so the brief and the bullet agree.
+        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), BRIEF_PHRASES, TRIAGE_BRIEF)
 
 
 class CoordinatorHat(unittest.TestCase):
