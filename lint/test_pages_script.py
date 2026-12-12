@@ -15,11 +15,16 @@ Cases:
     parent; a re-run of one commit pushes nothing; a site with nothing to publish pushes nothing; a site with 25 records
     publishes every row.
   Refusals: main is never written, also when PAGES_BRANCH is the base branch; a branch name that is not plain is refused.
-  UNKNOWN: a missing LINK_BASE and a generator that exits 2 are UNKNOWN (exit 2) and push nothing; a rejected push is exit 1.
+  UNKNOWN: a missing LINK_BASE and a generator that exits 2 are UNKNOWN (exit 2) and push nothing; a rejected push is exit 1 and
+    `pages: failed:`.
+  Failures: a generator that exits 1 is `pages: failed:` with exit 1 and pushes nothing.
+  Tokens: the generator's environment holds no GH_TOKEN; the token header rides on the push call alone (the git calls are logged by a
+    shim on PATH, POSIX only).
   Links: the records page's links are absolute; a relative link in a gist is made absolute; a link inside a code span stays.
 """
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -42,6 +47,14 @@ PAGES = ("docs/catalog.md", "docs/records.md")  # the two pages the generator wr
 BASE = "https://github.example/o/r/blob/main"  # the LINK_BASE every case uses, with no trailing slash
 # The script's own variables. A case sets the ones it needs; the rest are removed from the child's environment.
 SCRIPT_ENV = ("GH_TOKEN", "LINK_BASE", "PAGES_BRANCH", "BASE_BRANCH", "GENERATOR")
+REAL_GIT = shutil.which("git")  # resolved before a shim is put first on PATH
+# A stand-in generator that writes one page: whether its environment holds a GH_TOKEN, as the page's text.
+ENV_WRITER = (
+    "import os, sys\n"
+    "out = sys.argv[sys.argv.index('--out') + 1]\n"
+    "os.makedirs(os.path.join(out, 'docs'), exist_ok=True)\n"
+    "with open(os.path.join(out, 'docs', 'env.md'), 'w', encoding='utf-8') as handle:\n"
+    "    handle.write('# env\\n' + repr(os.environ.get('GH_TOKEN')))\n")
 
 
 def clean_env():
@@ -105,6 +118,26 @@ class Pages(unittest.TestCase):
         done = subprocess.run([sys.executable, SCRIPT], cwd=self.clone, env=script_env(**over), capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=120)
         return done.returncode, done.stdout + done.stderr
+
+    def run_logged(self, **over):
+        """-> (exit code, stdout and stderr, the argv line of each git call the script made). A `git` shim first on PATH logs each call,
+        then runs the real git. POSIX only: the shim is a shell script."""
+        folder = os.path.join(self.home, "shim")
+        os.makedirs(folder, exist_ok=True)
+        log = os.path.join(folder, "calls.log")
+        shim = os.path.join(folder, "git")
+        with open(shim, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + shlex.quote(log) + "\nexec " + shlex.quote(REAL_GIT) + " \"$@\"\n")
+        os.chmod(shim, 0o755)
+        env = script_env(**over)
+        env["PATH"] = folder + os.pathsep + env.get("PATH", "")
+        done = subprocess.run([sys.executable, SCRIPT], cwd=self.clone, env=env, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=120)
+        calls = []
+        if os.path.isfile(log):
+            with open(log, encoding="utf-8") as handle:
+                calls = handle.read().splitlines()
+        return done.returncode, done.stdout + done.stderr, calls
 
     def main_tip(self):
         return bare_git(self.bare, "rev-parse", "refs/heads/main")[1]
@@ -287,9 +320,43 @@ class Unknowns(Pages):
         os.chmod(hook, 0o755)
         code, out = self.run_script()
         self.assertEqual(code, 1, "a rejected push exits %d, not 1:\n%s" % (code, out))
+        self.assertIn("pages: failed:", out, "a rejected push does not print the pages: failed: line:\n%s" % out)
         self.assertIn("the push of", out, "a rejected push does not name the push:\n%s" % out)
         self.assertIsNone(self.pages_tip(), "a rejected push left a pages branch")
         self.assertEqual(self.refs(), before, "a rejected push changed a ref")
+
+
+class Failures(Pages):
+    def test_a_generator_that_exits_1_is_failed_with_exit_1_and_pushes_nothing(self):
+        self.origin(files(extra={RECORDS_FILE: RULED}))
+        before = self.refs()
+        stand_in = self.stand_in_generator("import sys\nsys.stderr.write('generator broke\\n')\nsys.exit(1)\n")
+        code, out = self.run_script(GENERATOR=stand_in)
+        self.assertEqual(code, 1, "a generator that exits 1 makes the run exit %d, not 1:\n%s" % (code, out))
+        self.assertIn("pages: failed:", out, "a generator that exits 1 does not print the pages: failed: line:\n%s" % out)
+        self.assertEqual(self.refs(), before, "a run whose generator exited 1 changed a ref")
+
+
+class Tokens(Pages):
+    def test_the_generator_runs_with_no_gh_token_in_its_environment(self):
+        self.origin(files(extra={RECORDS_FILE: RULED}))
+        code, out = self.run_script(GH_TOKEN="ghs_fixture_token_value", GENERATOR=self.stand_in_generator(ENV_WRITER))
+        self.assertEqual(code, 0, "the run exits %d, not 0:\n%s" % (code, out))
+        page = self.page(self.pages_tip(), "docs/env.md")
+        self.assertEqual(page, "# env\nNone", "the generator's environment holds a GH_TOKEN: its page reads %r" % page)
+
+    @unittest.skipUnless(os.name == "posix", "the git shim is a POSIX shell script")
+    def test_the_token_header_rides_on_the_push_call_alone(self):
+        self.origin(files(extra={RECORDS_FILE: RULED}))
+        code, out, calls = self.run_logged(GH_TOKEN="ghs_fixture_token_value")
+        self.assertEqual(code, 0, "the run exits %d, not 0:\n%s" % (code, out))
+        reads = [line for line in calls if " ls-remote " in line or " fetch " in line]
+        self.assertTrue(reads, "scope: the run made no read of origin:\n%s" % "\n".join(calls))
+        carried = [line for line in calls if "http.extraheader" in line]
+        self.assertEqual(len(carried), 1, "the calls that carry the token header are not one call:\n%s" % "\n".join(carried))
+        self.assertIn(" push origin ", carried[0], "the one call with the token header is not the push:\n%s" % carried[0])
+        for line in reads:
+            self.assertNotIn("http.extraheader", line, "a read of origin carries the token header:\n%s" % line)
 
 
 class Links(Pages):
