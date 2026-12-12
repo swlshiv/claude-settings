@@ -32,6 +32,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHECK = os.path.join(HERE, "check_python_floor.py")
@@ -764,31 +765,39 @@ class UserCacheFolder(unittest.TestCase):
         self.local = os.path.join(self.home, "AppData", "Local")
         self.temp = tempfile.mkdtemp(prefix="tmp_", dir=RUN_FOLDER)
 
-    def hosts(self):
-        """(label, env, expected folder) rows: one per branch of the rule that this host can reach."""
-        if sys.platform == "darwin":
-            return [("macOS", {"XDG_CACHE_HOME": None}, default_user_cache(self.home, self.local))]
-        if os.name == "nt":
-            return [("Windows", {"XDG_CACHE_HOME": None}, default_user_cache(self.home, self.local))]
+    def rows(self):
+        """(label, sys.platform, os.name, env, expected folder): every branch of the rule. Each row runs on every host,
+        because the platform the check reads is patched for that row."""
         xdg = os.path.join(self.home, "xdg-cache")
-        return [("XDG_CACHE_HOME set", {"XDG_CACHE_HOME": xdg}, xdg),
-                ("XDG_CACHE_HOME unset", {"XDG_CACHE_HOME": None}, default_user_cache(self.home, self.local))]
+        dot_cache = os.path.join(self.home, ".cache")
+        return [
+            ("macOS", "darwin", "posix", {"XDG_CACHE_HOME": None}, os.path.join(self.home, "Library", "Caches")),
+            ("Windows", "win32", "nt", {"XDG_CACHE_HOME": None}, self.local),
+            ("Linux, XDG_CACHE_HOME set", "linux", "posix", {"XDG_CACHE_HOME": xdg}, xdg),
+            ("Linux, XDG_CACHE_HOME unset", "linux", "posix", {"XDG_CACHE_HOME": None}, dot_cache),
+            ("Linux, XDG_CACHE_HOME relative", "linux", "posix", {"XDG_CACHE_HOME": "relative-cache"}, dot_cache),
+        ]
+
+    def cache_on(self, platform, os_name, changes):
+        """cache_dir() as the check names it on the given platform, read in this process with the temp folder at self.temp.
+        The module loads inside the patch, so the check reads the patched platform."""
+        saved = tempfile.tempdir
+        tempfile.tempdir = self.temp
+        try:
+            with mock.patch.object(sys, "platform", platform), mock.patch.object(os, "name", os_name), \
+                    check_env(changes):
+                return load_check_module().cache_dir()
+        finally:
+            tempfile.tempdir = saved
 
     def test_default_cache_is_under_the_users_cache_folder_not_the_temp_folder(self):
         need_check()
-        module = load_check_module()
-        for label, env, root in self.hosts():
+        for label, platform, os_name, env, root in self.rows():
             with self.subTest(host=label):
                 changes = {"FLOOR_VENV_DIR": None, "HOME": self.home, "USERPROFILE": self.home,
                            "LOCALAPPDATA": self.local}
                 changes.update(env)
-                saved = tempfile.tempdir
-                tempfile.tempdir = self.temp  # the folder gettempdir() names for the check
-                try:
-                    with check_env(changes):
-                        cache = module.cache_dir()
-                finally:
-                    tempfile.tempdir = saved
+                cache = self.cache_on(platform, os_name, changes)
                 self.assertFalse(under(cache, self.temp), "cache_dir() is under the temp folder %s: %s"
                                  % (self.temp, cache))
                 self.assertTrue(under(cache, root), "cache_dir() %s is not under the user's cache folder %s"
