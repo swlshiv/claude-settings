@@ -6,7 +6,10 @@ Owner, 2026-10-16 23:53 CDT and 2026-10-17 00:40 CDT:
 
 - Delete the prose of each guard or check rule.
 - Keep a reminder of 3 words or fewer where agents hit the guard often.
-- Never reword a kept rule.
+- A kept rule may be reworded when the result has fewer lines and words and keeps the current reason (owner answer, 2026-10-17 12:53 CDT; decision `cull-rules`).
+- Owner, 2026-12-12 15:54 CST, on rulings: "why? if i ruled it, its changed, no re-checking". A newer ruling of the owner's changes the decision it touches. The record is rewritten and acted on, with no re-check (rule `outcomes-stale-decision-protocol`).
+- Owner, 2026-12-12 15:57 CST, sign-off: "yes" to the three shorter rule texts (root CLAUDE.md, the reply style, `.claude/CLAUDE.md`), with the one deletion: the rule that a pull request comment wakes a session.
+- The owner's 14:43, 14:50 and 15:11 CST Dec 12 asks: the sign-off notes give the times and not the words. The words are not yet quoted here.
 - Re-kind an `unmechanized` rule to `judgment` when its reason already says no check can judge it. `judgment` means no exact check can judge the rule. A model hook that comments on a reply is not an exact check. A reason that says no check reads the rule yet stays `unmechanized`.
 - Owner, 2026-10-17 02:28 CDT: merge the second lane although it scored zero net value at review round 3. Its one opened safety hole comes from the deleted rules themselves.
 

@@ -1,8 +1,8 @@
-# Pace numbers two and three come from the session transcript
+# The four pace numbers and where each is read
 
 ## The ruling
 
-Numbers two and three of the pace-numbers rule (`reports-batch-pace-numbers`, root CLAUDE.md) come from the session transcript. `lint/pace_numbers.py` reads the transcript on demand, at report time. It prints two lines:
+The pace-numbers rule (`reports-batch-pace-numbers`, root CLAUDE.md) gives four numbers after each merge, as OTHER items under Done. Numbers two and three come from the session transcript. `lint/pace_numbers.py` reads the transcript on demand, at report time. It prints two lines:
 
 ```
 agents run: N, most at once: M[ (P still running)]
@@ -16,6 +16,16 @@ The notes are defined under "The covered span".
 Owner, 00:50 CST Nov 25 2026, on the pace line "minutes with no lane running: unknown" (owner task fb-0050-2, the pace-gap task, then in the todo list, now archived on branch `archive/todo-md`), word for word: "how is stuff like this unknown? seems like a gap?"
 
 Git, GitHub and guard.log hold no agent start or end, so numbers two and three had no source there. The session transcript holds each Agent or Task spawn and each task notice, with its time.
+
+## Numbers one and four
+
+The rule reads all four at report time, from git, GitHub, guard.log and the session transcript.
+
+- Number one: wall-clock from the first lane commit to the merge. It reads git and GitHub. The rule gives no command for it, and this record gives none.
+- Number four: brake refusals with their readings: the `load-brake` lines in guard.log whose time falls between the first lane commit and the merge. Command: `python3 ~/.claude/lint/guard_log_report.py --between START END --rule load-brake`. `--between` takes two aware ISO 8601 times. `--rule` keeps one rule id.
+- Numbers two and three: `python3 ~/.claude/lint/pace_numbers.py --transcript <session transcript> --between START END`, over the window of number one. It prints both lines, or `unknown: <reason>`.
+- In a cloud session, number four reads `n/a (cloud)`, never 0. The reader prints that line (`lint/guard_log_report.py`, its cloud check; `lint/test_guard_log_report.py`, `CLOUD_NA`). A 0 would claim a reading that was never taken.
+- A number reads "unknown" only when a reader prints `unknown:` with its reason.
 
 ## What counts as a span
 
@@ -54,7 +64,7 @@ These are the consultant session's picks. No owner ruling covers them.
 
 ## Cost
 
-Cost: one python start per merge report, on demand (unmeasured: no test counts starts). No file is written (unmeasured). Measured Nov 25 2026: 0.31 s wall, one run through `verdict`, on a session transcript of 16,061 records (`wc -l`) (not pinned: no test holds the figure). The named reader is the session's merge report. No test proves this cost yet (not pinned).
+Cost, for all four numbers: one python start per command run, on demand, at report time, once per merge (numbers two and three: `pace_numbers.py`; number four: `guard_log_report.py`). Number one starts no reader. Reads: git, GitHub, guard.log and the session transcript, once per merge. No file is written. It adds no log, watcher or timer. Measured Nov 25 2026 for numbers two and three: 0.31 s wall, one run through `verdict`, on a session transcript of 16,061 records (`wc -l`) (not pinned: no test holds the figure). The named reader for numbers two and three is the session's merge report. No test proves the cost of numbers one, two and three yet (not pinned). Number four's cloud case has a test (`CLOUD_NA`).
 
 ## Checks
 
@@ -108,4 +118,4 @@ Cost: one python start per merge report, on demand (unmeasured: no test counts s
 - A `completed` notice that says the agent "is waiting on its own background work" ends its span (`ENDING_STATUSES`). The gap to that agent's next SendMessage counts as no agent running, unless a later end notice, with no SendMessage between, moves the close to it. Whether the agent worked in that gap is unmeasured, so "minutes with no agent running" can read high and "most at once" low. Measured Nov 25 2026: 41 such notices in one session transcript.
 
 Kind: process
-Home: lint/pace_numbers.py
+Home: lint/pace_numbers.py (numbers two and three); lint/guard_log_report.py (number four)
