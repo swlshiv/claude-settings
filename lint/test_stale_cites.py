@@ -533,6 +533,42 @@ class MoveTests(StaleCase):
         self.assert_passes(self.make_range(base_files(notes), change))
 
 
+GENERATED = "docs/catalog.md"  # a generated page that the range deleted off the tree
+
+
+class IgnoredPathTests(StaleCase):
+    """A deleted path that the head .gitignore lists exactly is no stale cite: the page left the tree on purpose, and its
+    ignore line is the record (decision records-index-at-merge; ruling 111c, Dec 4, 2026, and "exactly yes, please fix it",
+    15:13 CST Dec 12, 2026). A pattern in .gitignore excuses nothing, nor does a .gitignore that cannot be read."""
+
+    def ignored_range(self, ignore_text):
+        """A range that deletes GENERATED and commits a note that cites it. The head .gitignore is `ignore_text`, or the
+        file is removed when `ignore_text` is None."""
+        def change(repo):
+            git(repo, "rm", "-q", GENERATED)
+            if ignore_text is None:
+                git(repo, "rm", "-q", ".gitignore")
+            else:
+                write(repo, ".gitignore", ignore_text)
+            write(repo, NOTES, "# Notes\n\n- page in `%s`\n" % GENERATED)
+            commit(repo)
+        return self.make_range(base_files(extra={GENERATED: "# Catalog\n", ".gitignore": "node_modules/\n"}), change)
+
+    def test_a_deleted_page_that_gitignore_lists_exactly_is_no_stale_cite(self):
+        self.assert_passes(self.ignored_range("node_modules/\n%s\n" % GENERATED))
+
+    def test_a_deleted_page_that_gitignore_does_not_list_is_still_flagged(self):
+        self.assert_flags(self.ignored_range("node_modules/\n"), [(NOTES, 3, "STALE001")])
+
+    def test_a_pattern_in_gitignore_excuses_nothing(self):
+        for pattern in ("docs/", "docs/*.md", "*.md", "docs/catalog*"):
+            with self.subTest(pattern=pattern):
+                self.assert_flags(self.ignored_range("%s\n" % pattern), [(NOTES, 3, "STALE001")])
+
+    def test_a_gitignore_that_cannot_be_read_excuses_nothing(self):
+        self.assert_flags(self.ignored_range(None), [(NOTES, 3, "STALE001")])
+
+
 class ScanTests(StaleCase):
     def test_comment_openers_in_strings_and_a_multi_line_block_do_not_hide_later_lines(self):
         rows = [
