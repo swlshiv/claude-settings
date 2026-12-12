@@ -27,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_report_guard as trg  # noqa: E402  the Stop runner, the transcript records and the run folder (one home)
 import test_refusal_note as hook_base  # noqa: E402  the route-row seam and the surface pin (one home)
+import test_report_guard_push_checks as trp  # noqa: E402  git_commit: the repo a push names its head through (one home)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies the tracked lint and hooks folders, so an installed copy needs no file list
 
@@ -90,11 +91,23 @@ CALLS_CODE = (
 )
 
 
+# The Stop hook's working folder for every case. The push-CI guard names a pushed HEAD through the folder's checked-out
+# branch, so a run in a folder with no repo reads its head as unknown. This repo has one commit on a branch, with no
+# files, so the guard reads no docs; the gh stand-in (trg.setUpModule) answers no open PR, so the push reads none.
+CANNOT_REPO = None
+
+
 def setUpModule():
-    trg.setUpModule()  # the run folder, CLAUDE_CONFIG_DIR, the model stub and the missing route-rows seam
+    global CANNOT_REPO
+    trg.setUpModule()  # the run folder, CLAUDE_CONFIG_DIR, the gh stand-in, the model stub and the missing route-rows seam
+    CANNOT_REPO = os.path.join(tempfile.mkdtemp(dir=trg.RUN_FOLDER), "repo")
+    os.makedirs(CANNOT_REPO)
+    trp.git_commit(CANNOT_REPO, on_branch=trp.BRANCH)
 
 
 def tearDownModule():
+    global CANNOT_REPO
+    CANNOT_REPO = None
     trg.tearDownModule()
 
 
@@ -171,7 +184,7 @@ class CannotClaimTests(trg.SameTurnWriter, unittest.TestCase):
         sets it); None is owner-facing, and the caller's own value is stripped."""
         hook_base.write_route_rows(self.rows, list(rows))
         hook = {"hook_event_name": "Stop", "transcript_path": trg.write_transcript(records, self.run_dir),
-                "stop_hook_active": active, "cwd": self.run_dir}
+                "stop_hook_active": active, "cwd": CANNOT_REPO}
         if refused:
             hook["session_id"] = "cannot-sid-1"
             path = os.path.join(self.cfg, "state", "refusals", "cannot-sid-1.jsonl")
@@ -180,7 +193,8 @@ class CannotClaimTests(trg.SameTurnWriter, unittest.TestCase):
                 for tool in refused:
                     handle.write(json.dumps({"ts": "2026-11-06T10:00:00-06:00", "tool_name": tool,
                                              "reason": "refused"}) + "\n")
-        env = dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg, HOME=self.home)
+        env = trg.gh_env()  # the caller's environment, the gh stand-in first on PATH, GH_REPO stripped
+        env.update(CLAUDE_CONFIG_DIR=self.cfg, HOME=self.home)
         env[hook_base.ROUTE_ROWS_ENV] = self.rows
         env = hook_base.surface_env(env, "local")  # strips the caller's remote id, so the lane id is set after it
         if env_id:

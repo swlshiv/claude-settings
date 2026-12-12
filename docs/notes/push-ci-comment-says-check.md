@@ -1,0 +1,1 @@
+- push-ci-comment-says-check: two comments in lint/report_guard.py (near the push_ci_problem header) call the push-CI guard "the CI check"; the glossary term `check` is a lint, test or CI job and `guard` is the refusing hook rule, so the comments should say "push-CI guard". Seen: 2026-12-10 x1
