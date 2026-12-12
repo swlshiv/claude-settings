@@ -25,7 +25,7 @@ def _replace_whole(temp, path):
         except PermissionError:
             if attempt == PUT_TRIES:
                 raise
-            time.sleep(PUT_RETRY_S)
+            time.sleep(PUT_RETRY_S)  # time-pinned-ok: the Windows holder of the file ends at no event the test can wait on
 
 
 def _put_whole(path, text):
