@@ -988,6 +988,27 @@ def prior_none_backed(claim, found, brief=None):
     return prior_none_gap(claim, found, brief) is None
 
 
+def prior_gap_in_transcript(path, make_gap, session=""):
+    """None when a --prior-work run in the session transcript at `path` backs, else the sentence `make_gap(runs)` gives for the
+    runs read. The one reader of a transcript for every surface that asks for the run (the spawn guard, the question box): the
+    runs are read newest first, the read ends at the first run that backs, and the agents' transcripts beside it are read only
+    when the session's own leave it unbacked. A transcript that cannot be opened raises OSError: the caller reads that as unknown."""
+    runs = []
+    if prior_run_in_session(path, lambda found: make_gap(found) is None, session, runs):
+        return None
+    return make_gap(runs)
+
+
+# The label words a question form puts at the start of its lines: they name no work, so they never count toward the roots a
+# run must share with a question (a run of `goal problem` would otherwise back every box).
+FORM_LABEL = re.compile(r"(?im)(?:^|(?<=\s))(?:goal|problem|based on|departs from|gain|lose)\b(?:[ \t]*\([^)\n]*\))?[ \t]*:")
+
+
+def without_form_labels(text):
+    """`text` with each question-form label (Goal:, Problem (stake):, Based on (kind):, Departs from:, Gain:, Lose:) removed."""
+    return FORM_LABEL.sub(" ", text)
+
+
 def suite_none_backed(claim, found):
     """True when each term of `claim` has an item-search of a test suite (a store that is a test path) that printed
     `0 hits` and was no wider than the term (_holds). A pull-request or branch search backs no none of a test case."""

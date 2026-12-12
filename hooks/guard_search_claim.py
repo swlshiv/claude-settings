@@ -133,6 +133,33 @@ def box_refusal(text, transcript):
     return BOX_REASON + "".join("\n- " + line for line in lines[:LISTED_MAX]) + "\n" + SEARCH_CLAIM_CITE
 
 
+PRIOR_BOX_RULE = "prior-work-at-answer"
+PRIOR_BOX_CITE = "(decision shared-savings-every-surface, slice S4: the question box reads the prior-work run before the owner is asked)"
+PRIOR_BOX_REASON = ("This question box rests on no prior-work run this session over its words, so a pull request, a branch, a "
+                    "commit or a ruling that already settles it was not looked for. Run `bin/item-search --prior-work <the "
+                    "question's own words>`, read the hits, and ask again only if none settles it. The run must share two "
+                    "roots with the box's words (its Goal, Problem, Based on and option text, less the form's labels) and "
+                    "read every source. Missing:")
+
+
+def prior_box_refusal(text, transcript, session=""):
+    """The refusal text when the session transcript holds no --prior-work run that backs the question box `text`, else ''.
+    The one reader is search_claims.prior_run_gap, the spawn guard's own: a box and a spawn stand on the same run. Cost: one
+    read of the transcript from its end, which stops at the first run that backs (the agents' transcripts only when the
+    session's own leave it unbacked). A missing or unreadable transcript allows, with one stderr line: unknown is not clear."""
+    if not isinstance(transcript, str) or not os.path.isfile(transcript):
+        return ""
+    try:
+        search_claims = _search_claims()
+        words = search_claims.without_form_labels(text)
+        gap = search_claims.prior_gap_in_transcript(transcript, lambda runs: search_claims.prior_run_gap(runs, [words]), session)
+    except Exception as error:
+        print("prior-work box check failed open (unknown, not refused): %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
+              file=sys.stderr)
+        return ""
+    return "%s %s. %s" % (PRIOR_BOX_REASON, gap, PRIOR_BOX_CITE) if gap else ""
+
+
 GRIPE_TOOLS = ("Edit", "MultiEdit", "Write")
 GRIPE_CUE = "open-work"  # the cheap first test of a path: the sheet's file name holds it, so a file without it reads nothing
 GRIPE_CITE = ("(decision check-before-add, a new gripe states its check and rests on an item-search of the sheet that "

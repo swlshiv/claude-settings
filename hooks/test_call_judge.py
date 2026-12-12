@@ -799,7 +799,8 @@ def case_question_box_prose_none_with_no_search_is_refused():
 
 def case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed():
     # Control: the box's Sheet check none, backed by the tool's 0 hits line over the sheet, passes.
-    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET), transcript=SC_BOX_ZERO), answer=ALLOW)
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET),
+                                transcript=pw_transcript("sc-box-zero-pw", [PW_BACKING], with_zero_sheet=True)), answer=ALLOW)
     check("question box: a Sheet check none backed by item-search 0 hits over the sheet is allowed",
           r.code == 0 and not (r.deny() or {}), detail(r))
 
@@ -842,6 +843,63 @@ def case_question_box_incident_none_naming_the_sheet_is_refused():
     r = run_hook(question_input(box=good_box(problem=SC_BOX_INCIDENT), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
     check("question box: the incident's none naming the open sheet is refused on the search-claim rule",
           sc_box_refused(r), detail(r))
+
+
+# The box also rests on a --prior-work run (decision shared-savings-every-surface, slice S4): the spawn guard's own reader,
+# search_claims.prior_run_gap, over the box's words less the form's labels. The result text is the tool's, sources line first.
+PW_RESULT = "sources searched: 11/11\n%s\nsources searched: 11/11\n%d hits in docs/decisions for %s"
+PW_BACKING = ("ship change today guard touches needs word", PW_RESULT % ("pull request #1 (merged): ship the change", 1, "ship change today guard"))
+PW_LABELS_ONLY = ("goal problem gain lose departs", PW_RESULT % ("", 0, "goal problem gain lose departs"))
+PW_PARTIAL = ("ship change today guard touches needs word", "sources searched: 9/11\nunknown: pull requests (gh failed)\n"
+              "sources searched: 9/11\n0 hits in docs/decisions for ship change today guard")
+
+
+def pw_transcript(name, runs, with_zero_sheet=False):
+    """A session transcript with one `bin/item-search --prior-work <words>` call per (words, result) of `runs`."""
+    results = [("bin/item-search --prior-work " + words, text, False) for words, text in runs]
+    if with_zero_sheet:
+        results.append(('bin/item-search "merge queue"', "0 hits in %s for merge queue" % SC_BOX_SHEET, False))
+    return sc_box_transcript(name, results)
+
+
+def pw_refused(r):
+    d = r.deny() or {}
+    return d.get("permissionDecision") == "deny" and "prior-work-at-answer" in r.reason()
+
+
+def case_question_box_prior_work():
+    # Catches: a box that reaches the owner with no --prior-work run this session over its words, so a pull request, branch or
+    # ruling that settles it was never looked for (the step's mistake). Old box: all three refused cases below pass the judge.
+    cases = (("no run at all", SC_BOX_UNSEARCHED, True), ("a run of the form's label words only", pw_transcript("pw-labels", [PW_LABELS_ONLY]), True),
+             ("a run that left sources unread", pw_transcript("pw-partial", [PW_PARTIAL]), True),
+             ("a run that shares the box's roots", pw_transcript("pw-backing", [PW_BACKING]), False))
+    for label, transcript, refused in cases:
+        r = run_hook(question_input(transcript=transcript), answer=ALLOW)
+        check("question box prior work: %s is %s" % (label, "refused on prior-work-at-answer" if refused else "allowed"),
+              pw_refused(r) if refused else (r.code == 0 and not (r.deny() or {})), detail(r))
+    r = run_hook(question_input(), answer=ALLOW)  # no transcript path: unknown is not refused
+    check("question box prior work: no transcript path is allowed", r.code == 0 and not (r.deny() or {}), detail(r))
+
+
+def case_question_box_prior_work_reads_the_transcript_once():
+    # Catches: a check that reads the transcript more than once per question, or past the first run that backs (the cost the
+    # decision states: one transcript read per question). Old code has no such read, so the count is 0 there.
+    import guard_search_claim
+    search_claims = guard_search_claim._search_claims()
+    transcript = pw_transcript("pw-once", [PW_BACKING] * 3)
+    opened = []
+    real = search_claims.prior_run_searches
+
+    def counting(path, session=""):
+        opened.append(path)
+        return real(path, session)
+    search_claims.prior_run_searches = counting
+    try:
+        why = guard_search_claim.prior_box_refusal(GOAL_LINE + "\n" + PROBLEM_LINE, transcript)
+    finally:
+        search_claims.prior_run_searches = real
+    check("question box prior work: the check opens the session transcript once and finds it backed",
+          why == "" and opened == [transcript], "refusal=%r opened=%r" % (why, opened))
 
 
 def case_question_departs():
@@ -2713,7 +2771,8 @@ def case_past_ruling_cite_of_a_record_cut_from_the_block_is_bogus():
 def main():
     for case in (case_agent_refusal, case_spawn_prompt_bars_a_lane_waiting_page_write, case_agent_override, case_explore_row_is_vetoed,
                  case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
-                 case_question_departs, case_question_box_prose_none_with_no_search_is_refused,
+                 case_question_departs, case_question_box_prior_work, case_question_box_prior_work_reads_the_transcript_once,
+                 case_question_box_prose_none_with_no_search_is_refused,
                  case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed,
                  case_question_box_sheet_check_none_with_no_search_is_refused, case_question_box_grep_exit_1_backs_no_none,
                  case_question_box_prose_none_beside_a_backed_sheet_check_none_is_refused,
