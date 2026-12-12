@@ -589,6 +589,7 @@ CHILD_MUTATIONS = [
     ("no all-jobs-passed job", "  all-jobs-passed:\n", "  all-jobs-gone:\n"),
 ]
 RULES_CLI = os.path.join(HERE, "all_jobs_passed_rules.py")  # the child CLI: `--workflow PATH`
+CHECK_CLI = os.path.join(HERE, "check_all_jobs_passed.py")  # the repo check: `--workflow PATH`, first line and exit codes
 RUN_FOLDER = None  # set by setUpModule, so a `--workflow` run makes no folder of its own
 
 
@@ -612,14 +613,14 @@ def full_size_child(count=40):
     return text.replace("      # - retired-job\n", "      # - retired-job\n" + needs, 1)
 
 
-def child_check(text):
-    """(exit code, output) of `--workflow` on one child workflow. The file is written into this run's folder. `text` is
+def child_check(text, cli=RULES_CLI):
+    """(exit code, output) of `--workflow` on one workflow, through the CLI `cli`. The file is written into this run's folder. `text` is
     str, written as UTF-8, or bytes, written as given."""
     folder = tempfile.mkdtemp(prefix="allpassed-", dir=RUN_FOLDER)
     path = os.path.join(folder, "checks.yml")
     with open(path, "wb") as handle:
         handle.write(text if isinstance(text, bytes) else text.encode("utf-8"))
-    done = subprocess.run([sys.executable, RULES_CLI, "--workflow", path], capture_output=True, text=True,
+    done = subprocess.run([sys.executable, cli, "--workflow", path], capture_output=True, text=True,
                           encoding="utf-8", errors="replace", timeout=120)
     return done.returncode, done.stdout + done.stderr
 
@@ -1117,6 +1118,31 @@ class QueueDeferredJob(unittest.TestCase):
         rollup = needs_of(job_block(self.text, ALL_JOBS_PASSED_JOB) or "") or []
         self.assertTrue(rollup, "the rollup's needs were not read: an empty match would prove nothing")
         self.assertNotIn(QUEUE_DEFERRED_JOB, rollup, f"{ALL_JOBS_PASSED_JOB} needs {QUEUE_DEFERRED_JOB}: its skip reads red on every other run")
+
+
+
+class CheckCli(unittest.TestCase):
+    """The repo check's first line and exit codes on the repo's own fixture GOOD (the cs rules pass it): 0 PASS, 1 FAIL, 2 UNKNOWN."""
+
+    def assert_first_line(self, out, verdict):
+        first = out.split("\n", 1)[0]
+        self.assertTrue(first.startswith("check_all_jobs_passed: %s: " % verdict), "first line is %r, want %s" % (first, verdict))
+
+    def test_a_valid_workflow_exits_0_with_a_pass_line(self):
+        code, out = child_check(GOOD, cli=CHECK_CLI)
+        self.assertEqual(code, 0, out)
+        self.assert_first_line(out, "PASS")
+
+    def test_a_workflow_with_a_missing_rollup_job_exits_1_with_a_fail_line(self):
+        code, out = child_check(GOOD.replace("  all-jobs-passed:\n", "  all-jobs-gone:\n", 1), cli=CHECK_CLI)
+        self.assertEqual(code, 1, out)
+        self.assert_first_line(out, "FAIL")
+
+    def test_an_unreadable_path_exits_2_with_an_unknown_line(self):
+        done = subprocess.run([sys.executable, CHECK_CLI, "--workflow", os.path.join(RUN_FOLDER, "no-such-workflow.yml")],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assert_first_line(done.stdout, "UNKNOWN")
 
 
 if __name__ == "__main__":
