@@ -6,4 +6,4 @@
 
 **Decision.** `lanes-run-no-full-ci-job` (the ready checks match CI). `READY_LIST_SKIPS` in `lint/test_checks_step_scope.py` skips this check until the debt closes, so a Python 3.10 call goes red only in CI.
 
-**Retire.** A red case first: a cache folder that holds only what is left of a venv is rebuilt. Then the check joins `merge.readyChecks` and leaves `READY_LIST_SKIPS`.
+**Retire.** A red case first, in `lint/test_check_python_floor.py`: a cache folder that holds only what is left of a venv is rebuilt. Then the check joins `merge.readyChecks` and leaves `READY_LIST_SKIPS`.
