@@ -34,6 +34,7 @@ Fixed numbers, and why none is pinned here:
 import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -601,6 +602,84 @@ class JsonKeptNested(unittest.TestCase):
             rc, out = check_range(root, base, kept={NEST_FILE + "#groups.1": case})
             self.assertEqual(rc, 1, out)
             self.assertIn("%s:%d: copied-lists:" % (NEST_FILE, opener), out)
+
+
+# Module constants. VALUE_HOME is the one home every value case reads: a non-test module with one constant of each kind. A case adds
+# its own copy beside it and changes nothing else, so each case's refusal, or its pass, comes from its copy alone.
+VALUE_HOME_PATH = "lint/home_consts.py"
+AT_LONG = "cpl-flag-abc"  # 12 characters: refused under any name
+BELOW_LONG = "merge-lanes"  # 11 characters: passes under another name
+BRANCH_LINE = 'DEFAULT_BRANCH = "trunk-main"\n'  # 2 words, a 10-character string
+assert len(AT_LONG) == 12 and len(BELOW_LONG) == 11, "the length floors these cases pin"
+VALUE_HOME = (
+    'PAGE = "page-short"\n'  # 1 word, a string
+    'GIT_TIMEOUT = 300\n'  # 2 words, a number
+    'GIT_TIMEOUT_LIMIT = 300\n'  # 3 words, a number
+    + BRANCH_LINE +
+    'FLAG_TEXT = "%s"\n' % AT_LONG +
+    'HOME_ROLE = "%s"\n' % BELOW_LONG +
+    'DEBUG_MODE_FLAG = True\n'
+    'EMPTY_MODE_NAME = None\n'
+    'NEG_LIMIT_VALUE = -5\n'
+    'LONG_TEXT = "cpl-long-part-one cpl-long-part-two"\n'
+    'SPECIAL_TEXT = "cpl#01 // cpl/*03 don\'t edit"\n'
+)
+
+
+def const_text(name, value):
+    return "%s = %r\n" % (name, value)
+
+
+def value_line(path, line, name, value, home_path, home_line, as_name=None):
+    """The refusal line of a constant that holds `value` as the home does: `as_name` is the home's name when it differs."""
+    return "%s:%d: copied-values: %s = %r is also held by %s:%d%s. Fix: import or read the home." % (
+        path, line, name, value, home_path, home_line, " as " + as_name if as_name else "")
+
+
+def value_refusals(out):
+    """The refusal lines of the values check in `out`: a path, a line and `copied-values:`. The totals lines are left out."""
+    return [row for row in out.splitlines() if re.match(r"^\S+:\d+: copied-values: ", row)]
+
+
+class ValuesRefused(unittest.TestCase):
+    """Behaviour 1 and 2: a constant a range adds is refused when a home holds its value under the same name, when the name says
+    enough (2 words for a string, 3 for a number), or, for a string of 12 characters or more, under any name (`as NAME`). The line
+    names the copy's file and line, the home and its line, and the fix."""
+
+    def test_copy_is_refused_under_the_same_name_or_a_long_string_under_any_name(self):
+        rows = [
+            ("same name, short string", "DEFAULT_BRANCH", "trunk-main", "DEFAULT_BRANCH", None),
+            ("same name, 3-word number", "GIT_TIMEOUT_LIMIT", 300, "GIT_TIMEOUT_LIMIT", None),
+            ("12 characters, another name", "OTHER_TEXT", AT_LONG, "FLAG_TEXT", "FLAG_TEXT"),
+        ]
+        for kind, name, value, home_name, as_name in rows:
+            with self.subTest(kind=kind):
+                head = {"hooks/copy_consts.py": "import os\n" + const_text(name, value)}
+                root, base = make_repo("refused-" + kind.replace(" ", "-").replace(",", ""), base={VALUE_HOME_PATH: VALUE_HOME},
+                                       head=head)
+                rc, out = check_range(root, base, kept={})
+                self.assertEqual(rc, 1, out)
+                want = value_line("hooks/copy_consts.py", 2, name, value, VALUE_HOME_PATH, line_of(VALUE_HOME, home_name + " = "),
+                                  as_name)
+                self.assertEqual(value_refusals(out), [want], out)
+
+
+class ValuesOneHome(unittest.TestCase):
+    """Behaviour 16: three files hold one pair. The home is the oldest file, the one the base holds; each other copy is refused once
+    and names it. The copies sort before the home, so the path does not pick it. `--all` has an empty range, so only the age of
+    each file picks the home there."""
+
+    def test_each_copy_is_refused_once_and_names_the_oldest_home(self):
+        base = {VALUE_HOME_PATH: BRANCH_LINE}
+        head = {"hooks/copy_b.py": BRANCH_LINE, "hooks/copy_c.py": BRANCH_LINE}
+        root, base_sha = make_repo("three", base=base, head=head)
+        want = [value_line(path, 1, "DEFAULT_BRANCH", "trunk-main", VALUE_HOME_PATH, 1) for path in ("hooks/copy_b.py", "hooks/copy_c.py")]
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), want, out)
+        rc, out = run_check(root, "--all", kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), want, out)
 
 
 if __name__ == "__main__":
