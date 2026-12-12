@@ -13,6 +13,5 @@
   - `waiting-data-in-repo` (git is each artifact's home). The page writer copies the page at each wake. It sets no freshness limit.
   - `relayed-grant-read-from-page` (a relayed grant counts only when the receiver reads it from the page). A record-branch copy of an answer or of `lastAnswer` never counts.
   - The two read differently on freshness. The first makes git the home of the data. The second makes the page the only source for a grant. Neither says how stale the copy may be.
-- **Retire.** No test is named yet. The owner picks one of these closes:
-  - (a) every write to the page reaches the git copy without the writer's export; or
-  - (b) the page is declared the one home, and the git copy is a lagging view.
+  - Ruling `own-1164-a-every-page-write-reaches-git` (owner, page item 1164, pick a, saved 19:04 CST and filed 19:10 CST, Dec 11 2026): every page write reaches git with no export step. The work sits under the off-artifacts move, not on the Claude-artifacts page.
+- **Retire.** No test is named yet. The close is (a): every write to the page reaches the git copy without the writer's export. Lane off-artifacts takes the work as a requirement of its plan. It is not built on the Claude-artifacts page.
