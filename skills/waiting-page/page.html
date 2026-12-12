@@ -70,6 +70,13 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 /* Main grid: the overview beside the list on wide screens, above it on a phone. */
 .main { padding-block: 18px 40px; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start; }
 .rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 60px); display: grid; gap: 16px; align-content: start; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+/* A sticky rail taller than the window would run off its bottom edge, so on the wide layout it scrolls on its own. The height is the window less the top offset above, the send bar and a 16px gap (vh first, dvh after it where supported).
+   --rail-room (fitRail) caps it further from where the rail stands now: lower at the page's top, and shorter at the page's end, where the row stops.
+   --rail-full (fitRail) holds the row at the uncapped rail's height beside a shorter list, so that cap does not move the page's end. */
+@media (min-width: 961px) {
+  .main { grid-template-rows: minmax(var(--rail-full, 0px), auto); }
+  .rail { max-height: min(calc(100vh - env(safe-area-inset-top, 0px) - 60px - var(--bar-h, 0px) - 16px), var(--rail-room, 100vh)); max-height: min(calc(100dvh - env(safe-area-inset-top, 0px) - 60px - var(--bar-h, 0px) - 16px), var(--rail-room, 100dvh)); overflow-y: auto; overscroll-behavior: contain; }
+}
 .ov-prog { display: grid; gap: 8px; }
 .ov-prog .big { font: 700 15px/1.3 var(--body); }
 .ov-prog .big b { font: inherit; font-variant-numeric: normal; color: var(--acc); margin-right: 4px; }
@@ -528,13 +535,21 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 /* A card picture taller than its 480px box scrolls inside it (fitFrame, maxH). The pill sits on the wrap's #fff gutter and the white mockup frame in both themes, so the cue keeps one pair: 17.3:1. */
 :root { --pic-cue: #161b22; --on-pic-cue: #ffffff; }
 .dfitwrap .dsizer { display: block; position: relative; overflow: hidden; }
-.dfitwrap .dtop, .dfitwrap .dcue { display: none; }
+/* .dcue is the cue that more lies below: a picture that scrolls has it, and so does the overview rail on the wide layout. */
+.dfitwrap .dtop, .dcue { display: none; }
 .dfitwrap.scroll { overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable; }
 .dfitwrap.scroll .dtop { display: block; position: sticky; top: 0; z-index: 1; height: 12px; margin-bottom: -12px; background: linear-gradient(rgb(22 27 34 / 0.28), rgb(22 27 34 / 0)); opacity: 0; pointer-events: none; }
 .dfitwrap.scroll.scrolled .dtop { opacity: 1; }
-.dfitwrap.scroll .dcue { display: flex; position: sticky; bottom: 0; z-index: 1; height: 40px; margin-top: -40px; align-items: flex-end; justify-content: center; padding-bottom: 8px; background: linear-gradient(rgb(22 27 34 / 0), rgb(22 27 34 / 0.28)); pointer-events: none; }
-.dfitwrap.scroll.at-end .dcue { opacity: 0; }
-.dfitwrap .dmore { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 12px; background: var(--pic-cue); color: var(--on-pic-cue); box-shadow: 0 0 0 1px var(--on-pic-cue); font: 600 12px/1 var(--body); white-space: nowrap; }
+.scroll .dcue { display: flex; position: sticky; bottom: 0; z-index: 1; height: 40px; margin-top: -40px; align-items: flex-end; justify-content: center; padding-bottom: 8px; background: linear-gradient(rgb(22 27 34 / 0), rgb(22 27 34 / 0.28)); pointer-events: none; }
+.scroll.at-end .dcue { opacity: 0; }
+@media (max-width: 960px) { .rail .dcue { display: none; } }
+/* In the rail's grid the cue follows a 16px gap, which stands in for the bottom padding, so showing the cue adds no height. */
+@media (min-width: 961px) {
+  .rail.scroll { scrollbar-width: thin; scrollbar-gutter: stable; scroll-padding-bottom: 40px; padding-bottom: 0; }
+  .rail.scroll .dcue { margin: -56px -16px 0; }
+  .rail.spent { visibility: hidden; }
+}
+.dcue .dmore { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 12px; background: var(--pic-cue); color: var(--on-pic-cue); box-shadow: 0 0 0 1px var(--on-pic-cue); font: 600 12px/1 var(--body); white-space: nowrap; }
 @media (prefers-reduced-motion: no-preference) { .dfitwrap.scroll .dcue, .dfitwrap.scroll .dtop { transition: opacity 150ms linear; } }
 .dsheet { position: fixed; inset: 0; z-index: 20; background: var(--ground); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
 .dsh-head { background: var(--hdr); color: var(--on-hdr); padding-top: env(safe-area-inset-top, 0px); }
@@ -3029,9 +3044,36 @@ function renderRail() {
   kids.push(askRailRow());
   // The legend names the disc, and only while a disc is on the rail; the chips have no room for the words.
   if (kids.some((k) => k.querySelector(".tn"))) kids.splice(1, 0, h("p", { class: "tlegend", "aria-hidden": "true" }, h("span", {}, turnShape("tri"), TURN.tri)));
-  rail.replaceChildren(...kids);
+  const was = rail.innerHTML;
+  rail.replaceChildren(...kids, scrollCue());
+  // A render that changes nothing reads no layout: the page renders once a second.
+  if (rail.innerHTML !== was) fitRail();
   if (focusId && $(focusId)) $(focusId).focus({ preventScroll: true });
 }
+// The rail ends above the send bar and no lower than the row it shares with the list. So it clears the bar before it sticks, and at the page's end it shrinks and stays under the header. With too little room left to read, it is not drawn.
+function fitRail() {
+  if (!matchMedia("(min-width: 961px)").matches) return; // the narrow layout stacks the rail, so it has nothing to fit
+  const rail = $("rail"), list = $("list"), stuck = parseFloat(getComputedStyle(rail).top) || 0;
+  // A rail not drawn (the Status tab, or nothing to list) holds no row open.
+  if (!rail.getClientRects().length) { rail.parentElement.style.removeProperty("--rail-full"); return; }
+  const lowest = innerHeight - $("bar").offsetHeight - 16;
+  // The row keeps the height the CSS-capped rail would give it, so a cap below that never shortens the page.
+  const full = Math.max(Math.min(rail.scrollHeight + 2, lowest - stuck), 0);
+  rail.parentElement.style.setProperty("--rail-full", full + "px");
+  const end = Math.min(list.getBoundingClientRect().top + Math.max(list.offsetHeight, full), lowest);
+  const room = Math.max(end - Math.max(rail.getBoundingClientRect().top, stuck), 0);
+  rail.style.setProperty("--rail-room", room + "px");
+  rail.classList.toggle("spent", room < 80);
+  rail.classList.toggle("scroll", rail.scrollHeight > rail.clientHeight);
+  picEdges(rail);
+}
+// One fit a frame for what moves or resizes the rail: a fit reads the layout, and one in the watcher's own call would resize the box it watches.
+let railFitDue = 0;
+const queueFitRail = () => { railFitDue = railFitDue || requestAnimationFrame(() => { railFitDue = 0; fitRail(); }); };
+addEventListener("scroll", queueFitRail, { passive: true });
+addEventListener("resize", queueFitRail);
+$("rail").addEventListener("scroll", () => picEdges($("rail")), { passive: true });
+if (window.ResizeObserver) { const ro = new ResizeObserver(queueFitRail); ro.observe($("rail")); ro.observe($("list")); ro.observe($("bar")); }
 
 /* ---------- Bar and Send ---------- */
 function renderBar() {
@@ -4008,7 +4050,7 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
   f.style.width = DW + "px";
   // A capped picture draws in a sizer, so a taller one scrolls inside its box. Its wrap is no tab stop of its own; the button round it is.
   const sizer = maxH ? h("div", { class: "dsizer" }, f) : null;
-  const wrap = h("div", { class: "dfitwrap" + (inert ? " inert" : ""), ...(maxH ? { tabindex: "-1", "aria-hidden": "true" } : {}) }, ...(maxH ? [h("div", { class: "dtop" }), sizer, h("div", { class: "dcue" }, h("span", { class: "dmore" }, "↓ More"))] : [f]));
+  const wrap = h("div", { class: "dfitwrap" + (inert ? " inert" : ""), ...(maxH ? { tabindex: "-1", "aria-hidden": "true" } : {}) }, ...(maxH ? [h("div", { class: "dtop" }), sizer, scrollCue()] : [f]));
   if (maxH) { f.inert = true; wrap.addEventListener("scroll", () => picEdges(wrap), { passive: true }); }
   let po;
   const fit = () => {
@@ -4050,7 +4092,8 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
 const SCROLL_HINT = ". Arrow keys scroll its picture";
 // A picture that scrolls says so in its button's name. A repaint copies the plain name back, so it is set again.
 function picHint(o, on = !!o.querySelector(".dfitwrap.scroll")) { const l = (o.getAttribute("aria-label") || "").replace(SCROLL_HINT, "") + (on ? SCROLL_HINT : ""); if (l !== o.getAttribute("aria-label")) o.setAttribute("aria-label", l); }
-// The shade at the top shows once the picture is scrolled, and the cue goes at its end.
+function scrollCue() { return h("div", { class: "dcue", "aria-hidden": "true" }, h("span", { class: "dmore" }, "↓ More")); }
+// Marks a box that scrolls: a picture's shade at the top shows once it is scrolled, and the cue (a picture's or the rail's) goes at its end.
 function picEdges(w) { w.classList.toggle("scrolled", w.scrollTop > 0); w.classList.toggle("at-end", w.scrollTop + w.clientHeight >= w.scrollHeight - 1); }
 // While the picture's button has focus, the arrow, page and end keys scroll a picture that scrolls. At an end the key is left to the page.
 function picKeys(e, w) {
