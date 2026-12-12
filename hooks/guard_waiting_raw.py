@@ -6,13 +6,17 @@ these names through `guard`.
 Rule index:
 
   waiting-raw-commit
-      deny. In a checkout whose tree holds a `waiting/` folder (any letter case), a Write or Edit whose path is under that
+      deny. In a checkout whose tree holds a `waiting/` folder, a Write or Edit whose path is under that
       folder, a Bash `git add`, `git rm`, `git mv` or `git commit` that names a path under it, and a shell write to a path
       under it by any other verb (a remove, a move, `sed -i`, a redirect, a `git checkout` or `git restore` of the path).
       A `git commit -a` that names no store path is refused only when one `git status --porcelain --untracked-files=no`
       (over the commit's pathspec, else over `waiting/`) lists a tracked change under the store, since `-a` would commit it.
       The store writer's run (skills/waiting-page/export_page.py), a read, a path outside the folder, a string or comment
       that holds a git line, and a checkout with no `waiting/` folder pass. An owner override lifts it. The reason names no path.
+      Letter case: whether a checkout holds the folder is one `os.path.isdir` on the exact name `waiting`, so that test follows the
+      disk. A path is matched under the folder by lowering the relative path the code reads, so `Waiting/x` matches whenever the
+      checkout counts. On a case-folding disk (the macOS default) `Waiting/` is that same folder. On a case-sensitive disk a
+      checkout with only `Waiting/` does not count, and in one that holds `waiting/` a separate `Waiting/` folder is refused too.
 """
 # INSTALL_ID = "uninstalled"
 
@@ -33,7 +37,12 @@ from guard_merge import _add_shape, _commit_shape, git_call_of
 # and leaves the generated view stale (decision waiting-raw-commit).
 # Harm: the store's copy and its view disagree, and the owner reads a stale page.
 # A commit that names a store path is refused with or without -a: it commits the same hand-made change.
-# UNGUARDED GAP (passes): `git add .` or `-A` that reaches the store without naming it, and a magic pathspec.
+# UNGUARDED GAPS (pass), each a call that reaches the store without a path the check reads (decision waiting-raw-commit):
+#   `git add .` or `-A`; a magic pathspec (`:(...)`), which is not read;
+#   a glob read only up to its first glob character, so `git add w*` names nothing it reads;
+#   `git commit` with no `-a` and a pathspec such as `.`, since git commits the working tree of the pathspec, store included
+#   (note commit-pathspec-reaches-store: judged rare in normal work);
+#   `git add` or `git commit` on a store path inside a `bash -c` script, which is not parsed for git lines (its shell writes are read).
 # Cost: one path match per Write, Edit or Bash call (a substring test first, a stat walk only for a path that holds the word),
 # and one `git status` only for a `git commit -a` that names no store path. A failed status passes. No log, timer or process.
 STORE = "waiting"
