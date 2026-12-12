@@ -5297,7 +5297,7 @@ class StatusJson(Fixture):
             ("PATH is a folder", folder, folder, "a-folder", False),
             ("parent is a regular file", parent_file / "status.json", parent_file, "a-file", True),
             ("unwritable parent", locked / "status.json", locked, "locked", False),
-            ("empty PATH", "", None, "--status-json", False),
+            ("empty PATH", "", None, "the PATH is empty", False),
         ]
         locked.chmod(0o500)
         try:
