@@ -26281,9 +26281,17 @@ class ReviewNoRestart(ReviewEnv):
         self.assert_accepted(rc, out, err)
 
     def test_rounds_that_go_past_an_earlier_round_one_fail_are_accepted(self):
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",))
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:PASS"), host=self.host_with(earlier))
-        self.assert_accepted(rc, out, err)
+        # Round 2 follows a failed round 1, with or without a failed fix check between them (owner ruling R9, 18:35 CST Nov 13, 2026: a failed fix
+        # check opens no round 3, and round 2 is the round that follows it). The printed round 2 PASS reads done.
+        round_one = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",))
+        failed_fix = record_text(head=self.FIX_HEAD, rounds=(), fix=(fix_verifier_line(head=REVIEW_OLD_HEAD, verdict="FAIL"),))
+        for label, between in (("no fix check between", ()), ("a failed fix check between", (failed_fix,))):
+            with self.subTest(between=label):
+                rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:PASS"),
+                                             host=self.chain_host(round_one, *between))
+                self.assert_accepted(rc, out, err)
+                self.assertEqual(record_state(self, posted_body(self, out), head=self.head()), "done",
+                                 f"the printed round 2 PASS does not read done ({label}):\n" + out)
 
     def test_a_round_three_record_that_lists_the_earlier_rounds_is_accepted(self):
         earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"))
