@@ -1,0 +1,1 @@
+- silent-write-ref-gaps: guard rule silent-write reads seven git subcommands, a `src:dst` fetch, `gh pr merge` and `make merge`; a silenced `git branch -D` or `git update-ref -d` passes. Widen only after an incident (rule building-guard-needs-mistake-or-grant). Plan: refusal-vs-rule. Fix: none — rare and harmless. Until: 2026-11-21 Seen: 2026-12-11 x1

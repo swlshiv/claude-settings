@@ -31,7 +31,7 @@ The check reads the word, not the writer. An orchestrator can type `Refuter: ref
 
 ## Guard need
 
-Risk kind: likely risk. Per `building-guard-needs-incident` (a guard names the mistake it stops):
+Risk kind: likely risk. Per `building-guard-needs-mistake-or-grant` (a guard names the mistake it stops):
 
 - Mistake: a lane builds from a record that no refuter read. Triage then reads the record as vetted.
 - Harm: the build rests on a record that no one has judged.

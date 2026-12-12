@@ -53,7 +53,7 @@ session-board holds two guards. Rule `question-box-while-work` refuses AskUserQu
 
 Why: Oct 26, a UI session waited on a question box while its background agents filled the disk and crashed it. Oct 27, an orchestrator with no agent or command of its own opened the box, and the lane sessions it had started waited on it.
 
-Risk kind: incident, per `building-guard-needs-incident`. Landed 2026-10-27.
+Risk kind: incident, per `building-guard-needs-mistake-or-grant`. Landed 2026-10-27.
 
 Cost, per `outcomes-mechanize-rules`: process starts, none on a box allowed after a good read, and none for a session start. Otherwise one python start per `guard.log` line, which is a refusal, or a box allowed because the list was unknown; `mods/session-board/session-board.test.mjs` pins one line per refusal. Files written: that one line (unmeasured). How often: once per AskUserQuestion call (unmeasured). No timer and no watcher; the agent list is read inside the check. `mods/session-board/session-board.test.mjs` (the "question box" cases) pins the zero starts on an allowed box and one `guard.log` line per refusal.
 
@@ -70,7 +70,7 @@ Rule `usage-brake` refuses calls from the `tool.call` hook once the account's us
 
 Why: a subscription account that runs out mid-work loses the unsaved work (decision `usage-brake`, "Why").
 
-Risk kind: owner ruling, per `building-guard-needs-incident`: the owner set the lines on 2026-12-06 14:51 CST and chose the mod on 2026-12-04 22:59 CST.
+Risk kind: owner ruling, per `building-guard-needs-mistake-or-grant`: the owner set the lines on 2026-12-06 14:51 CST and chose the mod on 2026-12-04 22:59 CST.
 
 Cost, per `outcomes-mechanize-rules`: process starts, none while nothing is refused and no 92% crossing happens. One python start per refusal, a second with `python` when `python3` fails, which also writes its one `guard.log` line; and one for each 92% crossing's prompt, with nothing refused, as `/safe-stop` runs it (unmeasured). Files written: that line; one store key per crossing. How often: once per refused tool call (unmeasured). No timer and no watcher; the level is set by an event the host raises. `mods/session-board/session-board.test.mjs` (the "usage brake" cases) pins the zero starts while nothing is refused, at most one per refusal when `python3` runs, and one store write per crossing.
 
