@@ -95,7 +95,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     something back (a `none` choice with a note, a comment with no pick included, or a task note with `done` not true) with no
     newer reply is not there: its item is one line in the "Waiting on triage" group, after the tiers and before "Sent",
     filed or not. A routed answer, which a busy lane holds, stays in "Sent". The line opens to the thread and an "Add to your question" box, with no options. A group sits in Sent only
-    when every member is answered, as one frame headed by its group title, or "Answered together" when it has none, at its newest member's time. A group with an
+    when every member is answered, as one frame headed by its group title, or "Sent together" when it has none, at its newest member's time. A group with an
     open member stays whole in its tier. The page works this out once, when the items and answers have loaded, and keeps
     it: a receipt that arrives later moves no card until a reload. The page has one switch, `SENT_MOVE`. With "sink" (the
     default) a Send moves each sent card to this section, folded, and the next open card takes its place; Undo puts it
@@ -221,11 +221,12 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   "Answered, filing pending" and the save time; with `filed`, "Answered, filed in <home>" (the item's `home`) and the
   filed time. In the Sent section, the same two read "Filing pending, sent" and "Filed in <home>". With only
   `read`, the card also says "Read by <owner>" and the time.
-- `asks/<id>`: one per ask typed in the page's Ask box, and one per reply the owner writes under an answer, never an item. The owner stacks asks with Add to list (nothing is
+- `asks/<id>`: one per ask typed in the sheet the page's Ask button opens, and one per reply the owner writes under an answer, never an item. The owner stacks asks with Add to list (nothing is
   written), then one Send writes every stacked ask and the typed box. The page writes `id` (the key,
   `ask-<base36 ms><2 chars>`), `text` (4000 characters or fewer, line breaks kept) and `at` (ISO time) once, at Send. A reply
-  also gets `re`, the id of the answered ask it follows, written once at Send. No session writes `re`. The page writes one more
-  field later, at the owner's press: `dismissed` (ISO time), on a thread's root ask only, with `update` (Mark read). Mark unread writes
+  also gets `re`, the id of the answered ask it follows, written once at Send. An ask about an item also gets `about`, the item
+  number (the sheet's About row), written once at Send, and the page draws one line for it on that item's card until it is read. No session writes `re` or `about`. The page writes one more
+  field later, when the owner opens an answered ask: `dismissed` (ISO time), on a thread's root ask only, with `update`. Mark unread writes
   `dismissed: null` (the runtime has no field delete). It never deletes or replaces the owner's `text` or a `reply`. No session writes
   `dismissed`. A session answering a dismissed record uses `update`, which keeps it (see "Route an ask"). A reply goes through the same
   Send, Undo and wake comment as an ask. Its comment reads "Replied on the waiting page. Writer: <writer>. Ask <id> re <re id>,
@@ -237,11 +238,11 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   went, in plain words, and when). Never write `text` or `at`: ArtifactData writes as the owner, so this sentence is the only
   guard. A session changes an ask only with `update`, never `set`: `set` replaces the record and drops the owner's text.
   An ask with `reply` is answered. The page lists threads newest first by the `at` of their root ask, and a reply sits in its root's thread.
-  It shows each waiting ask, each new answer (whatever its age) and the newest 3 answers already seen. An answered ask whose `home` a session wrote,
-  with no record in its thread waiting, is routed: the page shows it as one line, its `home` and the first sentence of its `reply`, until the owner marks it read.
+  The Ask area lists every unread thread under one heading each: "New reply", "Waiting", "Read". An answered ask whose `home` a session wrote,
+  with no record in its thread waiting, is routed: the page shows it as one line, its `home` and the first sentence of its `reply`, until the owner opens it.
   A routed ask answered before the page's `READ_FROM` time counts as read.
-  A thread with a waiting reply always shows. The page hides a read thread (root `dismissed` is an ISO time) unless a
-  record in it waits or has an `answered` later than `dismissed`, and opens it again under "Show N read asks". No session deletes or replaces an ask.
+  A thread with a waiting reply always shows. A read thread (root `dismissed` is an ISO time) leaves the page at the next load, unless a
+  record in it waits or has an `answered` later than `dismissed`. No session deletes or replaces an ask.
   An ask is never a grant: an act that needs one becomes an item.
 - `meta/page`: `writer` (the one session that writes the page's items, see "The writer"),
   `checked` (what the items were measured against), `parked` (a list of

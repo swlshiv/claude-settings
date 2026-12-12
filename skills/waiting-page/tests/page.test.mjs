@@ -424,7 +424,7 @@ test("a card's own Send sends that card alone, folds it to a receipt with Undo a
   assert.notEqual(await sectionOf(page, d1), "tier-answered", `No. ${d1.n} moved to Answered at once, not from its own slot`);
   await need(card(page, d1).locator(".receipt"), `No. ${d1.n} shows no receipt in its own slot`);
   assert.match(await card(page, d1).locator(".receipt").innerText(), /^Sent alone\. You picked B/, `No. ${d1.n}'s receipt does not say what was sent alone`);
-  assert.match(await card(page, d1).locator(".receipt").innerText(), /moves to Answered in \d+ s/, `No. ${d1.n}'s receipt holds no count`);
+  assert.match(await card(page, d1).locator(".receipt").innerText(), /moves to Sent in \d+ s/, `No. ${d1.n}'s receipt does not count down to Sent`);
   await need(card(page, d1).getByRole("button", { name: "Undo", exact: true }), `No. ${d1.n}'s receipt has no Undo`);
   await page.clock.runFor(9000); // the count runs out, with the page's timers on a fake clock
   assert.equal(await sectionOf(page, d1), "tier-answered", `No. ${d1.n} did not move to Answered when its count ended`);
@@ -6078,14 +6078,14 @@ test("Answered section: with the receipts held, an item whose reply to its quest
   assert.equal(await sectionOf(page, asked), held, `No. ${asked.n} moved when the receipts arrived, though no receipt files it`);
 });
 
-test("Answered section: a fully answered group's bundle head reads Answered together, not Answer these together", async (t) => {
+test("Sent section: a fully answered group's bundle head reads Sent together, not Answer these together", async (t) => {
   const all = [mk("bundle-a", 1, { group: "all", added: at(5) }), mk("bundle-b", 2, { group: "all", added: at(6) })];
   const page = await open(t, { items: [...all, mk("bundle-open", 3, { added: NEW_ADDED })], answers: { ...answerOf(all[0]), ...answerOf(all[1]) } }); if (!page) return;
   assert.equal(await sectionOf(page, all[0]), "tier-answered", `No. ${all[0].n} is not in the Answered section`);
   const head = page.locator("#tier-answered #group-all > header > b");
   await need(head, "the fully answered group has no bundle head in the Answered section");
   const words = (await head.textContent()).trim();
-  assert.equal(words, "Answered together", `the bundle head reads "${words}"`);
+  assert.equal(words, "Sent together", `the bundle head reads "${words}"`);
 });
 
 // ---------------------------------------------------------------- round 2 looks
@@ -6194,7 +6194,7 @@ const askWrites = (page) => page.evaluate(() => window.__log.filter((l) => l[0] 
 const waitAskWrites = (page, n) => page.waitForFunction((k) => window.__log.filter((l) => l[0] === "set" && l[1] === "asks").length >= k, n, { timeout: 1500 }).catch(() => {});
 const waitAskDeletes = (page, n) => page.waitForFunction((k) => window.__log.filter((l) => l[0] === "delete" && l[1] === "asks").length >= k, n, { timeout: 1500 }).catch(() => {});
 // Whether the line under the buttons holds the words, once it shows them or at 3 s. Never throws, so a missing line fails by name.
-const lineHas = (page, words) => page.waitForFunction((w) => { const l = document.querySelector("#asks .sline"); return !!l && l.textContent.includes(w); }, words, { timeout: 3000 }).then(() => true, () => false);
+const lineHas = (page, words) => page.waitForFunction((w) => { const l = document.querySelector("#askLine .sline"); return !!l && l.textContent.includes(w); }, words, { timeout: 3000 }).then(() => true, () => false);
 // A button found by its accessible name. A missing one fails by name, as mustHave does.
 async function mustHaveNamed(scope, name, what) {
   const n = await scope.getByRole("button", { name, exact: true }).first().waitFor({ state: "attached", timeout: 3000 }).then(() => 1, () => 0);
@@ -6202,6 +6202,7 @@ async function mustHaveNamed(scope, name, what) {
 }
 // Types an ask and presses Add to list: the words leave the box and wait in the list, and nothing is written.
 async function addToList(page, text) {
+  await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
   await page.fill(ASK.box, text);
   await mustHave(page, ASK.add, "Add to list button");
@@ -6209,6 +6210,7 @@ async function addToList(page, text) {
 }
 // Types an ask and presses Send, then waits for its write. The button must be on, so a press that cannot go fails by name.
 async function sendTyped(page, text) {
+  await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
   await page.fill(ASK.box, text);
   await mustHave(page, ASK.send, "Send ask button");
@@ -6218,8 +6220,26 @@ async function sendTyped(page, text) {
   await waitAskWrites(page, before + 1);
 }
 
-test("Send ask writes asks/<id> with only the id, the text and the time", async (t) => {
-  const page = await open(t); if (!page) return;
+// The standing Ask button and its sheet (mockup A, replies-and-settled-notes items 4, 5 and 7). The button is named by its label and the
+// sheet by its name; the box, Send and Add to list keep their ids inside the sheet.
+const ASK_BUTTON = /^Ask\b/;
+const ASK_SHEET = (page) => page.getByRole("dialog", { name: "Ask", exact: true });
+const askButtonLabels = (page) => page.getByRole("button", { name: ASK_BUTTON }).allInnerTexts().then((ls) => ls.map((s) => s.replace(/\s+/g, " ").trim()));
+// How many of the located elements are drawn (a hidden sheet counts 0). Never waits, so a missing element is a count, not a timeout.
+const drawnCount = (loc) => loc.evaluateAll((els) => els.filter((e) => e.getClientRects().length > 0).length);
+// Presses the standing Ask button when the ask box is not drawn. A box already drawn (today's Ask area) is used as it is, so a case about
+// what Send ask writes fails on its own claim. With no button, the caller's own assert names it.
+async function openAskSheet(page) {
+  if ((await drawnCount(page.locator(ASK.box))) > 0) return;
+  const btn = page.getByRole("button", { name: ASK_BUTTON });
+  if ((await btn.count()) === 1) await btn.click();
+}
+const CARD_1130 = mk("ask-card", 1130);
+const SIDE_TEXT = "Would morning merges catch lanes that sit idle for days?";
+
+test("Send ask writes asks/<id> with the id, the text, the time and about, the item the card in view is", async (t) => {
+  const page = await open(t, { items: [CARD_1130] }); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", ASK_TEXT);
   await mustHave(page, "#askSend", "Send ask button");
@@ -6230,7 +6250,8 @@ test("Send ask writes asks/<id> with only the id, the text and the time", async 
   assert.equal(asks.length, 1, "Send wrote " + asks.length + " asks records");
   const [, , key, body] = asks[0];
   assert.match(key, /^ask-[0-9a-z]+$/, "the key is not ask-<id>: " + key);
-  assert.deepEqual(Object.keys(body).sort(), ["at", "id", "text"], "the record holds " + Object.keys(body).join(", "));
+  assert.deepEqual(Object.keys(body).sort(), ["about", "at", "id", "text"], "the record holds " + Object.keys(body).join(", "));
+  assert.equal(body.about, 1130, "about is " + JSON.stringify(body.about) + ", not the item number 1130");
   assert.equal(body.id, key, "the id field is not the key");
   assert.equal(body.text, ASK_TEXT, "the text is not the owner's words");
   assert.match(body.at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/, "at is not an ISO time: " + body.at);
@@ -6239,6 +6260,7 @@ test("Send ask writes asks/<id> with only the id, the text and the time", async 
 
 test("Undo deletes asks/<id> and puts the ask back in the list, and the box keeps what was typed", async (t) => {
   const page = await open(t); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", ASK_TEXT);
   await mustHave(page, "#askSend", "Send ask button");
@@ -6278,10 +6300,11 @@ test("a seen answer folds to one button row, and Show answer opens its reply", a
   await shownBox(page, ASK_ANSWERED.reply);
 });
 
-test("an answer the viewer has not seen stays open, with the New answer mark", async (t) => {
+test("an answer the viewer has not seen stays open, under the New reply heading", async (t) => {
   const page = await open(t, { dbExtra: { asks: { [ASK_ANSWERED.id]: ASK_ANSWERED } }, storage: { "waiting.askSeen": "2026-10-29T00:00:00Z" } }); if (!page) return;
   await shownBox(page, ASK_ANSWERED.reply);
-  await shownBox(page, "New answer");
+  // Notes item 16: a row carries no New answer mark of its own; its group heading says New reply.
+  await shownBox(page, "New reply", "#askList");
 });
 
 test("a waiting ask says who has not read it, or who read it and is working on it", async (t) => {
@@ -6308,6 +6331,7 @@ test("the Ask section never shows the text null, in the waiting, answered and se
   const stray = () => page.evaluate(() => { const s = document.getElementById("asks").textContent, i = s.indexOf("null"); return i < 0 ? "" : s.slice(Math.max(0, i - 60), i + 10); });
   const waiting = await stray();
   assert.equal(waiting, "", "the waiting and answered states show the text null: " + JSON.stringify(waiting));
+  await openAskSheet(page);
   await page.fill("#askText", "A new ask for the list");
   await mustHave(page, "#askSend", "Send ask button");
   await page.click("#askSend");
@@ -6317,8 +6341,8 @@ test("the Ask section never shows the text null, in the waiting, answered and se
   assert.equal(sent, "", "the sent state shows the text null: " + JSON.stringify(sent));
 });
 
-test("a new answer to an ask older than the newest 3 answered asks stays open in view, not behind Show older asks", async (t) => {
-  // Three answers seen at the last visit fill the cap. The new answer is older by at, so it sits fourth in the list.
+test("no counted limit: the seen answer past the newest 3 is listed, with no Show older asks control", async (t) => {
+  // Three answers seen at the last visit are the newest seen. The seen answer past them has no cap over it (item 15).
   const seen = (n, at) => ({ id: "ask-s" + n, text: "Seen answer " + n, at, owner: "triage", answered: "2026-10-30T10:00:00Z", reply: "Seen reply " + n + "." });
   const asks = {
     "ask-s1": seen(1, "2026-10-30T08:00:00Z"),
@@ -6329,8 +6353,10 @@ test("a new answer to an ask older than the newest 3 answered asks stays open in
   };
   const page = await open(t, { dbExtra: { asks }, storage: { "waiting.askSeen": "2026-10-31T00:00:00Z" } }); if (!page) return;
   await shownBox(page, "The answer that came after the last visit.");
-  // Only the seen answer past the cap stays behind the button.
-  assert.equal(await page.getByRole("button", { name: "Show 1 older ask", exact: true }).count(), 1, "the button does not say Show 1 older ask");
+  // Item 15 drops the cap: no counted fold is drawn, and the seen answer past the old cap is listed.
+  const folds = await page.getByRole("button", { name: /^Show \d+ older asks?$/ }).allInnerTexts();
+  assert.deepEqual(folds, [], "the Ask area draws a counted fold: " + JSON.stringify(folds));
+  await shownBox(page, "Oldest seen answer");
 });
 
 // The Ask seen stamp is written only while the Ask section is on screen, so the owner has seen the asks. On a hidden tab an answer
@@ -6418,9 +6444,10 @@ const BELOW_ASK = { id: "ask-below", text: "An answer listed below the fold", at
 const PHONE_SHORT = { width: 390, height: 700 };
 const scrollTopTo = (page, sel, px) => page.evaluate(([s, p]) => window.scrollTo(0, document.querySelector(s).getBoundingClientRect().top + scrollY - p), [sel, px]);
 
-test("an answer listed below the fold is not seen when the tab hides, so its New answer mark survives the next load", async (t) => {
+test("an answer listed below the fold is not seen when the tab hides, so it stays under New reply at the next load", async (t) => {
   const page = await open(t, { dbExtra: { asks: { ...TAB_ASKS(), [BELOW_ASK.id]: BELOW_ASK } }, storage: { "waiting.askSeen": TAB_SEED }, keepStorage: true, clock: TAB_HIDE, viewport: PHONE_SHORT }); if (!page) return;
-  await scrollTopTo(page, "#asks", 300);
+  // The list's top sits just below the phone's fold, and the Ask section's head is still on screen.
+  await scrollTopTo(page, "#askList", PHONE_SHORT.height + 20);
   assert.equal(await asksOnScreen(page), true, "the Ask section is off screen, so this case cannot show a hidden tab's stamp");
   assert.equal(await listOnScreen(page), false, "the answers list is on screen, so this case cannot show an answer below the fold");
   await hideTab(page);
@@ -6428,7 +6455,7 @@ test("an answer listed below the fold is not seen when the tab hides, so its New
   await page.clock.setFixedTime(new Date(TAB_CLOSE));
   await page.reload();
   await shownBox(page, "Seen answer 1");
-  assert.equal(await page.locator(`#row-${BELOW_ASK.id} .newmark`).count(), 1, "the answer below the fold has no New answer mark at the next load");
+  assert.equal(await inNewGroup(page, BELOW_ASK.id), 1, "the answer below the fold left the New reply group at the next load");
 });
 test("the Ask seen stamp moves when the tab hides with the answers list on screen, at a phone height", async (t) => {
   const page = await open(t, { dbExtra: { asks: { ...TAB_ASKS(), [BELOW_ASK.id]: BELOW_ASK } }, storage: { "waiting.askSeen": TAB_SEED }, keepStorage: true, clock: TAB_HIDE, viewport: PHONE_SHORT }); if (!page) return;
@@ -6505,9 +6532,13 @@ test("the Ask seen stamp moves when the tab hides with rows shown after the asks
 // A fresh answer on an older thread sorts below the newer threads, so it can sit under the fold while the list still overlaps the viewport.
 const FRESH_OLD = { id: "ask-fresh-old", text: "Old ask, answered after the seen mark", at: "2026-10-01T09:00:00Z", owner: "triage", answered: "2026-10-31T04:00:00Z", reply: "The answer that came after the seen mark, on an older thread." };
 const rowOnScreen = (page, id) => page.evaluate((k) => { const r = document.getElementById("row-" + k).getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight; }, id);
-test("a fresh answer below the fold keeps its New answer mark when the answers list only overlaps the fold", async (t) => {
+// Scrolls so the row's top sits 20 px below the fold: its group's list still overlaps the fold, and the row is below it.
+const rowBelowFold = (page, id) => page.evaluate((k) => { const r = document.getElementById("row-" + k).getBoundingClientRect(); window.scrollTo(0, window.scrollY + r.top - window.innerHeight - 20); }, id);
+// How many rows of the id sit under the New reply heading (the group's list follows its heading, notes item 16).
+const inNewGroup = (page, id) => page.locator(`#askg-new + ol li#row-${id}`).count();
+test("a fresh answer below the fold keeps its place under New reply when the answers list only overlaps the fold", async (t) => {
   const page = await open(t, { dbExtra: { asks: { ...TAB_ASKS(), [FRESH_OLD.id]: FRESH_OLD } }, storage: { "waiting.askSeen": TAB_SEED }, keepStorage: true, clock: TAB_HIDE, viewport: TAB_SHORT }); if (!page) return;
-  await scrollTopTo(page, "#askList", TAB_SHORT.height - 40);
+  await rowBelowFold(page, FRESH_OLD.id);
   assert.equal(await listOnScreen(page), true, "the answers list is off screen, so this case cannot show an overlap with the fold");
   assert.equal(await page.locator(`#row-${FRESH_OLD.id}`).count(), 1, "the fresh answer is not listed, so this case cannot show it below the fold");
   assert.equal(await rowOnScreen(page, FRESH_OLD.id), false, "the fresh answer is in view, so this case cannot show an answer below the fold");
@@ -6515,7 +6546,7 @@ test("a fresh answer below the fold keeps its New answer mark when the answers l
   await page.clock.setFixedTime(new Date(TAB_CLOSE));
   await page.reload();
   await shownBox(page, "Seen answer 1");
-  assert.equal(await page.locator(`#row-${FRESH_OLD.id} .newmark`).count(), 1, "the fresh answer below the fold lost its New answer mark: the hide stamped it as seen");
+  assert.equal(await inNewGroup(page, FRESH_OLD.id), 1, "the fresh answer below the fold left the New reply group: the hide stamped it as seen");
 });
 test("the Ask seen stamp moves when the tab hides with a fresh answer in view: control", async (t) => {
   const page = await open(t, { dbExtra: { asks: { ...TAB_ASKS(), [FRESH_OLD.id]: FRESH_OLD } }, storage: { "waiting.askSeen": TAB_SEED }, keepStorage: true, clock: TAB_HIDE, viewport: TAB_SHORT }); if (!page) return;
@@ -6532,7 +6563,7 @@ test("a newer answer to a row already seen, listed below the fold, does not move
   await page.locator(`#row-${FRESH_OLD.id}`).scrollIntoViewIfNeeded();
   assert.equal(await rowOnScreen(page, FRESH_OLD.id), true, "the row is not in view, so the owner has not seen it");
   await page.waitForFunction((k) => [...askSeenNew].some((s) => s.startsWith(k)), FRESH_OLD.id);
-  await scrollTopTo(page, "#askList", TAB_SHORT.height - 40);
+  await rowBelowFold(page, FRESH_OLD.id);
   assert.equal(await listOnScreen(page), true, "the answers list is off screen, so this case cannot show a hide that stamps");
   assert.equal(await rowOnScreen(page, FRESH_OLD.id), false, "the row is in view, so this case cannot show a newer answer below the fold");
   // A newer answer to the same row lands while the tab is still visible. Its time is before the hide.
@@ -6541,7 +6572,7 @@ test("a newer answer to a row already seen, listed below the fold, does not move
   await page.waitForFunction((k) => /Answer 2 on the same older thread/.test(document.getElementById("row-" + k).textContent), FRESH_OLD.id);
   assert.equal(await listOnScreen(page), true, "the newer answer moved the answers list off screen, so this case cannot show a hide that stamps");
   assert.equal(await rowOnScreen(page, FRESH_OLD.id), false, "the newer answer brought the row into view, so this case cannot show an answer below the fold");
-  assert.equal(await page.locator(`#row-${FRESH_OLD.id} .newmark`).count(), 1, "the newer answer has no New answer mark, so it is not a new answer");
+  assert.equal(await inNewGroup(page, FRESH_OLD.id), 1, "the newer answer is not under New reply, so it is not a new answer");
   await hideTab(page);
   assert.equal(await seenStamp(page), TAB_SEED, "hiding the tab with a newer answer below the fold moved the Ask seen stamp past it");
   await page.evaluate((asks) => localStorage.setItem("__stub.asks", JSON.stringify(asks)), { ...TAB_ASKS(), [FRESH_OLD.id]: NEWER });
@@ -6631,6 +6662,7 @@ test("the Ask seen stamp moves on a tab hide that runs before the queued pagesho
 
 test("Send ask never cuts a text over 4000 characters: it stores the full text, or writes nothing and shows a notice", async (t) => {
   const page = await open(t); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", ASK_TEXT);
   const short = await page.textContent("#askHint");
@@ -6664,6 +6696,7 @@ test("Send ask never cuts a text over 4000 characters: it stores the full text, 
 
 test("Undo after more typing in the 8-second window keeps the typed words in the box and puts the whole ask back in the list", async (t) => {
   const page = await open(t); if (!page) return;
+  await openAskSheet(page);
   const sent = "0123456789".repeat(395); // 3950 characters: under the limit, so Send takes it whole
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", sent);
@@ -6672,6 +6705,7 @@ test("Undo after more typing in the 8-second window keeps the typed words in the
   await page.waitForFunction(() => window.__log.some((l) => l[0] === "set" && l[1] === "asks"));
   await mustHave(page, "#askUndo", "Undo control");
   const typed = "Typed after the send. ".repeat(6); // 126 characters, typed inside the window
+  await openAskSheet(page);
   await page.fill("#askText", typed);
   await page.click("#askUndo");
   await page.waitForFunction(() => window.__log.some((l) => l[0] === "delete" && l[1] === "asks"));
@@ -6685,6 +6719,7 @@ test("Ctrl+Enter with focus on Send ask writes no answer while an answer is stag
   const page = await open(t, { items: [DECISION] }); if (!page) return;
   await card(page, DECISION).locator(".title").click();
   await page.keyboard.press("b");
+  await openAskSheet(page);
   await page.fill("#askText", ASK_TEXT);
   await mustHave(page, "#askSend", "Send ask button");
   assert.equal(await page.locator("#send").isDisabled(), false, "no answer is staged, so the case proves nothing");
@@ -6697,6 +6732,7 @@ test("Ctrl+Enter with focus on Send ask writes no answer while an answer is stag
 
 test("pasting 4200 characters into the ask box keeps all of them and shows the over-limit notice", async (t) => {
   const page = await open(t); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", ASK_TEXT);
   const short = (await page.textContent("#askHint")).trim();
@@ -6731,6 +6767,7 @@ test("over the limit, Send ask is disabled, or a press changes the hint to the n
 
 test("Copy ask after a failed write changes the hint to the copy result", async (t) => {
   const page = await open(t, { failSet: true }); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", ASK_TEXT);
   await mustHave(page, "#askSend", "Send ask button");
@@ -6742,6 +6779,163 @@ test("Copy ask after a failed write changes the hint to the copy result", async 
   await page.waitForFunction(() => /Copied\. Paste it in chat\.|Select and copy the text in the box\./.test(document.getElementById("askHint").textContent), null, { timeout: 1500 }).catch(() => {});
   const hint = (await page.textContent("#askHint")).trim();
   assert.match(hint, /Copied\. Paste it in chat\.|Select and copy the text in the box\./, "after Copy ask the hint still says: " + JSON.stringify(hint));
+});
+
+// ---------------------------------------------------------------- the Ask button, its sheet and the Ask area (mockup A)
+// Contract: docs/design/replies-and-settled-notes.md on design/replies-and-settled-kept, items 4, 5, 7, 9, 15 and 16; the mockup is
+// docs/design/replies-and-settled.html, states fab, fab-open, fab-sent, side-reply and asks. Each red fails on a value the page shows,
+// never on a wait for an element the page does not have. Each red has a (control) beside it that passes on today's page.
+for (const width of [390, 1100]) {
+  test(`ask sheet: the standing Ask button sits above the Send bar at ${width} wide`, async (t) => {
+    const page = await open(t, { items: [CARD_1130], viewport: { width, height: 844 } }); if (!page) return;
+    const labels = await askButtonLabels(page);
+    assert.equal(labels.length, 1, "the buttons named Ask are " + JSON.stringify(labels) + ", not one standing button");
+    const btn = await page.getByRole("button", { name: ASK_BUTTON }).first().boundingBox();
+    const bar = await page.locator("#bar").boundingBox();
+    assert.ok(btn.y + btn.height <= bar.y, `the Ask button ends at ${Math.round(btn.y + btn.height)} px, below the Send bar's top at ${Math.round(bar.y)} px`);
+  });
+  test(`ask sheet: control: the Send bar holds its Send button at ${width} wide`, async (t) => {
+    const page = await open(t, { items: [CARD_1130], viewport: { width, height: 844 } }); if (!page) return;
+    assert.equal(await page.locator("#bar #send").count(), 1, "the Send bar holds no Send button");
+  });
+}
+
+test("ask sheet: the Ask button reads Ask about No. 1130 while that card is in view", async (t) => {
+  const page = await open(t, { items: [CARD_1130] }); if (!page) return;
+  const labels = await askButtonLabels(page);
+  assert.ok(labels.includes("Ask about No. 1130"), "the Ask buttons read " + JSON.stringify(labels) + ", not Ask about No. 1130");
+});
+
+test("ask sheet: the Ask button's label follows the card most in view as he scrolls", async (t) => {
+  const far = [1131, 1132, 1133, 1134, 1135, 1136].map((n) => mk("ask-far-" + n, n, { context: LONG }));
+  const page = await open(t, { items: [CARD_1130, ...far], viewport: { width: 1100, height: 600 } }); if (!page) return;
+  await page.evaluate(() => document.getElementById("item-ask-far-1136")?.scrollIntoView({ block: "center" }));
+  await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => /^Ask/.test(b.textContent.trim()) && b.textContent.includes("1136")), null, { timeout: 3000 }).catch(() => {});
+  const labels = await askButtonLabels(page);
+  assert.ok(labels.includes("Ask about No. 1136"), "after scrolling to No. 1136 the Ask buttons read " + JSON.stringify(labels));
+});
+
+test("ask sheet: an empty page's one control is the Ask button, reading Ask", async (t) => {
+  // The store holds no item, so open waits for the page to load, not for an item card.
+  const page = await open(t, { items: [], noStore: true }); if (!page) return;
+  const labels = await askButtonLabels(page);
+  assert.deepEqual(labels, ["Ask"], "the Ask buttons read " + JSON.stringify(labels) + " on an empty page, not Ask");
+});
+
+test("ask sheet: control: card 1130 is on the page at load", async (t) => {
+  const page = await open(t, { items: [CARD_1130] }); if (!page) return;
+  assert.equal(await page.locator("#item-ask-card").count(), 1, "card 1130 is not on the page");
+});
+
+test("ask sheet: the Ask button opens one dialog named Ask, with About on No. 1130, the ask box, Add to list and Send ask", async (t) => {
+  const page = await open(t, { items: [CARD_1130] }); if (!page) return;
+  await openAskSheet(page);
+  const sheet = ASK_SHEET(page);
+  const drawn = await drawnCount(sheet);
+  assert.equal(drawn, 1, "after Ask the drawn dialogs named Ask are " + drawn + ", not one");
+  const checked = await sheet.getByRole("radio", { name: /No\. 1130/ }).evaluateAll((els) => els.map((e) => e.checked));
+  assert.deepEqual(checked, [true], "About does not start on No. 1130: " + JSON.stringify(checked));
+  const none = await sheet.getByRole("radio", { name: "Nothing in particular", exact: true }).count();
+  assert.equal(none, 1, "About has " + none + " Nothing in particular choices, not one");
+  for (const name of ["Add to list", "Send ask"]) {
+    const n = await sheet.getByRole("button", { name, exact: true }).count();
+    assert.equal(n, 1, `the sheet has ${n} ${name} buttons, not one`);
+  }
+  assert.equal(await sheet.locator("#askText").count(), 1, "the sheet holds no ask box");
+});
+
+test("ask sheet: Send ask is off, with its reason Type your ask first., until the box has words", async (t) => {
+  const page = await open(t, { items: [CARD_1130] }); if (!page) return;
+  await openAskSheet(page);
+  const sheet = ASK_SHEET(page);
+  const sendOff = () => sheet.getByRole("button", { name: "Send ask", exact: true }).evaluateAll((els) => els.map((e) => e.disabled || e.getAttribute("aria-disabled") === "true"));
+  const empty = await sendOff();
+  assert.deepEqual(empty, [true], "Send ask is " + JSON.stringify(empty) + " with the box empty, not off");
+  const reason = await drawnCount(sheet.getByText("Type your ask first.", { exact: true }));
+  assert.equal(reason, 1, "the sheet shows " + reason + " reasons Type your ask first., not one");
+  await page.fill("#askText", ASK_TEXT);
+  const typed = await sendOff();
+  assert.deepEqual(typed, [false], "Send ask stays " + JSON.stringify(typed) + " with words typed, not on");
+});
+
+test("ask sheet: the Ask area holds no ask box, and its New ask button opens the same one dialog", async (t) => {
+  const page = await open(t, { items: [CARD_1130] }); if (!page) return;
+  const boxes = await page.locator("#asks textarea").count();
+  assert.equal(boxes, 0, "the Ask area holds " + boxes + " ask box(es), not none");
+  const newAsk = page.locator("#asks").getByRole("button", { name: "New ask", exact: true });
+  assert.equal(await newAsk.count(), 1, "the Ask area has no New ask button");
+  await newAsk.click();
+  const drawn = await drawnCount(ASK_SHEET(page));
+  assert.equal(drawn, 1, "New ask opened " + drawn + " dialogs named Ask, not one");
+  const pageBoxes = await page.locator("#askText").count();
+  assert.equal(pageBoxes, 1, "the page holds " + pageBoxes + " ask boxes, not one");
+});
+
+test("ask sheet: after Send ask the receipt sits in the bar above Send, with Undo, and the button reads 1 waiting", async (t) => {
+  const page = await open(t, { items: [CARD_1130] }); if (!page) return;
+  await openAskSheet(page);
+  await mustHave(page, "#askText", "Ask box");
+  await page.fill("#askText", SIDE_TEXT);
+  const before = (await askWrites(page)).length;
+  await page.click("#askSend");
+  await waitAskWrites(page, before + 1);
+  const bar = await page.locator("#bar").innerText();
+  assert.match(bar, /Sent\.[\s\S]*has your ask about No\. 1130\. The reply shows at the top of the page\./, "the bar does not hold the receipt: " + JSON.stringify(bar.slice(0, 160)));
+  const undo = await page.locator("#bar").getByRole("button", { name: "Undo", exact: true }).count();
+  assert.equal(undo, 1, "the receipt has " + undo + " Undo buttons, not one");
+  const receipt = await page.locator("#bar").getByText(/^Sent\./).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().bottom));
+  const send = await page.locator("#bar #send").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
+  assert.ok(receipt.length > 0 && send.length === 1 && Math.max(...receipt) <= send[0], "the receipt is not above the Send row: receipt bottoms " + JSON.stringify(receipt) + ", Send top " + JSON.stringify(send));
+  const labels = await askButtonLabels(page);
+  assert.ok(labels.some((l) => /1 waiting/.test(l)), "the Ask button reads " + JSON.stringify(labels) + ", not 1 waiting");
+});
+
+test("ask sheet: control: a sent ask lists in the Ask area with its words", async (t) => {
+  const page = await open(t, { items: [CARD_1130] }); if (!page) return;
+  await openAskSheet(page);
+  await mustHave(page, "#askText", "Ask box");
+  await page.fill("#askText", SIDE_TEXT);
+  const before = (await askWrites(page)).length;
+  await page.click("#askSend");
+  await waitAskWrites(page, before + 1);
+  await shownBox(page, SIDE_TEXT, "#asks");
+});
+
+test("ask sheet: a side ask about No. 1130 puts one line on card 1130, with its words and Waiting for", async (t) => {
+  const asks = { "ask-side": { id: "ask-side", text: SIDE_TEXT, at: "2026-10-31T08:00:00Z", about: 1130 } };
+  const page = await open(t, { items: [CARD_1130], dbExtra: { asks } }); if (!page) return;
+  const card = await page.locator("#item-ask-card").evaluate((el) => el.textContent.replace(/\s+/g, " "));
+  assert.ok(card.includes(SIDE_TEXT), "card 1130 holds no line with the side ask's words: " + JSON.stringify(card.slice(-160)));
+  assert.match(card, /Waiting for /, "card 1130 does not say its side ask is Waiting for a reply");
+});
+
+test("ask sheet: control: an ask with no about puts no line on card 1130", async (t) => {
+  const asks = { "ask-free": { id: "ask-free", text: SIDE_TEXT, at: "2026-10-31T08:00:00Z" } };
+  const page = await open(t, { items: [CARD_1130], dbExtra: { asks } }); if (!page) return;
+  const card = await page.locator("#item-ask-card").evaluate((el) => el.textContent.replace(/\s+/g, " "));
+  assert.ok(!card.includes(SIDE_TEXT), "card 1130 holds an ask that is not about it: " + JSON.stringify(card.slice(-160)));
+});
+
+test("ask sheet: the Ask area's group headings read New reply, then Waiting, each word once", async (t) => {
+  const asks = {
+    "ask-g-new": { id: "ask-g-new", text: "A reply that came in", at: "2026-10-30T08:00:00Z", owner: "triage", answered: "2026-10-31T10:00:00Z", reply: "Yes." },
+    "ask-g-wait": { id: "ask-g-wait", text: "A question still waiting", at: "2026-10-31T08:00:00Z" },
+  };
+  const page = await open(t, { dbExtra: { asks }, storage: RPL_NEW }); if (!page) return;
+  const heads = (await page.locator("#asks h3").allInnerTexts()).map((s) => s.replace(/\s+/g, " ").trim());
+  assert.deepEqual(heads, ["New reply", "Waiting"], "the Ask area's group headings are " + JSON.stringify(heads));
+  const count = await page.locator("#asks").evaluate((el) => el.textContent.split("New reply").length - 1);
+  assert.equal(count, 1, "New reply shows " + count + " times in the Ask area, not once");
+});
+
+test("ask sheet: control: a new reply and a waiting question both list in the Ask area", async (t) => {
+  const asks = {
+    "ask-g-new": { id: "ask-g-new", text: "A reply that came in", at: "2026-10-30T08:00:00Z", owner: "triage", answered: "2026-10-31T10:00:00Z", reply: "Yes." },
+    "ask-g-wait": { id: "ask-g-wait", text: "A question still waiting", at: "2026-10-31T08:00:00Z" },
+  };
+  const page = await open(t, { dbExtra: { asks }, storage: RPL_NEW }); if (!page) return;
+  await shownBox(page, "A reply that came in", "#asks");
+  await shownBox(page, "A question still waiting", "#asks");
 });
 
 // ---------------------------------------------------------------- reply to an answered ask (step ask-reply-back)
@@ -6862,6 +7056,7 @@ test("reply to an answer: Undo within 8 s deletes only the reply's record, never
 test("reply to an answer: a reply's Undo count holds Send ask off, with the hint that says so", async (t) => {
   const page = await open(t, { dbExtra: { asks: { [RPL_ROOT]: ASK_ANSWERED } }, storage: RPL_NEW }); if (!page) return;
   await replyTo(page, RPL_ROOT, RPL_TEXT);
+  await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
   await page.fill(ASK.box, ASK_TEXT);
   await mustHave(page, ASK.send, "Send ask button");
@@ -7003,14 +7198,12 @@ test("reply to an answer: a refused reply keeps focus in the reply form", async 
   assert.ok([`rt-${RPL_ROOT}`, `rs-${RPL_ROOT}`].includes(active), "after the refused reply focus is on " + active + ", not the reply form");
 });
 
-// ---------------------------------------------------------------- Mark read on an answered ask (step ask-dismiss)
-// Contract: docs/design/ask-dismiss-notes.md, sections 1-8; the mockup is docs/design/ask-dismiss.html.
-// Mark read writes `dismissed` (an ISO time) on the thread's root ask, with update. Mark unread writes `dismissed: null`. Nothing is deleted.
-// Per thread, keyed by the root ask id <k>: #dis-<k> (Mark read), #dw-<k> (the reason while it is off), #res-<k> (Mark unread),
-// li#row-<k>.askc.dropped (the Marked read line). The unfold is #askDismissed, and the read list is ol#askDList.
+// ---------------------------------------------------------------- Read on open, and Mark unread, on an answered ask (step ask-dismiss; sheet design)
+// Contract: docs/design/replies-and-settled-notes.md, items 3, 11, 12, 14, 15 and 16 (the design branch design/replies-and-settled-kept).
+// Opening an answered ask writes `dismissed` (an ISO time) on the thread's root ask, with update. Mark unread writes `dismissed: null`. Nothing is deleted.
+// Per thread, keyed by the root ask id <k>: #res-<k> (Mark unread on the opened ask). There is no Mark read button, no read-asks fold
+// (#askDismissed) and no read list: a read ask leaves the page at the next load.
 const DIS_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
-const DIS_OFF = "your reply waits: no Mark read until it has its answer";
-const DIS_EMPTY = "No ask on the list. Type above, and a session answers here.";
 // The rows of the main list that are asks, not a Marked read line (its .dt holds the root text) and not the read list.
 const DIS_SHOWN = "ol.asklist:not(.dlist) > li.askc:not(.dropped)";
 // DIS_KEEP is the control: it has no dismissed field, so it shows on load in every case.
@@ -7035,14 +7228,6 @@ const dismissWrites = (page) => page.evaluate(() => window.__log.filter((l) => l
 const waitUpdates = (page, n) => page.waitForFunction((k) => window.__log.filter((l) => l[0] === "update" && l[1] === "asks").length >= k, n, { timeout: 1500 }).catch(() => {});
 // The record as the store holds it, from the stub's kept copy. Null when the store has no such record.
 const storedAsk = (page, id) => page.evaluate((k) => ((JSON.parse(localStorage.getItem("__stub.asks") || "null")) || {})[k] || null, id);
-// Presses Mark read on the thread and waits for its update. The button must be on, so a press that cannot go fails by name.
-async function pressDismiss(page, root) {
-  await mustHave(page, `#dis-${root}`, "Mark read on the answered ask");
-  assert.notEqual(await page.getAttribute(`#dis-${root}`, "aria-disabled"), "true", "Mark read is off on the answered ask");
-  const before = (await dismissWrites(page)).length;
-  await page.click(`#dis-${root}`);
-  await waitUpdates(page, before + 1);
-}
 
 test("dismiss control: a thread with no dismissed field shows on load, and no Show read unfold draws", async (t) => {
   const page = await open(t, { dbExtra: { asks: { [ASK_ANSWERED.id]: ASK_ANSWERED, [DIS_KEEP.id]: DIS_KEEP } }, storage: RPL_NEW }); if (!page) return;
@@ -7051,61 +7236,51 @@ test("dismiss control: a thread with no dismissed field shows on load, and no Sh
   assert.equal(await page.locator("#askDismissed").count(), 0, "a Show read unfold draws with nothing dismissed");
 });
 
-test("dismiss: the open card's Mark read sits at the thread's end beside Reply, Reply first, and names its ask", async (t) => {
+// Opening the answered ask's one line reads it (notes item 3; the Frame's "an Ask entry opens and marks read"). It waits for the update and
+// fails by name when opening wrote none, so a case built on it fails on the open, not on a later locator.
+async function openAsk(page, root) {
+  await mustHave(page, `button.frow[data-ask="${root}"]`, "the one line of the answered ask");
+  const before = (await dismissWrites(page)).length;
+  await page.click(`button.frow[data-ask="${root}"]`);
+  await waitUpdates(page, before + 1);
+  assert.ok((await dismissWrites(page)).length > before, "opening the answered ask wrote no update on asks: it does not mark read");
+}
+
+test("dismiss: an open ask card has no Mark read: Reply is its last control, at the thread's end", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW }); if (!page) return;
-  // A routed ask is one line until it is opened: its card, with Reply and Mark read at the end, is what this case reads.
+  // A routed ask is one line until it is opened: its card, with Reply at the end, is what this case reads.
   await mustHave(page, `button.frow[data-ask="${root}"]`, "the one line of the routed ask");
   await page.click(`button.frow[data-ask="${root}"]`);
-  await mustHave(page, `#dis-${root}`, "Mark read on the answered ask");
-  const at = await page.locator(`#dis-${root}`).evaluate((b, id) => {
-    const row = b.closest(".endrow"), end = b.closest(".replyend"), reply = document.getElementById("reply-" + id);
-    return { tag: b.tagName, inRow: !!row && !!end && end.contains(row), replyFirst: !!reply && !!row && row.contains(reply) && !!(reply.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING), label: b.getAttribute("aria-label") };
-  }, root);
-  assert.equal(at.tag, "BUTTON", "Mark read is a " + at.tag + ", not a button");
-  assert.equal(at.inRow, true, "Mark read is not in the thread's .endrow, under .replyend");
-  assert.equal(at.replyFirst, true, "Mark read does not come after Reply in the same .endrow");
-  assert.equal(at.label, "Mark read: " + AP_ASK.text, "Mark read is labelled " + JSON.stringify(at.label));
+  await mustHave(page, `#reply-${root}`, "Reply on the open card");
+  assert.equal(await page.locator(`#dis-${root}`).count(), 0, "the open card draws a Mark read; the sheet design has none (notes items 3 and 11)");
+  const atEnd = await page.locator(`#reply-${root}`).evaluate((b) => !!b.closest(".replyend"));
+  assert.equal(atEnd, true, "Reply is not at the thread's end, under .replyend");
 });
 
-test("dismiss: Mark read writes dismissed, an ISO time, on the root ask with update, never set or delete, and the owner's text and the reply survive", async (t) => {
+test("dismiss: opening an answered ask writes dismissed, an ISO time, on the root ask with update, never set or delete, and the owner's text and the reply survive", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW }); if (!page) return;
-  await pressDismiss(page, root);
+  await openAsk(page, root);
   const ups = await dismissWrites(page);
-  assert.equal(ups.length, 1, "Mark read made " + ups.length + " update writes on asks, not one");
-  assert.equal(ups[0].id, root, "Mark read updated " + ups[0].id + ", not the root ask " + root);
+  assert.equal(ups.length, 1, "opening made " + ups.length + " update writes on asks, not one");
+  assert.equal(ups[0].id, root, "opening updated " + ups[0].id + ", not the root ask " + root);
   assert.deepEqual(Object.keys(ups[0].body), ["dismissed"], "the update writes " + Object.keys(ups[0].body).join(", ") + ", not only dismissed");
   assert.match(ups[0].body.dismissed, DIS_ISO, "dismissed is not an ISO time: " + ups[0].body.dismissed);
   const bad = await page.evaluate(() => window.__log.filter((l) => (l[0] === "set" || l[0] === "delete") && l[1] === "asks"));
-  assert.deepEqual(bad, [], "Mark read made set or delete writes on asks: " + JSON.stringify(bad.map((l) => [l[0], l[2]])));
+  assert.deepEqual(bad, [], "opening made set or delete writes on asks: " + JSON.stringify(bad.map((l) => [l[0], l[2]])));
   const kept = await storedAsk(page, root);
   assert.equal(kept && kept.text, AP_ASK.text, "the stored text is " + JSON.stringify(kept && kept.text) + ", not the owner's words");
   assert.equal(kept && kept.reply, AP_ASK.reply, "the stored reply is " + JSON.stringify(kept && kept.reply) + ", not the session's reply");
   assert.equal(kept && kept.dismissed, ups[0].body.dismissed, "the stored dismissed is " + JSON.stringify(kept && kept.dismissed));
 });
 
-test("dismiss: the thread stays in place as a Marked read line with Mark unread and no Undo count, and focus moves to the line", async (t) => {
+test("dismiss: an opened ask stays in place, with Mark unread, and no Marked read line replaces it", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW }); if (!page) return;
-  // Each focus move from the press on, so a miss names where focus went and what took it.
-  await page.evaluate(() => {
-    const name = (e) => (e ? (e.id ? "#" + e.id : e.tagName.toLowerCase()) + (e.isConnected ? "" : "(removed)") : "none");
-    window.__focusMoves = [];
-    for (const k of ["focusin", "focusout"]) document.addEventListener(k, (e) => window.__focusMoves.push(k.slice(5) + " " + name(e.target)), true);
-    for (const k of ["blur", "focus"]) window.addEventListener(k, (e) => { if (e.target === window) window.__focusMoves.push("window " + k); });
-  });
-  await pressDismiss(page, root);
-  await mustHave(page, `li#row-${root}.askc.dropped`, "the Marked read line in the thread's place");
-  // One step reads the line and focus together. A locator found in one step and read in a second can hold a line a re-render has replaced.
-  const line = await page.evaluate((id) => { const r = document.getElementById("row-" + id), sl = r ? r.querySelector(":scope > p.sline:not(.dline)") : null, a = document.activeElement; return { text: r ? r.textContent.replace(/\s+/g, " ").trim() : "", tabindex: r ? r.getAttribute("tabindex") : null, liRole: r ? r.getAttribute("role") : null, lineRole: sl ? sl.getAttribute("role") : null, focused: !!r && a === r, at: a ? (a.id ? "#" + a.id : a.tagName.toLowerCase()) : "none", moves: (window.__focusMoves ? window.__focusMoves.join(", ") : "trace lost, the page reloaded") + " (document has focus: " + document.hasFocus() + ")", restore: !!r && !!r.querySelector("#res-" + id), undo: !!document.getElementById("dun-" + id) }; }, root);
-  assert.ok(line.text.startsWith("Marked read. " + AP_ASK.text), "the Marked read line reads " + JSON.stringify(line.text));
-  assert.equal(line.restore, true, "the Marked read line has no Mark unread");
-  assert.equal(line.undo, false, "the Marked read line has an Undo count, not Mark unread alone");
-  assert.equal(line.tabindex, "-1", "the Marked read line has tabindex " + line.tabindex + ", not -1");
-  assert.equal(line.lineRole, "status", "the Marked read line's p.sline has role " + line.lineRole + ", not status");
-  assert.equal(line.liRole, null, "the Marked read line's li has role " + line.liRole + ", not none: its p.sline carries status");
-  assert.equal(line.focused, true, "focus is not on the Marked read line: it is on " + line.at + "; focus moves: " + line.moves);
+  await openAsk(page, root);
+  assert.equal(await page.locator(`li#row-${root}.askc.dropped`).count(), 0, "the opened ask became a Marked read line in its place; the sheet design keeps the row in place until Close or reload (notes item 3)");
+  await mustHave(page, `#res-${root}`, "Mark unread on the opened ask");
 });
 
 test("dismiss: a dismissed thread is hidden on load, and one with an answer later than its dismissed, or a reply waiting, shows again", async (t) => {
@@ -7119,141 +7294,93 @@ test("dismiss: a dismissed thread is hidden on load, and one with an answer late
   await shownBox(page, DIS_WAITED.text, DIS_SHOWN);
 });
 
-test("dismiss: Show N read asks opens the read list, newest first, with Mark unread beside each thread", async (t) => {
+test("dismiss: a read ask leaves the Ask area at the next load, with no Show read asks control", async (t) => {
   const page = await open(t, { dbExtra: { asks: { [DIS_KEEP.id]: DIS_KEEP, [DIS_HIDDEN.id]: DIS_HIDDEN, [DIS_OLD.id]: DIS_OLD } }, storage: RPL_NEW }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
-  await mustHave(page, "#askDismissed", "Show read asks unfold");
-  const label = ((await page.textContent("#askDismissed")) || "").replace(/\s+/g, " ").trim();
-  assert.ok(label.includes("Show 2 read asks"), "the unfold reads " + JSON.stringify(label));
-  await page.click("#askDismissed");
-  await mustHave(page, "ol#askDList.asklist.dlist", "read list");
-  assert.equal(await page.getAttribute("ol#askDList", "aria-label"), "Read asks, newest first", "the read list has the wrong label");
-  const order = await page.$$eval("ol#askDList .frow", (rows) => rows.map((r) => r.dataset.ask));
-  assert.deepEqual(order, [DIS_HIDDEN.id, DIS_OLD.id], "the read list holds " + JSON.stringify(order) + ", not the two threads newest first");
-  for (const it of [DIS_HIDDEN, DIS_OLD]) assert.equal(await page.locator(`ol#askDList #res-${it.id}`).count(), 1, "no Mark unread beside " + JSON.stringify(it.text) + " in the read list");
+  // Item 15: no counted fold. A read ask leaves at the next load, as a filed Answered line does.
+  const folds = await page.getByRole("button", { name: /^Show \d+ read asks?$/ }).allInnerTexts();
+  assert.deepEqual(folds, [], "the Ask area draws a read-asks fold: " + JSON.stringify(folds));
+  assert.equal(await page.locator("#asks").getByText(DIS_HIDDEN.text, { exact: true }).count(), 0, "a read ask still shows at the next load");
 });
 
-test("dismiss: Mark unread writes dismissed null with update, the line says the thread joins the list at the next load, and it returns after a reload", async (t) => {
+test("dismiss: Mark unread on an opened ask writes dismissed null with update, and the ask is back on the list after the next load", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW }); if (!page) return;
-  await pressDismiss(page, root);
-  await mustHave(page, `#res-${root}`, "Mark unread on the Marked read line");
+  await openAsk(page, root);
+  await mustHave(page, `#res-${root}`, "Mark unread on the opened ask");
   const before = (await dismissWrites(page)).length;
   await page.click(`#res-${root}`);
   await waitUpdates(page, before + 1);
   const ups = await dismissWrites(page);
   assert.equal(ups.length - before, 1, "Mark unread made " + (ups.length - before) + " update writes, not one");
   assert.deepEqual(ups.at(-1).body, { dismissed: null }, "Mark unread wrote " + JSON.stringify(ups.at(-1).body) + ", not dismissed: null");
-  // The line stays where it is and says when the thread returns. Mark read takes Mark unread's place.
-  await mustHave(page, `li#row-${root} #dis-${root}`, "Mark read in place of Mark unread on the line");
-  assert.equal(await page.locator(`li#row-${root} #res-${root}`).count(), 0, "Mark unread is still on the line");
-  const said = ((await page.locator(`li#row-${root}`).textContent()) || "").replace(/\s+/g, " ").trim();
-  assert.ok(said.includes("It joins the list at the next load."), "the line reads " + JSON.stringify(said));
-  // The next load draws the thread again, and the stored record has dismissed null.
+  // The next load draws the thread again, with no read-asks fold for it (notes item 15), and the stored record has dismissed null.
   await page.reload();
   await shownBox(page, AP_ASK.text, DIS_SHOWN);
-  assert.equal(await page.locator("#askDismissed").count(), 0, "the restored thread is still under Show read asks after a reload");
+  assert.equal(await page.locator("#askDismissed").count(), 0, "a read-asks fold draws after the next load; the sheet design has none (notes item 15)");
   const kept = await storedAsk(page, root);
   assert.ok(kept && kept.dismissed === null, "the stored dismissed is " + JSON.stringify(kept && kept.dismissed) + ", not null");
 });
 
-test("dismiss: a thread dismissed at load and restored this visit shows in the main list when a reply in it then waits", async (t) => {
+test("dismiss: a read ask that gets a reply this visit shows in the main list, with no read-asks fold", async (t) => {
   const page = await open(t, { dbExtra: { asks: { [DIS_KEEP.id]: DIS_KEEP, [DIS_HIDDEN.id]: DIS_HIDDEN } }, storage: RPL_NEW }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
-  await mustHave(page, "#askDismissed", "Show read asks unfold");
-  await page.click("#askDismissed");
-  await mustHave(page, `ol#askDList #res-${DIS_HIDDEN.id}`, "Mark unread in the read list");
-  const before = (await dismissWrites(page)).length;
-  await page.click(`ol#askDList #res-${DIS_HIDDEN.id}`);
-  await waitUpdates(page, before + 1);
-  const said = await page.waitForFunction(() => document.body.textContent.includes("It joins the list at the next load."), null, { timeout: 3000 }).then(() => true, () => false);
-  assert.equal(said, true, "the restore does not say It joins the list at the next load.");
-  // A reply comes in after the restore, as a session's write after the page loaded, and waits for its answer.
+  assert.equal(await page.locator("#askDismissed").count(), 0, "a read-asks fold draws over the read ask; the sheet design has none (notes item 15)");
+  // A reply comes in after the page loaded, as a session's write, and waits for its answer: the thread shows in the main list again.
   await page.evaluate((r) => window.__putDoc("asks", r.id, r), DIS_HIDDEN_REPLY);
-  // The main list is the scope, so it is asserted before the read list is checked away.
-  await mustHave(page, `${DIS_SHOWN}#row-${DIS_HIDDEN.id}`, "restored thread in the main list");
-  assert.equal(await page.locator("#askDismissed").count(), 0, "the restored thread is still under Show read asks");
+  await mustHave(page, `${DIS_SHOWN}#row-${DIS_HIDDEN.id}`, "the read ask in the main list once its reply waits");
 });
 
-test("dismiss: while a reply in the thread waits, Mark read is off and says why, and a folded row with that reply has no Mark read", async (t) => {
+test("dismiss: a thread with a reply waiting draws no Mark read, on its open card or its folded row", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK, [DIS_WAIT.id]: DIS_WAIT } }, storage: RPL_NEW }); if (!page) return;
-  await mustHave(page, `#dis-${root}`, "Mark read on the answered ask with a reply waiting");
-  assert.equal(await page.getAttribute(`#dis-${root}`, "aria-disabled"), "true", "Mark read is on while its reply waits");
-  const reason = ((await page.textContent(`#dw-${root}`)) || "").trim();
-  assert.equal(reason, DIS_OFF, "the reason reads " + JSON.stringify(reason));
-  assert.ok(((await page.getAttribute(`#dis-${root}`, "aria-describedby")) || "").split(" ").includes(`dw-${root}`), "Mark read is not described by its reason");
-  // The press is read straight after it, in a second evaluate, so a write the handler makes has landed.
-  await page.evaluate((id) => document.getElementById(id).click(), `dis-${root}`);
-  const writes = await page.evaluate(() => window.__log.filter((l) => l[0] === "update").length);
-  assert.equal(writes, 0, "a press on the off Mark read wrote " + writes + " update(s)");
+  await mustHave(page, `button.frow[data-ask="${root}"]`, "the one line of the answered ask");
+  await page.click(`button.frow[data-ask="${root}"]`);
+  await mustHave(page, `#reply-${root}`, "Reply on the open card, with a reply waiting");
+  assert.equal(await page.locator(`#dis-${root}`).count(), 0, "the open card draws a Mark read while its reply waits; the sheet design has none (notes item 11)");
   const folded = await open(t, { dbExtra: { asks: { [root]: AP_ASK, [DIS_WAIT.id]: DIS_WAIT } }, storage: RPL_SEEN_AP }); if (!folded) return;
   await mustHave(folded, `button.frow[data-ask="${root}"]`, "the folded row of the answered ask");
   await mustHave(folded, "li.askc.folded .fwait", "the waiting reply line under the folded row");
   assert.equal(await folded.locator(`[id="dis-${root}"]`).count(), 0, "a folded row with a waiting reply has a Mark read");
 });
 
-test("dismiss: on a folded answered row, Mark read sits beside the row button, never inside it, and writes dismissed", async (t) => {
+test("dismiss: opening a folded answered row writes dismissed, and no Mark read sits beside its button", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_SEEN_AP }); if (!page) return;
   await mustHave(page, `button.frow[data-ask="${root}"]`, "folded row of the answered ask");
-  await mustHave(page, `#dis-${root}`, "Mark read on the folded row");
-  const at = await page.locator(`#dis-${root}`).evaluate((b) => { const li = b.closest("li.askc"), row = li && li.querySelector(".frow"); return { withd: !!li && li.classList.contains("folded") && li.classList.contains("withd"), inRow: !!row && row.contains(b), beside: !!row && b.parentElement === row.parentElement }; });
-  assert.equal(at.withd, true, "the folded row lacks the li.askc.folded.withd classes");
-  assert.equal(at.inRow, false, "Mark read is inside the folded row's button");
-  assert.equal(at.beside, true, "Mark read is not beside the folded row's button");
-  await pressDismiss(page, root);
+  assert.equal(await page.locator(`#dis-${root}`).count(), 0, "the folded row draws a Mark read beside its button; the sheet design has none (notes items 3 and 11)");
+  await openAsk(page, root);
   const ups = await dismissWrites(page);
-  assert.equal(ups.length, 1, "Mark read on the folded row made " + ups.length + " update writes, not one");
-  assert.equal(ups[0].id, root, "Mark read on the folded row updated " + ups[0].id + ", not " + root);
+  assert.equal(ups.length, 1, "opening the folded row made " + ups.length + " update writes, not one");
+  assert.equal(ups[0].id, root, "opening the folded row updated " + ups[0].id + ", not " + root);
   assert.match(ups[0].body.dismissed, DIS_ISO, "dismissed is not an ISO time: " + ups[0].body.dismissed);
 });
 
-test("dismiss: when the write is refused, the thread stays on the list, Mark read stays on, and the line says why", async (t) => {
+test("dismiss: when the write of opening is refused, the thread stays on the list and the line says why", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW, failUpdate: true }); if (!page) return;
-  // The refused line sits in the open card's reply end, so the one line is opened first.
+  // The refused line sits in the open card's reply end, so the one line is opened, and that open is the write that is refused.
   await mustHave(page, `button.frow[data-ask="${root}"]`, "the one line of the routed ask");
   await page.click(`button.frow[data-ask="${root}"]`);
-  await mustHave(page, `#dis-${root}`, "Mark read on the answered ask");
-  await page.click(`#dis-${root}`);
-  assert.equal(await rplLineHas(page, "Not marked read (permission-denied)"), true, "the refused Mark read does not say Not marked read (permission-denied)");
-  assert.equal(await rplLineHas(page, "It stays on the list."), true, "the refused Mark read does not say It stays on the list.");
+  assert.equal(await rplLineHas(page, "Not marked read (permission-denied)"), true, "the refused open does not say Not marked read (permission-denied)");
+  assert.equal(await rplLineHas(page, "It stays on the list."), true, "the refused open does not say It stays on the list.");
   await shownBox(page, AP_ASK.text, DIS_SHOWN);
-  assert.notEqual(await page.getAttribute(`#dis-${root}`, "aria-disabled"), "true", "Mark read is off after a refused write, so it cannot try again");
 });
 
-test("dismiss: when Mark unread is refused, the thread stays read and the line says it stays read", async (t) => {
-  const page = await open(t, { dbExtra: { asks: { [DIS_HIDDEN.id]: DIS_HIDDEN } }, storage: RPL_NEW, failUpdate: true }); if (!page) return;
-  await mustHave(page, "#askDismissed", "Show read asks unfold");
-  await page.click("#askDismissed");
-  await mustHave(page, `ol#askDList #res-${DIS_HIDDEN.id}`, "Mark unread in the read list");
-  await page.click(`ol#askDList #res-${DIS_HIDDEN.id}`);
-  const said = await page.waitForFunction(() => document.body.textContent.includes("Not marked unread (permission-denied). It stays read."), null, { timeout: 3000 }).then(() => true, () => false);
-  assert.equal(said, true, "the refused Mark unread does not say Not marked unread (permission-denied). It stays read.");
-  await mustHave(page, `ol#askDList #res-${DIS_HIDDEN.id}`, "the thread still in the read list after the refused Mark unread");
-});
-
-test("dismiss: with every ask dismissed, the list says No ask on the list, and the Show read unfold stays", async (t) => {
+test("dismiss: with every ask dismissed, the Ask area says No ask is open. and draws no read-asks fold", async (t) => {
   const page = await open(t, { dbExtra: { asks: { [DIS_HIDDEN.id]: DIS_HIDDEN, [DIS_OLD.id]: DIS_OLD } }, storage: RPL_NEW }); if (!page) return;
-  await mustHave(page, "#askDismissed", "Show read asks unfold, with nothing else on the list");
+  assert.equal(await page.locator("#askDismissed").count(), 0, "a read-asks fold draws with every ask dismissed; the sheet design has none (notes item 15)");
   const list = ((await page.textContent("#askList")) || "").replace(/\s+/g, " ").trim();
-  assert.ok(list.includes(DIS_EMPTY), "the list reads " + JSON.stringify(list) + ", not the empty sentence");
-  assert.equal(await page.locator("#askList li.askc").count(), 0, "a thread is still drawn on the list");
+  assert.ok(list.includes("No ask is open."), "the Ask area reads " + JSON.stringify(list) + ", not No ask is open. (notes item 19)");
 });
 
-test("dismiss: a read list of 12 threads draws all 12, newest first", async (t) => {
+test("dismiss: twelve read asks leave the page at load, with no read-asks fold and no read list", async (t) => {
   const many = Array.from({ length: 12 }, (_, i) => ({ id: "ask-dis-m" + String(i).padStart(2, "0"), text: "Dismissed ask " + (i + 1), at: new Date(Date.UTC(2026, 8, 1 + i, 9)).toISOString(), owner: "triage", answered: new Date(Date.UTC(2026, 8, 1 + i, 10)).toISOString(), reply: "Answer " + (i + 1), dismissed: new Date(Date.UTC(2026, 8, 1 + i, 11)).toISOString() }));
   const asks = Object.fromEntries([DIS_KEEP, ...many].map((a) => [a.id, a]));
   const page = await open(t, { dbExtra: { asks }, storage: RPL_NEW }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
-  await mustHave(page, "#askDismissed", "Show read asks unfold");
-  const label = ((await page.textContent("#askDismissed")) || "").replace(/\s+/g, " ").trim();
-  assert.ok(label.includes("Show 12 read asks"), "the unfold reads " + JSON.stringify(label));
-  await page.click("#askDismissed");
-  await mustHave(page, "ol#askDList.asklist.dlist", "read list");
-  const order = await page.$$eval("ol#askDList .frow", (rows) => rows.map((r) => r.dataset.ask));
-  assert.deepEqual(order, [...many].reverse().map((a) => a.id), "the read list holds " + order.length + " rows, not the 12 threads newest first");
+  assert.equal(await page.locator("#askDismissed").count(), 0, "a read-asks fold draws over the twelve read asks; the sheet design has none (notes item 15)");
+  assert.equal(await page.locator(DIS_SHOWN).count(), 1, "a read ask of the twelve is drawn on the list at load, not only " + DIS_KEEP.text);
 });
 
 test("dismiss: with no store, the list says it cannot be read and no Mark read is drawn", async (t) => {
@@ -7265,11 +7392,12 @@ test("dismiss: with no store, the list says it cannot be read and no Mark read i
 // Owner pick 480 a (09:14 CST Nov 10): Mark read follows the reply's home. An answered ask with no home draws no Mark read. The routed
 // ask on the same page is the control: its Mark read must be there, so the no-home check cannot pass on an empty list.
 for (const [label, storage] of [["a new answer", RPL_NEW], ["a seen answer", RPL_SEEN_AP]]) {
-  test(`ask-no-home: an answered ask with no home draws no Mark read, and the routed ask beside it does (${label})`, async (t) => {
+  test(`ask-no-home: an answered ask with no home draws no Mark read, and the routed ask beside it shows its Show answer press (${label})`, async (t) => {
     const page = await open(t, { dbExtra: { asks: { [AP_ASK.id]: AP_ASK, [ASK_ANSWERED.id]: ASK_ANSWERED } }, storage }); if (!page) return;
     await mustHave(page, `li#row-${AP_ASK.id}`, `the row of the routed ask ${AP_ASK.id}`);
     await mustHave(page, `li#row-${ASK_ANSWERED.id}`, `the row of the ask with no home ${ASK_ANSWERED.id}`);
-    await needButton(page.locator(`li#row-${AP_ASK.id}`), /^Mark read/, `Mark read on the routed ask ${AP_ASK.id}, the control`);
+    // Notes item 3: the routed ask's press is Show answer, and opening it marks it read.
+    await needButton(page.locator(`li#row-${AP_ASK.id}`), /Show answer/, `Show answer on the routed ask ${AP_ASK.id}, the control`);
     const bare = await page.locator(`li#row-${ASK_ANSWERED.id}`).getByRole("button", { name: /^Mark read/ }).count();
     assert.equal(bare, 0, `the ask with no home ${ASK_ANSWERED.id} draws a Mark read control, and pick 480 a draws none`);
   });
@@ -7316,39 +7444,39 @@ async function needButton(scope, re, what) {
   return scope.getByRole("button", { name: re }).first();
 }
 
-test("ask-phase-out: a routed ask shows one line with its home and its short reply, and the line has Mark read, not the full card", async (t) => {
+test("ask-phase-out: a routed ask shows one line with its home and its short reply, and the line has its Show answer press, not the full card", async (t) => {
   const page = await open(t, { items: [AP_OPEN], dbExtra: { asks: { [AP_ASK.id]: AP_ASK } }, storage: RPL_SEEN }); if (!page) return;
   await mustHave(page, `li#row-${AP_ASK.id}`, `row of the routed ask ${AP_ASK.id}`);
   const row = page.locator(`li#row-${AP_ASK.id}`);
-  await needButton(row, /^Mark read/, "Mark read button on the routed ask");
+  await needButton(row, /Show answer/, "Show answer press on the routed ask");
+  // Notes item 3: the press opens the ask and marks it read, so the line draws no Mark read of its own.
+  assert.equal(await row.getByRole("button", { name: /^Mark read/ }).count(), 0, "the routed line still draws Mark read, not only its Show answer press");
   const said = ((await row.textContent()) || "").replace(/\s+/g, " ");
   assert.ok(said.includes(AP_ASK.home), `the line of the routed ask does not show its home ${AP_ASK.home}`);
   assert.ok(said.includes("Routed to step ask-phase-out."), "the line of the routed ask does not show its short reply");
   assert.equal(await row.locator(`#reply-${AP_ASK.id}`).count(), 0, "the routed ask is drawn in full, with its Reply button, not as one line");
 });
 
-test("ask-phase-out: a routed ask answered before READ_FROM reads as read: no line on the list, and it sits under Show read asks", async (t) => {
+test("ask-phase-out: a routed ask answered before READ_FROM reads as read: no line on the list, and no read-asks fold draws", async (t) => {
   const page = await open(t, { items: [AP_OPEN], dbExtra: { asks: { [AP_EARLY.id]: AP_EARLY, [DIS_KEEP.id]: DIS_KEEP } }, storage: RPL_SEEN }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN); // the list has drawn, so the absence below is real
   assert.equal(await page.locator(`${DIS_SHOWN}#row-${AP_EARLY.id}`).count(), 0, `the routed ask ${AP_EARLY.id}, answered before READ_FROM, is drawn as a line on the list`);
-  await mustHave(page, "#askDismissed", "Show read asks unfold, which holds the read asks");
-  await page.click("#askDismissed");
-  await mustHave(page, `ol#askDList li#row-${AP_EARLY.id}`, `the routed ask ${AP_EARLY.id} in the read list`);
+  assert.equal(await page.locator("#askDismissed").count(), 0, "a read-asks fold draws over the read ask; the sheet design has none (notes item 15)");
 });
 
-test("ask-phase-out: Mark read on a routed ask writes dismissed with update, deletes nothing, keeps the record, and the ask leaves the list at the next load", async (t) => {
+test("ask-phase-out: opening a routed ask writes dismissed with update, deletes nothing, keeps the record, and the ask leaves the list at the next load", async (t) => {
   const page = await open(t, { items: [AP_OPEN], dbExtra: { asks: { [AP_ASK.id]: AP_ASK, [DIS_KEEP.id]: DIS_KEEP } }, storage: RPL_SEEN }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
-  const press = await needButton(page.locator(`li#row-${AP_ASK.id}`), /^Mark read/, "Mark read button on the routed ask");
+  const press = await needButton(page.locator(`li#row-${AP_ASK.id}`), /Show answer/, "Show answer press on the routed ask");
   const before = (await apWrites(page, "asks")).length;
   await press.click();
   await apWaitUpdates(page, "asks", before + 1);
   const ups = (await apWrites(page, "asks")).slice(before);
-  assert.equal(ups.length, 1, `Mark read made ${ups.length} update writes on asks, not one`);
-  assert.equal(ups[0].id, AP_ASK.id, `Mark read updated ${ups[0].id}, not ${AP_ASK.id}`);
+  assert.equal(ups.length, 1, `the press made ${ups.length} update writes on asks, not one`);
+  assert.equal(ups[0].id, AP_ASK.id, `the press updated ${ups[0].id}, not ${AP_ASK.id}`);
   assert.deepEqual(Object.keys(ups[0].body), ["dismissed"], `the update writes ${Object.keys(ups[0].body).join(", ")}, not only dismissed`);
   assert.match(ups[0].body.dismissed, DIS_ISO, `dismissed is not an ISO time: ${ups[0].body.dismissed}`);
-  assert.deepEqual(await apBad(page, "asks"), [], "Mark read made a set or a delete on asks");
+  assert.deepEqual(await apBad(page, "asks"), [], "the press made a set or a delete on asks");
   const kept = await storedAsk(page, AP_ASK.id);
   assert.equal(kept && kept.text, AP_ASK.text, `the stored text is ${JSON.stringify(kept && kept.text)}, not the owner's words`);
   assert.equal(kept && kept.reply, AP_ASK.reply, `the stored reply is ${JSON.stringify(kept && kept.reply)}, not the session's reply`);
@@ -7358,15 +7486,11 @@ test("ask-phase-out: Mark read on a routed ask writes dismissed with update, del
   assert.equal(await page.locator(`${DIS_SHOWN}#row-${AP_ASK.id}`).count(), 0, "the marked ask is still on the list after the next load");
 });
 
-test("ask-phase-out: the read asks list is labelled Read asks, each row says Mark unread, and no Dismiss or Restore word is on the Ask area", async (t) => {
+test("ask-phase-out: the Ask area draws no read-asks fold, and no Dismiss or Restore word is on it", async (t) => {
   const page = await open(t, { items: [AP_OPEN], dbExtra: { asks: { [DIS_KEEP.id]: DIS_KEEP, [DIS_HIDDEN.id]: DIS_HIDDEN, [DIS_OLD.id]: DIS_OLD } }, storage: RPL_NEW }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
   const fold = page.getByRole("button", { name: /Show \d+ read asks?/ });
-  assert.equal(await fold.count(), 1, "no Show read asks fold: the read threads are not behind one button");
-  await fold.click();
-  const list = page.locator('ol[aria-label="Read asks, newest first"]');
-  assert.equal(await list.count(), 1, "the read list is not labelled Read asks, newest first");
-  assert.equal(await list.getByRole("button", { name: /^Mark unread/ }).count(), 2, "read list rows do not each have a Mark unread");
+  assert.equal(await fold.count(), 0, "a Show read asks fold is drawn; the sheet design has none (notes item 15)");
   const words = (await page.locator("#askList").textContent()) || "";
   assert.doesNotMatch(words, /Dismiss|Restore|Dismissed/, "the Ask area still says Dismiss, Dismissed or Restore");
 });
@@ -7548,15 +7672,13 @@ test("ask-phase-out: a read item that a session gives waits is counted in the An
 });
 
 // ---------------------------------------------------------------- ask-phase-out: the line head, the read list's Mark unread, the rail's order
-test("ask-phase-out: Mark unread in the read asks list is quiet, not the loud bordered press", async (t) => {
-  const page = await open(t, { items: [AP_OPEN, AP_READ], dbExtra: { asks: { [DIS_KEEP.id]: DIS_KEEP, [DIS_HIDDEN.id]: DIS_HIDDEN } }, storage: RPL_NEW }); if (!page) return;
-  await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
-  await mustHave(page, "#askDismissed", "Show read asks unfold");
-  await page.click("#askDismissed");
-  await mustHave(page, `ol#askDList #res-${DIS_HIDDEN.id}`, "Mark unread in the read asks list");
-  const askCls = await page.locator(`ol#askDList #res-${DIS_HIDDEN.id}`).getAttribute("class");
-  assert.doesNotMatch(askCls, /\balt\b/, "Mark unread in the read asks list is the loud bordered press: " + askCls);
-  assert.match(askCls, /\bquiet\b/, "Mark unread in the read asks list is not quiet: " + askCls);
+test("ask-phase-out: Mark unread on an opened ask in the Ask area is quiet, not the loud bordered press", async (t) => {
+  const page = await open(t, { items: [AP_OPEN, AP_READ], dbExtra: { asks: { [AP_ASK.id]: AP_ASK, [DIS_KEEP.id]: DIS_KEEP } }, storage: RPL_NEW }); if (!page) return;
+  await openAsk(page, AP_ASK.id);
+  await mustHave(page, `#res-${AP_ASK.id}`, "Mark unread on the opened ask in the Ask area");
+  const askCls = await page.locator(`#res-${AP_ASK.id}`).getAttribute("class");
+  assert.doesNotMatch(askCls, /\balt\b/, "Mark unread on the opened ask is the loud bordered press: " + askCls);
+  assert.match(askCls, /\bquiet\b/, "Mark unread on the opened ask is not quiet: " + askCls);
 });
 
 for (const width of [768, 1280]) {
@@ -7715,6 +7837,7 @@ test("the stack survives a reload: stacked asks show under Not sent yet again, a
   await page.waitForFunction("state.items.length > 0");
   await page.waitForSelector(`#item-${DECISION.id}`);
   await page.waitForFunction((sel) => document.querySelectorAll(sel).length > 0, ASK.rows, { timeout: 3000 }).catch(() => {});
+  await openAskSheet(page);
   await shownBox(page, "Not sent yet");
   const after = await stackWords(page);
   assert.deepEqual(after, ["Survives the reload, first", "Survives the reload, second"], "after a reload the stack shows " + JSON.stringify(after));
@@ -7743,6 +7866,7 @@ test("one 8-second Undo takes back the send and puts the ask back in the list, a
   await mustHave(page, ASK.undo, "Undo control");
   // Typing inside the window keeps the count on view: 7 s in, about one second is left.
   await jump(page, 7000);
+  await openAskSheet(page);
   await page.fill(ASK.box, "Typed after the send");
   await mustHave(page, ASK.undo, "Undo control 7 s in");
   await page.click(ASK.undo);
@@ -7758,6 +7882,7 @@ test("one 8-second Undo takes back the send and puts the ask back in the list, a
 test("Send stays off while the Undo count runs, so a second send cannot end the first Undo", async (t) => {
   const page = await open(t); if (!page) return;
   await sendTyped(page, "First ask, in the Undo window");
+  await openAskSheet(page);
   await page.fill(ASK.box, "Second ask, typed while Undo counts");
   // Scope first: the Undo is still counting, so the Send button is the subject.
   await mustHave(page, ASK.undo, "Undo control while typing");
@@ -7779,7 +7904,7 @@ test("each sent ask shows its own reach, and the told fact shows once on the lin
   await page.waitForFunction(([sel, w]) => [...document.querySelectorAll(sel)].some((c) => c.textContent.includes(w) && c.textContent.includes("Read by")), [ASK.ask, "Reach ask one"], { timeout: 3000 }).catch(() => {});
   assert.match(await reachOf(page, "Reach ask one"), /^Read by lane status-fold /, "the first ask does not show its own reach");
   assert.equal(await reachOf(page, "Reach ask two"), `Waiting for ${WRITER} to read it.`, "the second ask does not show its own reach");
-  const line = await page.evaluate(() => { const l = document.querySelector("#asks .sline"); return l ? l.textContent.trim() : ""; });
+  const line = await page.evaluate(() => { const l = document.querySelector("#askLine .sline"); return l ? l.textContent.trim() : ""; });
   assert.match(line, /A wake was sent\./, "the told fact is not on the line under the buttons: " + JSON.stringify(line));
   const repeats = await page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((c) => /wake was sent|No session was told/.test(c.textContent)).length, ASK.ask);
   assert.equal(repeats, 0, `${repeats} ask row(s) repeat the told fact`);
@@ -7827,7 +7952,7 @@ const askDeletes = (page) => page.evaluate(() => window.__log.filter((l) => l[0]
 const storedTexts = (page) => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("__stub.asks") || "{}")).map((a) => a.text));
 const hintText = async (page) => (await page.textContent("#askHint")).trim();
 // The words of the line under the buttons, without its Undo button, whose count is not part of the words.
-const lineWords = (page) => page.evaluate(() => { const l = document.querySelector("#asks .sline"); if (!l) return ""; const c = l.cloneNode(true); c.querySelectorAll("button").forEach((b) => b.remove()); return c.textContent.trim(); });
+const lineWords = (page) => page.evaluate(() => { const l = document.querySelector("#askLine .sline"); if (!l) return ""; const c = l.cloneNode(true); c.querySelectorAll("button").forEach((b) => b.remove()); return c.textContent.trim(); });
 // True once a stacked ask that Send could not save shows its row with Not saved. False when no row says so.
 const failedRowShown = (page) => page.waitForFunction(() => [...document.querySelectorAll("ol.stack > li")].some((li) => li.textContent.includes("Not saved")), null, { timeout: 3000 }).then(() => true, () => false);
 const MID = ["Mid-send ask one", "Mid-send ask two", "Mid-send ask three"];
@@ -7848,6 +7973,7 @@ test("the Send after a reload writes an ask already written once, not twice", as
   await page.click(ASK.send);
   await page.waitForFunction(() => window.__held >= 1);
   await reopen(page);
+  await openAskSheet(page);
   assert.equal(await page.locator(ASK.send).isDisabled(), false, "Send is off after the reload, with asks still in the stack");
   await page.click(ASK.send);
   await sendDone(page);
@@ -7943,6 +8069,7 @@ test("Ctrl+Enter while the Undo count runs writes no ask", async (t) => {
   const page = await open(t); if (!page) return;
   await sendTyped(page, "Counting ask one");
   await mustHave(page, ASK.undo, "Undo control");
+  await openAskSheet(page);
   await page.fill(ASK.box, "Ctrl+Enter ask two");
   await page.focus(ASK.box);
   await page.keyboard.press("Control+Enter");
@@ -7982,6 +8109,7 @@ test("when every ask fails to save, the line says so and Copy ask shows in the s
 
 test("with no store, Add to list is off, as Send is", async (t) => {
   const page = await open(t, { noStore: true }); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
   await page.fill(ASK.box, "Typed box words");
   assert.equal(await page.locator(ASK.send).isDisabled(), true, "Send ask is on with no store");
@@ -7990,6 +8118,7 @@ test("with no store, Add to list is off, as Send is", async (t) => {
 
 test("with no store, Copy ask copies only the box, not the asks stacked on this view", async (t) => {
   const page = await open(t, { noStore: true, storage: { "waiting.askStack": JSON.stringify(["Kept stack words"]) } }); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
   await page.fill(ASK.box, "Typed box words");
   await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => { window.__copied = s; } } }); });
@@ -8176,7 +8305,8 @@ test("when the Undo count ends while the Undo button has focus, focus moves to t
   await page.waitForFunction(spent, null, { timeout: 3000 }).catch(() => {});
   assert.equal(await page.evaluate(spent), true, "the Undo count ended but Undo is not spent");
   const focused = await page.evaluate(() => document.activeElement.id || document.activeElement.tagName);
-  assert.equal(focused, "askText", `after the Undo count ends with Undo focused, focus is on ${focused}, not the ask box`);
+  // The send closed the sheet, so the focus goes to the standing Ask button, not the hidden box (page.html, the Undo spent rule).
+  assert.equal(focused, "askFab", `after the Undo count ends with Undo focused, focus is on ${focused}, not the Ask button`);
 });
 
 test("after a failed Undo, focus is on the ask box, not the body", async (t) => {
@@ -8233,6 +8363,7 @@ test("an edit still open when the page reloads comes back open, with the words t
   await page.getByRole("button", { name: "Edit ask 1", exact: true }).click();
   await page.getByRole("textbox", { name: "Ask 1", exact: true }).fill("Edit survives, changed");
   await reopen(page);
+  await openAskSheet(page);
   const edit = page.getByRole("textbox", { name: "Ask 1", exact: true });
   assert.equal(await edit.count(), 1, "the edit left open did not come back after the reload");
   assert.equal(await edit.inputValue(), "Edit survives, changed", "the edit came back with other words");
@@ -12925,15 +13056,16 @@ const NOT_TOLD_TEXT = "No session was told. It waits for " + WRITER + "'s next w
 const ANSWER_NOT_TOLD = "No session was told. Each owner reads its answer at its next wake or turn start.";
 // The ask hint says "Telling Claude…" while the wake result is pending. A test waits for that result, not for a clock.
 // The told words sit on the line under the buttons, so a test waits for that line's result, not for a clock.
-const sentLineSettled = (page) => page.waitForFunction(() => { const l = document.querySelector("#asks .sline"); const s = l ? l.textContent : ""; return s.includes("Sent") && !s.includes("Telling"); }, null, { timeout: 3000 }).catch(() => {});
+const sentLineSettled = (page) => page.waitForFunction(() => { const l = document.querySelector("#askLine .sline"); const s = l ? l.textContent : ""; return s.includes("Sent") && !s.includes("Telling"); }, null, { timeout: 3000 }).catch(() => {});
 // Types an ask and sends it, then returns the line under the buttons once the wake result has landed. "" when the page has no such line.
 async function sentLine(page, text) {
+  await openAskSheet(page);
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", text);
   await mustHave(page, "#askSend", "Send ask button");
   await page.click("#askSend");
   await sentLineSettled(page);
-  return page.evaluate(() => { const l = document.querySelector("#asks .sline"); return l ? l.textContent.trim() : ""; });
+  return page.evaluate(() => { const l = document.querySelector("#askLine .sline"); return l ? l.textContent.trim() : ""; });
 }
 
 test("an ask sent while a session can take a comment says a wake was sent, never that Claude was told", async (t) => {
