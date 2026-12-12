@@ -1653,6 +1653,11 @@ def pw_bash(tool_id, command, result=""):
     return [role_use(tool_id, "Bash", {"command": command}), role_result(tool_id, result)]
 
 
+def pw_powershell(tool_id, command, result=""):
+    """One PowerShell call and its result."""
+    return [role_use(tool_id, "PowerShell", {"command": command}), role_result(tool_id, result)]
+
+
 def pw_mcp(tool_id, name, tool_input, result="[]"):
     """One call to the MCP tool `name` and its result."""
     return [role_use(tool_id, name, tool_input), role_result(tool_id, result)]
@@ -1709,6 +1714,18 @@ PW_OUT_PRUNE_MERGE = "sources searched: 9/9\n1 hits in docs/decisions for prune 
 PW_OUT_STOP_ROOT = "sources searched: 9/9\n0 hits in docs/decisions for and the prune"  # stop words and one root the brief shares
 PW_NONE_THREE = "Prior work: none found for prune stale feed, merge queue lane"  # two terms of three roots each
 PW_BUILD_STOP = "Round 1 of 3. Prune and feed the stale queue."  # a brief whose stop words are no root
+
+
+# A --prior-work run piped into a filter (decision spawn-searches-existing-builds). PW_OUT_LONG is a run of 24 hit lines: its
+# sources line comes first and again just before its last line. A filter that cuts before that last line leaves the run unbacked.
+PW_OUT_LONG_HITS = ["docs/decisions/feed-%d.md:1: Prune the stale feed %d." % (n, n) for n in range(1, 25)]
+PW_OUT_LONG_LINES = (["sources searched: 9/9"] + PW_OUT_LONG_HITS
+                     + ["sources searched: 9/9", "24 hits in docs/decisions for prune stale"])
+PW_OUT_HEAD12 = "\n".join(PW_OUT_LONG_LINES[:12])  # `| head -12`: the first 12 lines, the last one cut off
+PW_OUT_HEAD14 = "\n".join(PW_OUT_LONG_LINES[:14])  # `| cut -c1-300 | head -14`
+PW_OUT_SELECT20 = "".join(line + "\r\n" for line in PW_OUT_LONG_LINES[:20])  # `| Select-Object -First 20`, CRLF ends
+PW_OUT_LAST_LINE = PW_OUT_LONG_LINES[-1]  # `| tail -1`: the last line alone, no sources line
+PW_OUT_TAIL_TWO = "\n".join(PW_OUT_LONG_LINES[-2:])  # `| tail -2`: the second sources line, then the last line
 
 
 PW_LINES = {
@@ -1807,6 +1824,18 @@ PW_LINES = {
     "stop-root-run": pw_session(pw_bash("pw90", "bin/item-search --prior-work and the prune", PW_OUT_STOP_ROOT)),
     # Exists, and cannot be opened: the writer makes it unreadable after it is written.
     "unreadable-file": pw_session(pw_bash("pw91", "bin/item-search --prior-work prune stale", PW_OUT_STALE)),
+    # The --prior-work run piped into a filter: a filter that keeps its sources line and last line backs it; one that cuts either
+    # refuses the spawn, and the refusal quotes the filter.
+    "pipe-kept-head": pw_session(pw_bash("pw92", "bin/item-search --prior-work prune stale 2>&1 | head -20", PW_OUT_STALE)),
+    "pipe-kept-select": pw_session(pw_powershell("pw93", "bin/item-search --prior-work prune stale | Select-Object -First 20",
+                                                 PW_OUT_CRLF)),
+    "pipe-kept-tail-2": pw_session(pw_bash("pw94", "bin/item-search --prior-work prune stale | tail -2", PW_OUT_TAIL_TWO)),
+    "pipe-cut-head": pw_session(pw_bash("pw95", "bin/item-search --prior-work prune stale | head -12", PW_OUT_HEAD12)),
+    "pipe-cut-head-cut": pw_session(pw_bash("pw96", "bin/item-search --prior-work prune stale | cut -c1-300 | head -14",
+                                            PW_OUT_HEAD14)),
+    "pipe-cut-select": pw_session(pw_powershell("pw97", "bin/item-search --prior-work prune stale | Select-Object -First 20",
+                                                PW_OUT_SELECT20)),
+    "pipe-cut-tail-1": pw_session(pw_bash("pw98", "bin/item-search --prior-work prune stale | tail -1", PW_OUT_LAST_LINE)),
 }
 
 
@@ -2213,6 +2242,29 @@ add("prior-work: a test-author spawn whose none found for foo is refused when th
 add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail -f",
     "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-tail-f"),
     **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+# The --prior-work run piped into a filter (the rows above are the no-`--prior-work` tail rule, unchanged). A filter that keeps the
+# run's sources line and last line backs the Prior work line; a filter that cuts either refuses it, and the refusal names the pipe.
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run piped into head -20 keeps both lines",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-kept-head"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run piped into PowerShell's Select-Object keeps both CRLF lines",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-kept-select"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run piped into tail -2 keeps both lines",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-kept-tail-2"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into head -12 cut its last line, and the refusal names that pipe",
+    "deny", PW_RULE, carries=("head -12",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-cut-head"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into cut and head -14 cut its last line, and the refusal names that pipe",
+    "deny", PW_RULE, carries=("head -14",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-cut-head-cut"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into PowerShell's Select-Object cut its last line, and the refusal names that pipe",
+    "deny", PW_RULE, carries=("Select-Object -First 20",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-cut-select"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into tail -1 lost its sources line, and the refusal names that pipe",
+    "deny", PW_RULE, carries=("tail -1",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-cut-tail-1"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
 
 # ---- the --prior-work run (decision shared-savings-every-surface, Read A): a Prior work line passes only after that run in the
 # session, with words that share a root with the brief and with every source run. A named line needs the run as well. A line
