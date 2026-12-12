@@ -1901,14 +1901,16 @@ FG_BACKGROUND_REASON = (
     "as too complex to verify its worktree passes."
 )
 
-# The two texts of the harness's worktree refusal of a background call. The refused call starts no job, so the
-# foreground retry is the only way to run that text (decision fg-bash-while-bg).
+# The harness's worktree refusal of a background call opens with one of two isolation sentences (the agent's wording or the
+# main session's) and then holds one of two phrases. A failed run that only quotes a phrase does not open this way. The
+# refused call starts no job, so the foreground retry is the only way to run that text (decision fg-bash-while-bg).
+FG_WORKTREE_OPENINGS = ("This agent is isolated in the worktree", "This session is isolated in the worktree")
 FG_WORKTREE_REFUSALS = ("too complex to verify that it stays inside the worktree", "names git in a form too complex")
 
 
 def background_retry_refused(transcript, command) -> bool:
     """True when the most recent background Bash call of exactly this command text was refused by the harness with its
-    worktree refusal (an error result that holds one of FG_WORKTREE_REFUSALS). A later background call of the same text
+    worktree refusal (an error result that opens with one of FG_WORKTREE_OPENINGS and holds one of FG_WORKTREE_REFUSALS). A later background call of the same text
     that ran, or was refused otherwise, supersedes it. Reads the same transcript as background_work_running. False for no
     transcript, an unreadable one or an empty command: the rule keeps its refusal."""
     if not isinstance(transcript, str) or not transcript or not isinstance(command, str) or not command:
@@ -1933,8 +1935,10 @@ def background_retry_refused(transcript, command) -> bool:
                             and tool_input.get("run_in_background") is True and isinstance(tool_input.get("command"), str)):
                         pending[block.get("id")] = tool_input["command"]
                     elif block.get("type") == "tool_result" and block.get("tool_use_id") in pending:
-                        refused[pending.pop(block["tool_use_id"])] = block.get("is_error") is True and any(
-                            phrase in text_of([block]) for phrase in FG_WORKTREE_REFUSALS)
+                        result = text_of([block]).lstrip()
+                        refused[pending.pop(block["tool_use_id"])] = (
+                            block.get("is_error") is True and result.startswith(FG_WORKTREE_OPENINGS)
+                            and any(phrase in result for phrase in FG_WORKTREE_REFUSALS))
         return refused.get(command, False)
     except Exception:
         return False

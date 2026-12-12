@@ -61,7 +61,7 @@ except Exception as e:
 
 # One line for every agent type: the shapes the harness's worktree check has refused as too complex to verify. It holds
 # no braces, since the head of the brief goes through format().
-SPLIT_RULE = ("- When worktree isolation refuses a command as too complex, split it. Avoid a loop, heredoc, $(...), backticks, "
+SPLIT_RULE = ("- When worktree isolation refuses a shell call as too complex, split it. Avoid a loop, heredoc, $(...), backticks, "
               "subshell or $VAR in git arguments whenever the text holds \"git\" anywhere. Prefer one plain command per call "
               "with literal absolute paths, each git call alone, and `python3 -I -c '<program>'` for a short program. "
               "Never hide git in a string. A step that none of these can do is a need to report.")

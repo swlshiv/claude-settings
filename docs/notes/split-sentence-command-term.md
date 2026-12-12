@@ -1,0 +1,1 @@
+- split-sentence-command-term: the split sentence says "command" for a whole shell call, which GLOSSARY.md names a shell call (hooks/agent_brief.py SPLIT_RULE). Decision: none
