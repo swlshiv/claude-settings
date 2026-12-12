@@ -98,6 +98,93 @@ class ClearRuleJobs(unittest.TestCase):
         self.assertTrue(clear_rule.clears(r, n, PUSH, text),
                         "a key match with a pull_request-only if: leaves the job out, so the skip does not block the clear")
 
+    def test_a_job_whose_every_or_arm_names_another_event_is_left_out_of_a_push_clear(self):
+        # The all-jobs-passed shape: every arm of the job's `||` is a pull_request or merge_group test, so no push run runs the job,
+        # and a green push run clears the red run. Control: one arm that names push keeps the job needed, so its skip blocks the clear.
+        # Named failure: the `||` reads as kept, the job stays needed, and its skip in the push run blocks the clear.
+        R, N = runs("all-jobs-passed")
+        for if_text, want, named in (
+            ("github.event_name == 'pull_request' || github.event_name == 'merge_group'", True,
+             "a job whose every || arm names another event is left out, so a green push run clears the red run"),
+            ("github.event_name == 'pull_request' || github.event_name == 'push'", False,
+             "an || arm that names push may run the job in a push run, so the job stays needed and its skip blocks the clear"),
+        ):
+            with self.subTest(if_text=if_text):
+                text = workflow(("checks", [RUNS_ON, *STEPS]), ("all-jobs-passed", [RUNS_ON, f"if: {if_text}", *STEPS]))
+                self.assertEqual(clear_rule.clears(R, N, PUSH, text), want, named)
+
+
+class OtherEventOnly(unittest.TestCase):
+    """clear_rule.other_event_only, called directly: the rule's own cases (P11). A top-level `||` leaves a job out of an event only when every
+    arm excludes that event. An arm the reader cannot read may run in the event, so it keeps the job."""
+
+    def test_an_or_whose_every_arm_excludes_the_event_leaves_the_job_out(self):
+        # Each arm names an event other than the one judged, so no arm can run in that run and the || is false there.
+        # Named failure: any top-level || reads as keep, so the job stays needed and its skip in that run blocks the clear.
+        for expr, event in (("github.event_name == 'pull_request' || github.event_name == 'merge_group'", "push"),
+                            ("github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'schedule'",
+                             "push"),
+                            ("github.event_name == 'pull_request' || github.event_name == 'merge_group'", "schedule")):
+            with self.subTest(expr=expr, event=event):
+                self.assertTrue(clear_rule.other_event_only(expr, event),
+                                "every arm names an event other than this one, so the || cannot be true in that run and the job is left out")
+
+    def test_an_or_with_one_arm_that_allows_the_event_keeps_the_job_needed(self):
+        # Control: the middle arm names push, so the || may be true in a push run and the job stays needed.
+        # Named failure: a rule that leaves the job out when any one arm excludes the event leaves it out here.
+        expr = "github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'merge_group'"
+        self.assertFalse(clear_rule.other_event_only(expr, "push"),
+                         "an arm that names this event can run in it, so the || may be true there and the job stays needed")
+        self.assertFalse(clear_rule.other_event_only("github.event_name == 'pull_request' || github.event_name == 'merge_group'", "merge_group"),
+                         "the merge_group arm can run in a merge_group run, so the || may be true there and the job stays needed")
+
+    def test_an_or_with_an_arm_the_reader_cannot_read_keeps_the_job_needed(self):
+        # Control: an arm the reader cannot read (no event test it reads, or a != test) may be true in a push run, so the job stays needed.
+        # Named failure: an unread arm counts as excluding the event, so the || reads as left out.
+        for expr in ("always() || github.event_name == 'pull_request'",
+                     "github.event_name == 'pull_request' || needs.scope.outputs.records_only == 'false'",
+                     "github.event_name != 'push' || github.event_name == 'pull_request'"):
+            with self.subTest(expr=expr):
+                self.assertFalse(clear_rule.other_event_only(expr, "push"),
+                                 "an arm the reader cannot read may run in the event, so the || may be true there and the job stays needed")
+
+    def test_nested_parentheses_with_every_arm_excluding_the_event_leaves_the_job_out(self):
+        # Each arm is a parenthesized group. In the second expression the || group is a conjunct of a && with an unread test, and the
+        # group excludes push, so the whole excludes push too.
+        # Named failure: a || inside parentheses reads as keep, so the job stays needed and its skip in a push run blocks the clear.
+        for expr in ("(github.event_name == 'pull_request' && github.head_ref != 'x') || (github.event_name == 'merge_group')",
+                     "((github.event_name == 'pull_request') || (github.event_name == 'merge_group')) && github.ref != 'x'"):
+            with self.subTest(expr=expr):
+                self.assertTrue(clear_rule.other_event_only(expr, "push"),
+                                "every arm of the || excludes push at any depth of parentheses, so the job is left out")
+
+    def test_nested_parentheses_with_a_deep_arm_that_allows_the_event_keeps_the_job_needed(self):
+        # Control: the second arm reaches a push test two groups down, so it can run in a push run and the || stays needed.
+        # Named failure: an arm read one level deep sees merge_group alone, calls the arm excluded, and leaves the job out.
+        expr = ("github.event_name == 'pull_request' || (github.event_name == 'merge_group' || "
+                "(github.ref != 'x' && github.event_name == 'push'))")
+        self.assertFalse(clear_rule.other_event_only(expr, "push"),
+                         "a push test two parenthesized groups down can be true in a push run, so the || stays needed")
+
+    def test_a_quoted_or_and_paren_is_text_not_structure(self):
+        # The quotes make `||`, `&&`, `(` and `)` text. Each case has one real operator or group beside the quoted text, so a reader that
+        # does not track the quotes reads the wrong structure there. Each subtest names its own failure.
+        for expr, want, named in (
+            ("github.head_ref == 'x || y' && github.event_name == 'pull_request'", True,
+             "a quoted || is text, so the && pull_request conjunct leaves the job out of a push run; a reader that splits on the quoted || "
+             "reads an arm with no event test and keeps the job"),
+            ("github.event_name == 'pull_request' || github.head_ref == ')'", False,
+             "a quoted ) is text, so the arm github.head_ref == ')' names no event and the reader cannot read it: the job stays needed"),
+            ("github.head_ref == '(' && github.event_name == 'pull_request'", True,
+             "a quoted ( is text, so the && pull_request conjunct leaves the job out of a push run; a reader that counts the quoted ( "
+             "never closes its group and keeps the job"),
+            ("github.event_name == 'pull_request' && github.head_ref == ')'", True,
+             "a quoted ) is text, so the && pull_request conjunct leaves the job out of a push run; a reader that counts the quoted ) "
+             "loses that conjunct and keeps the job"),
+        ):
+            with self.subTest(expr=expr):
+                self.assertEqual(clear_rule.other_event_only(expr, "push"), want, named)
+
 
 class ClearRuleScanner(unittest.TestCase):
     """The job-level if: and name: reads of clear_rule.parse_jobs, and the rule that uses them. Each case asserts the read first, then the
