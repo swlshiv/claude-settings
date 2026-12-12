@@ -2,11 +2,11 @@
   "repo": "swlshiv/claude-settings",
   "phase": "now",
   "blockedBy": [],
-  "status": "todo",
-  "updatedAt": "2026-12-11T17:54:35-06:00",
+  "status": "done",
+  "updatedAt": "2026-12-11T19:20:04-06:00",
   "id": "prior-work-search-reads-rulings",
   "title": "The prior-work search also reads roadmap/rulings",
   "why": "Owner, 17:5x CST Dec 11 (relayed by the Coordinator): he asked that the prior-work search gap be addressed.",
-  "note": "Coordinator verified 17:55 CST Dec 11: bin/item-search --prior-work \"session tags retired leases\" reads 11/11 sources and hits the step consultant-tag-retired-readers but not the ruling own-tags-retired-leases-only. Cause read in lint/search_claims.py (live pin): the roadmap source greps only roadmap/data/steps, never roadmap/rulings, and reads only the already-fetched origin/roadmap. The Coordinator builds the fix (test first, review before merge) and tells me the PR. Near: step prior-work-search-depth (no builder).",
+  "note": "Coordinator verified 17:55 CST Dec 11: bin/item-search --prior-work \"session tags retired leases\" reads 11/11 sources and hits the step consultant-tag-retired-readers but not the ruling own-tags-retired-leases-only. Cause read in lint/search_claims.py (live pin): the roadmap source greps only roadmap/data/steps, never roadmap/rulings, and reads only the already-fetched origin/roadmap. The Coordinator builds the fix (test first, review before merge) and tells me the PR. Near: step prior-work-search-depth (no builder). 19:20 CST Dec 11: landed: PR 4645 merged as 81c1c8e340 (GitHub REST read 19:2x CST; reported by the Coordinator): bin/item-search --prior-work now reads roadmap/rulings/ on the roadmap ref.",
   "source": "Coordinator message 17:5x CST Dec 11 (claims not re-read by me)"
 }

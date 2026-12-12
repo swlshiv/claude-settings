@@ -2,11 +2,11 @@
   "repo": "swlshiv/claude-settings",
   "phase": "next",
   "blockedBy": [],
-  "status": "todo",
-  "updatedAt": "2026-12-06T17:47:38-06:00",
+  "status": "done",
+  "updatedAt": "2026-12-11T19:20:04-06:00",
   "id": "case-check-reads-loop-names",
   "title": "The Case check finds a case name that a loop builds",
   "why": "The Case check cannot find a case name a loop builds. Note docs/notes/case-trailer-loop-names.md; citation_problem(exists_only) in lint/rule_audit.py.",
   "source": "Windows mail fa5b525c65dc, taken 17:48 CST Dec 6 (owner yes 17:34 CST, typed in the Mac test-authoring lane local_82922da2, relayed by the Mac lane in d954b548c0f7; neither session saw it typed; the yes covers queueing only).",
-  "note": "Not started. Builder named by Windows: lane-worker local_07b6e289, after PR 4459 merges. Order 2 of 4 (1, 3, 4, 2). Named home: docs/notes/case-trailer-loop-names.md. First act: read citation_problem in lint/rule_audit.py; not read by triage."
+  "note": "Not started. Builder named by Windows: lane-worker local_07b6e289, after PR 4459 merges. Order 2 of 4 (1, 3, 4, 2). Named home: docs/notes/case-trailer-loop-names.md. First act: read citation_problem in lint/rule_audit.py; not read by triage. 19:20 CST Dec 11: landed: PR 4499 merged as 76556baf73 (GitHub REST read; reported by lane test-authoring)."
 }
