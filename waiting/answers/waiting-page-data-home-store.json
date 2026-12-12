@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-12T01:04:10.926Z",
+  "choice": "a",
+  "item": "waiting-page-data-home-store",
+  "label": "A: Every page write reaches git with no export step",
+  "n": 1164,
+  "note": "A is correct, but it might go under the transition of off-artifacts first (ie maybe working on this for claude artifacts is far too large of an ask)",
+  "optionId": "every-page-write"
+}

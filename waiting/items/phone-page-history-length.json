@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:31:19-06:00",
+  "closed": "2026-12-11T19:10:00-06:00",
   "context": "Goal: the phone page shows your items without loading the whole store.\nProblem (goal): the store holds 1096 item files with 55 open (192 KB); all 344 closed lines are under 30 days old, and the generated view file needs a history length.\nBased on (measured): the off-artifacts lane's count of the roadmap record at 17:45 CST Dec 11: option a is about 1.48 MB today, over the 1 MiB bound, so the writer would trim the oldest closed lines; option c is about 0.85 MB; I did not recount.\nDeparts from: main \u2014 adds a view file for the phone page; the artifact page reads every item today.\nWaiting on: nothing; the lane builds slice 2 on your pick.",
+  "earlier": [],
   "home": "step page-moves-off-artifacts",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-12T01:04:10.926Z",
+    "choice": "c",
+    "note": ""
+  },
   "n": 1142,
   "options": [
     {
@@ -36,6 +43,8 @@
   "rankWhy": "Nothing is stopped; the lane builds slice 2 on your pick.",
   "recommended": "c",
   "ref": "step page-moves-off-artifacts (lane off-artifacts, slice 2)",
+  "replied": "2026-12-11T19:10:00-06:00",
+  "reply": "Closed on your pick c: keep today's set (open items, rulings and unread closed lines). The off-artifacts lane builds the phone page's history that way. Ruling own-1142-c-keep-todays-set.",
   "repo": "swlshiv/claude-settings",
   "short": "Phone page history",
   "shown": [
@@ -55,7 +64,7 @@
       "label": "Keep today's set: open items, rulings and unread closed lines"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How much history should the phone page show?",
   "why": "The lane's pick moved to c: it departs from nothing the page shows today."
 }

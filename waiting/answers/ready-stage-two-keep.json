@@ -1,8 +1,9 @@
 {
-  "at": "2026-12-08T02:22:04.574Z",
+  "at": "2026-12-12T01:04:10.926Z",
   "choice": "none",
+  "commentOnly": true,
   "item": "ready-stage-two-keep",
-  "label": "none of these",
+  "label": "comment",
   "n": 1063,
-  "note": "oH WAIT IT'S OFF A BRANCH OF A REPO? then can't it just be the tons of prs that usually come form a pretty active branch that has sub branches or such within it? or u mean all of these branches are sub to main and that's whats being referred? I personally think a repo like degen or home would be best to try merge queue, let's say Degen?"
+  "note": "approved trialing on degen how are we setting that up whats the plan"
 }

@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T18:54:27-06:00",
+  "closed": "2026-12-11T19:10:00-06:00",
   "context": "Goal: the debt that says the git copy lags the page is closed one way or the other.\nProblem (rule): a page write reaches git only when the writer exports, so a reader of git can miss a live answer, and two of your earlier picks disagree on which store is the home, so only you can settle it.\nBased on (ruling): owner ruling R28 (step retire-page-copy; date unread), may be stale: it says page data has one store, git first, no copy step, no lag; not built, and the page still writes its database first.\nBased on (notes): the verify lane's report, relayed: your pick on Nov 12 12:40 CST said the database is the one store and your pick on Nov 13 12:11 CST said git is home; the record-writer found the two disagree; I read neither pick.\nBased on (notes): the verify lane has filed the debt and builds nothing on it; the page copy in git was last exported by me at 18:39 CST today and is current only up to that export.\nDeparts from: main \u2014 git is each artifact's home and a grant counts only from the page; option a makes every page write reach git with no export step, option b makes the page database the home and git a lagging view.\nWaiting on: the verify lane builds nothing on the debt until your pick.",
+  "earlier": [],
   "home": "step page-copy-stays-in-sync",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-12T01:04:10.926Z",
+    "choice": "a",
+    "note": "A is correct, but it might go under the transition of off-artifacts first (ie maybe working on this for claude artifacts is far too large of an ask)"
+  },
   "n": 1164,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "One debt waits on it.",
   "recommended": "a",
   "ref": "step page-copy-stays-in-sync (which store is home)",
+  "replied": "2026-12-11T19:10:00-06:00",
+  "reply": "Closed on your pick a, with your note: every page write reaches git with no export step, but do it under the move off Claude artifacts first, since doing it on the current page may be far too large an ask. I read that as: the rule is a; build it inside the off-artifacts move, not on this page. I told the verify lane to build nothing on the current page and the off-artifacts lane to take it as a requirement of its plan. If you meant to build it on the current page after all, say so here. Ruling own-1164-a-every-page-write-reaches-git.",
   "repo": "swlshiv/claude-settings",
   "short": "Page data: which home",
   "shown": [
@@ -42,7 +51,7 @@
       "label": "The page database is the one home, git a lagging view"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Is the page's own database or the git copy the one home of the waiting-page data?",
   "why": "It is the rule you gave in R28 and it removes the lag for good."
 }

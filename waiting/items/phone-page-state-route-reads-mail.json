@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T17:49:17-06:00",
+  "closed": "2026-12-11T19:10:00-06:00",
   "context": "Goal: the phone page shows your answers without widening what a stolen phone key can read.\nProblem (risk): the record says a stolen phone key cannot read mail, but the planned read route returns your open page messages, so a stolen key could read them; those messages hold only your own answers, asks and read marks, not session messages.\nBased on (notes): the off-artifacts lane's plan and a refuter's read on Dec 11, record line 18; I did not read them.\nDeparts from: main \u2014 the Worker has no read route today; option a adds one that returns the page view plus up to 100 open page messages, option b adds one that returns the view only.\nWaiting on: nothing stopped; the off-artifacts lane builds slice 2 with your pick, and only the read route for state and status is in slice 2.",
+  "earlier": [],
   "home": "step page-moves-off-artifacts",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-12T01:04:10.926Z",
+    "choice": "a",
+    "note": "why up to 100"
+  },
   "n": 1156,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "Nothing is stopped; the lane builds slice 2 on your pick.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts (lane off-artifacts, slice 2)",
+  "replied": "2026-12-11T19:10:00-06:00",
+  "reply": "Closed on your pick a: the new read route returns the page view plus your open page messages (answers, asks, read marks), up to 100 files. Your question, why up to 100: the cap is the lane's own number, and I have not read its reason. What I can see: the page holds about 100 item documents, 61 saved answers and 51 receipts (my read of the page at 19:08 CST), so 100 is near the size of the open set; the cap keeps one phone read small. Your Dec 11 ruling bans typed number limits unless a named exception cites why, so I asked the lane to name its reason or drop the cap and let the route return what is open. Ruling own-1156-a-view-plus-open-messages.",
   "repo": "swlshiv/claude-settings",
   "short": "Phone read route: mail",
   "shown": [
@@ -42,7 +51,7 @@
       "label": "Return the view only"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the phone page's new read route also return your open page messages?",
   "why": "The lane's pick: your answers are already public in the record, and a tap that seems lost is worse."
 }
