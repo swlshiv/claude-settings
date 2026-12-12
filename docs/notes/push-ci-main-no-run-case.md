@@ -1,0 +1,1 @@
+- push-ci-main-no-run-case: no test covers a push to main with no run listed and workflows present, which `head_state` reads unknown (hooks/ci_wake.py); the deleted path-filter cases were all pull-request pushes. Seen: 2026-12-11 x1
