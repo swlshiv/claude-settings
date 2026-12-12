@@ -11,9 +11,10 @@ prints nothing, so each case fails on its own assert and not on a missing file. 
 test command ran in a copy (the probe's report or marker), so a case whose subject did not run cannot pass.
 
 The contract these cases read:
-  - `bin/red-run <commit> [--add <path>]... [--replace <path> <old> <new>]... -- <test cmd>`, run from the caller's repo.
+  - `bin/red-run <commit> [--add <path>]... [--replace <path> <old> <new>]... [--cwd <path>] -- <test cmd>`, run from the caller's repo.
   - The test command runs in a copy at <TMPDIR>/claude-settings-test-temp/<pid>-<uuid>. Each case sets TMPDIR to a
     folder beside its fixture repo, never inside it.
+  - `--cwd <path>` (read from the repo root, `.` for the copy root, given once) runs the test command in that folder of the copy; outside the repo or missing from it, exit 2 and name it.
   - The output names the class of the run as one word: pass, assert, build, crash or timeout (mutate_shared classify_run).
   - Exit 2 for a commit that does not exist, for a missing `--`, for a --replace whose old text is missing (STALE), for
     a test command that cannot start, and for an --add of a path with a newline in its name, which also names that path. That call prints one verdict line, and leaves no copy.
@@ -162,8 +163,9 @@ class RedRunFixture(unittest.TestCase):
         self.env = run_env(self.tmp)
         self.old = fixture_repo(self.repo, self.env)
 
-    def red_run(self, *args):
-        done = subprocess.run([sys.executable, MODULE, *args], cwd=self.repo, env=self.env,
+    def red_run(self, *args, cwd=None):
+        """Run bin/red-run with ARGS from the repo root, or from CWD when a case names a folder of the caller's checkout."""
+        done = subprocess.run([sys.executable, MODULE, *args], cwd=cwd or self.repo, env=self.env,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=HANG_CAP)
         return done.returncode, done.stdout + done.stderr
 
@@ -171,17 +173,21 @@ class RedRunFixture(unittest.TestCase):
         """The test command that writes the probe's report to outs/<name>, then reads each of PATHS in the copy."""
         return [sys.executable, "-c", PROBE, os.path.join(self.outs, name), *paths]
 
-    def scoped_report(self, name):
+    def scoped_report(self, name, sub=""):
         """The report that the test command wrote. The first assert of each case: no report means no test command ran
-        in a copy, so the case's subject never ran. The report must come from a run folder under the temp root."""
+        in a copy, so the case's subject never ran. The report must come from a run folder under the temp root, and the
+        command ran in SUB, a folder of that run folder ("" for the copy root, a --cwd folder otherwise)."""
         path = os.path.join(self.outs, name)
         self.assertTrue(os.path.isfile(path), "no test command ran in a copy: no report was written")
         with open(path, encoding="utf-8") as handle:
             report = json.load(handle)
-        self.assertEqual(os.path.dirname(os.path.realpath(report["cwd"])), os.path.realpath(self.temp_root),
+        rel = os.path.relpath(os.path.realpath(report["cwd"]), os.path.realpath(self.temp_root))
+        self.assertFalse(rel.startswith(os.pardir) or os.path.isabs(rel),
                          "the test command ran outside the temp root's run folders, in %s" % report["cwd"])
-        self.assertIsNotNone(RUN_FOLDER_RE.fullmatch(os.path.basename(report["cwd"])),
-                             "the copy is not named <pid>-<uuid>: %s" % report["cwd"])
+        run, _, inside = rel.partition(os.sep)
+        self.assertIsNotNone(RUN_FOLDER_RE.fullmatch(run), "the copy is not named <pid>-<uuid>: %s" % report["cwd"])
+        self.assertEqual(os.path.normpath(inside), os.path.normpath(sub),
+                         "the test command ran in %s of its copy, want %s" % (inside or "the copy root", sub or "the copy root"))
         return report
 
     def run_folders(self):
@@ -246,6 +252,26 @@ class RedRunCopyCases(RedRunFixture):
         _, out = self.red_run(self.old, "--", sys.executable, "-c", PASS_CODE)
         self.assertVerdict(out, "pass", "a child that exits 0")
 
+    def assertCwdRuns(self, cwd, sub, caller=""):
+        """`--cwd CWD`, called from the caller's folder CALLER (a repo folder, "" for the root), runs the test command in
+        the copy's folder SUB ("." for the copy root). CWD is read from the repo root, never from CALLER."""
+        rc, out = self.red_run(self.old, "--cwd", cwd, "--", *self.probe("cwd.json"),
+                               cwd=os.path.join(self.repo, caller))
+        self.assertEqual(rc, 0, "--cwd %s from %s was refused, exit %d, so no test command ran: %s" % (cwd, caller or ".", rc, out))
+        self.scoped_report("cwd.json", sub)
+
+    def test_cwd_runs_the_test_command_in_that_folder_of_the_copy(self):
+        self.assertCwdRuns("src", "src")
+
+    def test_cwd_is_read_from_the_repo_root_not_the_callers_folder(self):
+        self.assertCwdRuns("src", "src", caller="src")
+
+    def test_cwd_dot_from_the_repo_root_runs_in_the_copy_root(self):
+        self.assertCwdRuns(".", ".")
+
+    def test_cwd_dot_from_a_subfolder_runs_in_the_copy_root(self):
+        self.assertCwdRuns(".", ".", caller="src")
+
 
 class RedRunBadCallCases(RedRunFixture):
     """A call that is refused leaves no run folder behind."""
@@ -279,6 +305,30 @@ class RedRunBadCallCases(RedRunFixture):
         self.assertEqual(rc, 2, "an --add of a path with a newline exited %d, want 2: %s" % (rc, out))
         self.assertNotIn("Traceback (most recent call last)", out, "an --add of a path with a newline printed a traceback: %s" % out)
         self.assertIn("src/two", out, "the refusal names no part of the path: %s" % out)
+
+    def assertCallRefused(self, names, *flags):
+        """A call with FLAGS before `--` is a bad call: exit 2, the refusal names NAMES, no verdict line (no test command
+        ran), and no run folder is left behind."""
+        label = " ".join(flags)
+        rc, out = self.red_run(self.old, *flags, "--", *self.probe("cwd.json"))
+        self.assertEqual(rc, 2, "%s exited %d, want 2: %s" % (label, rc, out))
+        self.assertNotIn("Traceback (most recent call last)", out, "%s printed a traceback: %s" % (label, out))
+        self.assertIn(names, out, "the refusal of %s names no %s: %s" % (label, names, out))
+        self.assertEqual(verdict_classes(out), [], "%s printed a verdict line, so a test command started" % label)
+        self.assertEqual(self.run_folders(), [], "%s left a run folder" % label)
+
+    def test_a_cwd_above_the_repo_exits_2_and_names_the_path(self):
+        self.assertCallRefused("../out", "--cwd", "../out")
+
+    def test_an_absolute_cwd_outside_the_repo_exits_2_and_names_the_path(self):
+        self.assertCallRefused(self.outs, "--cwd", self.outs)
+
+    def test_a_cwd_the_copy_lacks_exits_2_and_names_the_path(self):
+        write(os.path.join(self.repo, "fresh_dir", "a.py"), "a = 1\n")  # in the checkout, not in the commit's tree
+        self.assertCallRefused("fresh_dir", "--cwd", "fresh_dir")
+
+    def test_a_second_cwd_exits_2_and_names_it(self):
+        self.assertCallRefused("given once", "--cwd", "src", "--cwd", "src")
 
 
 @unittest.skipIf(os.name == "nt", "proc_fixture's waits and kills are POSIX only, and the signal cases need a POSIX child")

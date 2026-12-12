@@ -1,0 +1,1 @@
+- fast-pr-lint-runs-ci-done-skips: On a fast PR the lint family (checks, checks-2, checks-3, debt retire) still runs by design, and ci-done is skipped. Seen: 2026-12-12 x1

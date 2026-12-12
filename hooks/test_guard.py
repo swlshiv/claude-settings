@@ -734,6 +734,9 @@ def chained_ask(name, command, **kw):
 # `# section <n>`, where n orders them. n need not be a FAMILY line: a section with no FAMILY statement, such as s00442, keeps the module's default family, misc.
 # They run here, in this module's globals, in n order: the case and log-check order is the one-file order.
 SECTION_DIR = os.path.join(HERE, "..", "tests", "guard")
+# Each function a section registers here runs in main's finally, before ROOT is removed: a section that holds a file
+# under ROOT lets it go here, since Windows cannot delete an open file and the removal ignores the error.
+RELEASE_BEFORE_CLEANUP = []
 
 
 def load_sections(section_dir):
@@ -1350,6 +1353,8 @@ def main():
         rc = run_cases()
     finally:
         stop_holders()  # atexit runs it again, which does nothing
+        for release in RELEASE_BEFORE_CLEANUP:
+            release()
         shutil.rmtree(ROOT, ignore_errors=True)
     _timing_report()
     return rc

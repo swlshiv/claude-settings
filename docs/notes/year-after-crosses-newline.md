@@ -1,1 +1,0 @@
-- year-after-crosses-newline: From PR 4274. `YEAR_AFTER` in lint/check_ledger.py matches a year after `\s+`, and `\s` also matches a newline. So a date at the end of a line can read the year on the next line. The result is a false refusal only. Seen: 2026-12-04 x1
