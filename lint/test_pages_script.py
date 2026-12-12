@@ -139,6 +139,18 @@ class Pages(unittest.TestCase):
 RECORDS_FILE = "decisions/ruled.md"
 
 
+def writes(*rels):
+    """The body of a stand-in generator: it writes each of `rels` under the --out folder the script gives it, and nothing else."""
+    return (
+        "import os, sys\n"
+        "out = sys.argv[sys.argv.index('--out') + 1]\n"
+        "for rel in %r:\n"
+        "    path = os.path.join(out, rel)\n"
+        "    os.makedirs(os.path.dirname(path), exist_ok=True)\n"
+        "    with open(path, 'w', encoding='utf-8') as handle:\n"
+        "        handle.write('# ' + rel + '\\n')\n" % (rels,))
+
+
 class FirstRuns(Pages):
     def test_first_run_publishes_the_pages_as_a_root_commit_naming_its_source(self):
         self.origin(files(extra={RECORDS_FILE: RULED}))
@@ -199,6 +211,21 @@ class FirstRuns(Pages):
         for n in range(25):
             self.assertIn("| `rec-%02d` |" % n, page, "the records page has no row for rec-%02d" % n)
 
+    def test_a_page_the_generator_stops_writing_is_gone_from_the_branch_in_the_same_commit(self):
+        """The first run's generator writes three pages, the next, on a new main commit, writes two. The second commit is one commit on the
+        first run's tip and holds the two: the page it stopped writing is not carried into it."""
+        self.origin(files(extra={RECORDS_FILE: RULED}))
+        code, out = self.run_script(GENERATOR=self.stand_in_generator(writes("docs/records.md", "docs/catalog.md", "docs/extra.md")))
+        self.assertEqual(code, 0, "the first run exits %d, not 0:\n%s" % (code, out))
+        first = self.pages_tip()
+        self.advance_main("README.md", "next\n")
+        code, out = self.run_script(GENERATOR=self.stand_in_generator(writes("docs/records.md", "docs/catalog.md")))
+        self.assertEqual(code, 0, "the second run exits %d, not 0:\n%s" % (code, out))
+        second = self.pages_tip()
+        self.assertEqual(self.names(second), {"docs/records.md", "docs/catalog.md"}, "a page the generator stopped writing is still on the branch")
+        self.assertNotEqual(second, first, "the second run pushed nothing")
+        self.assertEqual(self.parents(second), [first], "the second run's commit is not one commit on the first run's tip")
+
 
 class Refusals(Pages):
     def test_main_is_never_written_when_the_pages_branch_is_the_base_branch(self):
@@ -238,6 +265,19 @@ class Unknowns(Pages):
         self.assertIn("pages: UNKNOWN:", out, "a generator that exits 2 does not print an UNKNOWN line:\n%s" % out)
         self.assertEqual(self.refs(), before, "a run whose generator exited 2 changed a ref")
 
+    def test_a_generator_that_writes_no_page_while_the_pages_branch_stands_is_unknown_and_pushes_nothing(self):
+        """The branch stands from a first run. On a new main commit the generator writes no page: the old pages would pass as current, so the
+        run is UNKNOWN with exit 2, and it pushes nothing."""
+        self.origin(files(extra={RECORDS_FILE: RULED}))
+        code, out = self.run_script()
+        self.assertEqual(code, 0, "the first run exits %d, not 0:\n%s" % (code, out))
+        tip = self.pages_tip()
+        self.advance_main("README.md", "next\n")
+        code, out = self.run_script(GENERATOR=self.stand_in_generator(writes()))
+        self.assertEqual(code, 2, "a run that writes no page while the branch stands exits %d, not 2:\n%s" % (code, out))
+        self.assertIn("pages: UNKNOWN:", out, "a run that writes no page while the branch stands prints no UNKNOWN line:\n%s" % out)
+        self.assertEqual(self.pages_tip(), tip, "a run that writes no page moved the pages branch")
+
     def test_a_rejected_push_is_exit_1_and_names_the_push(self):
         self.origin(files(extra={RECORDS_FILE: RULED}))
         before = self.refs()
@@ -271,6 +311,16 @@ class Links(Pages):
         self.assertIn("the note", page, "scope: the gist's link text is not on the page:\n%s" % page)
         self.assertNotIn("](notes/note.md)", page, "a relative link in a gist is left relative on the published page")
         self.assertRegex(page, r"\[the note\]\(" + re.escape(BASE) + r"/[^)]*note\.md\)", "the gist's link is not absolute to the base branch")
+
+    def test_a_gist_link_that_climbs_out_of_the_record_folder_resolves_from_the_record(self):
+        """A record in decisions/ whose gist links ../NOTE.md: the target is NOTE.md at the repo root, so the link is the base branch's NOTE.md."""
+        gist = RULED.replace("The thing is ruled.", "The thing is ruled, see [the root note](../NOTE.md).")
+        self.origin(files(extra={RECORDS_FILE: gist}))
+        code, out = self.run_script()
+        self.assertEqual(code, 0, "the run exits %d, not 0:\n%s" % (code, out))
+        page = self.page(self.pages_tip(), "docs/records.md")
+        self.assertIn("[the root note](%s/NOTE.md)" % BASE, page, "the ../ link does not resolve from the record's folder to the root:\n%s" % page)
+        self.assertNotIn("](../NOTE.md)", page, "a ../ link in a gist is left relative on the published page")
 
     def test_a_link_inside_a_code_span_stays_as_written(self):
         gist = RULED.replace("The thing is ruled.", "The thing is ruled, see `[code](kept.md)`.")
