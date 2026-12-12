@@ -213,7 +213,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        get_session record (read from the transcript) proves no cs-build tag. No record,
                        no transcript or no env id is a refusal.
   lane-closes-after-records
-                       deny. An archive_session of a lane (newest get_session record of the target, read from the
+                       deny. An archive_session of a lane, on the remote tool and the desktop tool (the desktop
+                       tool's session_id self is the calling session, resolved by override.remote_session_id; an
+                       unresolved self is refused) (newest get_session record of the target, read from the
                        transcript, tagged cs-build:lane) while an open pull request of its cs-repo has a head ref
                        equal to its cs-step slug, or while a branch of the record (external_metadata.current_branches)
                        is ahead of its repo's default branch and nothing covers it; the repos are the cs-repo tags,
