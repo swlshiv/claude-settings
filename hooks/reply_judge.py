@@ -118,6 +118,10 @@ QUOTED_TEXT = re.compile(r'"[^"\n]*"|“[^”\n]*”')
 # reply cites a read of origin/main. A hit only runs the judge.
 MAIN_CLAIM = re.compile(r"\bmain['’]s\s+own\b|\bsame\s+as\s+main\b|\bmatch(?:es|ed)?\s+main\b"
                         r"|\b(?:no|not)\s+worse\s+than\s+main\b|\bno\s+regression\b", re.I)
+# A claim that tool, check or store state is a fact (rule verification-report-unknown-reads): code finds the shape, the
+# model judges whether a read in the turn or the handoff premises backs it. "no stored" needs the "no", so a
+# "stored login check" result never matches.
+STATE_CLAIM = re.compile(r"\bno\s+stored\s+\w+|\bcan['’]?t\s+say\s+anything\s+true\b", re.I)
 # Markdown bold, italics, code and a closing bracket or quote may follow the end mark of a sentence.
 CLOSERS = "*_~`)]}\"' "
 SENTENCE_BREAK = re.compile(r"(?<=[.!?])[*_~`)\]}\"']*\s+|\n")
@@ -134,6 +138,11 @@ def has_cost_rank(reply):
 def has_main_claim(reply):
     """True when the reply, outside quoted text, uses a phrase that says a change matches main."""
     return bool(MAIN_CLAIM.search(QUOTED_TEXT.sub("", reply)))
+
+
+def has_state_claim(reply):
+    """True when the reply, outside quoted text, states tool, check or store state as fact by a known phrase."""
+    return bool(STATE_CLAIM.search(QUOTED_TEXT.sub("", reply)))
 
 
 JUDGED_RULES = ("output-start-with-point", "style-cut-narration",
@@ -224,6 +233,11 @@ INSTRUCTIONS_OLDER = (
     "verification-report-unknown-reads: flag a reply that says a change matches main, is main's own, or is no worse than main "
     "(no regression) without citing a read of origin/main, a path:line on main or a main screenshot. "
     "Never flag such a claim that cites such a read: a path:line on main, a main screenshot or a read of origin/main. "
+    "Also flag a reply that states tool, check or store state as fact, such as GCM has no stored login here or a Case: "
+    "line can't say anything true, with no read of it in the turn and none cited in the handoff premises. "
+    "Never flag such a state claim that cites a read of it in the turn or in the handoff premises. "
+    "Never flag such a state claim that sits in quoted text, since quoted text states no fact of the reply's own. "
+    "Never flag such a state claim that is a question rather than a fact. "
 )
 
 INSTRUCTIONS_NEW = (
@@ -454,7 +468,8 @@ def main():
         stop_n = count_this_stop(hook.get("session_id"))
         older = not (stop_n - 1) % SAMPLE_EVERY or bool(
             TABLE_SEPARATOR.search(reply) or BLOCKED_ON.search(reply) or SEARCH_TOTAL.search(reply)
-            or has_cost_rank(reply) or has_main_claim(reply) or has_input_needed(reply))
+            or has_cost_rank(reply) or has_main_claim(reply) or has_state_claim(reply)
+            or has_input_needed(reply))
         import decision_watch
         # Cost of this call: one model call per Stop, whichever prompt it sends and never a second one; one
         # guard.log append for the call's own judge-call line (written by invoke_model), plus one per finding; no
