@@ -30,7 +30,7 @@ M6. A small fix to a review finding gets a fix check on its own diff. A passing 
 Applies to: a fix that answers one named finding.
 
 M7. Give each note its own file, so lanes that each add a note never edit the same file. Rebuild a generated table; never merge it by union.
-- claude-settings: each note is one file in `docs/notes/`. The old notes file takes deletes only. `docs/records.md` is rebuilt by the merge tool (decisions `notes-merge-union`, `records-index-at-merge`).
+- claude-settings: each note is one file in `docs/notes/`. The old notes file takes deletes only. `docs/records.md` is not tracked: it is in `.gitignore` (ruling 111c, Dec 4, 2026). The merge tool rebuilds it in its worktree and commits nothing for it (decisions `notes-merge-union`, `records-index-at-merge`).
 Applies to: each file that two open lanes edit.
 
 M2 and M3 are held by the merge tool. M7 is held by `lint/check_record_slugs.py` (the old notes file takes deletes only), `.gitattributes` (its union line for that file) and the merge tool. M1, M4, M5 and M6 have no check.

@@ -2,7 +2,7 @@
 
 ## The ruling
 
-`docs/catalog.md` lists every hook, judge, mod and skill. Each row says what the entry does and which model and effort it runs on (owner ask 2026-10-13 22:25 CDT). Skills are in scope too (owner add 2026-10-13 22:26 CDT). `lint/hook_catalog.py` generates the page. Nobody keeps it by hand.
+`docs/catalog.md` lists every hook, judge, mod and skill. Each row says what the entry does and which model and effort it runs on (owner ask 2026-10-13 22:25 CDT). Skills are in scope too (owner add 2026-10-13 22:26 CDT). `lint/hook_catalog.py` generates the page. Nobody keeps it by hand. Claude-settings does not track the page: it lists `docs/catalog.md` in `.gitignore` (ruling 111c, Dec 4, 2026), and CI publishes it on the branch `pages` once PR 4719 (the CI pages writer) lands.
 
 - A skill's text is the `description` in its frontmatter.
 - An inline command names no script. Its summary sits in `lint/hook_catalog_inline.json` under the key: the label, ` #`, and the first 8 hex digits of the SHA-256 of the command text (owner ruling, undated).
