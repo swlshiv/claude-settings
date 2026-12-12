@@ -1,0 +1,724 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pictures in questions</title>
+<meta name="description" content="Blind designer mockup: how each answer option shows its picture inside a waiting question. Two concepts, Focus strip and Blink stage.">
+<style>
+:root{
+  --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-8:32px;--space-10:40px;
+  --radius:8px;
+  --fs-1:.8125rem;--fs-2:.9375rem;--fs-3:1.0625rem;--fs-4:1.3125rem;--fs-5:1.625rem;
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  color-scheme:light;
+  /* chrome, light */
+  --surface:#EDF0F3; --panel:#FFFFFF; --mat:#D9DEE4; --ink:#16202B; --ink-2:#4F5B69; --line:#C9D0D8;
+  --mark:#B8146F; --pick-bg:#16202B; --pick-ink:#FFFFFF; --sel:#16202B; --ann:#5B4FD0; --warn:#9E2A16; --banner:#FFF2B8; --banner-ink:#3D3000;
+  --scrim:rgba(22,32,43,.55);
+  /* pictures, light */
+  --p-bg:#FFFFFF; --p-ink:#1D232B; --p-sub:#69727E; --p-line:#E3E6EA; --p-card:#F3F5F7; --p-side:#222932; --p-side-ink:#C7CFD8;
+  --p-warn:#A8261C; --p-warn-bg:#FCE6E2; --p-blue:#2457D6; --p-hinge:#0E1114; --p-sample:#FFE9A8; --p-bubble:#E8EEF9;
+  --pf:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --surface:#0E1216; --panel:#161B21; --mat:#252C34; --ink:#E5E9EE; --ink-2:#A0AAB6; --line:#323B45;
+    --mark:#FF62B5; --pick-bg:#E5E9EE; --pick-ink:#0E1216; --sel:#E5E9EE; --ann:#A99FFF; --warn:#FF9C87; --banner:#3A3210; --banner-ink:#FFE9A0;
+    --scrim:rgba(0,0,0,.6);
+    --p-bg:#14181D; --p-ink:#E7EAEE; --p-sub:#98A1AC; --p-line:#2A3038; --p-card:#1E242B; --p-side:#0B0E11; --p-side-ink:#A9B3BE;
+    --p-warn:#FFB1A6; --p-warn-bg:#4A1F1A; --p-blue:#8DAEFF; --p-hinge:#000; --p-sample:#4A3F12; --p-bubble:#1F2A3C;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --surface:#0E1216; --panel:#161B21; --mat:#252C34; --ink:#E5E9EE; --ink-2:#A0AAB6; --line:#323B45;
+  --mark:#FF62B5; --pick-bg:#E5E9EE; --pick-ink:#0E1216; --sel:#E5E9EE; --ann:#A99FFF; --warn:#FF9C87; --banner:#3A3210; --banner-ink:#FFE9A0;
+  --scrim:rgba(0,0,0,.6);
+  --p-bg:#14181D; --p-ink:#E7EAEE; --p-sub:#98A1AC; --p-line:#2A3038; --p-card:#1E242B; --p-side:#0B0E11; --p-side-ink:#A9B3BE;
+  --p-warn:#FFB1A6; --p-warn-bg:#4A1F1A; --p-blue:#8DAEFF; --p-hinge:#000; --p-sample:#4A3F12; --p-bubble:#1F2A3C;
+}
+/* Choice: pictures always as drawn (light), whatever the page theme */
+.pics-light .pic{
+  --p-bg:#FFFFFF; --p-ink:#1D232B; --p-sub:#69727E; --p-line:#E3E6EA; --p-card:#F3F5F7; --p-side:#222932; --p-side-ink:#C7CFD8;
+  --p-warn:#A8261C; --p-warn-bg:#FCE6E2; --p-blue:#2457D6; --p-hinge:#0E1114; --p-sample:#FFE9A8; --p-bubble:#E8EEF9;
+}
+
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--surface);color:var(--ink);font:400 var(--fs-2)/1.45 var(--font)}
+button,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
+h1,h2,h3,p{margin:0}
+
+/* ---------- mockup page chrome ---------- */
+.sample{background:var(--banner);color:var(--banner-ink);padding:var(--space-2) var(--space-4);font-weight:600;font-size:var(--fs-1)}
+.page{display:flex;flex-direction:column;gap:var(--space-8);padding:var(--space-6) var(--space-4) var(--space-10);max-inline-size:1320px;margin-inline:auto}
+.intro{display:flex;flex-direction:column;gap:var(--space-2);max-inline-size:68ch}
+.intro h1{font-size:var(--fs-5);line-height:1.2;letter-spacing:-.01em}
+.intro p{color:var(--ink-2)}
+.kind{font-size:var(--fs-1);color:var(--ink-2)}
+.tools{display:flex;flex-direction:column;gap:var(--space-3);background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:var(--space-4)}
+.toolrow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
+.toolrow > b{font-size:var(--fs-1);color:var(--ink-2);font-weight:600;min-inline-size:9rem}
+.tbtn{border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);padding:var(--space-1) var(--space-3);min-block-size:32px;cursor:pointer;font-size:var(--fs-1)}
+.tbtn[aria-pressed="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.cull{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.cull .tbtn{border:0;border-radius:0}
+.cull .x{border-inline-start:1px solid var(--line);color:var(--ink-2)}
+.cull[hidden]{display:none}
+.concept{display:flex;flex-direction:column;gap:var(--space-4)}
+.concept[hidden]{display:none}
+.concept > header{display:flex;flex-direction:column;gap:var(--space-1);max-inline-size:70ch}
+.concept > header h2{font-size:var(--fs-4)}
+.concept > header p{color:var(--ink-2)}
+.devices{display:flex;flex-wrap:wrap;gap:var(--space-8);align-items:flex-start}
+.dwrap{display:flex;flex-direction:column;gap:var(--space-2);max-inline-size:100%}
+.dwrap[hidden]{display:none}
+.dwrap.lapw{flex:1 1 640px}
+.scaler{position:relative;overflow:hidden}
+.device{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;position:relative;transform-origin:0 0}
+.device.phone{width:390px;height:844px}
+.device.laptop{width:1200px;height:760px}
+.cap{font-size:var(--fs-1);color:var(--ink-2)}
+.screen{position:absolute;inset:0;overflow:auto;background:var(--surface)}
+
+/* New: labels (annotations) */
+.show-ann .ann{outline:1.5px dashed var(--ann);outline-offset:2px}
+.annl{display:none}
+.show-ann .annl{display:block;position:absolute;z-index:6;pointer-events:none;background:var(--panel);color:var(--ann);border:1.5px dashed var(--ann);border-radius:4px;padding:0 var(--space-1);font-size:.6875rem;font-weight:600;line-height:1.5;white-space:nowrap}
+
+/* ---------- product chrome shared by both concepts ---------- */
+.pick{border:0;background:var(--pick-bg);color:var(--pick-ink);border-radius:var(--radius);padding:var(--space-2) var(--space-4);min-block-size:44px;font-weight:600;cursor:pointer;text-align:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ghost{border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);padding:var(--space-2) var(--space-3);min-block-size:44px;cursor:pointer}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--panel)}
+.seg button{border:0;background:transparent;padding:var(--space-1) var(--space-3);min-block-size:36px;cursor:pointer;font-size:var(--fs-1)}
+.seg button + button{border-inline-start:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+.gl{display:flex;gap:var(--space-2);align-items:baseline;font-size:var(--fs-1);color:var(--ink-2)}
+.gl i{font-style:normal;font-weight:700;inline-size:1em;text-align:center;flex:none}
+.gl .g{color:var(--ink)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* the crop: a window onto one part of a picture */
+.crop{position:relative;background:var(--mat);border-radius:var(--radius);overflow:hidden;display:flex;align-items:center;justify-content:center;inline-size:100%;min-inline-size:0;max-inline-size:100%}
+.tile,.ltile,.col,.half,.slot,.lv-stage,.vstage{min-inline-size:0}
+.crop.pan{overflow-x:auto;justify-content:flex-start;overscroll-behavior-x:contain;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
+.crop.fill{block-size:100%}
+.canvas{position:relative;flex:none;overflow:hidden}
+.pic{position:absolute;left:0;top:0;transform-origin:0 0;font-family:var(--pf)}
+.mark{position:absolute;pointer-events:none}
+.mark-crop .mark i{position:absolute;width:12px;height:12px;border-color:var(--mark);border-style:solid;border-width:0}
+.mark-crop .mark i:nth-child(1){left:-5px;top:-5px;border-left-width:2.5px;border-top-width:2.5px}
+.mark-crop .mark i:nth-child(2){right:-5px;top:-5px;border-right-width:2.5px;border-top-width:2.5px}
+.mark-crop .mark i:nth-child(3){left:-5px;bottom:-5px;border-left-width:2.5px;border-bottom-width:2.5px}
+.mark-crop .mark i:nth-child(4){right:-5px;bottom:-5px;border-right-width:2.5px;border-bottom-width:2.5px}
+.mark-outline .mark{outline:2px solid var(--mark);outline-offset:3px;border-radius:4px}
+.frameline{position:absolute;border:1.5px dashed var(--mark);opacity:.7;pointer-events:none}
+.wipe{position:absolute;inset:0;overflow:hidden}
+.wipe-h{position:absolute;top:0;bottom:0;width:0;border-left:2px solid var(--panel);box-shadow:0 0 0 1px var(--ink)}
+.wipe-h b{position:absolute;top:50%;left:-22px;width:44px;height:44px;margin-top:-22px;border-radius:50%;background:var(--panel);border:2px solid var(--ink);display:grid;place-items:center;font-size:var(--fs-1)}
+.wipe-tag{position:absolute;top:var(--space-2);background:var(--panel);color:var(--ink);border-radius:4px;padding:0 var(--space-2);font-size:var(--fs-1);font-weight:600}
+.nopic,.cropmsg{background:var(--mat);border-radius:var(--radius);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-2);padding:var(--space-4);text-align:center;color:var(--ink-2);font-size:var(--fs-1);inline-size:100%}
+.crop.failed,.crop.loading{flex-direction:column;gap:var(--space-2);color:var(--ink-2);font-size:var(--fs-1)}
+.crop.failed{background:var(--panel);border:1.5px dashed var(--warn)}
+.crop.failed p{color:var(--warn);font-weight:600}
+.crop.failed .ghost{min-block-size:36px;padding-block:0}
+
+/* ---------- Focus strip, phone ---------- */
+.topbar{position:sticky;top:0;z-index:4;background:var(--surface);display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-3);padding:var(--space-4) var(--space-4) var(--space-3);border-bottom:1px solid var(--line)}
+.topbar h1{font-size:var(--fs-4)}
+.count{font-size:var(--fs-1);color:var(--ink-2)}
+.qlist{display:flex;flex-direction:column;gap:var(--space-2);padding-block:var(--space-2) var(--space-10)}
+.q{background:var(--panel);display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-4) 0;position:relative}
+.q > .qhead,.q > .qrow,.q > .names,.q > .opts-text{padding-inline:var(--space-4)}
+.qhead{display:flex;flex-direction:column;gap:var(--space-1)}
+.qhead h2{font-size:var(--fs-3);line-height:1.3}
+.qhead p{color:var(--ink-2);font-size:var(--fs-1)}
+.qrow{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
+.strip{display:flex;gap:var(--space-3);overflow-x:auto;scroll-snap-type:x mandatory;padding-inline:var(--space-4);scroll-padding-inline:var(--space-4);overscroll-behavior-x:contain;scrollbar-width:none}
+.strip::-webkit-scrollbar{display:none}
+.tile{flex:0 0 84%;scroll-snap-align:start;display:flex;flex-direction:column;gap:var(--space-2)}
+.tile h3{font-size:var(--fs-2);font-weight:600}
+.tbody{display:flex;flex-direction:column;gap:var(--space-1)}
+.names{display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-2)}
+.names button{border:1px solid var(--line);background:transparent;border-radius:999px;padding:0 var(--space-3);min-block-size:32px;font-size:var(--fs-1);cursor:pointer;color:var(--ink-2)}
+.names button[aria-selected="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.opts-text{display:flex;flex-direction:column;gap:var(--space-2)}
+.optline{display:flex;flex-direction:column;gap:var(--space-1);border:1px solid var(--line);border-radius:var(--radius);padding:var(--space-3);background:transparent;text-align:start;cursor:pointer}
+.optline[aria-pressed="true"]{border-color:var(--sel);box-shadow:inset 0 0 0 1px var(--sel)}
+.optline b{font-weight:600}
+.qact{display:flex;gap:var(--space-2);padding-inline:var(--space-4)}
+.qact .pick{flex:1}
+.empty{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-3);padding:var(--space-10) var(--space-4)}
+.empty p{font-size:var(--fs-3)}
+
+/* viewer and compare, phone */
+.viewer{position:absolute;inset:0;background:var(--panel);display:flex;flex-direction:column}
+.vtop{padding:var(--space-3) var(--space-4);display:flex;flex-direction:column;gap:var(--space-1);border-bottom:1px solid var(--line)}
+.vtop p{font-size:var(--fs-1);color:var(--ink-2)}
+.vtop h2{font-size:var(--fs-2);font-weight:600}
+.vstage{flex:1;min-block-size:0;padding:var(--space-2);display:flex}
+.vctl{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-3) var(--space-4) var(--space-4);border-top:1px solid var(--line)}
+.vbar{display:flex;gap:var(--space-2)}
+.vbar .pick{flex:1}
+.cmp{position:absolute;inset:0;background:var(--panel);display:flex;flex-direction:column}
+.half{flex:1;min-block-size:0;display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-2) var(--space-2) 0}
+.half select{border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);min-block-size:40px;padding:0 var(--space-2)}
+.half.chosen select{border-color:var(--sel);box-shadow:inset 0 0 0 1px var(--sel)}
+.half .slot{flex:1;min-block-size:0;display:flex}
+
+/* ---------- Focus strip, laptop ---------- */
+.lap{position:absolute;inset:0;display:flex;background:var(--surface)}
+.index{flex:0 0 300px;border-inline-end:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-block-size:0}
+.index header{padding:var(--space-4);display:flex;align-items:baseline;justify-content:space-between;border-bottom:1px solid var(--line)}
+.index header h1{font-size:var(--fs-3)}
+.index ol{list-style:none;margin:0;padding:var(--space-2);overflow:auto;display:flex;flex-direction:column;gap:var(--space-1)}
+.qbtn{display:flex;flex-direction:column;gap:var(--space-2);inline-size:100%;text-align:start;border:0;background:transparent;border-radius:var(--radius);padding:var(--space-2) var(--space-3);cursor:pointer}
+.qbtn:hover{background:var(--surface)}
+.qbtn[aria-current="true"]{background:var(--surface);box-shadow:inset 3px 0 0 var(--ink)}
+.qbtn .t{font-size:var(--fs-1);font-weight:600;line-height:1.35}
+.mini{display:flex;gap:var(--space-1)}
+.mini .crop{inline-size:auto;flex:1 1 0;min-inline-size:0;border-radius:4px}
+.mini .tx{font-size:.75rem;color:var(--ink-2)}
+.qview{flex:1;min-inline-size:0;display:flex;flex-direction:column}
+.qv-scroll{flex:1;overflow:auto;padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-4)}
+.qv-head{display:flex;flex-direction:column;gap:var(--space-1);max-inline-size:70ch}
+.qv-head h2{font-size:var(--fs-4);line-height:1.25}
+.qv-head p{color:var(--ink-2)}
+.qv-tools{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center}
+.grid{display:grid;gap:var(--space-4);grid-template-columns:repeat(auto-fill,minmax(min(var(--tile-min,15rem),100%),1fr))}
+.grid.wide{grid-template-columns:1fr}
+.ltile{display:flex;flex-direction:column;gap:var(--space-2);border:1px solid transparent;border-radius:calc(var(--radius) + 4px);padding:var(--space-2);background:transparent;text-align:start;cursor:pointer}
+.ltile:hover{border-color:var(--line)}
+.ltile[aria-checked="true"]{border-color:var(--sel);box-shadow:inset 0 0 0 1px var(--sel);background:var(--panel)}
+.ltile h3{font-size:var(--fs-2);font-weight:600}
+.grid.wide .ltile{display:grid;grid-template-columns:1fr 14rem;align-items:start}
+.qv-foot{border-top:1px solid var(--line);background:var(--panel);padding:var(--space-3) var(--space-6);display:flex;justify-content:flex-end;gap:var(--space-2)}
+.hint{font-size:var(--fs-1);color:var(--ink-2)}
+.qv-foot .hint{margin-inline-end:auto;align-self:center}
+.over{position:absolute;inset:0;background:var(--scrim);display:flex;padding:var(--space-6);z-index:8}
+.lv{flex:1;background:var(--panel);border-radius:var(--radius);display:flex;overflow:hidden}
+.lv-stage{flex:1;min-inline-size:0;padding:var(--space-4);display:flex;background:var(--surface)}
+.lv-side{flex:0 0 300px;border-inline-start:1px solid var(--line);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);overflow:auto}
+.lv-side h2{font-size:var(--fs-3)}
+.olist{display:flex;flex-direction:column;gap:var(--space-2)}
+.lv-side .pick{margin-block-start:auto}
+.cols{flex:1;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:var(--space-4);min-block-size:0}
+.cols.rows{grid-auto-flow:row;grid-auto-rows:1fr}
+.col{display:flex;flex-direction:column;gap:var(--space-2);min-block-size:0;border:1px solid transparent;border-radius:calc(var(--radius) + 4px);padding:var(--space-2);background:transparent;text-align:start;cursor:pointer}
+.col[aria-pressed="true"]{border-color:var(--sel);box-shadow:inset 0 0 0 1px var(--sel);background:var(--panel)}
+.col .slot{flex:1;min-block-size:0;display:flex}
+.col h3{font-size:var(--fs-2);font-weight:600}
+
+/* ---------- Blink stage ---------- */
+.bs{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--panel)}
+.bs-top{display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-3) var(--space-4)}
+.bs-top .pos{font-size:var(--fs-1);color:var(--ink-2)}
+.bs-top h2{font-size:var(--fs-3);line-height:1.3}
+.stage{flex:1;min-block-size:0;position:relative;display:flex;flex-direction:column;background:var(--mat)}
+.stage-tools{flex:none;display:flex;justify-content:flex-end;padding:var(--space-2);border-bottom:1px solid var(--line);background:var(--panel)}
+.stage .crop.fill{flex:1;block-size:auto;min-block-size:0}
+.stage .crop{border-radius:0}
+.ladder{display:flex;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);overflow:hidden}
+.ladder button{border:0;background:transparent;min-block-size:36px;min-inline-size:72px;font-size:var(--fs-1);cursor:pointer;padding:0 var(--space-2)}
+.ladder button + button{border-inline-start:1px solid var(--line)}
+.ladder button[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+.rail{display:flex;flex-wrap:wrap;gap:2px;background:var(--line);border-radius:var(--radius);padding:2px;touch-action:none;user-select:none}
+.rail button{flex:1 1 4.75rem;min-inline-size:0;border:0;background:var(--panel);border-radius:6px;min-block-size:52px;padding:var(--space-1);font-size:.75rem;line-height:1.2;cursor:pointer;color:var(--ink-2);overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.rail button[aria-selected="true"]{background:var(--ink);color:var(--surface);font-weight:600}
+.rail.held button[aria-pressed="true"]{outline:3px solid var(--mark);outline-offset:-3px}
+.bs-ctl{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-3) var(--space-4) var(--space-4);border-top:1px solid var(--line)}
+.bs-row{display:flex;gap:var(--space-2)}
+.bs-row .pick{flex:1}
+.finger{position:absolute;width:44px;height:44px;border-radius:50%;background:var(--mark);opacity:.35;pointer-events:none;transform:translate(-50%,-50%)}
+.sheet{position:absolute;inset:auto 0 0 0;top:72px;background:var(--panel);border-radius:12px 12px 0 0;box-shadow:0 -1px 0 var(--line);display:flex;flex-direction:column;z-index:9}
+.sheet header{display:flex;justify-content:space-between;align-items:center;padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--line)}
+.sheet header h2{font-size:var(--fs-3)}
+.contact{list-style:none;margin:0;padding:var(--space-2) var(--space-4) var(--space-6);overflow:auto;display:flex;flex-direction:column;gap:var(--space-4)}
+.crow{display:flex;flex-direction:column;gap:var(--space-2);border:0;background:transparent;text-align:start;padding:0;cursor:pointer;inline-size:100%}
+.crow .t{font-size:var(--fs-1);font-weight:600}
+.crow .mini{gap:2px}
+/* blink, laptop */
+.bl{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--panel)}
+.strip-q{display:flex;gap:var(--space-2);padding:var(--space-2) var(--space-4);border-bottom:1px solid var(--line);overflow-x:auto;background:var(--surface);scrollbar-width:thin}
+.sq{flex:0 0 120px;display:flex;flex-direction:column;gap:var(--space-1);border:1px solid transparent;background:transparent;border-radius:var(--radius);padding:var(--space-1);text-align:start;cursor:pointer}
+.sq[aria-current="true"]{border-color:var(--sel);background:var(--panel)}
+.sq .t{font-size:.6875rem;line-height:1.3;color:var(--ink-2);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.sq .crop{border-radius:4px}
+.bl-main{flex:1;min-block-size:0;display:flex}
+.bl-side{flex:0 0 300px;border-inline-end:1px solid var(--line);display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-4);overflow:auto}
+.bl-side h2{font-size:var(--fs-3);line-height:1.3}
+.bl-side > p{font-size:var(--fs-1);color:var(--ink-2)}
+.ob{display:flex;flex-direction:column;gap:var(--space-1);border:1px solid var(--line);border-radius:var(--radius);padding:var(--space-2) var(--space-3);background:transparent;text-align:start;cursor:pointer}
+.ob b{font-weight:600;font-size:var(--fs-2)}
+.ob[aria-pressed="true"]{border-color:var(--sel);box-shadow:inset 0 0 0 1px var(--sel)}
+.ob.held{box-shadow:inset 0 0 0 2px var(--mark);border-color:var(--mark)}
+.bl-stagecol{flex:1;min-inline-size:0;display:flex;flex-direction:column}
+.bl-bar{display:flex;gap:var(--space-2);align-items:center;padding:var(--space-3) var(--space-4);border-top:1px solid var(--line)}
+.bl-bar .hint{margin-inline-end:auto}
+.bl-sheet{position:absolute;inset:0;z-index:9;background:var(--panel);display:flex;flex-direction:column}
+.bl-sheet header{display:flex;justify-content:space-between;align-items:center;padding:var(--space-3) var(--space-6);border-bottom:1px solid var(--line)}
+.bl-sheet .contact{padding:var(--space-4) var(--space-6);display:grid;grid-template-columns:repeat(auto-fill,minmax(min(30rem,100%),1fr));gap:var(--space-5)}
+@media (prefers-reduced-motion:no-preference){ .strip{scroll-behavior:smooth} }
+@media (max-width:480px){ .toolrow > b{min-inline-size:100%} }
+@media (forced-colors:active){ .mark i,.mark,.frameline{border-color:Highlight;outline-color:Highlight} .tbtn[aria-pressed="true"],.seg button[aria-pressed="true"],.names button[aria-selected="true"],.rail button[aria-selected="true"]{outline:2px solid Highlight} }
+</style>
+</head>
+<body>
+<div class="sample" role="note">Sample: no question, figure, name or picture on this page is real.</div>
+<div class="page" id="page">
+  <div class="intro">
+    <h1>Pictures inside questions</h1>
+    <p>Each answer option shows the part of its picture that the question decides, framed in place. The whole picture is one press away.</p>
+    <p class="kind">Designer kind: blind. Designer page-mockup-crop-blind-1. I saw no current screen, so every part is new; dashed labels name the new parts.</p>
+  </div>
+
+  <div class="tools" aria-label="Mockup controls">
+    <div class="toolrow" role="group" aria-label="State"><b>State</b><span id="stateBtns" class="toolrow"></span></div>
+    <div class="toolrow" role="group" aria-label="Theme"><b>Theme</b>
+      <button class="tbtn" data-set="t:auto">System</button><button class="tbtn" data-set="t:light">Light</button><button class="tbtn" data-set="t:dark">Dark</button></div>
+    <div class="toolrow" role="group" aria-label="Device"><b>Device</b>
+      <button class="tbtn" data-set="d:both">Both</button><button class="tbtn" data-set="d:phone">Phone</button><button class="tbtn" data-set="d:laptop">Laptop</button>
+      <button class="tbtn" data-set="a:toggle" id="annBtn">New labels</button></div>
+    <div class="toolrow" role="group" aria-label="Choices to cull"><b>Choices to cull</b><span id="cullBtns" class="toolrow"></span></div>
+  </div>
+
+  <section class="concept" id="concept-strip" data-concept="strip">
+    <header><h2>Focus strip</h2><p>A list of questions. Each question shows its options as a row of framed parts that share one frame, so a swipe flips between options in place. Laptop: an index of questions beside the open question, options side by side.</p></header>
+    <div class="devices">
+      <div class="dwrap" data-dev="phone"><div class="scaler"><div class="device phone"><div class="screen" id="strip-phone"></div></div></div><p class="cap">Phone held upright, 390 wide (brief size). Touch.</p></div>
+      <div class="dwrap lapw" data-dev="laptop"><div class="scaler"><div class="device laptop"><div class="screen" id="strip-laptop"></div></div></div><p class="cap">Laptop, 1200 wide (brief size). Mouse and keyboard.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="concept-blink" data-concept="blink">
+    <header><h2>Blink stage</h2><p>One question fills the screen. The options are not cards but takes of one picture on a single stage: slide along their names and only the part that changes changes. A zoom ladder on the stage walks out from the part to the whole picture. Questions sit in a contact sheet, not a list.</p></header>
+    <div class="devices">
+      <div class="dwrap" data-dev="phone"><div class="scaler"><div class="device phone"><div class="screen" id="blink-phone"></div></div></div><p class="cap">Phone held upright, 390 wide (brief size). Touch.</p></div>
+      <div class="dwrap lapw" data-dev="laptop"><div class="scaler"><div class="device laptop"><div class="screen" id="blink-laptop"></div></div></div><p class="cap">Laptop, 1200 wide (brief size). Mouse and keyboard.</p></div>
+    </div>
+  </section>
+</div>
+
+<script>
+"use strict";
+/* ================= sample pictures =================
+   Each picture is drawn at its natural size in its own pixels, like a screenshot.
+   focus = the box of the element the option decides (measured from the render in a real build). */
+const R=(x,y,w,h,st,inner)=>`<div style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;${st||''}">${inner||''}</div>`;
+const T=(x,y,t,st)=>`<div style="position:absolute;left:${x}px;top:${y}px;white-space:nowrap;${st||''}">${t}</div>`;
+const F=(w,sz,c)=>`font:${w} ${sz}px/1.3 var(--pf);color:var(--p-${c||'ink'})`;
+
+const ICONS={pin:'&#x1F4CC;',star:'&#9733;',flag:'&#9873;',bookmark:'&#9646;',dot:'&#9679;',bold:'',now:''};
+function picPhone(v){
+  const W=390,H=1480; let s=R(0,0,W,H,'background:var(--p-bg)');
+  s+=T(24,14,'9:41',F(600,15));
+  s+=T(20,54,'Library',F(700,28));
+  s+=R(338,58,32,32,'border-radius:50%;background:var(--p-card);border:1px solid var(--p-line)');
+  const foc={};
+  if(v==='chip'){ s+=R(176,62,150,28,'border-radius:14px;background:var(--p-warn-bg);text-align:center;'+F(600,13,'warn')+';line-height:28px','Sync failed 2 h ago'); foc.f={x:176,y:62,w:150,h:28}; }
+  let y=112;
+  if(v==='banner'){ s+=R(16,108,358,60,'border-radius:10px;background:var(--p-warn-bg)',T(14,10,'Last sync failed 2 h ago',F(600,14,'warn'))+T(14,32,'Changes stay on this phone.',F(400,13))+R(290,16,54,28,'border-radius:8px;border:1px solid var(--p-warn);text-align:center;line-height:26px;'+F(600,13,'warn'),'Retry')); foc.f={x:16,y:108,w:358,h:60}; y=180; }
+  if(v==='now'||!v) foc.f={x:12,y:50,w:366,h:46};
+  const names=['Field notes','Trip plan','Reading list','Kitchen ideas','Garden log','Meeting notes','Gift ideas','Recipes','Book club','Bike repair','Tax papers','Workouts','Quotes','Packing list','Spanish words','Plant care','House move','Film list','Birthdays','Car service'];
+  const pinKinds=['pin','star','flag','bookmark','dot','bold'];
+  names.forEach((n,i)=>{
+    const pinned=i<2 && pinKinds.includes(v);
+    let ic='';
+    if(pinned && v!=='bold') ic=T(322,18,ICONS[v],'font-size:18px;color:var(--p-blue)');
+    const tw=(pinned&&v==='bold')?800:600;
+    s+=R(16,y,358,60,'border-bottom:1px solid var(--p-line)',R(0,10,40,40,'border-radius:8px;background:var(--p-card)')+T(54,10,n,F(tw,16))+T(54,32,'Edited '+(i+1)+' d ago',F(400,13,'sub'))+ic);
+    y+=60;
+  });
+  if(pinKinds.includes(v)) foc.f={x:16,y:112,w:358,h:120};
+  if(v==='pinnow') foc.f={x:16,y:112,w:358,h:120};
+  s+=R(0,H-84,W,84,'border-top:1px solid var(--p-line);background:var(--p-bg)',['Library','Search','Settings'].map((t,i)=>T(40+i*130,16,t,F(i?400:600,12,i?'sub':'ink'))).join(''));
+  return {w:W,h:H,html:s,focus:foc.f};
+}
+function picDash(v){
+  const W=1440,H=900, rh={comfortable:56,compact:34,now:46}[v]||46;
+  let s=R(0,0,W,H,'background:var(--p-bg)');
+  s+=R(0,0,220,H,'background:var(--p-side)',T(24,24,'Shopfront',F(700,18,'side-ink'))+['Orders','Products','Customers','Reports','Settings'].map((t,i)=>T(24,84+i*40,t,F(i?400:600,15,'side-ink'))).join(''));
+  s+=T(248,22,'Orders',F(700,24));
+  s+=R(1100,18,312,36,'border:1px solid var(--p-line);border-radius:8px',T(12,9,'Search orders',F(400,14,'sub')));
+  [['Open orders','128'],['Packed today','46'],['Late','3'],['Returns','7']].forEach((k,i)=>{s+=R(248+i*294,80,282,96,'background:var(--p-card);border-radius:10px',T(16,14,k[0],F(400,13,'sub'))+T(16,40,k[1],F(700,30)));});
+  s+=R(248,200,1164,680,'border:1px solid var(--p-line);border-radius:10px;overflow:hidden',(()=>{
+    const cols=[[20,'Order'],[150,'Customer'],[420,'Items'],[540,'Total'],[680,'Status'],[880,'Placed']];
+    let t=R(0,0,1164,44,'background:var(--p-card)',cols.map(c=>T(c[0],13,c[1],F(600,13,'sub'))).join(''));
+    const rows=[['#4821','Ana Ruiz','3','$84.00','Packed','Today 9:12'],['#4820','Lee Park','1','$19.50','Late','Today 8:40'],['#4819','Sam Okafor','6','$212.10','Shipped','Yesterday'],['#4818','Mia Holm','2','$40.00','Packed','Yesterday'],['#4817','Raj Mehta','4','$96.30','Shipped','Mon'],['#4816','Ines Duarte','1','$12.00','Shipped','Mon'],['#4815','Tom Berg','5','$150.75','Packed','Sun'],['#4814','Yui Sato','2','$33.20','Shipped','Sun'],['#4813','Ola Nowak','3','$71.00','Shipped','Sat'],['#4812','Ben Cole','1','$9.99','Shipped','Sat'],['#4811','Ana Ruiz','2','$48.00','Shipped','Fri'],['#4810','Kai Lund','7','$260.00','Shipped','Fri'],['#4809','Eva Marx','1','$15.00','Shipped','Thu'],['#4808','Noor Ali','3','$66.40','Shipped','Thu'],['#4807','Leo Ricci','2','$28.90','Shipped','Wed'],['#4806','Zoe Kim','4','$99.00','Shipped','Wed'],['#4805','Max Vogel','1','$11.00','Shipped','Tue'],['#4804','Ida Berg','2','$39.00','Shipped','Tue']];
+    let y=44;
+    for(const r of rows){ if(y+rh>680) break; t+=R(0,y,1164,rh,'border-top:1px solid var(--p-line)',cols.map((c,i)=>T(c[0],(rh-18)/2,r[i],F(i===0?600:400,14,i===4&&r[i]==='Late'?'warn':'ink'))).join('')); y+=rh; }
+    return t;})());
+  return {w:W,h:H,html:s,focus:{x:248,y:200,w:1164,h:44+3*rh}};
+}
+function picFold(v){
+  const W=1640,H=1080; let s='';
+  s+=R(0,0,800,H,'background:var(--p-bg)')+R(840,0,800,H,'background:var(--p-bg)')+R(800,0,40,H,'background:var(--p-hinge)');
+  s+=T(24,24,'Messages',F(700,26));
+  ['Ana Ruiz','Lee Park','Book club','Sam Okafor','Mia Holm','Family','Raj Mehta','Work'].forEach((n,i)=>{s+=R(16,84+i*96,768,88,'border-bottom:1px solid var(--p-line)'+(i===0?';background:var(--p-card);border-radius:10px':''),R(14,18,52,52,'border-radius:50%;background:var(--p-line)')+T(82,20,n,F(600,17))+T(82,46,'See you at six. I will bring the plan.',F(400,14,'sub')));});
+  s+=T(864,24,'Ana Ruiz',F(700,22));
+  const msgs=[[0,'Are we still on for Friday?'],[1,'Yes. Six at the corner place.'],[0,'Great. Can you bring the trip plan?'],[1,'I will print it tonight.'],[0,'Thanks! See you then.']];
+  msgs.forEach((m,i)=>{const w=m[1].length*9+40; s+=R(m[0]?1624-w:864,110+i*84,w,60,'border-radius:16px;background:'+(m[0]?'var(--p-blue);color:#fff':'var(--p-bubble)'),T(20,18,m[1],m[0]?'font:400 16px var(--pf);color:#fff':F(400,16)));});
+  const box={right:{x:856,y:992,w:768,h:64},span:{x:16,y:992,w:1608,h:64},now:{x:16,y:992,w:768,h:64}}[v]||{x:16,y:992,w:768,h:64};
+  if(v==='now') s+=R(0,960,800,120,'background:var(--p-bg);border-top:1px solid var(--p-line)');
+  s+=R(box.x,box.y,box.w,box.h,'border:1px solid var(--p-line);border-radius:32px;background:var(--p-card)',T(24,20,'Write a reply',F(400,17,'sub'))+R(box.w-56,8,48,48,'border-radius:50%;background:var(--p-blue)'));
+  return {w:W,h:H,html:s,focus:box};
+}
+function picSheet(v){
+  const W=800,H=2600; let s=R(0,0,W,H,'background:var(--p-bg)');
+  s+=R(0,0,W,40,'background:var(--p-sample)',T(24,10,'Sample: no figure on this sheet is real.',F(600,14)));
+  s+=T(48,76,'Save button colour',F(700,32))+T(48,124,'Account settings form, three states on one sheet',F(400,16,'sub'));
+  s+=T(48,170,'The form stays the same. Only the Save button changes.',F(400,16));
+  const form=(x,y,btn)=>T(x,y,'Email',F(600,14,'sub'))+R(x,y+24,420,44,'border:1px solid var(--p-line);border-radius:8px',T(12,12,'name at example',F(400,16,'sub')))+T(x,y+84,'Display name',F(600,14,'sub'))+R(x,y+108,420,44,'border:1px solid var(--p-line);border-radius:8px')+btn;
+  const btn=(x,y,kind)=>{const st={now:'background:var(--p-card);border:1px solid var(--p-line);color:var(--p-ink)',ink:'background:var(--p-ink);color:var(--p-bg)',blue:'background:var(--p-blue);color:#fff'}[kind];return R(x,y,132,48,'border-radius:8px;text-align:center;line-height:48px;font:600 16px var(--pf);'+st,'Save')+T(x+156,y+14,'Cancel',F(600,16,'sub'));};
+  s+=R(40,230,720,330,'border:2px dashed var(--p-sub);border-radius:12px')+T(60,240,'Today: Save button',F(600,13,'sub'))+form(72,276,btn(72,450,'now'));
+  s+=R(40,600,720,330,'border:2px dashed var(--p-blue);border-radius:12px')+T(60,610,'New: Save button',F(600,13,'blue'))+form(72,646,btn(72,820,v==='now'?'now':v));
+  s+=T(48,980,'Colours',F(700,22));
+  ['ink','blue','sub','line','card'].forEach((c,i)=>{s+=R(48+i*140,1024,120,80,'border-radius:10px;border:1px solid var(--p-line);background:var(--p-'+c+')')+T(48+i*140,1112,c,F(400,13,'sub'));});
+  s+=T(48,1190,'Designer notes',F(700,22));
+  const lines=['The Save button sits under the last field, left aligned with it.','It keeps one width in every state, so the press moves nothing.','Disabled shows the reason on hover and on focus.','Ink reads as calm and matches the headings.','Blue reads as a link colour elsewhere on this screen.','Leave as is keeps the grey button, which reads as disabled.','The error state keeps the button and adds text under the field.','Long display names wrap; the button does not move.'];
+  for(let i=0;i<28;i++) s+=T(48,1240+i*44,lines[i%lines.length],F(400,16, i%3?'sub':'ink'));
+  return {w:W,h:H,html:s,focus:{x:72,y:820,w:300,h:48}};
+}
+const PICS={phone:picPhone,dash:picDash,fold:picFold,sheet:picSheet};
+const cache={};
+function picture(kind,v){const k=kind+':'+v;return cache[k]||(cache[k]=PICS[kind](v));}
+
+/* ================= sample questions ================= */
+const Q=[
+ {title:'Where should the sync status show on the phone home screen?',text:'Today a failed sync shows only in Settings, so people miss it for days.',pic:'phone',frame:{x:0,y:52,w:390,h:190},
+  options:[{name:'Chip in the header',gain:'Seen on every visit',loss:'The header gets busier',v:'chip'},
+           {name:'Banner over the list',gain:'Hard to miss',loss:'Pushes the list down while it shows',v:'banner'},
+           {name:'Leave as is',gain:'Nothing new to learn',loss:'Failures stay hidden',v:'now'},
+           {name:'Notify only',gain:'The screen stays calm',loss:'Needs the notification permission',v:null}]},
+ {title:'How dense should the orders table be?',text:'Packers scan the table all day on a wide screen.',pic:'dash',frame:{x:240,y:192,w:1180,h:228},
+  options:[{name:'Comfortable rows',gain:'Easy to scan and to click',loss:'Fewer orders on screen',v:'comfortable'},
+           {name:'Compact rows',gain:'More orders on screen',loss:'Easier to click the wrong row',v:'compact'},
+           {name:'Leave as is',gain:'No change',loss:'Late orders still fall below the fold',v:'now'}]},
+ {title:'Open phone: where does the reply box go?',text:'When the phone opens flat, the chat moves to the right screen.',pic:'fold',frame:{x:0,y:960,w:1640,h:120},
+  options:[{name:'Reply box on the right screen',gain:'Sits under the chat it answers',loss:'The left screen has no input',v:'right'},
+           {name:'Reply box across both screens',gain:'Long lines fit',loss:'The hinge splits the text',v:'span'},
+           {name:'Leave as is',gain:'No change',loss:'The box sits under the list, far from the chat',v:'now'}]},
+ {title:'Which colour for the Save button?',text:'The design sheet holds today, the new button and the notes. The part to judge is the new button.',pic:'sheet',frame:{x:56,y:636,w:420,h:250},
+  options:[{name:'Ink',gain:'Calm, matches the headings',loss:'Less contrast with the text',v:'ink'},
+           {name:'Blue',gain:'Stands out as the act',loss:'Blue is the link colour here',v:'blue'},
+           {name:'Leave as is',gain:'No change',loss:'Grey reads as disabled',v:'now'}]},
+ {title:'Which mark shows a pinned note?',text:'Pinned notes sit at the top of the list. The mark must read at a glance.',pic:'phone',frame:{x:0,y:100,w:390,h:140},
+  options:[{name:'Pin',gain:'Says pinned in one shape',loss:'Emoji style differs by phone',v:'pin'},
+           {name:'Star',gain:'Familiar',loss:'Reads as favourite, not pinned',v:'star'},
+           {name:'Flag',gain:'Strong signal',loss:'Reads as a warning',v:'flag'},
+           {name:'Bookmark',gain:'Calm',loss:'Small at list size',v:'bookmark'},
+           {name:'Dot',gain:'Quietest',loss:'Means unread in other apps',v:'dot'},
+           {name:'Bold title',gain:'No new shape',loss:'Easy to miss',v:'bold'},
+           {name:'Leave as is',gain:'No change',loss:'Pinned notes look like the rest',v:'pinnow'}]},
+ {title:'What should the weekly email be called?',text:'The email lists what changed in the week.',pic:null,
+  options:[{name:'Weekly digest',gain:'Plain',loss:'Sounds like many other emails'},{name:'Friday roundup',gain:'Says when it comes',loss:'Wrong if the send day moves'}]},
+];
+/* titles only: a busy day holds about a dozen open questions */
+const extraTitles=['Empty search: what does the screen say?','Order detail: where do refunds sit?','Card corners on the dashboard','Sign-in screen: keep the logo?','Status colours for late orders','Settings: one page or sections?'];
+extraTitles.forEach((t,i)=>Q.push({title:t,text:'Sample question.',pic:i%2?'dash':'phone',frame:i%2?{x:240,y:192,w:1180,h:228}:{x:0,y:52,w:390,h:190},
+  options:i%2?[{name:'Comfortable rows',gain:'',loss:'',v:'comfortable'},{name:'Leave as is',gain:'',loss:'',v:'now'}]:[{name:'Banner over the list',gain:'',loss:'',v:'banner'},{name:'Leave as is',gain:'',loss:'',v:'now'}]}));
+
+/* ================= state from the URL hash ================= */
+const STATES=[['first','First screen'],['viewer','Full view'],['compare','Compare'],['whole','Whole picture'],['wide','Wide picture'],['many','Many options'],['index','Questions'],['failed','Picture failed'],['empty','Nothing waiting']];
+const CULL=[
+  {key:'c',label:'Concept',opts:[['strip','Focus strip'],['blink','Blink stage']]},
+  {key:'m',label:'Focus mark',opts:[['crop','Crop marks'],['outline','Outline']]},
+  {key:'w',label:'Wide picture on a phone',opts:[['hold','Keep reading size, slide sideways'],['fit','Shrink to fit']]},
+  {key:'p',label:'Picture theme',opts:[['follow','Follow the page theme'],['drawn','As drawn']]},
+];
+let S={c:'both',s:'first',t:'auto',d:'both',a:'1',m:'crop',w:'hold',p:'follow',h:''};
+function readHash(){const h=new URLSearchParams(location.hash.slice(1));for(const k of Object.keys(S)){if(h.has(k))S[k]=h.get(k);}}
+function writeHash(){const p=new URLSearchParams();for(const[k,v] of Object.entries(S)){if(v!==({c:'both',s:'first',t:'auto',d:'both',a:'1',m:'crop',w:'hold',p:'follow',h:''})[k])p.set(k,v);}history.replaceState(null,'','#'+p.toString());}
+const hidden=()=>new Set(S.h?S.h.split(','):[]);
+
+/* per-concept interactive bits (not in the hash) */
+const ui={strip:{o:{},mode:{},sel:{}},blink:{q:0,o:0,zoom:'part'}};
+
+/* ================= crop ================= */
+const FLOOR=.68; /* picture text keeps reading size: below this scale a phone crop slides sideways instead */
+function cropHTML(qi,oi,o){
+  o=o||{}; const q=Q[qi], opt=q.options[oi];
+  if(!q.pic || !opt || !opt.v) return `<div class="nopic" data-nopic="${qi}"><p>No picture: this option changes no screen.</p></div>`;
+  const st=o.state?` data-state="${o.state}"`:'';
+  const inner=o.state==='failed'?`<p>This picture did not load.</p><button class="ghost" type="button">Try again</button>`:o.state==='loading'?`<span>Loading picture</span>`:'<div class="canvas"></div>';
+  return `<div class="crop ${o.state||''} ${o.fill?'fill':''}" data-q="${qi}" data-o="${oi}" data-mode="${o.mode||'part'}"${o.h?` data-h="${o.h}"`:''}${o.floor?' data-floor="1"':''}${o.o2!=null?` data-o2="${o.o2}" data-wipe="${o.wipe||50}"`:''}${st} role="img" aria-label="${opt.name}: ${o.mode==='whole'?'whole picture':'the part this question decides'}">${inner}</div>`;
+}
+function regionFor(q,P,mode){
+  const pad=16;
+  if(mode==='whole') return {x:0,y:0,w:P.w,h:P.h};
+  let f={x:q.frame.x-pad,y:q.frame.y-pad,w:q.frame.w+2*pad,h:q.frame.h+2*pad};
+  if(mode==='around'){const cx=f.x+f.w/2,cy=f.y+f.h/2;let w=Math.min(P.w,f.w*1.8),h=Math.min(P.h,f.h*3.2);f={x:cx-w/2,y:cy-h/2,w,h};}
+  f.x=Math.max(0,Math.min(f.x,P.w-f.w));f.y=Math.max(0,Math.min(f.y,P.h-f.h));f.w=Math.min(f.w,P.w);f.h=Math.min(f.h,P.h);
+  return f;
+}
+function layer(P,F,s){return `<div class="pic" style="width:${P.w}px;height:${P.h}px;transform:translate(${-F.x*s}px,${-F.y*s}px) scale(${s})">${P.html}</div>`;}
+function markHTML(f,F,s){return f?`<div class="mark" style="left:${(f.x-F.x)*s}px;top:${(f.y-F.y)*s}px;width:${f.w*s}px;height:${f.h*s}px"><i></i><i></i><i></i><i></i></div>`:'';}
+function fitCrop(el){
+  const q=Q[+el.dataset.q], opt=q.options[+el.dataset.o], P=picture(q.pic,opt.v), mode=el.dataset.mode;
+  const Fr=regionFor(q,P,mode);
+  const W=el.clientWidth; let Hb=null;
+  if(el.dataset.h==='fill') Hb=el.clientHeight; else if(el.dataset.h) Hb=+el.dataset.h;
+  if(!W) return;
+  let s=W/Fr.w; if(Hb) s=Math.min(s,Hb/Fr.h); s=Math.min(s,1.25);
+  let pan=false;
+  if(mode==='part' && el.dataset.floor && S.w==='hold' && s<FLOOR){s=FLOOR;pan=true;}
+  /* a crop that fills a stage widens its window to fill the box: more context, same scale, part still marked */
+  if(el.dataset.h==='fill' && mode!=='whole' && !pan){
+    const cx=Fr.x+Fr.w/2, cy=Fr.y+Fr.h/2, nw=Math.min(P.w,W/s), nh=Math.min(P.h,Hb/s);
+    Fr.x=Math.max(0,Math.min(cx-nw/2,P.w-nw)); Fr.y=Math.max(0,Math.min(cy-nh/2,P.h-nh)); Fr.w=nw; Fr.h=nh;
+  }
+  const cw=Fr.w*s, ch=Fr.h*s;
+  if(el.dataset.h!=='fill') el.style.height=(Hb||ch)+'px';
+  el.classList.toggle('pan',pan);
+  const cv=el.querySelector('.canvas'); if(!cv) return;
+  cv.style.width=cw+'px'; cv.style.height=ch+'px';
+  let h=layer(P,Fr,s);
+  if(el.dataset.o2!=null){
+    const o2=q.options[+el.dataset.o2], P2=picture(q.pic,o2.v), wp=+el.dataset.wipe;
+    h+=`<div class="wipe" style="clip-path:inset(0 0 0 ${wp}%)">${layer(P2,Fr,s)}</div>`;
+    h+=`<span class="wipe-tag" style="left:8px">${opt.name}</span><span class="wipe-tag" style="right:8px">${o2.name}</span>`;
+    h+=`<div class="wipe-h" style="left:${wp}%"><b aria-hidden="true">&#8596;</b></div>`;
+  }
+  if(mode==='whole'){const fq=q.frame;h+=`<div class="frameline" style="left:${(fq.x-Fr.x)*s}px;top:${(fq.y-Fr.y)*s}px;width:${fq.w*s}px;height:${fq.h*s}px"></div>`;}
+  h+=markHTML(P.focus,Fr,s);
+  cv.innerHTML=h;
+  if(pan && P.focus){el.scrollLeft=Math.max(0,(P.focus.x-Fr.x)*s-16);}
+}
+function sizeOnly(el){ /* failed or loading: keep the size the picture will take */
+  const q=Q[+el.dataset.q], P=picture(q.pic,'now'), Fr=regionFor(q,P,el.dataset.mode);
+  const W=el.clientWidth; let s=W/Fr.w; if(el.dataset.floor&&S.w==='hold'&&s<FLOOR)s=FLOOR;
+  if(el.dataset.h&&el.dataset.h!=='fill'){el.style.height=el.dataset.h+'px';return;}
+  if(el.dataset.h!=='fill') el.style.height=Math.min(Fr.h*s,1400)+'px';
+}
+function fitAll(root){
+  root.querySelectorAll('.crop[data-q]').forEach(el=>el.dataset.state?sizeOnly(el):fitCrop(el));
+  root.querySelectorAll('.optset').forEach(set=>{
+    let m=0; set.querySelectorAll('.crop').forEach(c=>m=Math.max(m,c.offsetHeight));
+    set.querySelectorAll('.nopic').forEach(n=>n.style.minHeight=(m||120)+'px');
+  });
+}
+
+/* ================= shared bits ================= */
+const glHTML=o=>o.gain||o.loss?`<p class="gl"><i class="g" aria-hidden="true">+</i><span><span class="sr">Gain: </span>${o.gain}</span></p><p class="gl"><i aria-hidden="true">&minus;</i><span><span class="sr">Loss: </span>${o.loss}</span></p>`:'';
+const ann=(txt,pos)=>`<span class="annl" style="${pos}">New: ${txt}</span>`;
+const pickBtn=(name)=>`<button class="pick" type="button">Pick ${name}</button>`;
+const emptyHTML=`<div class="empty"><p>Nothing waits on you.</p><button class="ghost" type="button">See answered questions</button></div>`;
+function partWhole(qi,mode){return `<div class="seg" role="group" aria-label="Picture view"><button type="button" data-act="mode" data-q="${qi}" data-v="part" aria-pressed="${mode!=='whole'}">The part</button><button type="button" data-act="mode" data-q="${qi}" data-v="whole" aria-pressed="${mode==='whole'}">Whole picture</button></div>`;}
+function qiFor(st){return st==='wide'?2:st==='many'?4:0;}
+
+/* ================= Focus strip ================= */
+function stripPhone(st){
+  const top=`<header class="topbar"><h1>Waiting on you</h1><span class="count">${Q.length} questions</span></header>`;
+  if(st==='empty') return `<header class="topbar"><h1>Waiting on you</h1></header>`+emptyHTML;
+  if(st==='viewer') return stripPhoneViewer(0);
+  if(st==='compare') return stripPhoneCompare(0);
+  const order=[...Q.keys()]; const lead=qiFor(st); order.splice(order.indexOf(lead),1); order.unshift(lead);
+  return top+`<div class="qlist">`+order.map((qi,n)=>stripQ(qi,st,n===0)).join('')+`</div>`;
+}
+function stripQ(qi,st,first){
+  const q=Q[qi]; const cur=ui.strip.o[qi]||0; const mode=ui.strip.mode[qi]||(st==='whole'&&first?'whole':'part');
+  if(!q.pic){
+    return `<section class="q"><div class="qhead"><h2>${q.title}</h2><p>${q.text}</p></div><div class="opts-text">${q.options.map((o,oi)=>`<button type="button" class="optline" aria-pressed="${oi===cur}" data-act="sel" data-q="${qi}" data-o="${oi}"><b>${o.name}</b>${glHTML(o)}</button>`).join('')}</div><div class="qact">${pickBtn(q.options[cur].name)}</div></section>`;
+  }
+  const tiles=q.options.map((o,oi)=>{
+    let state=null; if(st==='failed'&&first){ if(oi===1)state='failed'; if(oi===2)state='loading'; }
+    return `<article class="tile" data-oi="${oi}">${cropHTML(qi,oi,{mode,floor:true,state})}<div class="tbody"><h3>${o.name}</h3>${glHTML(o)}</div></article>`;
+  }).join('');
+  return `<section class="q" data-qi="${qi}"><div class="qhead"><h2>${q.title}</h2><p>${q.text}</p></div>
+    <div class="qrow">${partWhole(qi,mode)}<button class="ghost" type="button" style="min-block-size:36px;padding-block:0">Side by side</button></div>
+    <div class="strip optset ${first?'ann':''}" data-q="${qi}" style="position:relative">${tiles}</div>
+    ${first?ann('one shared frame; swipe flips in place','left:24px;top:-10px'):''}
+    <div class="names" role="tablist" aria-label="Options">${q.options.map((o,oi)=>`<button type="button" role="tab" data-act="go" data-q="${qi}" data-o="${oi}" aria-selected="${oi===cur}">${o.name}</button>`).join('')}</div>
+    <div class="qact">${pickBtn(q.options[cur].name)}</div></section>`;
+}
+function stripPhoneViewer(qi){
+  const q=Q[qi], cur=1, mode='part';
+  return `<div class="viewer"><div class="vtop"><p>Full view</p><h2>${q.title}</h2></div>
+   <div class="vstage ann" style="position:relative">${cropHTML(qi,cur,{mode,h:'fill',fill:true})}${ann('pinch to zoom; part fills the screen','left:12px;top:12px')}</div>
+   <div class="vctl">${partWhole(qi,mode)}
+     <div class="names" role="tablist" aria-label="Options">${q.options.map((o,oi)=>`<button type="button" role="tab" aria-selected="${oi===cur}">${o.name}</button>`).join('')}</div>
+     <div>${glHTML(q.options[cur])}</div>
+     <div class="vbar"><button class="ghost" type="button">Close</button>${pickBtn(q.options[cur].name)}</div></div></div>`;
+}
+function stripPhoneCompare(qi){
+  const q=Q[qi]; const pair=[0,2];
+  const sel=(oi)=>`<select aria-label="Option shown here">${q.options.map((o,k)=>`<option ${k===oi?'selected':''}>${o.name}</option>`).join('')}</select>`;
+  return `<div class="cmp"><div class="vtop"><p>Side by side</p><h2>${q.title}</h2></div>
+    ${pair.map((oi,n)=>`<div class="half ${n===0?'chosen':''}">${sel(oi)}<div class="slot">${cropHTML(qi,oi,{h:'fill',fill:true,floor:true})}</div></div>`).join('')}
+    <div class="vctl"><div class="vbar"><button class="ghost" type="button">Close</button>${pickBtn(q.options[pair[0]].name)}</div></div></div>`;
+}
+function stripLaptop(st){
+  if(st==='empty') return `<div class="lap"><div class="qview"><div class="qv-scroll">${emptyHTML}</div></div></div>`;
+  const qi=qiFor(st), q=Q[qi];
+  const index=`<aside class="index ann" style="position:relative"><header><h1>Waiting on you</h1><span class="count">${Q.length} questions</span></header>
+    <ol>${Q.map((x,i)=>`<li><button type="button" class="qbtn" aria-current="${i===qi}"><span class="t">${x.title}</span>${x.pic?`<span class="mini">${x.options.slice(0,4).map((o,oi)=>o.v?cropHTML(i,oi,{h:34}):'').join('')}</span>`:'<span class="mini"><span class="tx">'+x.options.length+' options, no pictures</span></span>'}</button></li>`).join('')}</ol>
+    ${ann('each row shows its options as small parts','right:8px;top:52px')}</aside>`;
+  let body;
+  const sel=ui.strip.sel[qi]!=null?ui.strip.sel[qi]:0;
+  if(st==='compare'||st==='viewer'){
+    body=lapMain(qi,'first',sel);
+    const over=st==='viewer'?lapViewer(qi):lapCompare(qi);
+    return `<div class="lap">${index}${body}${over}</div>`;
+  }
+  return `<div class="lap">${index}${lapMain(qi,st,sel)}</div>`;
+}
+function wideFrame(q){return q.frame.w/q.frame.h>2.2;}
+function lapMain(qi,st,sel){
+  const q=Q[qi]; const mode=ui.strip.mode[qi]||(st==='whole'?'whole':'part'); const wide=wideFrame(q)&&mode!=='whole';
+  const tiles=q.options.map((o,oi)=>{
+    let state=null; if(st==='failed'){ if(oi===1)state='failed'; if(oi===2)state='loading'; }
+    return `<div class="ltile" role="radio" tabindex="${oi===sel?0:-1}" aria-checked="${oi===sel}" data-act="lsel" data-q="${qi}" data-o="${oi}">${cropHTML(qi,oi,{mode,state,floor:true})}<div class="tbody"><h3>${o.name}</h3>${glHTML(o)}</div></div>`;
+  }).join('');
+  return `<div class="qview"><div class="qv-scroll"><div class="qv-head"><h2>${q.title}</h2><p>${q.text}</p></div>
+    <div class="qv-tools">${partWhole(qi,mode)}<button class="ghost" type="button" style="min-block-size:36px;padding-block:0">Side by side</button><button class="ghost" type="button" style="min-block-size:36px;padding-block:0">Full view</button></div>
+    <div class="grid optset ${wide?'wide':''} ann" role="radiogroup" aria-label="Options" style="position:relative;--tile-min:${Math.round((q.frame.w+32)*FLOOR)+16}px">${tiles}${ann(wide?'a wide part stacks options in rows':'options share one frame, side by side','right:8px;top:-10px')}</div></div>
+    <div class="qv-foot"><span class="hint">Up and down keys change question. Left and right change option. Enter picks.</span>${pickBtn(q.options[sel].name)}</div></div>`;
+}
+function lapViewer(qi){
+  const q=Q[qi], cur=1;
+  return `<div class="over"><div class="lv"><div class="lv-stage">${cropHTML(qi,cur,{h:'fill',fill:true})}</div>
+    <aside class="lv-side"><h2>${q.title}</h2>${partWhole(qi,'part')}
+    <div class="olist">${q.options.map((o,oi)=>`<button type="button" class="ob" aria-pressed="${oi===cur}"><b>${o.name}</b>${glHTML(o)}</button>`).join('')}</div>
+    <p class="hint">Left and right keys flip options in place. Esc closes.</p>${pickBtn(q.options[cur].name)}</aside></div></div>`;
+}
+function lapCompare(qi){
+  const q=Q[qi]; const rows=wideFrame(q);
+  return `<div class="over"><div class="lv" style="flex-direction:column"><div class="lv-stage" style="flex-direction:column;gap:12px">
+    <div class="qrow" style="padding:0"><h2 style="font-size:var(--fs-3)">${q.title}</h2><button class="ghost" type="button">Close</button></div>
+    <div class="cols ${rows?'rows':''}">${q.options.map((o,oi)=>`<button type="button" class="col" aria-pressed="${oi===0}"><h3>${o.name}</h3><span class="slot">${cropHTML(qi,oi,{h:'fill',fill:true})}</span>${glHTML(o)}</button>`).join('')}</div>
+    <div class="qrow" style="padding:0"><span class="hint">All options at one zoom. Click one to choose it.</span>${pickBtn(q.options[0].name)}</div></div></div></div>`;
+}
+
+/* ================= Blink stage ================= */
+function blinkState(st){
+  const b={q:qiFor(st),o:0,zoom:'part',wipe:null,held:false,state:null,sheet:false};
+  if(st==='viewer'){b.q=3;b.o=1;b.zoom='around';b.held=true;}
+  if(st==='compare'){b.wipe=2;}
+  if(st==='whole'){b.zoom='whole';}
+  if(st==='failed'){b.o=1;b.state='failed';}
+  if(st==='index'){b.sheet=true;}
+  if(st==='many'){b.o=0;}
+  if(ui.blink.touched){b.q=ui.blink.q;b.o=ui.blink.o;b.zoom=ui.blink.zoom;}
+  return b;
+}
+function ladder(z){return `<div class="stage-tools"><div class="ladder" role="group" aria-label="Zoom">${[['part','The part'],['around','Around it'],['whole','Whole']].map(([k,l])=>`<button type="button" data-act="zoom" data-v="${k}" aria-pressed="${z===k}">${l}</button>`).join('')}</div></div>`;}
+function stageInner(b){
+  const q=Q[b.q];
+  if(b.state==='failed') return `<div class="crop failed fill" style="border-radius:0"><p>This picture did not load.</p><button class="ghost" type="button">Try again</button></div>`;
+  return cropHTML(b.q,b.o,{mode:b.zoom,h:'fill',fill:true,floor:true,o2:b.wipe});
+}
+function rail(b){
+  const q=Q[b.q];
+  return `<div class="rail ${b.held?'held':''}" role="tablist" aria-label="Options: slide along to flip">${q.options.map((o,oi)=>`<button type="button" role="tab" data-act="bo" data-o="${oi}" aria-selected="${oi===b.o}">${o.name}</button>`).join('')}</div>`;
+}
+function blinkPhone(st){
+  if(st==='empty') return `<div class="bs"><div class="bs-top"><h2>Waiting on you</h2></div>${emptyHTML}</div>`;
+  const b=blinkState(st), q=Q[b.q];
+  const finger=b.held?`<span class="finger" style="left:${(b.o+.5)/q.options.length*100}%;top:50%"></span>`:'';
+  const sheet=b.sheet?blinkSheetPhone(b):'';
+  return `<div class="bs"><div class="bs-top"><p class="pos">Question ${b.q+1} of ${Q.length}</p><h2>${q.title}</h2></div>
+   <div class="stage ann">${b.wipe!=null||b.state?'':ladder(b.zoom)}${stageInner(b)}${ann(b.wipe!=null?'drag the line to wipe between two options':'zoom ladder on the stage edge','left:8px;top:12px')}</div>
+   <div class="bs-ctl"><div style="position:relative" class="ann">${rail(b)}${finger}${ann('slide a finger along the names to flip','left:0;top:-22px')}</div>
+     <div>${glHTML(q.options[b.o])}</div>
+     <div class="bs-row"><button class="ghost" type="button">Questions</button><button class="ghost" type="button" aria-pressed="${b.wipe!=null}">${b.wipe!=null?'End wipe':'Wipe'}</button></div><div class="bs-row">${pickBtn(q.options[b.o].name)}</div></div>${sheet}</div>`;
+}
+function blinkSheetPhone(b){
+  return `<div class="sheet ann"><header><h2>${Q.length} questions</h2><button class="ghost" type="button">Close</button></header>
+   <ol class="contact">${Q.map((x,i)=>`<li><button type="button" class="crow"><span class="t">${x.title}</span>${x.pic?`<span class="mini">${x.options.slice(0,4).map((o,oi)=>o.v?cropHTML(i,oi,{h:40}):'').join('')}</span>`:`<span class="mini"><span class="tx">${x.options.length} options, no pictures</span></span>`}</button></li>`).join('')}</ol>
+   ${ann('contact sheet: every question by its pictures','right:8px;bottom:8px')}</div>`;
+}
+function blinkLaptop(st){
+  if(st==='empty') return `<div class="bl"><div class="bl-main"><div class="bl-side"><h2>Waiting on you</h2></div><div class="bl-stagecol">${emptyHTML}</div></div></div>`;
+  const b=blinkState(st), q=Q[b.q];
+  const strip=`<nav class="strip-q ann" aria-label="Questions" style="position:relative">${Q.map((x,i)=>`<button type="button" class="sq" data-act="bq" data-q="${i}" aria-current="${i===b.q}">${x.pic&&x.options[0].v?cropHTML(i,0,{h:48}):'<span class="nopic" style="min-height:48px;padding:4px">Text only</span>'}<span class="t">${x.title}</span></button>`).join('')}${ann('questions as a contact strip','right:8px;top:4px')}</nav>`;
+  const opts=q.options.map((o,oi)=>`<button type="button" class="ob ${b.held&&oi===b.o?'held':''}" data-act="bo" data-o="${oi}" aria-pressed="${oi===b.o}"><b>${o.name}</b>${glHTML(o)}</button>`).join('');
+  const sheet=b.sheet?`<div class="bl-sheet"><header><h2>${Q.length} questions</h2><button class="ghost" type="button">Close</button></header><ol class="contact">${Q.map((x,i)=>`<li><button type="button" class="crow"><span class="t">${x.title}</span>${x.pic?`<span class="mini">${x.options.map((o,oi)=>o.v?cropHTML(i,oi,{h:64}):'').join('')}</span>`:`<span class="mini"><span class="tx">${x.options.length} options, no pictures</span></span>`}</button></li>`).join('')}</ol></div>`:'';
+  return `<div class="bl">${strip}<div class="bl-main"><aside class="bl-side"><p>Question ${b.q+1} of ${Q.length}</p><h2>${q.title}</h2><p>${q.text}</p><div class="olist">${opts}</div><p class="hint">Hover a name or press up and down to flip. Hold Space to see Leave as is.</p></aside>
+   <div class="bl-stagecol"><div class="stage ann">${b.wipe!=null||b.state?'':ladder(b.zoom)}${stageInner(b)}${ann(b.held?'held: the stage shows this take while pressed':'one stage; options are takes of one picture','left:8px;top:8px')}</div>
+   <div class="bl-bar"><span class="hint">${b.wipe!=null?'Drag the line to wipe between two options.':'Use the zoom steps above the stage. Pinch works on a trackpad.'}</span><button class="ghost" type="button" aria-pressed="${b.wipe!=null}">${b.wipe!=null?'End wipe':'Wipe'}</button>${pickBtn(q.options[b.o].name)}</div></div></div>${sheet}</div>`;
+}
+
+/* ================= render ================= */
+function applyRoot(){
+  const r=document.documentElement;
+  if(S.t==='auto') r.removeAttribute('data-theme'); else r.setAttribute('data-theme',S.t);
+  const hid=hidden();
+  const pickVal=(key,val)=>{const c=CULL.find(x=>x.key===key);const left=c.opts.map(o=>o[0]).filter(v=>!hid.has(key+':'+v));return left.includes(val)?val:left[0];};
+  S.m=pickVal('m',S.m); S.w=pickVal('w',S.w); S.p=pickVal('p',S.p);
+  r.classList.toggle('mark-crop',S.m==='crop'); r.classList.toggle('mark-outline',S.m==='outline');
+  r.classList.toggle('pics-light',S.p==='drawn'); r.classList.toggle('show-ann',S.a==='1');
+  document.querySelectorAll('.concept').forEach(sec=>{const c=sec.dataset.concept;sec.hidden=hid.has('c:'+c)||(S.c!=='both'&&S.c!==c);});
+  document.querySelectorAll('.dwrap').forEach(w=>w.hidden=S.d!=='both'&&S.d!==w.dataset.dev);
+}
+function toolbar(){
+  document.getElementById('stateBtns').innerHTML=STATES.map(([k,l])=>`<button class="tbtn" type="button" data-set="s:${k}" aria-pressed="${S.s===k}">${l}</button>`).join('');
+  document.querySelectorAll('[data-set^="t:"],[data-set^="d:"]').forEach(b=>{const[k,v]=b.dataset.set.split(':');b.setAttribute('aria-pressed',S[k]===v);});
+  document.getElementById('annBtn').setAttribute('aria-pressed',S.a==='1');
+  const hid=hidden();
+  document.getElementById('cullBtns').innerHTML=CULL.map(c=>`<span class="toolrow" style="gap:4px"><span class="cap">${c.label}:</span>${c.opts.map(([v,l])=>`<span class="cull" ${hid.has(c.key+':'+v)?'hidden':''}><button class="tbtn" type="button" data-set="${c.key}:${v}" aria-pressed="${c.key==='c'?(S.c===v||S.c==='both'):S[c.key]===v}">${l}</button><button class="tbtn x" type="button" data-hide="${c.key}:${v}" aria-label="Hide ${l}" title="Hide ${l}">Hide</button></span>`).join('')}</span>`).join('')+(S.h?`<button class="tbtn" type="button" data-unhide="1">Show hidden</button>`:'');
+}
+function scaleDevices(){
+  document.querySelectorAll('.dwrap:not([hidden])').forEach(w=>{
+    const dev=w.querySelector('.device'), sc=w.querySelector('.scaler');
+    const natW=dev.classList.contains('phone')?390:1200, natH=dev.classList.contains('phone')?844:760;
+    const avail=Math.min(w.parentElement.clientWidth, w.clientWidth||natW);
+    const k=Math.min(1,(w.parentElement.clientWidth)/natW);
+    dev.style.transform=k<1?`scale(${k})`:'';
+    sc.style.width=natW*k+'px'; sc.style.height=natH*k+'px';
+  });
+}
+function render(){
+  applyRoot(); toolbar();
+  const st=S.s;
+  const map={'strip-phone':stripPhone,'strip-laptop':stripLaptop,'blink-phone':blinkPhone,'blink-laptop':blinkLaptop};
+  for(const[id,fn] of Object.entries(map)){const el=document.getElementById(id);el.innerHTML=fn(st);}
+  scaleDevices();
+  const fit=()=>document.querySelectorAll('.screen').forEach(fitAll);
+  requestAnimationFrame(fit); setTimeout(fit,60); wireStrips();
+}
+function wireStrips(){
+  document.querySelectorAll('#strip-phone .strip').forEach(strip=>{
+    const qi=+strip.dataset.q, q=Q[qi], sec=strip.closest('.q');
+    strip.addEventListener('scroll',()=>{
+      const t=strip.querySelector('.tile'); if(!t) return;
+      const step=t.offsetWidth+12, i=Math.max(0,Math.min(q.options.length-1,Math.round(strip.scrollLeft/step)));
+      if(ui.strip.o[qi]===i) return; ui.strip.o[qi]=i;
+      sec.querySelectorAll('.names button').forEach((b,k)=>b.setAttribute('aria-selected',k===i));
+      sec.querySelector('.qact .pick').textContent='Pick '+q.options[i].name;
+    },{passive:true});
+  });
+}
+document.addEventListener('click',e=>{
+  const set=e.target.closest('[data-set]'), hide=e.target.closest('[data-hide]'), un=e.target.closest('[data-unhide]'), act=e.target.closest('[data-act]');
+  if(set){const[k,v]=set.dataset.set.split(':');
+    if(k==='a') S.a=S.a==='1'?'0':'1'; else if(k==='c') S.c=(S.c===v?'both':v); else S[k]=v;
+    if(k==='s'){ui.strip={o:{},mode:{},sel:{}};ui.blink={q:0,o:0,zoom:'part'};}
+    writeHash();render();return;}
+  if(hide){const h=hidden();const[k]=hide.dataset.hide.split(':');const c=CULL.find(x=>x.key===k);
+    const left=c.opts.filter(o=>!h.has(k+':'+o[0]));if(left.length<=1)return; /* keep at least one */
+    h.add(hide.dataset.hide);S.h=[...h].join(',');writeHash();render();return;}
+  if(un){S.h='';writeHash();render();return;}
+  if(!act) return;
+  const a=act.dataset.act, qi=+act.dataset.q, oi=+act.dataset.o;
+  if(a==='mode'){ui.strip.mode[qi]=act.dataset.v;render();}
+  if(a==='go'){const strip=act.closest('.q').querySelector('.strip');const t=strip.querySelectorAll('.tile')[oi];strip.scrollTo({left:t.offsetLeft-16});}
+  if(a==='sel'||a==='lsel'){ui.strip.o[qi]=oi;ui.strip.sel[qi]=oi;render();}
+  if(a==='bo'){const b=blinkState(S.s);ui.blink={q:b.q,o:oi,zoom:b.zoom,touched:true};render();}
+  if(a==='bq'){ui.blink={q:qi,o:0,zoom:'part',touched:true};render();}
+  if(a==='zoom'){const b=blinkState(S.s);ui.blink={q:b.q,o:b.o,zoom:act.dataset.v,touched:true};render();}
+});
+/* scrub: slide a finger along the rail and the stage flips under it */
+document.addEventListener('pointermove',e=>{
+  if(!(e.buttons&1)) return; const r=e.target.closest('.rail'); if(!r) return;
+  const btns=[...r.querySelectorAll('button')]; const hit=btns.findIndex(b=>{const k=b.getBoundingClientRect();return e.clientX>=k.left&&e.clientX<=k.right&&e.clientY>=k.top&&e.clientY<=k.bottom;});
+  if(hit<0) return; const b=blinkState(S.s); if(b.o===hit) return; ui.blink={q:b.q,o:hit,zoom:b.zoom,touched:true}; render();
+});
+let rt;window.addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{scaleDevices();document.querySelectorAll('.screen').forEach(fitAll);},120);});
+window.addEventListener('hashchange',()=>{readHash();render();});
+readHash();render();
+</script>
+</body>
+</html>
