@@ -31465,7 +31465,7 @@ class ProseJudge(ProseJudgeFixture):
         self.assert_total(out, stale=19, unbacked=1, unknown=1, not_judged=0)  # the cut unknown row still counts
         self.assertEqual(rc, 0, out)
 
-    def test_unknown_lines_never_take_a_finding_slot(self):
+    def test_a_line_not_judged_never_takes_a_finding_slot(self):
         # Re-pointed by the packing pick (PACK_PICK): 20 stale lines of LANE_A and one line of LANE_B share one call, and LANE_B's line is left
         # out of the reply. All 20 findings print, no count line for findings appears, and the UNKNOWN line prints.
         self.setup_range({"docs/notes/base.md": PLAIN_DOC}, {LANE_A: cited_lines(20), LANE_B: CITE_DOC, BACKING: BACKING_TEXT})
