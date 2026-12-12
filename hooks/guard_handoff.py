@@ -82,6 +82,15 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        judges two texts), at most ITEM_DESC_RESOLVES slugs per text.
                        Mistake it stops: a rewrite that kept four lanes' ids and lost their descriptions.
                        (precompact-handoff, rule 4)
+  handoff-ruling-home  deny. A Write, Edit or MultiEdit to a session handoff that adds or changes a `[ruling]` premise whose
+                       Source holds no token that resolves to a record: a path some branch's tree holds as a file, or a
+                       slug that is a decision, debt, step or ruling file there. `NO HOME YET` with a branch passes. A
+                       ruling left as it was passes. The reason names the premise ids, never the Source. A failed
+                       import or git read, and a cwd that is no git work tree, allow. An override lifts it. Cost: a
+                       scan of the premises; when a ruling is new or changed, one `ruling_home.resolve_values` call per
+                       text judged (1 git start when every candidate is on the fast refs, 3 when any misses), no new log,
+                       hook, file or process. Mistake it stops: a ruling kept only in a handoff (13:13 CST Dec 6 over-ask).
+                       (premise-format, shared-savings-every-surface S3)
   handoff-shell-write
                        deny. A Bash or PowerShell call that writes a session handoff whose text the guard cannot
                        read before the command runs (a pipe, computed text, `perl -pi -e`, `sed -i`, a python
@@ -403,6 +412,59 @@ def handoff_item_desc_hit(result, cwd):
     return after[0] if after else ""
 
 
+HANDOFF_RULING_REASON = (
+    "Rule (handoff-ruling-home): this write leaves a [ruling] premise in the session handoff whose Source names no record "
+    "that some branch holds. A ruling kept only in a handoff is lost at the next compaction. "
+    "Remedy: file the ruling in a decision, debt or ruling record, then put that record's slug or path in the premise's "
+    "Source (or write NO HOME YET and the branch that writes the record), then repeat the call. Lines: %s. "
+    "(decision premise-format, a ruling premise names its home)"
+)
+# Where a record slug lives: a decision, a debt, a step file or a ruling file, each read from some branch's tree.
+RULING_HOME_DIRS = ("docs/decisions/%s.md", "docs/debts/%s.md", "roadmap/data/steps/%s.json", "roadmap/rulings/%s.json")
+RULING_NO_HOME = re.compile(r"\bNO HOME YET\b.*\bbranch\b|\bbranch\b.*\bNO HOME YET\b", re.I)
+RULING_SLUG = re.compile(r"^[a-z0-9][a-z0-9.]*(?:-[a-z0-9.]+)+$")
+
+
+def handoff_ruling_hit(result, cwd):
+    """The ids (comma joined) of the `[ruling]` premises a write to a session handoff adds or changes whose Source names no
+    record, else "". `result` is the (before, after) pair of texts. A premise counts when it is new, or its kind or Source
+    differs from the before text's; a ruling left as it was passes. A Source holds a record when one of its tokens
+    (swlshiv_precompaction.source_tokens) is a path a branch's tree holds as a file, or a slug that is a decision, debt,
+    step or ruling file there (ruling_home.resolve_values, one call for the whole text). A Source that says NO HOME YET and
+    names a branch passes. Fails open: a failed import or git read, or a cwd that is no git work tree, allows."""
+    if not (isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], str)):
+        return ""
+    try:
+        import swlshiv_precompaction
+        ruling_home = importlib.import_module("ruling_home")
+        name = swlshiv_precompaction.premises_section()
+        if not name or not cwd or not ruling_home.is_git_work_tree(cwd):
+            return ""
+        old = swlshiv_precompaction.premise_stamps(result[0] if isinstance(result[0], str) else "", name)
+        wanted = {}   # id -> candidate paths of its Source tokens
+        for pid, (kind, source, _stamp) in swlshiv_precompaction.premise_stamps(result[1], name).items():
+            if kind != swlshiv_precompaction.PREMISE_KINDS[0] or (pid in old and old[pid][:2] == (kind, source)):
+                continue
+            if RULING_NO_HOME.search(source):
+                continue
+            paths = []
+            for token in swlshiv_precompaction.source_tokens(source):
+                if token.isdigit() or token.startswith(("http://", "https://")) or re.search(r"\s", token):
+                    continue
+                if RULING_SLUG.match(token):
+                    paths += [template % token for template in RULING_HOME_DIRS]
+                elif "/" in token or "." in token:
+                    paths.append(token)
+            wanted[pid] = paths
+        if not wanted:
+            return ""
+        every = list(dict.fromkeys(path for paths in wanted.values() for path in paths))
+        held = ruling_home.resolve_values(every, cwd) if every else {}
+    except Exception:
+        return ""
+    return ", ".join(pid for pid, paths in wanted.items() if not any(held.get(path) for path in paths))
+
+
 def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False, session_id=""):
     """Refuse a write to a session handoff that the handoff rules refuse, in their order: a missing section
     (handoff-sections), a size over the limit (handoff-too-big), an unbacked restamp (handoff-checked-stamp), an item
@@ -425,6 +487,9 @@ def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False,
     if stamped:
         refuse(tool, "deny", "handoff-checked-stamp", HANDOFF_STAMP_REASON % stamped[0], stamped[1])  # glossary-ok: the rule's fixed id and its reason, moved unchanged
     if result:
+        unhomed = handoff_ruling_hit(result, cwd)
+        if unhomed:
+            refuse(tool, "deny", "handoff-ruling-home", HANDOFF_RULING_REASON % unhomed, unhomed)
         bare = handoff_item_desc_hit(result, cwd)
         if bare:
             refuse(tool, "deny", "handoff-item-desc", HANDOFF_ITEM_DESC_REASON, cap_safe(bare, 100))
