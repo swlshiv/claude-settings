@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-11T23:22:27.518Z",
+  "at": "2026-12-12T03:02:13.510Z",
   "choice": "none",
   "commentOnly": true,
   "item": "ledger-unknown-rows-rerun",
   "label": "comment",
   "n": 1005,
-  "note": "\"run the built status sweep once from Nov 6 without writing (it gives every pull request with a pointer comment a status with no model call),\" whats this do?"
+  "note": "ok go try trial run "
 }

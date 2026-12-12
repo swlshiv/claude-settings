@@ -12,15 +12,19 @@
       },
       "replied": "2026-12-11T15:40:05-06:00",
       "reply": "Corrected figures from the messaging lane: the first replay (762 to 553 refusals of 26,001 sends) did not reproduce, because the reviewer's script was never saved; a rebuild got 596 to 345 refusals of at most 19,827 sends with 24 true catches, so those first figures are unverified. The refuter (Opus) then found three flaws: refusals were sorted by the id's shape, not by reading the message, so a made-up id was counted as a false alarm; the replay judged against today's repos, with 6,399 of 11,809 sends pointing at a deleted working folder; and the numbers double-counted. The lane reran it properly (see the measured line above): 0 made-up ids in 88 refusals. The new pull request opens after you pick the scope, so there is no number yet. I filed the lane's ask for a check that refuses a report citing a measured count with no saved script as step measure-script-saved. Your pick is still open; the recommendation is unchanged."
+    },
+    {
+      "replied": "2026-12-11T17:31:49-06:00",
+      "reply": "Short version: pick a unless you have seen a made-up pull request number or record name sent between sessions. The lane's replay of 4,079 sends found 88 refusals from the commit-id part, 0 true catches. The pull request and record parts of b were not measured as catching anything real either, so b adds a check with no proven harm behind it. On 'don't we already have a citation system': the record lints check citations inside records (I have not read them for this); this check is for messages sent between sessions, which those lints do not read. I could not confirm that, so treat it as my reading. The page still stars b; my lean is now a. Say a, b or c."
     }
   ],
   "home": "step messaging-via-git-goes-to-the-ro",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T23:22:27.518Z",
+    "at": "2026-12-12T02:57:28.469Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "A or B, help me out on this, is this even necessary and dont we already have a standardized citation system how come we're building something new just to check messaging?"
+    "note": "i would want a shared ecosystem then tho like why are we rebuilding the wheel if sometihng alreadh existed"
   },
   "n": 1115,
   "options": [
@@ -55,8 +59,8 @@
   "rankWhy": "Nothing is stopped; it replaces the red-check question, which is moot now the change is held.",
   "recommended": "b",
   "ref": "step messaging-via-git-goes-to-the-ro (refs check held after round 4, messaging lane 14:4x CST Dec 11)",
-  "replied": "2026-12-11T17:31:49-06:00",
-  "reply": "Short version: pick a unless you have seen a made-up pull request number or record name sent between sessions. The lane's replay of 4,079 sends found 88 refusals from the commit-id part, 0 true catches. The pull request and record parts of b were not measured as catching anything real either, so b adds a check with no proven harm behind it. On 'don't we already have a citation system': the record lints check citations inside records (I have not read them for this); this check is for messages sent between sessions, which those lints do not read. I could not confirm that, so treat it as my reading. The page still stars b; my lean is now a. Say a, b or c.",
+  "replied": "2026-12-11T21:01:36-06:00",
+  "reply": "Your point: you want a shared ecosystem, so we do not rebuild something that already exists. I asked the messaging lane to check whether the existing record-citation checks (the lints that already test citations inside records) can do the job of this relay check for pull request numbers and record names, instead of a new check, and to report what exists and what would be reused. Nothing is built from the three options meanwhile. The card stays open until that comes back.",
   "repo": "swlshiv/claude-settings",
   "short": "Refs check held",
   "shown": [

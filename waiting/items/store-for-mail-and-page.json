@@ -6,15 +6,19 @@
     {
       "replied": "2026-12-11T15:13:08-06:00",
       "reply": "What paid adds, from the off-artifacts lane (price pages read as fetched summaries; confirm each at checkout; for one small store, about 1,000 records and a few hundred messages a day). Render Postgres paid: from $6 a month (256 MB, 3 days of recovery): it ends the 30-day deletion but adds no web address for tools and no proven waiting; a web service in front is $7 a month more. Neon Launch: about $0.106 per compute hour, so always-on is roughly $19 a month (the lane's estimate; the minimum size is unread): it ends the 5-minute suspend and adds branches and a web driver from a Worker, but not a push wake, since listening needs a held connection a Worker cannot keep. Cloudflare Workers paid: $5 a month minimum; this use sits far inside the free plan today (59 sends a day against 100,000), so paid buys headroom and the 10 GB per object, not a new ability. Does paid change the pick? No: the lane keeps option a, the Durable Object, because the free plan fits the measured load and the paid tiers elsewhere add cost without the plain web door and push wake a tool needs. If you want real SQL for other reasons, Neon Launch with scale-to-zero left on (about the free cost) is the fallback, polled not listened to. Unread: Render's free-expiry wording after upgrade, backups on Neon and Cloudflare, Neon's minimum compute size. The item stays open for your pick."
+    },
+    {
+      "replied": "2026-12-11T19:10:00-06:00",
+      "reply": "Your question, will the store hold the whole record branch, given that status and design mockups are not wired properly. What I know: the page's items, answers, receipts and meta live in the page database today; the roadmap (steps, rulings) is git files on the record branch; the Status tab's roadmap block and the design mockups are stored inside the page's own file, not in the database, and a separate step publishes them. So you are right that status and mockups are not wired to any data store: that part is manual. Whether the new store must hold the record branch is not on this card: options a, b and c describe a store for the mailbox and the page data only. I asked the off-artifacts lane to say in one paragraph whether its plan keeps the record in git and how status and mockups would reach the new page. The card stays open."
     }
   ],
   "home": "step page-moves-off-artifacts",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-12T01:04:10.926Z",
+    "at": "2026-12-12T02:57:28.469Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "im kinda imaginging itll need to hold the whole record branch, or not necessarily? cuz remember currently status / design mockups arent wired properly right "
+    "note": "ok let me know and then resurface th equestion"
   },
   "n": 1114,
   "options": [
@@ -49,8 +53,8 @@
   "rankWhy": "Nothing is stopped; it replaces the earlier question you reframed.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts (platform comparison from the off-artifacts lane, 14:2x CST Dec 11)",
-  "replied": "2026-12-11T19:10:00-06:00",
-  "reply": "Your question, will the store hold the whole record branch, given that status and design mockups are not wired properly. What I know: the page's items, answers, receipts and meta live in the page database today; the roadmap (steps, rulings) is git files on the record branch; the Status tab's roadmap block and the design mockups are stored inside the page's own file, not in the database, and a separate step publishes them. So you are right that status and mockups are not wired to any data store: that part is manual. Whether the new store must hold the record branch is not on this card: options a, b and c describe a store for the mailbox and the page data only. I asked the off-artifacts lane to say in one paragraph whether its plan keeps the record in git and how status and mockups would reach the new page. The card stays open.",
+  "replied": "2026-12-11T21:01:36-06:00",
+  "reply": "You said: let me know, then resurface the question. I asked the lane that owns the page move to send the plain answer to your earlier question (will the store hold the whole record branch, given that status and design pictures are not wired yet). When it arrives I put it on this card and put the card back in your question area for your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Store for mail and page",
   "shown": [

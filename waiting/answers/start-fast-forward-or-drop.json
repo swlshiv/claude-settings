@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-11T23:22:27.518Z",
+  "at": "2026-12-12T03:02:13.510Z",
   "choice": "none",
   "commentOnly": true,
   "item": "start-fast-forward-or-drop",
   "label": "comment",
   "n": 1077,
-  "note": "\"a fast-forward, then the install runs if the pin differs\" we still use pins?"
+  "note": "why do we still have pins like that when we have main and stable why do pin system"
 }
