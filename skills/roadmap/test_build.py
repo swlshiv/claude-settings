@@ -5151,6 +5151,101 @@ def baked(text, key):
     return json.JSONDecoder().raw_decode(text, at)[0]
 
 
+class SpotCheckRow(UpkeepFixture):
+    """The upkeep row `test spot check`: the weekly spot check of the added tests (lint/spot_check_pack.py). Its stamp is
+    roadmap/data/meta/test-spot-check.json on the record branch: {"commit": the last commit judged, "time": ISO UTC when the
+    run judged it, "packCount": the packs the run wrote, "packs": [{"pack": id, "score": text, "trusted": bool}, ...]}.
+    Over 7 days old with every pack present and trusted: due, with the pack command for that commit. Any pack untrusted or
+    missing, or the stamp missing or unreadable: unknown. The row shows only in a checkout that holds the plants file
+    (lint/spot_check_labelled.json). The clock is fake (P5)."""
+
+    ROW = "test spot check"
+    PLANTS = "lint/spot_check_labelled.json"
+    NOW = "2026-12-12T14:50:00Z"
+    OLD = "2026-12-04T14:50:00Z"  # 8 days before NOW: due
+    FRESH = "2026-12-06T14:50:00Z"  # 6 days before NOW: not due
+    COMMIT = "5bbe377cc4"
+
+    def setUp(self):
+        super().setUp()
+        clock = mock.patch.object(build, "datetime", fixed_clock(self.NOW))
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def plants_file(self):
+        """Commit the plants file on main. The row shows only in a checkout that holds it."""
+        self.on_main()
+        (self.repo / "lint").mkdir()
+        (self.repo / self.PLANTS).write_text("[]\n", encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "plants")
+
+    def stamp(self, text):
+        """Commit `text` as the stamp on the record branch, raw, so a case can write bad JSON."""
+        git(self.repo, "checkout", "-q", "roadmap")
+        (self.data / "meta" / "test-spot-check.json").write_text(text, encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "spot check stamp")
+
+    def stamp_json(self, when, packs=(("p1", "found 2 of 2", True),), count=1):
+        return json.dumps({"commit": self.COMMIT, "time": when, "packCount": count,
+                           "packs": [{"pack": p, "score": s, "trusted": t} for p, s, t in packs]})
+
+    def test_stamp_eight_days_old_with_trusted_packs_is_due_with_the_pack_command(self):
+        self.plants_file()
+        self.stamp(self.stamp_json(self.OLD))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)  # scope: the row is in the output before its text is read (P7)
+        self.assertEqual(count, 1, out)
+        self.assertIn("due", detail, "an eight-day-old stamp is not due:\n" + out)
+        self.assertIn("lint/spot_check_pack.py --since %s" % self.COMMIT, detail,
+                      "the due row names no pack command:\n" + out)
+
+    def test_stamp_six_days_old_is_not_due(self):
+        self.plants_file()
+        self.stamp(self.stamp_json(self.FRESH))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 0, out)
+        self.assertNotIn("due", detail, "a six-day-old stamp is due:\n" + out)
+
+    def test_untrusted_pack_reads_unknown_even_when_the_stamp_is_old(self):
+        self.plants_file()
+        self.stamp(self.stamp_json(self.OLD, packs=(("p1", "found 1 of 2", False),)))
+        _, out = self.build_from_main()
+        _, detail = self.row(out, self.ROW)
+        self.assertTrue(detail.startswith("unknown"), "an untrusted pack does not read unknown:\n" + out)
+
+    def test_pack_missing_from_the_stamp_reads_unknown(self):
+        self.plants_file()
+        self.stamp(self.stamp_json(self.OLD, packs=(("p1", "found 2 of 2", True),), count=2))
+        _, out = self.build_from_main()
+        _, detail = self.row(out, self.ROW)
+        self.assertTrue(detail.startswith("unknown"), "a pack the run wrote is missing, and the row is not unknown:\n" + out)
+
+    def test_missing_stamp_reads_unknown(self):
+        self.plants_file()
+        _, out = self.build_from_main()
+        _, detail = self.row(out, self.ROW)
+        self.assertTrue(detail.startswith("unknown"), "a missing stamp does not read unknown:\n" + out)
+
+    def test_malformed_stamp_does_not_stop_the_build_and_reads_unknown(self):
+        self.plants_file()
+        self.stamp('{"commit": "%s", "time": ' % self.COMMIT)  # cut off, as a half-written file is
+        self.on_main()
+        code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
+        self.assertIsNone(crash, "the build crashed on a malformed stamp: %s" % crash)
+        self.assertEqual(code, 0, out + err)
+        _, detail = self.row(out, self.ROW)
+        self.assertTrue(detail.startswith("unknown"), "a malformed stamp does not read unknown:\n" + out)
+
+    def test_no_plants_file_means_no_row(self):
+        """Control: a checkout without the plants file shows no spot-check row, even with a stale stamp."""
+        self.stamp(self.stamp_json(self.OLD))
+        _, out = self.build_from_main()
+        self.assertNotIn(self.ROW, out, "a checkout with no plants file shows the row:\n" + out)
+
+
 class BlockOnly(Fixture):
     """--block writes only the roadmap data block, for the page writer to splice in
     (one-page notes, "Build constraints": the build never publishes and never writes ROADMAP_DB)."""
