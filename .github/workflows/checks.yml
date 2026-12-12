@@ -2044,7 +2044,7 @@ jobs:
         with:
           package-dir: .github/shoot
 
-      - name: Guard fixtureless family
+      - name: Guard fixtureless family suite
         if: ${{ needs.scope.outputs.checks_guard == 'true' }}
         env:
           NODE_PATH: ${{ github.workspace }}/.github/shoot/node_modules
@@ -2367,7 +2367,7 @@ jobs:
           VERDICT_FULL_LOG: "1"
         run: bin/verdict python3 hooks/test_guard.py
 
-      - name: Load reader against the OS tools
+      - name: Load reader against the OS tools suite
         if: ${{ (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') && !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python3 hooks/test_guard_load_os.py
 
@@ -2794,7 +2794,7 @@ jobs:
       # there and hit the 45 min timeout (run 37086259145). It runs in checks-mutate-guard (Linux) only.
       # Accepted risk: a Windows-only mutation regression is not caught. No mutant is marked windows-only.
 
-      - name: Load reader against the OS tools
+      - name: Load reader against the OS tools suite
         if: ${{ (needs.scope.outputs.checks_windows == 'true' || github.event_name != 'pull_request') && !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python hooks/test_guard_load_os.py
 
@@ -2806,7 +2806,7 @@ jobs:
       # F1 and G1 run session_start.sh, which runs at each Windows session startup and resume. They run with a 30 s
       # fetch bound (the CLAUDE_SETTINGS_FETCH_TIMEOUT export in hooks/test_install_src.sh). A hang fails this CI step in 3 min,
       # by name, not the job's 10.
-      - name: Session start freshness cases (caseF1, caseG1)
+      - name: Session start freshness cases (caseF1, caseG1) suite
         if: ${{ (needs.scope.outputs.checks_windows == 'true' || github.event_name != 'pull_request') && !cancelled() && needs.scope.outputs.code == 'true' }}
         shell: bash
         timeout-minutes: 3
