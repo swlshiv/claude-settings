@@ -23608,6 +23608,17 @@ class ReviewFixRules(unittest.TestCase):
         self.assertIn("fix verifier failed", why)
         self.assertIn("new lane", why)
 
+    def test_a_fix_fail_after_round_one_is_open_and_names_round_two_not_a_new_lane(self):
+        # A failed fix check after a failed first round leaves the second round as the next step, so the why names that round and never a new
+        # lane. The first round's record is passed as the earlier record, as live_review_state passes it.
+        round_one = parse_text(self, record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",)))
+        failed_fix = parse_text(self, record_text(head=REVIEW_HEAD, rounds=(), fix=(fix_verifier_line(verdict="FAIL"),)))
+        state, why = review_fn(self, "review_state")(failed_fix, REVIEW_HEAD, (round_one,))
+        self.assertEqual(state, "open", f"a failed fix check must not read done: {why!r}")
+        self.assertIn("fix verifier failed", why, f"the why does not name the failed fix check: {why!r}")
+        self.assertIn("round 2", why, f"the why does not name round 2, the next step after a failed round 1 and a failed fix check: {why!r}")
+        self.assertNotIn("new lane", why, f"the why sends the session to a new lane, though round 2 follows a failed round 1: {why!r}")
+
     def test_a_fix_fail_after_round_three_with_a_positive_net_value_is_open(self):
         state, why = fix_state(self, REVIEW_FIX_FAIL, rounds=REVIEW_FAILED_THREE, net="positive")
         self.assertEqual(state, "open", "a failed fix check must not read done, even when round 3's net value is positive")
@@ -26221,8 +26232,9 @@ class ReviewNoRestart(ReviewEnv):
     rule roles-review-cap-three). The earlier records are the pull request's review comments, oldest first, as review_comments reads them. A
     record is refused when an earlier record that parses holds rounds and the new record's top round is below the earlier top, or equals it
     below REVIEW_LAST_ROUND without a --fix-check. A record with no round line and a --fix-check is no restart: its fix check passes, or fails and
-    needs a new lane (owner, page item 741, 14:01 CST). A record may open at the last round after a failed second round, or after a failed fix
-    check with no second round written, and then holds that last round alone. A comment that does not parse, or that names another pull request, is skipped. A refusal exits 2 and prints
+    goes on at its next round (owner, page item 741, 14:01 CST). A record may open at the last round only after a failed second round, and then
+    holds that last round alone. A failed fix check opens no last round, and it stands in for no failed second round.
+    A comment that does not parse, or that names another pull request, is skipped. A refusal exits 2 and prints
     nothing on stdout. A record with no round line is refused after an earlier record whose last design reviewer line is FAIL or PARTIAL, or after
     records with no design reviewer line that follow it, since it holds no design reviewer line to clear that hold. A FAIL fix verifier clears no hold,
     so it is accepted beside one. Each accepted case is a control: it prints a record on main and after the change."""
@@ -26279,9 +26291,17 @@ class ReviewNoRestart(ReviewEnv):
         self.assert_accepted(rc, out, err)
 
     def test_rounds_that_go_past_an_earlier_round_one_fail_are_accepted(self):
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",))
-        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:PASS"), host=self.host_with(earlier))
-        self.assert_accepted(rc, out, err)
+        # The second round follows a failed first round, with or without a failed fix check between them. A failed fix check opens no last round,
+        # and the second round still follows it. The printed second-round PASS reads done.
+        round_one = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",))
+        failed_fix = record_text(head=self.FIX_HEAD, rounds=(), fix=(fix_verifier_line(head=REVIEW_OLD_HEAD, verdict="FAIL"),))
+        for label, between in (("no fix check between", ()), ("a failed fix check between", (failed_fix,))):
+            with self.subTest(between=label):
+                rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:PASS"),
+                                             host=self.chain_host(round_one, *between))
+                self.assert_accepted(rc, out, err)
+                self.assertEqual(record_state(self, posted_body(self, out), head=self.head()), "done",
+                                 f"the printed round 2 PASS does not read done ({label}):\n" + out)
 
     def test_a_round_three_record_that_lists_the_earlier_rounds_is_accepted(self):
         earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"))
@@ -26399,6 +26419,7 @@ class ReviewNoRestart(ReviewEnv):
         self.assertIn("is unknown", err, "the restart refusal does not say the tree is unknown:\n" + err)
 
     FIX_HEAD = "2e" * 20  # the reviewed head of a fix check record, which holds no round line
+    FIX_HEAD2 = "3d" * 20  # the head of a second fix check record, whose fix diff starts at FIX_HEAD
 
     def chain_host(self, *bodies):
         """host_with(*bodies), after each earlier record parses, so a refusal in a case below is the new record's and not a scope miss."""
@@ -26412,13 +26433,28 @@ class ReviewNoRestart(ReviewEnv):
         self.assertEqual(out, "", "a refused record printed to stdout")
         self.assertNotIn("Traceback", err)
 
-    def test_round_three_after_round_one_and_a_failed_fix_verifier_is_accepted(self):
-        # A failed first round, then a failed fix verifier with no second round written: the third round runs, and its record holds that round
-        # alone. The fix verifier's record holds no round line.
+    def assert_refused_naming_round_two(self, rc, out, err):
+        """A refusal of the last round that names the second round as the round it needs first: nothing printed, the second round named, and no
+        new lane, no failed fix verifier standing in for the second round, and no next step that names the last round."""
+        self.assert_refused_with_no_record(rc, out, err)
+        self.assertIn("round 2", err, "the refusal of round 3 does not name round 2, the round that must fail first:\n" + err)
+        self.assertNotIn("new lane", err, "the refusal of round 3 points at a new lane:\n" + err)
+        self.assertNotIn("or a failed fix verifier", err, "the refusal of round 3 still lets a failed fix verifier stand in for round 2:\n" + err)
+        self.assertNotRegex(err, r"\b(next step|run|write|post)\b[^.\n]*round 3", "the refusal of round 3 names round 3 as the next step:\n" + err)
+
+    def test_round_three_after_round_one_and_failed_fix_verifiers_is_refused(self):
+        # A failed first round and one failed fix verifier, or two, with no second round written, do not open the last round. Control: the same
+        # pull request with a failed second round opens it.
         round_one = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",))
-        fix_verifier = record_text(head=self.FIX_HEAD, rounds=(), fix=(fix_verifier_line(head=REVIEW_OLD_HEAD, verdict="FAIL"),))
-        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(round_one, fix_verifier))
+        fix_one = record_text(head=self.FIX_HEAD, rounds=(), fix=(fix_verifier_line(head=REVIEW_OLD_HEAD, verdict="FAIL"),))
+        fix_two = record_text(head=self.FIX_HEAD2, rounds=(), fix=(fix_verifier_line(head=self.FIX_HEAD, verdict="FAIL"),))
+        round_two = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"))
+        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(round_two))
         self.assert_accepted(rc, out, err)
+        for label, chain in (("one failed fix verifier", (round_one, fix_one)), ("two failed fix verifiers", (round_one, fix_one, fix_two))):
+            with self.subTest(chain=label):
+                rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(*chain))
+                self.assert_refused_naming_round_two(rc, out, err)
 
     def test_a_fix_verifier_only_record_that_passes_after_round_one_is_accepted(self):
         # A failed first round, then a record with no round line whose fix verifier PASSes at the first round's reviewed head. It is no restart:
@@ -26489,13 +26525,18 @@ class ReviewNoRestart(ReviewEnv):
         self.assert_refused_with_no_record(rc, out, err)
 
     def test_round_three_alone_after_a_failed_round_one_and_a_passed_fix_verifier_is_refused(self):
-        # A passed fix verifier ends the review, so a third round after it is refused. The control is the same chain with a failed fix verifier,
-        # which test_round_three_after_round_one_and_a_failed_fix_verifier_is_accepted accepts.
+        # A passed fix verifier ends the review, so a third round after it is refused. The control is the same chain with a failed second round in
+        # place of the fix verifier, which opens the third round (test_round_three_alone_after_a_failed_round_two_is_accepted).
         round_one = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",))
         fix_verifier = record_text(head=self.FIX_HEAD, rounds=(), fix=(fix_verifier_line(head=REVIEW_OLD_HEAD, verdict="PASS"),))
+        round_two = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"))
+        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(round_two))
+        self.assert_accepted(rc, out, err)
         rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(round_one, fix_verifier))
         self.assert_refused_with_no_record(rc, out, err)
-        self.assertIn("needs a failed round 2, or a failed fix verifier", err, "the refusal does not name the failed round 2 or fix check it needs")
+        self.assertRegex(err, r"passed|round 2", "the refusal says neither that the review passed nor that round 2 is the round it needs:\n" + err)
+        self.assertNotIn("new lane", err, "the refusal points at a new lane, though the fix verifier passed:\n" + err)
+        self.assertNotIn("or a failed fix verifier", err, "the refusal still lets a failed fix verifier stand in for round 2:\n" + err)
 
     def test_a_third_round_after_an_earlier_third_round_is_refused_as_a_second_round_three(self):
         # Control: a third round after an earlier chain of a failed first and second round is accepted, so the refusal below comes from the
@@ -26509,16 +26550,17 @@ class ReviewNoRestart(ReviewEnv):
         self.assertIn("already holds a round 3", err, "the refusal does not name the third round the pull request already holds")
 
     def test_round_three_alone_after_a_passed_first_round_is_refused(self):
-        # Control: a third round after a failed first round and a failed fix verifier is accepted, so the refusal below comes from the passed first
-        # round alone.
-        failed_one = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",))
-        failed_fix = record_text(head=self.FIX_HEAD, rounds=(), fix=(fix_verifier_line(head=REVIEW_OLD_HEAD, verdict="FAIL"),))
-        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(failed_one, failed_fix))
+        # Control: a third round after a failed first round and a failed second round is accepted, so the refusal below comes from the passed first
+        # round alone. A passed first round ends the review, so its refusal names that pass or the second round.
+        failed_one_two = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"))
+        rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(failed_one_two))
         self.assert_accepted(rc, out, err)
         passed_one = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS)
         rc, out, err = self.run_args(*self.review_argv("3:reviewer:sonnet:PASS"), host=self.chain_host(passed_one))
         self.assert_refused_with_no_record(rc, out, err)
-        self.assertIn("needs a failed round 1", err, "the refusal does not name the failed first round it needs")
+        self.assertRegex(err, r"passed|round 2", "the refusal says neither that round 1 passed nor that round 2 is the round it needs:\n" + err)
+        self.assertNotIn("new lane", err, "the refusal points at a new lane:\n" + err)
+        self.assertNotIn("or a failed fix verifier", err, "the refusal still lets a failed fix verifier stand in for a failed round:\n" + err)
 
     def design_only_argv(self):
         """The argv of a record with no round line and one fix verifier that PASSes at REVIEW_OLD_HEAD, the head of the earlier record."""
