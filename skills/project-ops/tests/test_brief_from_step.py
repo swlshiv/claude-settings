@@ -658,6 +658,36 @@ class Cli(BriefCase):
                                  % (label, done.stdout[:200]))
                 self.assertIn(os.path.basename(missing), done.stderr, "the message does not name the missing file")
 
+    def test_refuter_role_needs_no_slug_and_prints_the_same_brief_as_with_one(self):
+        # The refuter reads no step, so the slug is not required. A slug given changes nothing (control).
+        task, plan = self.refuter_files()
+        control = cli(*refuter_args("--task-file", task, "--plan-file", plan))
+        self.assertEqual(control.returncode, 0, "control: --role refuter with a slug did not exit 0 (exit %d): %s"
+                         % (control.returncode, control.stderr.strip()))
+        done = cli("--role", "refuter", "--task-file", task, "--plan-file", plan)
+        self.assertEqual(done.returncode, 0, "--role refuter with no slug did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        self.assertIn(TASK_BRIEF.strip("\n"), done.stdout, "--role refuter with no slug does not print the task brief")
+        self.assertEqual(done.stdout, control.stdout, "--role refuter with no slug prints a different brief from the slug run")
+
+    def test_refuter_refuses_each_step_flag_with_exit_2_and_names_it(self):
+        # The step flags fit no refuter run. The five the printer refused before are the control; --repo, --ref and
+        # --topic are the new refusals. Each flag is given alone, so the message names that one flag.
+        repo = self.make_repo(step=step_doc())
+        task, plan = self.refuter_files()
+        transcript = os.path.join(self.root, "session.jsonl")
+        base = refuter_args("--task-file", task, "--plan-file", plan)
+        for flag, *value in (("--files", PLAIN_FILE), ("--round", "2"), ("--prior-work", PRIOR),
+                             ("--transcript", transcript), ("--json",), ("--repo", repo), ("--ref", REF),
+                             ("--topic", "brief printer")):
+            with self.subTest(flag=flag):
+                done = cli(*base, flag, *value)
+                self.assertEqual(done.returncode, 2, "--role refuter with %s did not exit 2 (exit %d): %s"
+                                 % (flag, done.returncode, done.stderr.strip()))
+                self.assertIn(flag, done.stderr, "the refusal of --role refuter with %s does not name the flag: %s"
+                              % (flag, done.stderr.strip()))
+                self.assertEqual(done.stdout, "", "--role refuter with %s printed a brief: %r" % (flag, done.stdout[:200]))
+
     def test_designer_brief_is_the_non_blind_form_with_no_kind_line_or_blind_section(self):
         # A designer brief from the printer is the non-blind form. A blind designer brief is built from its own template
         # (decision blind-briefs-use-a-template), with a kind line and the Job, Device, House rules and Deliver sections.
