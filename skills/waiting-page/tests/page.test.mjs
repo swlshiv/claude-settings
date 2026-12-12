@@ -8941,6 +8941,21 @@ test("the overview rail shows that it scrolls on the wide layout: a .dcue cue ov
   assert.match(box.gutter, /^stable/, `the rail's scrollbar gutter is ${box.gutter}, not stable as the picture sheet's is`);
 });
 
+// At the page's end the list stops short of the window's bottom: .main's bottom sits above the body's bar padding and .main's own bottom padding. A rail as
+// tall as the window is held inside that box, so it runs up under the sticky header unless its height leaves room for that space.
+test("at the page's end the overview rail stays below the sticky header on the wide layout", async (t) => {
+  const page = await open(t, { items: tallRailRows, viewport: { width: 1280, height: 900 } }); if (!page) return;
+  const long = await page.evaluate(() => ({ doc: document.documentElement.scrollHeight, vh: innerHeight, rail: document.getElementById("rail").scrollHeight }));
+  assert.ok(long.doc > long.vh, `the page is ${long.doc} px tall, not taller than the ${long.vh} px window, so it has no end to scroll to`);
+  assert.ok(long.rail > long.vh, `the rail's content is ${long.rail} px, not taller than the ${long.vh} px window, so the rail is not as tall as the window`);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  // Two frames, so a page that re-sizes the rail on scroll has done so before the read. No timer.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const end = await page.evaluate(() => ({ y: scrollY, max: document.documentElement.scrollHeight - innerHeight, top: document.getElementById("rail").getBoundingClientRect().top, hdr: document.querySelector(".hdr").getBoundingClientRect().bottom }));
+  assert.ok(end.y >= end.max - 1, `the page scrolled to ${Math.round(end.y)} px, not to its end at ${Math.round(end.max)} px`);
+  assert.ok(end.top >= end.hdr - 0.5, `at the page's end the rail's top is ${Math.round(end.top)} px, under the sticky header's bottom at ${Math.round(end.hdr)} px`);
+});
+
 test("a rail jump after Send lands on its card", async (t) => {
   const items = Array.from({ length: 14 }, (_, i) => noRec(mk("q" + i, i + 1, { context: LONG })));
   const page = await open(t, { items: inArrayOrder(items), viewport: { width: 1280, height: 800 } }); if (!page) return;
