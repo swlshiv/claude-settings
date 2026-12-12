@@ -5386,6 +5386,56 @@ def case_git_read_on_the_fallback_passes_no_tree_key():
     check("git read fallback: _git returns what subprocess.run returned", result is answer, repr(result))
 
 
+# ------------------------------------------------------- reply_item_writes selects the page reply writes
+#
+# A reply write (a page item's `reply`, with the owner's note in lastAnswer) is read by the reply judge. reply_item_writes
+# selects it. judged_item_writes skips a closed item, and reads no reply. Its control, a closed item with no reply, is
+# skipped by judged_item_writes on main, and stays so.
+def reply_items(writes, cwd):
+    """question_form.reply_item_writes(writes, cwd). None when the build has no such selector, so a check fails with its
+    own name and no case raises."""
+    selector = getattr(question_form, "reply_item_writes", None)
+    return None if selector is None else selector(writes, cwd)
+
+
+def case_reply_selector_selects_a_reply_batch_update():
+    """(reply selector) A reply-batch update is selected once, and the selected write carries its reply."""
+    reply = tcj.reply_pair("P13")["reply"]
+    writes = [("update", {"collection": tcj.PAGE_ITEMS, "doc_id": "p13",
+                          "data": tcj.reply_update(reply, "whats this mean/about")})]
+    got = reply_items(writes, tcj.PAGE_REPO)
+    check("reply selector: a reply-batch update is selected once, carrying its reply",
+          got is not None and len(got) == 1 and got[0].get("doc_id") == "p13" and tcj.reply_marker(reply) in json.dumps(got),
+          got)
+
+
+def case_reply_selector_selects_a_close_batch():
+    """(reply selector) A close batch (status closed) with its reply is selected: the closed-item skip is for a decision."""
+    reply = tcj.reply_pair("P11")["reply"]
+    data = dict(tcj.reply_update(reply, "yes file it as a ruling"), status="closed", replied=True)
+    got = reply_items([("update", {"collection": tcj.PAGE_ITEMS, "doc_id": "p11", "data": data})], tcj.PAGE_REPO)
+    check("reply selector: a close batch with its reply is selected once",
+          got is not None and len(got) == 1 and got[0].get("doc_id") == "p11" and tcj.reply_marker(reply) in json.dumps(got),
+          got)
+
+
+def case_reply_selector_selects_a_str_replace_on_reply():
+    """(reply selector) A str_replace on reply is selected: its new_str is read, and its old_str is not."""
+    reply = tcj.reply_pair("P02")["reply"]
+    writes = [("str_replace", {"collection": tcj.PAGE_ITEMS, "doc_id": "p2", "field": "reply", "old_str": tcj.REPLY_OLD,
+                               "new_str": reply})]
+    got = reply_items(writes, tcj.PAGE_REPO)
+    check("reply selector: a str_replace on reply is selected once, its new_str read and its old_str not",
+          got is not None and len(got) == 1 and got[0].get("new_str") == reply and tcj.REPLY_OLD not in json.dumps(got), got)
+
+
+def case_closed_item_without_reply_stays_unjudged():
+    """(reply selector, control) A closed item with no reply is skipped by judged_item_writes, as on main."""
+    writes = [("set", {"collection": tcj.PAGE_ITEMS, "doc_id": "p1", "data": tcj.good_page_item(status="closed")})]
+    got = judged_items(writes, tcj.PAGE_REPO)
+    check("reply control: a closed item with no reply is not judged", got == [], got)
+
+
 def main():
     for case in (case_named_rulings_bulleted_line_is_read, case_named_rulings_ruled_id_by_bare_slug,
                  case_named_rulings_ruled_id_by_prefixed_slug, case_named_rulings_other_slug_names_none,
@@ -5502,6 +5552,8 @@ def main():
                  case_cross_repo_writer_call_judge, case_cross_repo_update_checked_with_needs_repo,
                  case_cross_repo_checked_with_local_id_refused,
                  case_judged_relative_file_path_read_at_cwd, case_judged_absolute_and_empty_are_unchanged,
+                 case_reply_selector_selects_a_reply_batch_update, case_reply_selector_selects_a_close_batch,
+                 case_reply_selector_selects_a_str_replace_on_reply, case_closed_item_without_reply_stays_unjudged,
                  case_judged_mixed_writes_all_returned,
                  case_stops_names_each_entry_in_holds, case_stops_consistent_items_pass,
                  case_stops_item_passes_the_real_page_fields,
