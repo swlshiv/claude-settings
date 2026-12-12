@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { needEnv } from "../../../testing/skip-locally-fail-in-ci.mjs";
+import { runFolder, removeRunFolder } from "../../plain-english-map/tests/temp-root.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PAGE = process.env.PAGE_UNDER_TEST || path.join(HERE, "..", "page.html");
@@ -13803,4 +13804,37 @@ test("page-filter-bar: the Lands in line is drawn for an item with a home, and f
     if ((await line.count()) !== 0) causes.push(`No. ${it.n}, with ${why}, draws a Lands in line: "${(await line.innerText()).split(" Added")[0]}"`);
   }
   assert.deepEqual(causes, [], `an item with no home or an empty home draws a Lands in line, one line per item:\n${causes.join("\n")}`);
+});
+
+// The fail-line reporter (tests/fail-line-reporter.mjs) is the reporter of this suite's red runs. A case that skips reports as a pass with its
+// skip reason set, so the reporter prints one `SKIP <case name>` line for it: a run where every case skips (no Playwright) cannot read as an
+// empty pass. The fixtures go into this process's run folder (decision test-temp-standard), and node runs each one in a child process.
+const REPORTER = path.join(HERE, "fail-line-reporter.mjs");
+after(() => removeRunFolder());
+const runReporterOn = (name, source) => {
+  const file = path.join(runFolder(), name);
+  fs.writeFileSync(file, source);
+  // NODE_TEST_CONTEXT is stripped: node sets it in the processes a test run starts, and with it set the child runs no file and prints nothing.
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const r = spawnSync(process.execPath, ["--test", `--test-reporter=${REPORTER}`, file], { encoding: "utf8", env });
+  return { out: r.stdout, status: r.status };
+};
+const skipLines = (out) => out.split("\n").filter((line) => line.startsWith("SKIP "));
+test("fail-line reporter: a run where every case skips prints one SKIP line per case, named, so it cannot read as an empty pass", () => {
+  const r = runReporterOn("all-skip.test.mjs", `
+import { test } from "node:test";
+test("the first browser case", (t) => { t.skip("no chromium"); });
+test("the second browser case", (t) => { t.skip("no chromium"); });
+`);
+  assert.equal(r.status, 0, "the fixture's skips are not failures, so the run exits 0");
+  assert.deepEqual(skipLines(r.out), ["SKIP the first browser case", "SKIP the second browser case"], `the reporter printed ${JSON.stringify(skipLines(r.out))}, not one SKIP line per skipped case`);
+});
+test("fail-line reporter: a run with no skipped case prints no SKIP line, so the control reads clean", () => {
+  const r = runReporterOn("all-pass.test.mjs", `
+import { test } from "node:test";
+test("a case that passes", () => {});
+`);
+  assert.equal(r.status, 0, "the passing fixture exits 0");
+  assert.deepEqual(skipLines(r.out), [], `the reporter printed a SKIP line for a case that ran: ${JSON.stringify(skipLines(r.out))}`);
 });
