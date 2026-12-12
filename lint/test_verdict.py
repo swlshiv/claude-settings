@@ -295,6 +295,7 @@ class T(unittest.TestCase):
         else:
             script = os.path.join(d, "fx.sh")
             body = ("trap 'echo hit > \"$TRAPPED\"; exit 7' INT\n"
+                    "if ( : > /dev/tty ) 2>/dev/null; then echo tty > \"$CTTY\"; else echo none > \"$CTTY\"; fi\n"
                     "sleep 300 & echo \"$$ $!\" > \"$READY.tmp\" && mv \"$READY.tmp\" \"$READY\"\n"
                     "wait $!\n")
             program = [bash_program()]
@@ -309,7 +310,7 @@ class T(unittest.TestCase):
         env.pop("VERDICT_FULL_LOG", None)
         env.update(env_extra or {})
         env["VERDICT_LOG"] = os.path.join(d, "v.log")
-        if trapped is not None: env.update(TRAPPED=trapped, READY=ready)  # the shell child's trap and marker paths, read by its body
+        if trapped is not None: env.update(TRAPPED=trapped, READY=ready, CTTY=os.path.join(d, "ctty.txt"))  # the shell child's trap, marker and terminal probe, read by its body
         sink = output if output is not None else subprocess.DEVNULL
         proc = subprocess.Popen([sys.executable, V] + program + [script], env=env, start_new_session=True,
                                 stdout=sink, stderr=subprocess.STDOUT if output is not None else subprocess.DEVNULL, preexec_fn=preexec)
@@ -386,6 +387,11 @@ class T(unittest.TestCase):
             trapped = os.path.join(d, "trapped.txt")
             proc, child, grand = self.start_child_tree(d, preexec=preexec, trapped=trapped)
             self.assertTrue(alive(child) and alive(grand), "scope: the child and its child must run before INT")
+            self.assertTrue(wait_for(os.path.join(d, "ctty.txt"), 60, proc), "fixture: the child never wrote its terminal probe")
+            probe = read_text(os.path.join(d, "ctty.txt")).strip()
+            if probe != "none":
+                proc.kill()  # verdict is then in no group the cleanup can end, so its wait would never return: end it here
+            self.assertEqual(probe, "none", "scope: verdict's child must have no controlling terminal, as a background command has none")
             os.kill(child, signal.SIGINT)
             self.assertTrue(wait_for(trapped, INT_CAP, proc), "an INT sent to verdict's child did not reach its trap: the child ignored it")
             try:
