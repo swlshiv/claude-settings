@@ -3869,14 +3869,26 @@ test("reopen: a question answer with a newer reply, on an item that waits on a C
   assert.equal(await sectionOf(page, it), "tier-answered", `No. ${it.n} left the Answered section, though it waits on a CI run`);
 });
 
-// The line of a routed item: its id is line-<n>, not item-<id>, so the section is read from the line.
-const lineSection = (page, it) => page.evaluate((n) => { const el = document.getElementById("line-" + n); const s = el && el.closest("section.tier"); return s ? s.id : null; }, it.n);
-// A routed answer (filed) is one line in the Answered section, and a reply newer than the answer does not move it.
-test("reopen: a routed question answer with a newer reply stays in the Answered section as its line", async (t) => {
-  const it = mk("reopen-asked-routed", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("reopen-asked-routed-o", 2, { added: NEW_ADDED });
-  // open() waits for its first item's card, and a routed item draws as a line, so the open card leads.
-  const page = await open(t, { items: [other, it], answers: answerOf(it, "none", { note: "Which shade?" }), receipts: { [it.id]: { read: REPLIED_AT, filed: REPLIED_AT } }, clock: LOAD_AT }); if (!page) return;
-  assert.equal(await lineSection(page, it), "tier-answered", `No. ${it.n}'s routed line is not in the Answered section`);
+// A filed answer is one line in the Answered section, and a reply newer than it does not move it, for a question with a note or a pick. A comment
+// alone is the exception: its filing and a newer reply return it to its tier (owner, 20:34 CST Dec 11, 2026: open items sat under the sent section
+// with only a comment). The pick and the None of these are the controls: the same filing and reply still sink them.
+test("reopen: a filed answer with a newer reply stays in the Answered section as its line, except a comment alone, which returns to its tier", async (t) => {
+  const FILED_AT = "2026-10-27T00:00:00Z";
+  const shapes = [
+    ["none", "a None of these with a note", "none", { note: "Which shade?" }, "tier-answered"],
+    ["pick", "a pick with a note", "a", { note: "Kept it." }, "tier-answered"],
+    ["comment", "a comment alone", "none", { note: "Can we keep the old rail?", commentOnly: true, label: "comment" }, null],
+  ];
+  for (const [slug, label, choice, over, stays] of shapes) {
+    await t.test(label, async (st) => {
+      const it = mk("reopen-filed-" + slug, 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("reopen-filed-" + slug + "-o", 2, { added: NEW_ADDED });
+      // open() waits for its first item's card, and a filed item draws as a line, so the open card leads.
+      const page = await open(st, { items: [other, it], answers: answerOf(it, choice, over), receipts: { [it.id]: { filed: FILED_AT } }, clock: LOAD_AT }); if (!page) return;
+      const group = await groupOf(page, it);
+      if (stays) assert.equal(group, stays, `No. ${it.n}, ${label} that was filed and then replied to, is in ${group}, not ${stays}`);
+      else assert.ok(["tier-holds", "tier-due", "tier-calm"].includes(group), `No. ${it.n}, ${label} that was filed and then replied to, is in ${group} (the Answered section), though its reply is newer than the comment: it should return to its tier`);
+    });
+  }
 });
 
 // An arbiter ruling is not a question the owner waits on: a reply to it leaves it in the Arbiter rulings section.
