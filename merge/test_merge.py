@@ -32672,7 +32672,7 @@ class DraftReady(CloudSession):
         self.assertNotEqual(rc, 0, "a base tree that cannot be read did not stop the ready pass: " + out)
         self.assertEqual(self.lane_pushes(), [], "a base tree that cannot be read still pushed to the lane: " + out)
         self.assertEqual(self.host.readies, [], "a base tree that cannot be read still marked #101 ready: " + out)
-        self.assertNotRegex(out, r"(?i)not tracked", "a base tree that cannot be read reads as untracked: " + out)
+        self.assertNotRegex(out, r"was dropped by origin/", "a base tree that cannot be read reads as a page the base dropped: " + out)
 
     def test_a_confirm_on_a_base_that_dropped_the_page_repairs_nothing_and_stops_nothing(self):  # red on the old code: the heal rebuilds the page
         put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none"))))
