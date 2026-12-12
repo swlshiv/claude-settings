@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T18:31:33-06:00",
+  "closed": "2026-12-11T18:57:12-06:00",
   "context": "Goal: the four remaining slices of the shared-savings work get built, each in its own lane.\nProblem (rule): the lane-start tool needs a grant line in your own words for each lane and the Coordinator holds none for these four, and the lane even-mechanization found no item for it on the page at 18:21 CST.\nBased on (ruling): decisions/shared-savings-mandate (time unknown), may be stale: it approved the shared-savings work as a whole, not the start of each lane; decisions/lanes-start-as-agents (2026-11-04 07:56), may be stale: it says a lane is a session everywhere, not whether a grant is needed to start it; own-fact-fix-needs-no-grant (2026-12-06), may be stale: it covers fixing a false fact in a record, not starting a lane.\nBased on (notes): the report at 18:27 CST from the lane doing the shared-savings work, relayed by the Coordinator; I read none of the lane's work. The four slices: S3 is a guard that refuses a ruling kept only in a handoff file; S5 makes the past-ruling check also read the rule sentences and standing grants in the global instructions file, so an over-ask about a grant is caught; S2b is a saved index of the prior-work search; S4 makes the question box read that same prior-work search before a question reaches you, so a question a past ruling already settles is caught.\nBased on (notes): a fifth slice, which routes a box question to the page writer, is left out: the lane reading another lane's unpushed work says it already does that; the Coordinator relays it, I did not read it.\nDeparts from: main \u2014 no lane exists for any of the four slices; option a starts four, option b starts two.\nWaiting on: the four slices stay unstarted until your pick; the Coordinator starts lanes on your word.",
+  "earlier": [],
   "home": "step shared-savings-routes",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-12T00:55:36.202Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1160,
   "options": [
     {
@@ -36,6 +43,8 @@
   "rankWhy": "Four slices wait on it.",
   "recommended": "a",
   "ref": "step shared-savings-routes (four remaining slices)",
+  "replied": "2026-12-11T18:57:12-06:00",
+  "reply": "Closed on your pick a: all four lanes start, one each: the guard against a ruling kept only in a handoff, the grants read by the past-ruling check, the saved prior-work index, and the question box reading the prior-work search. The fifth slice (routing a box question to the page writer) is not among them; another lane owns it. I told the Coordinator, who starts the lanes. Ruling own-1160-a-start-four-shared-savings-lanes.",
   "repo": "swlshiv/claude-settings",
   "short": "Start four savings lanes",
   "shown": [
@@ -55,7 +64,7 @@
       "label": "Start none"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should four more shared-savings lanes start, one per remaining slice?",
   "why": "The Coordinator's lean: nothing blocks the four."
 }

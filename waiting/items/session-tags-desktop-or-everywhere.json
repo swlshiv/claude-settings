@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T18:36:07-06:00",
   "context": "Goal: sessions and lanes agree on whether tags exist, and no guard breaks.\nProblem (rule): your 17:52 CST \"approved\" retired session tags everywhere, but the guards that refuse a message or a lane start by lane labels read those tags and run only on cloud tool names, and no Desktop tool sets or reads a peer's tag, so only you can say how far the retirement goes.\nBased on (ruling): own-tags-retired-leases-only (2026-12-07, widened 17:52 CST Dec 11), may be stale: you may not have known the cloud guards still need the tags; your 17:52 word was a bare \"approved\".\nBased on (notes): the session-tags lane's code reads on main at 18:34 CST Dec 11, relayed by the Coordinator, which I did not read: the tag names live in the shared names file, the guards that read them are the wrong-lane message guard, the duplicate-step guard, the roster guard, the archive guard and the guard that refuses a lane start without its tags, and each fires only on cloud tool names.\nBased on (notes): the coordinator-role lane withdrew its claim that lane tags work: it read 87 session rows at 16:03 CST and found no tag field and no tool to set or read one, so whether any live lane carries tags is unmeasured.\nDeparts from: main \u2014 tags are named in code and read by cloud-only guards, and Desktop has no way to set them; this decides whether any retirement text lands.\nWaiting on: the session-tags lane keeps its rewrite a draft and nothing merges on tags; the Coordinator acts next on your pick.",
+  "earlier": [],
   "home": "step session-tags-retired-readers-rest",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-12T00:55:36.202Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "Need to verify if there was a reason cloud needed them, and if not ( i think a session is working on this already) they are removed"
+  },
   "n": 1163,
   "options": [
     {
@@ -36,6 +43,8 @@
   "rankWhy": "A rewrite of the rules waits on it.",
   "recommended": "a",
   "ref": "step session-tags-retired-readers-rest (how far tags retire)",
+  "replied": "2026-12-11T18:57:12-06:00",
+  "reply": "Your comment is noted and the item stays open: I read it as verify first whether cloud needed the tags for a reason, and if it did not, remove them. You think a session is on this already: lane session-tags is rewriting the rules and keeps its change a draft (PR 4650), but I have not checked that it is verifying the cloud reason. I asked the Coordinator to have that verified before anything lands. Options a, b and c below are still open; your comment fits a best, since it keeps the tags until verified.",
   "repo": "swlshiv/claude-settings",
   "short": "Session tags: how far",
   "shown": [
