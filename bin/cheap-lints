@@ -13,8 +13,10 @@
 # The list is the repo's own: this file names no check, and no number in this file decides which rows `--diff` runs.
 # It calls merge.pre_ready_rows, the one home of the per-job grouping, the bin/ci-job run (--pinned, one run per job) and the verdict per check, as merge/combine_train.py does. It prints no line that the
 # merge guard reads as a ready run (merge.READY_PASS_FMT).
-# PR_BODY: the PR description. Set, the records step (merge.RECORDS_STEP) runs with it and its verdict counts. Not set, that step is not run:
-# one `not run NAME: ...` line, no pass, no fail, no unknown, no weight on the exit code.
+# PR_BODY: the PR description. Set, the records step (merge.RECORDS_STEP) runs with it and its verdict counts, and no GitHub read is made. Not set, the plain run reads the body of the open
+# pull request for this checkout's branch with one `gh pr list` read, and the step runs on it. With no open pull request, or a read that fails (no gh, no network, a detached HEAD),
+# that step is not run: one `not run NAME: ...` line with the reason, no pass, no fail, no unknown, no weight on the exit code.
+# `--diff` never runs the records step, whether PR_BODY is set or not, and makes no GitHub read: it says so in one line, with the plain run that does.
 # Output: one `pass|fail|unknown NAME` line per check, then one summary line. Exit 0: no fail, no unknown, and at least one pass. A `skip` row (CI's scope job
 # skipping a step for this diff) counts with the passes, as the ready pass counts it (decision lanes-run-no-full-ci-job); a run of only skips exits 2.
 # Exit 1: any fail. Exit 2: any unknown. A read that
@@ -63,6 +65,32 @@ def print_owed_lines(_nowindow, root, top, base):
         import guard_core  # noqa: E402  the one home of a UTF-8 stdout (hooks/guard_core.py)
         guard_core._force_utf8_streams()
         print(chr(10).join(owed))
+
+
+def open_pr_body(_nowindow, top):
+    """-> (body, why): the body of the open pull request for the checkout's branch, from one `gh pr list` read, else (None, why) for a reason the not-run line prints.
+    An open pull request with no body gives "", which is still a body. The read is one process and no write; it is bounded."""
+    try:
+        branch = _nowindow.run(["git", "branch", "--show-current"], capture_output=True, text=True, cwd=top, timeout=30).stdout.strip()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        branch = ""
+    if not branch:
+        return None, "the branch is not read (a detached HEAD), so no pull request is found"
+    try:
+        done = _nowindow.run(["gh", "pr", "list", "--head", branch, "--state", "open", "--limit", "1", "--json", "body"], capture_output=True,
+                             encoding="utf-8", errors="replace", cwd=top, timeout=60)
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        return None, "the open pull request could not be read (%s)" % type(e).__name__
+    if done.returncode != 0:
+        return None, "the open pull request could not be read (gh: %s)" % (" ".join(done.stderr.split())[:120] or "exit %d" % done.returncode)
+    try:
+        rows = json.loads(done.stdout)
+        body = rows[0].get("body") if rows else None
+    except (ValueError, AttributeError, IndexError):
+        return None, "the open pull request could not be read (gh printed no list)"
+    if not rows:
+        return None, "no open pull request for branch %s" % branch
+    return body or "", ""
 
 
 def main(argv):
@@ -116,10 +144,16 @@ def main(argv):
             print("unknown cheap-lints: %s" % " ".join(str(e).split()))
             return 2
     body = os.environ.get("PR_BODY")
+    why = ""
+    if diff:  # the fast lane reads no body and no GitHub: the records step is never one of its rows
+        body, why = None, "--diff never runs it and reads no PR body; run `cheap-lints %s` (the full run, a session's and not an agent's) to run it" % base
+    elif body is None and any((merge.READY_JOB_PREFIX.match(c).group(2) if merge.READY_JOB_PREFIX.match(c) else c) == merge.RECORDS_STEP for c in checks):
+        body, why = open_pr_body(_nowindow, top)  # only a list that names the records step pays for the read
     if body is None:  # the records step reads the PR body; with none it cannot judge, and the merge tool's ready step (which has the body) is the gate for it
         kept = [c for c in checks if (merge.READY_JOB_PREFIX.match(c).group(2) if merge.READY_JOB_PREFIX.match(c) else c) != merge.RECORDS_STEP]
-        if len(kept) != len(checks):
-            print("not run %s: no PR body (PR_BODY is not set); merge --ready runs it with the body" % merge.RECORDS_STEP)
+        if diff or len(kept) != len(checks):
+            print("not run %s: no PR body (%s)%s" % (merge.RECORDS_STEP, why, "" if diff else "; merge --ready runs it with the body"))
+        if not diff and len(kept) != len(checks):
             print_owed_lines(_nowindow, root, top, base)
         checks = kept
     if not checks:  # every named row was scoped out: a run of zero rows proves nothing, so it is unknown, never "0 of 0 pass"
