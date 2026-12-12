@@ -644,4 +644,171 @@ dcommentpage 1 2 "<!-- dropped-start-alarm:$SHA_A -->
 already flagged"
 td green dropped-marker-on-page-two-of-comments-is-green-with-no-post "" 1 1 1 0 "!POST repos/"
 
+# --- the full-run alarm is its own workflow (ruling own-1155-b). A scheduled or dispatched full run that ends red is judged by
+# full-run-alarm.yml, after its rerun. A job in checks.yml would judge its own run, which has not finished, so checks.yml wires
+# no alarm. Each if: is read as the one plain form the alarm uses (condition), so the case reads what the file does per run kind.
+cause="$(python3 -I - "$root/.github/workflows/full-run-alarm.yml" "$root/lint" <<'PY'
+import re, sys
+sys.path.insert(0, sys.argv[2])
+import workflow_steps as ws
+
+
+class Attempt(int):
+    """GitHub's == matches a number and its text alike, so the attempt equals 1 and '1', as it does there."""
+    def __eq__(self, other):
+        return str(int(self)) == str(other)
+
+    def __ne__(self, other):
+        return not self == other
+
+    __hash__ = int.__hash__
+
+
+WORDS = {"True", "False", "not", "and", "or", "wr_event", "wr_conclusion", "wr_run_attempt", "wr_head_branch"}
+PUNCT = {"==", "!=", "(", ")", "''"}
+
+
+def ctx(event="schedule", branch="main", conclusion="failure", attempt=1):
+    return {"event": event, "branch": branch, "conclusion": conclusion, "attempt": attempt}
+
+
+def condition(expr, c):
+    """The truth of an if: in the one form the alarm uses: ==, !=, &&, ||, ! and parentheses over github.event.workflow_run
+    fields. always(), success() and !cancelled() read as true. None for any other form, such as a function call."""
+    e = re.sub(r"^\$\{\{(.*)\}\}$", r"\1", (expr or "").strip(), flags=re.S).strip()
+    if not e:
+        return None
+    e = re.sub(r"!\s*cancelled\(\)", "True", e)
+    e = re.sub(r"\b(?:always|success)\(\)", "True", e)
+    e = re.sub(r"github\.event\.workflow_run\.(\w+)", r"wr_\1", e)
+    e = re.sub(r"!(?!=)", " not ", e)
+    e = e.replace("&&", " and ").replace("||", " or ")
+    for tok in re.findall(r"\d+|[A-Za-z_]\w*|==|!=|[()]|''|\S", re.sub(r"'[^']*'", "''", e)):
+        if not (tok.isdigit() or tok in WORDS or tok in PUNCT):
+            return None
+    names = {"wr_event": c["event"], "wr_head_branch": c["branch"], "wr_conclusion": c["conclusion"],
+             "wr_run_attempt": Attempt(c["attempt"])}
+    try:
+        return bool(eval(e, {"__builtins__": {}}, names))
+    except (NameError, SyntaxError, TypeError):
+        return None
+
+
+def lines_under(text, key, indent):
+    """The lines under a block `key:` at `indent` spaces, up to the next non-blank line at that indent or less."""
+    out, on = [], False
+    for ln in text.split("\n"):
+        if not on:
+            on = re.match(rf"{' ' * indent}{key}:[ \t]*(#.*)?$", ln) is not None
+        elif ln.strip() and len(ln) - len(ln.lstrip(" ")) <= indent:
+            break
+        else:
+            out.append(ln)
+    return out
+
+
+def scalars(text, key, indent):
+    """A `key:` list at `indent`: a flow list [a, b] on the key's line, or `- a` lines under it. None when the key is absent."""
+    m = re.search(rf"^{' ' * indent}{key}:[ \t]*(.*?)[ \t]*$", text, re.M)
+    if not m:
+        return None
+    flow = ws.drop_comment(m.group(1))
+    if flow.startswith("["):
+        return [v.strip().strip("'\"") for v in flow.strip("[]").split(",") if v.strip()]
+    return [ln.strip()[2:].strip().strip("'\"") for ln in lines_under(text, key, indent) if ln.strip().startswith("- ")]
+
+
+def field(step, key):
+    """A step's own key value with its inline comment dropped, or None."""
+    value = ws.step_key(step, key)
+    return None if value is None else ws.drop_comment(value)
+
+
+def uses(step):
+    return (field(step, "uses") or "").strip("'\" ")
+
+
+def cause_of(path):
+    try:
+        text = open(path, encoding="utf-8").read()
+    except (OSError, UnicodeError):
+        return "no .github/workflows/full-run-alarm.yml"
+    on = "\n".join(lines_under(text, "on", 0))
+    if re.findall(r"^  ([\w-]+):", on, re.M) != ["workflow_run"]:
+        return "on: is not only workflow_run"
+    wr = "\n".join(lines_under(on, "workflow_run", 2))
+    if scalars(wr, "workflows", 4) != ["checks"]:
+        return "workflow_run does not name the checks workflow"
+    if scalars(wr, "types", 4) != ["completed"]:
+        return "workflow_run types is not completed"
+    job = ws.job_block(text, "alarm")
+    if job is None:
+        return "no alarm job"
+    m = re.search(r"^    if:[ \t]*(.*?)[ \t]*$", job, re.M)
+    if not m:
+        return "the alarm job has no job-level if:"
+    jif = ws.drop_comment(m.group(1))
+    fires = [condition(jif, ctx(event="schedule")),
+             condition(jif, ctx(event="workflow_dispatch", conclusion="success", attempt=2)),
+             condition(jif, ctx(event="push")),
+             condition(jif, ctx(branch="feature"))]
+    if None in fires:
+        return "the job if: is not a plain ==, &&, || or ! over workflow_run"
+    if fires != [True, True, False, False]:
+        return "the job if: does not run for schedule and workflow_dispatch on main alone"
+    perms = {}
+    for ln in lines_under(job, "permissions", 4):
+        m = re.match(r"^      ([\w-]+):[ \t]*(\S+?)[ \t]*(#.*)?$", ln)
+        if m:
+            perms[m.group(1)] = m.group(2)
+    if perms != {"actions": "write", "contents": "read", "issues": "write"}:
+        return "the alarm job's permissions are not exactly actions: write, contents: read, issues: write"
+    if not re.search(r"^    timeout-minutes:[ \t]*\d+[ \t]*(#.*)?$", job, re.M):
+        return "the alarm job has no timeout-minutes"
+    steps = ws.step_blocks(job)
+    reruns = [i for i, s in enumerate(steps) if "gh run rerun" in (ws.run_body(s) or "")]
+    if len(reruns) != 1:
+        return "no single step runs gh run rerun"
+    r = reruns[0]
+    rerun = ws.run_body(steps[r]) or ""
+    if not (re.search(r"gh run rerun[^\n]*--failed", rerun) and "github.event.workflow_run.id" in rerun):
+        return "the rerun step does not rerun the triggering run with --failed"
+    rif = field(steps[r], "if")
+    if rif is None or [condition(rif, ctx()), condition(rif, ctx(attempt=2)),
+                        condition(rif, ctx(conclusion="success"))] != [True, False, False]:
+        return "the rerun step is not guarded to a failure at attempt 1"
+    alarms = [i for i, s in enumerate(steps) if uses(s).endswith("actions/ci-alarm")]
+    if len(alarms) != 1:
+        return "no single step uses actions/ci-alarm"
+    a = alarms[0]
+    if r > a:
+        return "the rerun step does not sit before the alarm step"
+    if not any(uses(s).startswith("actions/checkout@") for s in steps[:a]):
+        return "the alarm step has no checkout before it"
+    aif = field(steps[a], "if")
+    if aif is None or [condition(aif, ctx()), condition(aif, ctx(conclusion="success")),
+                       condition(aif, ctx(attempt=2))] != [False, True, True]:
+        return "the alarm step is not guarded to skip only a failure at attempt 1"
+    return "ok"
+
+
+print(cause_of(sys.argv[1]))
+PY
+)" || cause="python could not run the workflow check"
+if [ "$cause" = ok ]; then echo "ok   full-run-alarm-workflow-reruns-then-alarms-after-the-rerun"
+else echo "FAIL full-run-alarm-workflow-reruns-then-alarms-after-the-rerun: $cause"; bad=1; fi
+cause="$(python3 -I - "$root/.github/workflows/checks.yml" <<'PY'
+import re, sys
+try:
+    text = open(sys.argv[1], encoding="utf-8").read()
+except (OSError, UnicodeError):
+    print("no readable .github/workflows/checks.yml")
+    sys.exit(0)
+hits = re.findall(r"^[ \t]*(?:-[ \t]+)?uses:[ \t]*['\"]?([^'\"\s#]+)", text, re.M)
+print("checks.yml runs actions/ci-alarm; the alarm runs from full-run-alarm.yml" if any(h.endswith("actions/ci-alarm") for h in hits) else "ok")
+PY
+)" || cause="python could not read checks.yml"
+if [ "$cause" = ok ]; then echo "ok   checks-yml-wires-no-ci-alarm-uses"
+else echo "FAIL checks-yml-wires-no-ci-alarm-uses: $cause"; bad=1; fi
+
 exit $bad
