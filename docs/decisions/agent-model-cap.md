@@ -111,7 +111,7 @@ spot-checks findings before it acts on an audit.
 `lint/check_skill_model_rows.py` fails CI when a skill under `skills/` has no row, or a row names a
 missing skill. A skill's model is the model of the session that calls it.
 
-Reason the ceiling is a refusal and no ask (owner, 2026-11-01 17:25 CST, item 127, pick a): Claude Code emits no rank over models, and a permission prompt cannot time out, so an ask stalled a fan-out. A refusal names the owner's typed override, which lifts it. The role row below refuses a rank above the row. It ranks the three aliases `haiku`, `sonnet` and `opus` by substring, as the floor does. It reads each row live from this record, so it holds no copy of the table.
+Reason the ceiling is a refusal and no ask (owner, 2026-11-01 17:25 CST, item 127, pick a): Claude Code emits no rank over models, and a permission prompt cannot time out, so an ask stalled a fan-out. A refusal names the owner's typed override, which lifts it. An agent's write of the cap into a settings file is denied, never asked (guard `cap_verdict`, payload `agent_id`); no override lifts that deny (decision `owner-override`, "Outside every override"). The owner's own write still asks. The role row below refuses a rank above the row. It ranks the three aliases `haiku`, `sonnet` and `opus` by substring, as the floor does. It reads each row live from this record, so it holds no copy of the table.
 
 **The floor.** Every role but the five Haiku roles has Sonnet as the floor. `HAIKU_ROLES` in
 `hooks/guard_rule9.py` is the one list. Guard rule `agent-model-floor` refuses an `Agent`, `Task`, `Workflow`
