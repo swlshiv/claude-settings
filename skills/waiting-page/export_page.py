@@ -1135,10 +1135,11 @@ def check_record_branch(copy, first=False, fetches=None):
 
 def uncommitted(top, where):
     """The `git status` lines of the files under `where` that no commit holds. A failed read is unknown."""
-    code, found = git_out(top, "status", "--porcelain", "--untracked-files=all", "--no-renames", "--", where)
-    if code != 0:
+    # git_out strips its text, which would eat the leading space of a first line such as ` M path`: read the raw text
+    run = git_run(top, "status", "--porcelain", "--untracked-files=all", "--no-renames", "--", where)
+    if run.returncode != 0:
         raise Stop("unknown - git could not read the status of %s. Commit the copy by hand" % where, UNKNOWN)
-    return found.splitlines()
+    return run.stdout.splitlines()
 
 
 def changed_verdict(changed, deleted):
@@ -1178,10 +1179,12 @@ def view_change(folder):
 def commit_copies(folders, unchecked=False, viewed=()):
     """One commit of what is uncommitted under the copy `folders` of one checkout, and of no other path. It never
     pushes: the push stays the session's own act, which the roadmap-one-writer guard reads. A folder in no checkout is
-    skipped, and clean folders are True with no commit and no line. False, after a `not committed` line with the reason,
+    skipped, and clean folders are True with no commit and no line, except a viewed folder whose `view.json` is missing or
+    stale, which a run with node commits. False, after a `not committed` line with the reason,
     when nothing may be committed (`unchecked`, a folder that is the checkout root, HEAD neither on the record branch nor
     detached at its tip) or git refused: the copy is written either way. A folder in `viewed` (a waiting page copy) also
-    gets its `view.json` (view.py) written, in the same commit; a view that is already what the file holds makes no diff."""
+    gets its `view.json` (view.py) written, in the same commit; a view that is already what the file holds makes no diff.
+    An `unchecked` run (no node) builds no view, so a clean copy stays True with no line."""
     folders = [folder for folder in folders if in_checkout(folder)]
     if not folders:
         return True
