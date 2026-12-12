@@ -159,7 +159,7 @@ for _rule, _row in sorted(SHAPE_CANONICAL.items()):
 
 # The allowed side of the nested reader (bash -c text is read as a command of its own): a quoted text the call only echoes
 # is data, and an assignment before the call does not change what the shell runs. These pin the reader's allow verdicts.
-sh("nested reader: a bash -c that only echoes a pkill text is data, allowed", r'bash -c \'echo "pkill -9 node"\'',
+sh("nested reader: a bash -c that only echoes a pkill text is data, allowed", 'bash -c \'echo "pkill -9 node"\'',
    "allow", cwd=NOGIT)
 sh("nested reader: a bash -c that runs git status is allowed", "bash -c 'git status'", "allow", cwd=NOGIT)
 sh("nested reader: a quoted assignment before bash -c keeps an ampersand in its value as data",
