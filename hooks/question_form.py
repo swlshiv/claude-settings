@@ -1167,11 +1167,11 @@ def _line_sentence_miss(context, skip=()) -> str:
 
 
 def _adds_midline_sentence(old, new) -> bool:
-    """True when an edit adds a sentence to a line it starts in the middle of. The first line of each string can continue
-    a stored line the guard cannot see, so with no label on either it is judged by its sentence count. An edit that starts
-    with the newline before its line has empty first lines, and is judged by its labelled lines alone."""
+    """True when an edit that starts inside a line adds a sentence to it. The guard cannot see the stored text, so only an
+    `old_str` that opens with a lower-case letter, inside a sentence, is known to start mid-line. Any other start may
+    be a whole evidence line, which is not judged."""
     first_old, first_new = old.split("\n")[0], new.split("\n")[0]
-    if any(LABELLED_LINE.match(line) or WHY_YOURS_LINE.search(line) for line in (first_old, first_new)):
+    if not first_old.lstrip()[:1].islower():
         return False
     return _sentences(first_new) > max(1, _sentences(first_old))
 
