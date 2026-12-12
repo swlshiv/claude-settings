@@ -574,6 +574,9 @@ class IgnoredPathTests(StaleCase):
         rows = (
             ("a generated page the ignore file lists exactly is no dead cite", ["docs/records.md"], "docs/records.md\n", ()),
             ("a generated page the ignore file does not list is a dead cite", ["docs/records.md"], "node_modules/\n", (0,)),
+            ("a misspelt page the ignore file lists exactly is a dead cite", ["docs/recrds.md"], "docs/recrds.md\n", (0,)),
+            ("paths the ignore file lists that no generator writes are dead cites",
+             ["docs/node_modules/x.md", "docs/logs/a.md"], "docs/node_modules/x.md\ndocs/logs/a.md\n", (0, 1)),
         )
         for label, cites, ignore_text, dead in rows:
             with self.subTest(label):
