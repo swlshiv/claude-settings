@@ -31,7 +31,8 @@ on the line above the list's opener, in a Python comment:
 
     # copy-of: <home-path>: <reason>
 
-It is refused when the reason is empty, and when the named file no longer holds a list with SHARE percent of the strings.
+It is refused when the reason is empty, and when no list of the named file holds every string of the copy: a marked copy is
+equal to its home or a subset of it, so a string it has that the home lacks is drift.
 A workflow has no marker: fix a copy there by reading the home. A JSON list that must stay has a row in JSON_KEPT, keyed
 `<file>#<json path>`, naming the test (`<file>::<case>`) that keeps it equal to its home. A row whose case is gone is refused,
 with --base when the range touches the JSON file or the test file, and always with --all.
@@ -387,14 +388,16 @@ def judge(root, lists, candidates, in_range, comments_of, unchanged=()):
 
 
 def stated_copy(lst, marker, usable):
-    """The refusal rows of a list with a `# copy-of:` marker: none when it names a reason and a file that still holds it."""
+    """The refusal rows of a list with a `# copy-of:` marker: none when it names a reason and one list of the named file holds every
+    string of it, so the copy is equal to its home or a subset of it. Not SHARE: a marked copy is kept in line, so one string it
+    has that the home lacks is drift."""
     home_path, reason = marker.group(1), (marker.group(2) or "").strip()
     if not reason:
         return [(lst.path, lst.line, "%s:%d: copied-lists: the copy-of marker on line %d gives no reason. Fix: write it as "
                  "`# copy-of: <home-path>: <reason>`, or import the home." % (lst.path, lst.line, lst.line - 1))]
     best = max((len(lst.strings & other.strings) for other in usable if other.path == home_path), default=0)
-    if best * 100 < SHARE * len(lst.strings):
-        return [(lst.path, lst.line, "%s:%d: copied-lists: copy-of names %s, which no longer holds this list (%d of %d strings). "
+    if best < len(lst.strings):
+        return [(lst.path, lst.line, "%s:%d: copied-lists: copy-of names %s, which no longer holds all of this list (%d of %d strings). "
                  "Fix: name the file that holds it, or import the home." % (lst.path, lst.line, home_path, best, len(lst.strings)))]
     return []
 
