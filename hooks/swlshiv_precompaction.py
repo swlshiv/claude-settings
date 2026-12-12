@@ -13,7 +13,7 @@ Modes:
   its compaction boundaries and its handoff path filled in. The session comes from stdin JSON, or from
   `--handoff <path>`. PreCompact also stores the handoff's `#N` and `fb-` ids in the state file, the baseline
   that reread_check --stop judges the rewritten handoff against. It stores the handoff's text there too, and the
-  lines that text dropped since the compaction before, which the audit brief points at.
+  lines that text dropped at its last change between compactions, which the audit brief points at.
 - --session-end: At SessionEnd with reason clear, writes a pointer file that holds the old
   session id and the project folder, so the next session can find the old handoff.
 
@@ -563,11 +563,12 @@ def _read_state(session_id):
 
 def _compare_fields(session_id, text):
     """The `text` and `dropped` fields this compaction stores, from the handoff `text` and the state before. The stored
-    pair is carried as it is when `text` cannot be read, so the next readable handoff is still compared with the last
-    one, and when `text` is unchanged, so a repeated PreCompact does not empty `dropped`."""
+    pair is carried as it is when the handoff cannot be read or is missing, so the next readable handoff is still
+    compared with the last one, and when `text` is unchanged, so a repeated PreCompact does not empty `dropped`."""
     old = _read_state(session_id)
     before = old.get("text")
-    if text is None or text == before:
+    missing = not text and not os.path.exists(handoff_path(session_id))   # an empty file that exists is a real read
+    if text is None or missing or text == before:
         return {k: old[k] for k in ("text", "dropped") if k in old}
     if not isinstance(before, str):
         return {"text": text}
@@ -889,10 +890,12 @@ def audit_brief(session_id, transcript):
              "no `compact_boundary` record found: start at line 1")
     # The brief names the file and never pastes the lines: handoff text in a spawn prompt can trip the brief checks.
     state = state_path(session_id)
-    dropped = ("the `dropped` list at the top of %s holds the handoff lines dropped since the compaction before; read "
-               "it. Skip a dropped line when the handoff still says the same thing, or when the window shows it landed, "
-               "was answered or was withdrawn. List every other dropped line under MISSING, with its id, or 3 to 6 of "
-               "its words verbatim in backticks." % state) if _read_state(session_id).get("dropped") else (
+    dropped = ("the `dropped` list at the top of %s holds the handoff lines dropped at the handoff's last change "
+               "between compactions; read it. Skip a dropped line when the handoff still says the same thing, when the "
+               "window shows it landed, was answered or was withdrawn, when an earlier audit reply in the window listed "
+               "it DONE or STALE, or when GitHub shows its PR merged or closed. List every other dropped line under "
+               "MISSING, with its id, or 3 to 6 of its words verbatim in backticks."
+               % state) if _read_state(session_id).get("dropped") else (
                "no dropped lines are stored in %s." % state)
     return "\n".join([
         "Audit: compare this session's handoff with its transcript and list what the handoff lacks. Read only.",
