@@ -8,7 +8,7 @@ A tool that prints part of a list hides the rest, and a reader takes the part fo
 goes through hooks/cut_list.py, whose last line is the list's total. This check flags, with `path:line: cause`:
 - a slice with an upper bound (rows[:20], rows[:LIMIT], rows[:args.limit], rows[:n + 1]) whose result reaches the text a
   reader sees: an argument of print(), of a join by a text separator (", ", "; ", "\\n": a literal with a space or a
-  newline), or of map(), list(), sorted() and the like on the way there; the iterable of a for whose body prints; a
+  newline, or ""), or of map(), list(), sorted() and the like on the way there; the iterable of a for whose body prints; a
   comprehension in such an argument; or a name the slice was assigned to, used in one of those places;
 - a string literal, not a docstring, that holds a hand-written "and N more", "... N more" or "+N more" (N a number or a placeholder).
 A slice that feeds logic, or cuts one string inside an f-string or a `%` format, is not flagged. Nor is a join that
@@ -72,14 +72,15 @@ def prints(call):
     func = call.func
     if isinstance(func, ast.Name):
         return func.id == "print"
-    # A join by a str literal with a space or a newline (", ", "; ", "\\n") is a list of items for a reader. The receiver
-    # of os.path.join and shlex.join is no literal, and "-", "," and "/" hold no space: a path, an argv, a slug, a key.
+    # A join by a str literal with a space or a newline (", ", "; ", "\\n"), or by "" (lines that end in newlines), is a
+    # list of items for a reader. The receiver of os.path.join and shlex.join is no literal, and "-", "," and "/" hold no
+    # space: a path, an argv, a slug, a key.
     if not (isinstance(func, ast.Attribute) and func.attr == "join" and len(call.args) == 1 and not call.keywords):
         return False
     sep = func.value
     if not (isinstance(sep, ast.Constant) and isinstance(sep.value, str)):
         return False
-    return sep.value not in PHRASE_SEPARATORS and any(c.isspace() for c in sep.value)
+    return sep.value not in PHRASE_SEPARATORS and (sep.value == "" or any(c.isspace() for c in sep.value))
 
 
 def feeds_text(node, parents):
