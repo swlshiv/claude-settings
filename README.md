@@ -30,7 +30,7 @@ stays in the clone. The mods install from the marketplace instead (decision
 | `testing/` | A shared test helper, `skip-locally-fail-in-ci.mjs`. |
 | `tools/` | `mem-monitor.ps1`, a manual Windows memory monitor. No installer lands it, and no hook runs it. |
 | `docs/decisions/`, `docs/debts/`, `docs/plans/` | The records: one file per ruling, known gap or deferred item, and plan. See `docs/debts/README.md`. |
-| `docs/` | `records.md` indexes the records and `catalog.md` lists hooks, mods and skills. CI writes both to the `pages` branch, so main holds neither: `git show origin/pages:docs/records.md`. |
+| `docs/` | `records.md` indexes the records and `catalog.md` lists hooks, mods and skills. CI writes both to the `pages` branch, so main holds neither: `git show origin/pages:docs/records.md`. <!-- ste-disable-line STALE001 --> |
 | `.github/` | `checks.yml`, the CI that checks this repo, and this repo's stamp config. |
 | `.claude/` | Instructions that load only in sessions on this repo. |
 | `.gitattributes`, `.gitignore` | The line-ending rules, and the files that git leaves out. |
