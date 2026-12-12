@@ -23468,8 +23468,8 @@ class ReviewLogDraws(Env):
 
 class ReviewRecordRules(unittest.TestCase):
     """review_state over records the form gives, on the one review path (decision hold-unsafe-after-round-3). A round that passes ends the review.
-    A failed final round owes its net value: not owed is open, zero or positive is done, negative is held. A final-round PASS is done whatever its net value
-    but negative. A last design-reviewer line of FAIL or PARTIAL keeps a record open on the PASS rule. The verdicts are PASS, FAIL and PARTIAL."""
+    A failed final round owes its net value: not owed is open, zero or positive is done, negative is open, and nothing lifts it. A final-round PASS is done
+    whatever its net value but negative. A last design-reviewer line of FAIL or PARTIAL keeps a record open on the PASS rule. The verdicts are PASS, FAIL and PARTIAL."""
 
     def test_a_pass_in_the_last_round_is_done(self):
         self.assertEqual(record_state(self, record_text(rounds=REVIEW_PASS)), "done")
@@ -23488,8 +23488,8 @@ class ReviewRecordRules(unittest.TestCase):
             with self.subTest(net=net):
                 self.assertEqual(record_state(self, record_text(rounds=REVIEW_FAILED_THREE, net=net)), "done")
 
-    def test_a_failed_round_three_is_held_when_net_value_is_negative(self):
-        self.assertEqual(record_state(self, record_text(rounds=REVIEW_FAILED_THREE, net="negative")), "held")
+    def test_a_failed_round_three_is_open_when_net_value_is_negative(self):
+        self.assertEqual(record_state(self, record_text(rounds=REVIEW_FAILED_THREE, net="negative")), "open")
 
     def test_round_one_fail_on_a_normal_change_is_open(self):
         self.assertEqual(record_state(self, record_text(rounds=("Round 1: reviewer, sonnet, FAIL",))), "open")
@@ -23556,9 +23556,9 @@ class ReviewRecordRules(unittest.TestCase):
         self.assertIn("in round 1 is PARTIAL", why, f"why does not name the design reviewer's round 1 PARTIAL: {why!r}")
 
     def test_a_pass_in_round_three_is_done_whatever_the_net_value_but_negative(self):
-        # owner, page item 741: a passing final round reads done with net "not owed", and a negative net value still holds it
+        # owner, page item 741: a passing final round reads done with net "not owed", and a negative net value keeps it open
         rounds = REVIEW_FAILED_THREE[:2] + ("Round 3: reviewer, opus, PASS",)
-        for net, want in (("not owed", "done"), ("zero", "done"), ("positive", "done"), ("negative", "held")):
+        for net, want in (("not owed", "done"), ("zero", "done"), ("positive", "done"), ("negative", "open")):
             with self.subTest(net=net):
                 self.assertEqual(record_state(self, record_text(rounds=rounds, net=net)), want)
 
@@ -23647,11 +23647,11 @@ class ReviewFixRules(unittest.TestCase):
                 state, why = fix_state(self, REVIEW_FIX_PASS, rounds=rounds, net=net)
                 self.assertEqual(state, "done", f"a fix verifier PASS after a failed first round, net {net}, must read done: {why!r}")
 
-    def test_a_fix_verifier_pass_after_a_failed_first_round_and_a_negative_net_value_is_held(self):
-        # control: the negative net value is read first, so a failed first round with a fix verifier PASS still reads held
+    def test_a_fix_verifier_pass_after_a_failed_first_round_and_a_negative_net_value_is_open(self):
+        # control: the negative net value is read first, so a failed first round with a fix verifier PASS still reads open
         rounds = ("Round 1: reviewer, sonnet, FAIL",)
         state, why = fix_state(self, REVIEW_FIX_PASS, rounds=rounds, net="negative")
-        self.assertEqual(state, "held", f"a negative net value must hold a change after a failed first round and a fix verifier PASS: {why!r}")
+        self.assertEqual(state, "open", f"a negative net value must keep a change open after a failed first round and a fix verifier PASS: {why!r}")
 
     def test_a_full_size_fix_verifier_pass_after_failed_rounds_is_done(self):
         # Full size: both earlier rounds have a reviewer and a design reviewer. The reviewers FAIL and the design reviewers PASS, so no design hold applies.
@@ -23719,16 +23719,16 @@ class ReviewFixRules(unittest.TestCase):
         state, why = fix_state(self, REVIEW_FIX_PASS, rounds=REVIEW_FAILED_THREE, net="not owed")
         self.assertEqual(state, "done", f"a passing fix check after round 3 must read done whatever the net value: {why!r}")
 
-    def test_a_fix_pass_after_round_three_is_held_for_a_negative_net_value(self):
+    def test_a_fix_pass_after_round_three_is_open_for_a_negative_net_value(self):
         state, why = fix_state(self, REVIEW_FIX_PASS, rounds=REVIEW_FAILED_THREE, net="negative")
-        self.assertEqual(state, "held", f"a negative net value must hold through the fix check: {why!r}")
+        self.assertEqual(state, "open", f"a negative net value must keep a change open through the fix check: {why!r}")
 
     def test_the_fix_line_in_the_text_reaches_the_state_rules(self):
         # end to end: the line is read from the record text, then the same rules apply
         cases = ((REVIEW_FAILED_THREE, "not owed", "FAIL", "open"),
                  (REVIEW_FAILED_THREE, "not owed", "PASS", "done"),
                  (REVIEW_FAILED_THREE, "zero", "PASS", "done"),
-                 (REVIEW_FAILED_THREE, "negative", "PASS", "held"),
+                 (REVIEW_FAILED_THREE, "negative", "PASS", "open"),
                  (REVIEW_PASS, "not owed", "PASS", "done"),  # a fix PASS after a passing first round is done
                  (("Round 1: reviewer, sonnet, FAIL",), "not owed", "PASS", "done"),
                  (REVIEW_PASS, "positive", "PASS", "done"),  # owner, page item 741: a passing round with a fix check reads done
@@ -23797,10 +23797,10 @@ class ReviewPassEndsChange(unittest.TestCase):
         self.assertEqual(state, "open", f"a fix check PASS must not clear the design reviewer's round 1 FAIL on a change: {why!r}")
         self.assertIn("in round 1 is FAIL", why, f"why does not name the design reviewer's round 1 FAIL: {why!r}")
 
-    def test_a_negative_net_value_holds_a_change_through_a_round_one_pass_and_a_fix_pass(self):
+    def test_a_negative_net_value_keeps_a_change_open_through_a_round_one_pass_and_a_fix_pass(self):
         # control: the negative net value is read first, so a passing round and fix check do not clear it
         state, why = fix_state(self, REVIEW_FIX_PASS, rounds=REVIEW_PASS, net="negative")
-        self.assertEqual(state, "held", f"a negative net value must hold a change through its passing fix check: {why!r}")
+        self.assertEqual(state, "open", f"a negative net value must keep a change open through its passing fix check: {why!r}")
 
     def test_a_fix_fail_on_a_change_after_a_passing_round_one_stays_open(self):
         # control: a failed fix check holds the record open whatever the round said
