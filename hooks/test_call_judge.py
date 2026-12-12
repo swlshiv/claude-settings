@@ -1580,7 +1580,7 @@ def ask_batch_input(writes, transcript):
 
 
 def case_ask_reply_refusal_names_the_rule():
-    # An ask's reply by update makes one model call, whose prompt holds the reply and the owner's ask text, read from the
+    # An ask's reply by update makes one model call, whose prompt holds the reply and the owner's words on the ask, read from the
     # transcript. The one model call refuses it, and the deny names page-reply-in-proportion.
     reply = reply_pair("P13")["reply"]
     r = run_hook(ask_input(ask_reply_write(reply), ASK_READ), answer=REPLY_FLAG, hook=reply_hook())
