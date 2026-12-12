@@ -698,13 +698,15 @@ class PackModeTests(unittest.TestCase):
 
     def test_a_key_folder_inside_the_packs_folder_stops_with_exit_2(self):
         repo, base = history(self.root)
-        for key in (self.out, os.path.join(self.out, "keys")):
-            with self.subTest(key=os.path.basename(key)):
-                rc, text = pack_cli(repo, base, self.out, key=key)
-                self.assertEqual(rc, 2, text)
-                self.assertIn("unknown:", text)
-                self.assertIn("apart from the packs folder", text)
-                self.assertEqual(glob.glob(os.path.join(self.out, "pack-*.md")), [])
+        # The unreadable commit comes second: the key folder's refusal comes before any commit is read.
+        for since in (base, "0" * 40):
+            for key in (self.out, os.path.join(self.out, "keys")):
+                with self.subTest(since=since[:7], key=os.path.basename(key)):
+                    rc, text = pack_cli(repo, since, self.out, key=key)
+                    self.assertEqual(rc, 2, text)
+                    self.assertIn("unknown:", text)
+                    self.assertIn("apart from the packs folder", text, "the key folder is not refused before the commit")
+                    self.assertEqual(glob.glob(os.path.join(self.out, "pack-*.md")), [])
 
 
 # ---- score mode -----------------------------------------------------------------------------------------------------
