@@ -1426,7 +1426,7 @@ function freezeSeen() {
   const times = [...Object.values(state.answers).map((a) => a && a.at), ...feed.all.map((i) => i && lastOf(i) && lastOf(i).at)].map(ts).filter(Number.isFinite);
   const last = times.length ? Math.max(...times) : -Infinity;
   state.sendAt = last;
-  // Seen means its last activity is at or before the last Send: a reply that came after it makes an older question new, and the owner's own times never do.
+  // Seen means its last activity (activityOf) is at or before the last Send, so anything later, such as the writer's reply, makes an older question new.
   // An item with no valid time has activity -Infinity, so it counts as seen once any Send exists.
   const old = (it) => Number.isFinite(last) && !isRuling(it) && !state.answers[it.id] && !answeredByWait(it) && activityOf(it) <= last;
   state.seen = new Set(state.items.filter(old).map((it) => it.id));
@@ -1604,7 +1604,7 @@ function sorted() {
   by.answered.sort((a, b) => sentAt(b) - sentAt(a) || a.n - b.n);
   const age = (it) => Math.max(...mates(it).map(born));
   const dl = (it) => Math.min(...mates(it).map((x) => ts(K(x).by)));
-  // Latest activity first inside a tier (owner ruling page-newest-first, 2026-11-12 21:37 CST; comment times count too, owner 13:35 CST Dec 11); rank and tiers still lead.
+  // Newest last activity first inside a tier (ruling page-newest-first). `age` reads K(x).activity, kept at first sight by freezeKeys, so the order holds still; the writer's reply, the owner's answers and his comments all count. The tier and the keys in `keys` below (arrival, seen, rank, then stops, deadline or kind) come before it.
   const byAge = (a, b) => age(b) - age(a) || byMember(a, b);
   // A live `rank` (lower first) lifts an item above the floor of its tier; an item with none follows the ranked ones. A group takes its best member's rank.
   // Equal ranks, and items with none, fall to the floor.
