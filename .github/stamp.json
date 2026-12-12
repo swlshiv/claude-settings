@@ -10,6 +10,7 @@
     "readyChecks": [
       "STE lint",
       "Comment narration check",
+      "Copied lists check",
       "Record slug length",
       "Glossary homes and avoided names",
       "Windows split guard",

@@ -31,6 +31,8 @@ Two fixed numbers, each with its reason in the comment above it in `lint/check_c
 
 ## Cost
 
+CI runs it on pull requests (Dec 12, 2026). Step `Copied lists check` of job `checks` in `.github/workflows/checks.yml` runs `python3 lint/check_copied_lists.py --base "origin/$BASE_REF"`, under the `lint_comment_narration` scope flag that the comment narration check uses (a change with a non-.md path). Step `Copied lists fixture suite` runs `lint/test_check_copied_lists.py`. The check is in `merge.readyChecks` (`.github/stamp.json`), so the ready pass runs it too: it takes under 10 s on a usual change (median 1.2 s), and the longest of the 100 runs below, 15.7 s, was a range that adds a 500-line module. It is not in `merge.readyDiffChecks`, so `bin/cheap-lints --diff` does not run it. A push, a merge queue run and a `.md`-only pull request skip the step.
+
 Reads on demand, inside the one process of the check. No hook, no log, no timer, no process left running. One run for each of the last 100 first-parent merges of main, on a busy machine, Dec 12, 2026: median 1.2 s, mean 1.9 s, longest 15.7 s. The change of that day (a test is the home of a new product list) made no difference: 1.23, 2.04 and 18.8 s before it. The docstring of the check holds the full line and the reader that keeps a run short.
 
 ## Replay
@@ -47,13 +49,13 @@ No rule covers the git-call hits without hiding real copies. Of the 10 lists on 
 
 ## Limits
 
-- Not built yet: the CI steps that run the check. They wait for the pull request that changes the workflow.
-- A `JSON_KEPT` row is read with `--base` only when the range touches its JSON file or its test file. Until the test of the first row is on main, a range that touches `.github/stamp.json` or that test file is refused.
+- A `JSON_KEPT` row is read with `--base` only when the range touches its JSON file or its test file. Its first row names `ReadyListMatchesCi`, which main holds once the ready-list parity pull request has merged, so before then a range that touches `.github/stamp.json` or that test file is refused.
+- A change that edits the older test too excuses a new product list that the test holds. A test is the home of a new product list only when the range leaves the test file alone, so a range that edits both is judged as before: the product list is the home. A session can retype a product list into a test it also edits (finding F11 of the fix check).
+- A list moved to a new file under a new name reads as new: the base file held no list of it, so nothing marks it a move (finding F12 of the fix check).
 - A single value typed twice, such as a number or a name, is not seen: the check reads lists of 6 strings or more. The model table has its own check for that.
 - Python, JSON and the workflow are read. JavaScript, shell and Swift lists are not.
 - A file that git moved reads as new, so it ranks as the newest.
 - Not read: two lists in one file, a string joined by `+` or split in two literals, a list built by `+`, `*` or a spread (only its literal strings count), the values of a dict (its keys count), and two files whose `copy-of` markers name each other (each is a stated copy of the other, so no list is the home).
-- A test is the home of a new product list only when the range leaves the test file alone. A range that edits both the test and the product list is judged as before: the product list is the home.
 - A git call whose words are git's own is a known hit (see Replay).
 
 Kind: process
