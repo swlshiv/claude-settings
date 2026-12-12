@@ -1,5 +1,12 @@
 # This repo is claude-settings
 
+**Merge queue trial** (owner approved this note, 14:21 CST Dec 12, 2026). `main` has a merge queue,
+on as a trial since 06:56 CST Dec 12, for local sessions only. `merge N --confirm` puts a green PR in
+the queue. Once the PR reads MERGED, a second `merge N --confirm` runs the after-merge steps. While the
+queue is on, only a green run of the live head counts: a lane-lint PASS or a carried proof does not.
+Never run `gh pr merge` or arm auto-merge. Runbook: `docs/plans/merge-queue-trial-day.md`. This note
+goes when the trial ends.
+
 This file loads only in sessions on this repo. The root `CLAUDE.md` loads in every repo.
 
 This repo defines how Shivam works in every repo. Its rules, hooks, skills, agents and
@@ -41,7 +48,7 @@ output style load in each session on each repo.
   `relayed_head_holds` in `merge/merge.py` reads no review record.
 - **Lane draft PR** (owner, 2026-11-12 17:19 CST; changed by owner, 12:58 CST Nov 16, "No now everyone merges",
   and 13:06 CST Nov 20, "let's lock that"; changed by owner, 14:46 CST Nov 23, 2026, ruling Q4 a; changed by owner, 14:11 CST Dec 4, 2026, ruling 100a; ruling Q2). Any lane that a coordinator or another lane started may open its own draft PR. It marks that PR
-  ready after its review, and again after any return to draft, by the merge tool, and never marks another PR ready. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup, or a local lane-lint PASS. The proof may sit under the merge tool's own page-only commits (decision `records-index-at-merge`: all files generated pages; a catalog or concept page only when proven) or clean merges of main; the live head's own run must not be red or unknown. Source:
+  ready after its review, and again after any return to draft, by running `merge N --ready`, then `gh pr ready N`, and never marks another PR ready. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup, or a local lane-lint PASS. The proof may sit under the merge tool's own page-only commits (decision `records-index-at-merge`: all files generated pages; a catalog or concept page only when proven) or clean merges of main; the live head's own run must not be red or unknown. Source:
   decision `draft-until-reviewed` (every PR opens as a draft).
 - **Main merge into handed-in branches** (owner, 2026-11-13 13:12 CST; until withdrawn; changed by owner,
   23:40 CST, waiting-page item 806 d; changed by owner, 14:46 CST Nov 23, 2026, ruling Q4 a). The batch runner may push a plain merge of main into a handed-in draft PR, with no clock rule. A ready PR takes no push: it returns to draft first, and main merges into it only on a conflict. A lane that pushes again to a handed-in draft branch says so first. No rebase,
