@@ -2731,8 +2731,16 @@ UNIT_WORDS = ("unit", "$", "usd", "token", "second", "minute", "hour", "percent"
 FORM_WORDS = ("a date", "the date", "date,", "date:", "run id", "sample count", "sample size")
 
 
-def other_triggers(module, reply):
-    """The existing off-sample triggers that match the reply, by name. Empty when only the cost trigger could."""
+def trigger_matches(module, name, reply):
+    """True when the module defines the trigger `name` and it matches the reply. A module without the name matches
+    nothing, so a case fails on its own assert, not on an AttributeError, before the trigger exists."""
+    fn = getattr(module, name, None)
+    return fn is not None and bool(fn(reply))
+
+
+def other_triggers(module, reply, own=""):
+    """The off-sample triggers that match the reply, by name, leaving out `own`, the trigger the caller tests. Empty
+    when only the cost trigger could match."""
     found = []
     if module.SEARCH_TOTAL.search(reply):
         found.append("search total")
@@ -2742,7 +2750,11 @@ def other_triggers(module, reply):
         found.append("blocked on")
     if module.has_input_needed(reply):
         found.append("input needed")
-    return found
+    if trigger_matches(module, "has_main_claim", reply):
+        found.append("main claim")
+    if trigger_matches(module, "has_state_claim", reply):
+        found.append("state claim")
+    return [name for name in found if name != own]
 
 
 def case_cost_rank_phrase_table_is_judged_off_sample():
@@ -2954,18 +2966,20 @@ MAIN_CLAIM_CONTROLS = (  # the words domain and maintain, with no main claim
 )
 
 
-def run_main_claim_rows(scope, rows, judged):
-    """Each row's reply on Stop 2. A judged row calls the model once, with the older rules; every other row makes one
-    call for the new rules only."""
+def run_off_sample_rows(scope, rows, judged, own=""):
+    """Each row's reply on Stop 2. A judged row makes its one call with the older rules; every other row makes one
+    call for the new rules only. `own` is the trigger a judged table tests: its match is expected, and no other
+    trigger may match any row."""
     module = reference_module()
     for n, (phrase, reply) in enumerate(rows):
         label = "%s-%02d" % (scope.replace(" ", "-"), n)
-        others = other_triggers(module, reply)
+        others = other_triggers(module, reply, own)
         check("%s, %s: no other trigger matches the reply" % (scope, phrase), not others, others)
         check("%s, %s: no cost ranking matches the reply" % (scope, phrase), not module.has_cost_rank(reply), reply)
         run, _ = second_stop(reply, label=label, session=label)
         if judged:
-            check("%s, %s: Stop 2 calls the model once" % (scope, phrase), len(run.calls) == 1, run.calls)
+            check("%s, %s: Stop 2 sends the older rules in its one model call" % (scope, phrase),
+                  carries_older_rules(run), run.calls)
         else:
             check("%s, %s: Stop 2 makes one call, for the new rules only" % (scope, phrase), new_rules_only(run),
                   run.calls)
@@ -2978,15 +2992,75 @@ def case_main_claim_reply_is_judged_off_sample():
 
 
 def case_main_claim_phrases_are_judged_off_sample():
-    run_main_claim_rows("main claim", MAIN_CLAIM_JUDGED, judged=True)
+    run_off_sample_rows("main claim", MAIN_CLAIM_JUDGED, judged=True, own="main claim")
 
 
 def case_main_claim_inside_quotes_is_not_judged_off_sample():
-    run_main_claim_rows("main claim quoted", MAIN_CLAIM_QUOTED, judged=False)
+    run_off_sample_rows("main claim quoted", MAIN_CLAIM_QUOTED, judged=False)
 
 
 def case_domain_and_maintain_are_not_judged_off_sample():
-    run_main_claim_rows("main claim control", MAIN_CLAIM_CONTROLS, judged=False)
+    run_off_sample_rows("main claim control", MAIN_CLAIM_CONTROLS, judged=False)
+
+
+# --------------------------------------------------------------------------- state claim, off sample
+# verification-report-unknown-reads: a reply that states tool, check or store state as fact, with no read of it in the
+# turn and none cited in the handoff premises, is judged on every Stop. Code finds the shape (STATE_CLAIM in
+# reply_judge.py); the model judges whether a read backs the claim. Quoted text never matches. The control rows are
+# checks that pass: a result, not a state read as fact. The prompt case reads its own reply, so the example text in the
+# rule's instructions cannot cut the prompt head that rule_sentences reads.
+STATE_CLAIM_JUDGED = (  # (shape, reply): each shape of STATE_CLAIM, and its curly and capitalised forms
+    ("has no stored login", "Done: GCM has no stored login here, so the push used the default account."),
+    ("no stored ... here", "Done: there is no stored token here, so the helper asked for one."),
+    ("can't say anything true", "Done: a Case: line can't say anything true, so the trailer is refused."),
+    ("curly can't", "Done: a Case: line can’t say anything true, so the trailer is refused."),
+    ("capitals, Has No Stored Login", "Done: GCM Has No Stored Login Here, so the push used the default account."),
+)
+STATE_CLAIM_QUOTED = (  # the claim sits inside quotes: the owner's words, not the session's claim
+    ("straight quotes", 'Done: the owner wrote "GCM has no stored login here", so the lane took it as the task.'),
+    ("curly quotes", "Done: the owner wrote “a Case: line can’t say anything true”, so the lane took it as the task."),
+)
+STATE_CLAIM_CONTROLS = (  # checks that pass, with the words stored login, domain name and Case line in them
+    ("stored login check", "Done: the stored login check passes."),
+    ("domain name check", "Done: the domain name check passes."),
+    ("Case line check", "Done: the Case line check passes."),
+)
+STATE_PROMPT_REPLY = "> **Done**\n> BUILT: the push step, commit abc1234. The push used the default account.\n"
+
+
+def case_prompt_flags_a_state_claim_with_no_read():
+    run = run_hook(STATE_PROMPT_REPLY, answer=OK_ANSWER)
+    sentences = rule_sentences(run, STATE_PROMPT_REPLY)
+    check("state claim prompt: a sentence of the prompt names %s" % MAIN_RULE,
+          any(MAIN_RULE + ":" in s for s in sentences), sentences[:2])
+    check("state claim prompt: one sentence flags a reply that states tool, check or store state as fact with no read "
+          "of it in the turn and none cited in the handoff premises",
+          has_pin(sentences, ("flag",), ("fact",), ("handoff", "premise")), sentences)
+    check("state claim prompt: the examples name a stored login",
+          has_pin(sentences, ("stored login",)), sentences)
+    check("state claim prompt: the examples name a Case line that can't say anything true",
+          has_pin(sentences, ("anything true",)), sentences)
+    # The last group is the new clause's own words. "state" is left out: the counts rule says "quoted as a state", which
+    # would pass a quoted-text pin on the old prompt.
+    check("state claim prompt: one sentence never flags a question",
+          has_pin(sentences, ("never flag", "not flag"), ("question",), ("fact", "handoff", "premise", "turn")),
+          sentences)
+    check("state claim prompt: one sentence never flags quoted text",
+          has_pin(sentences, ("never flag", "not flag"), ("quot",), ("fact", "handoff", "premise", "turn")), sentences)
+    check("state claim prompt: one sentence never flags a claim that cites a read",
+          has_pin(sentences, ("never flag", "not flag"), ("cit",), ("fact", "handoff", "premise", "turn")), sentences)
+
+
+def case_state_claim_phrases_are_judged_off_sample():
+    run_off_sample_rows("state claim", STATE_CLAIM_JUDGED, judged=True, own="state claim")
+
+
+def case_state_claim_inside_quotes_is_not_judged_off_sample():
+    run_off_sample_rows("state claim quoted", STATE_CLAIM_QUOTED, judged=False)
+
+
+def case_state_claim_controls_are_not_judged_off_sample():
+    run_off_sample_rows("state claim control", STATE_CLAIM_CONTROLS, judged=False)
 
 
 CASES = (
@@ -3133,6 +3207,10 @@ CASES = (
     case_main_claim_phrases_are_judged_off_sample,
     case_main_claim_inside_quotes_is_not_judged_off_sample,
     case_domain_and_maintain_are_not_judged_off_sample,
+    case_prompt_flags_a_state_claim_with_no_read,
+    case_state_claim_phrases_are_judged_off_sample,
+    case_state_claim_inside_quotes_is_not_judged_off_sample,
+    case_state_claim_controls_are_not_judged_off_sample,
 )
 
 
