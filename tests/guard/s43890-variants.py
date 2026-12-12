@@ -4,7 +4,7 @@
 # that command in each shape a routine mistake takes: a wrapper, a shell's -c or -Command, an eval, an env prefix, a
 # chain. Every variant must print the canonical's rule. The shape words are read from hooks/guard_core.py's own lists
 # (rule building-allow-list-is-the-constant), never copied here.
-# Cost: one guard start per variant, 1809 cases (67 rules x 27 shapes), about 6 minutes for the family
+# Cost: one guard start per variant, 1867 cases (69 rules x 27 shapes, plus 4 reader rows), about 9 minutes for the family
 # (GUARD_FAMILY=shape-variants). The section builds no fixture of its own: each variant reuses its canonical row's folders.
 FAMILY = "shape-variants"
 
