@@ -7117,6 +7117,20 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
         if clash:
             raise Stop(clash)
         stamp_cfg = base_stamp_config(wt, tmp, cfgrel, base_ref)  # None: no config or no kinds, so no claim and no stamp
+        def waited_unlocked(pushed_sha, wait, stays):
+            """Under a queue: run `wait` (a bounded wait on GitHub or a run) with the merge lock released, then take the lock again and re-read the pull request:
+            it must still be on `base` at `pushed_sha`, the head this run pushed. The lock is never held across `wait`, and a wait that raises leaves it released
+            (`token` None), as the finally below expects."""
+            nonlocal token
+            lock.release(base, token)
+            token = host.before_wait = None
+            wait()
+            token = lock.acquire(base, LOCK_TTL_SECONDS)
+            host.before_wait = getattr(lock, "extend_for", None)
+            again = host.pr(n)
+            if again["head"] != pushed_sha or again["base"] != base:
+                raise Stop(f"#{n} moved while its pushed head {pushed_sha[:9]} was waited for (it reads {again['head'][:9]} on {again['base']}). {stays} Nothing was enqueued. Run again.")
+
         resumed = own_claim(wt, stamp_cfg, base_ref) if base == cfg["defaultBranch"] else None
         claimed, trailer = bool(resumed), None  # claimed: the pushed commit holds a Record-claim
         pushed = False  # true once this run pushed a commit: the run stops there, and the next confirm reads that commit's checks
@@ -7183,18 +7197,15 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                         raise Stop(stale_merge_text(n, base_ref, pushed=False) + f" {RECORDS_CITE}")
                     push_branch(wt, branch, cite=RECORDS_CITE)
                     say(f"merge: the records page {'conflict repaired' if repair else 'healed'} and pushed to {branch} at {heal_sha[:9]}. No check is waited on.")
-                    wait_healed_head(host, n, heal_sha, branch)
-                    if queue:  # a queued pull request takes no push, and the queue takes a green head: the heal commit needs its own green run, waited on outside the lock
-                        lock.release(base, token)
-                        token = host.before_wait = None
-                        wait_head_green(host, n, heal_sha, m.get("deadlineMinutes", MERGE_DEFAULTS["deadlineMinutes"]), needs_proof)
-                        token = lock.acquire(base, LOCK_TTL_SECONDS)
-                        host.before_wait = getattr(lock, "extend_for", None)
-                        again = host.pr(n)
-                        if again["head"] != heal_sha or again["base"] != base:
-                            raise Stop(f"#{n} moved while its healed head {heal_sha[:9]} waited for a run (it reads {again['head'][:9]} on {again['base']}). The page commit stays on {branch}. Nothing was enqueued. Run again.")
-                    elif not no_ci:
-                        host.pending_lifted = True  # the heal commit has no run of its own, and GitHub reads its required check pending (BLOCKED): the proof is the green head under it
+                    if queue:  # a queued pull request takes no push, and the queue takes a green head: GitHub showing the heal commit, then its own green run, are waited on outside the lock
+                        def heal_waits():
+                            wait_healed_head(host, n, heal_sha, branch)
+                            wait_head_green(host, n, heal_sha, m.get("deadlineMinutes", MERGE_DEFAULTS["deadlineMinutes"]), needs_proof)
+                        waited_unlocked(heal_sha, heal_waits, f"The page commit stays on {branch}.")
+                    else:
+                        wait_healed_head(host, n, heal_sha, branch)
+                        if not no_ci:
+                            host.pending_lifted = True  # the heal commit has no run of its own, and GitHub reads its required check pending (BLOCKED): the proof is the green head under it
                 rebuilt = False  # healed, or nothing to heal: no claim commit follows
             if rebuilt and not (trailer or resumed):  # before any wait, commit or push: confirm's finally frees the lock and drops the worktree
                 raise Stop(f"the records page on the ready #{n} is stale, and there is no claim to make or resume, so a page-only push would restart its CI. "
@@ -7207,7 +7218,10 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                 pushed = True
                 say(f"merge: {trailer or 'the records page'} pushed to {branch} at {claim_sha[:9]}.")
                 if no_ci:  # no run starts on the pushed commit, so there is no second step to wait for: the merge call names it once GitHub shows it
-                    wait_healed_head(host, n, claim_sha, branch)
+                    if queue:  # outside the lock: the wait is up to five minutes
+                        waited_unlocked(claim_sha, lambda: wait_healed_head(host, n, claim_sha, branch), f"The claim stays on {branch}.")
+                    else:
+                        wait_healed_head(host, n, claim_sha, branch)
             elif not resumed:
                 say("merge: nothing to claim.")
         sha = heal_sha or claim_sha or info["head"]
