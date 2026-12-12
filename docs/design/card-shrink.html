@@ -1408,7 +1408,7 @@ function cardC() {
     + `<ol class="steps">${it.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>`
     + thread(it, { has: true })
     + sendRow(it, { main: `<button class="btn dash donebtn" type="button" id="b-done-${it.n}" aria-label="Mark done on No. ${it.n}" aria-pressed="false">Mark done</button>`,
-      fits: [["Ready to send: note, not done.", "Ready: note, not done."]], why: ["Nothing to send yet: press Mark done or write a comment.", "Mark done or comment first."], tip: true })
+      fits: [["Ready to send: note, not done.", "Ready: note, not done."]], why: ["Nothing to send yet: press Mark done or write a comment.", "Mark done or comment first."] })
     + dest(it) + `</article>`;
 }
 function cardD() {
