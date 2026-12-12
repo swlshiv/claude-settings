@@ -1127,8 +1127,6 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 /* An item line sits in the Answered section's list, beside the cards that still wait to be filed. */
 .tier.sunk .rlist .askc { scroll-margin-top: 64px; }
 .rlist > .older { margin-top: 2px; }
-.asklist.dlist.items { margin: 0; }
-.allread { margin: 0; font-size: 15px; color: var(--ink); }
 @media (max-width: 520px) {
   .askc.folded.withd.rline .frow { grid-template-columns: auto minmax(0, 1fr); }
   .askc.folded.withd.rline .frow .freply { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -1232,7 +1230,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 <!-- /roadmap:data -->
 
 <script>
-const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, details: {}, moreReply: {}, allMsgs: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, sentPanels: [], lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, cleared: false };
+const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, details: {}, moreReply: {}, allMsgs: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, sentPanels: [], lines: [], lineOpen: {}, mark: {}, hidItems: null, filter: { step: null, repo: null }, cleared: false };
 try { state.draft = JSON.parse(localStorage.getItem("waiting.draft") || "{}"); } catch (e) {}
 // What the owner types under a question that waits on triage. It lives apart from the answer drafts: it is added to the saved answer, never a new one.
 try { state.add = JSON.parse(localStorage.getItem("waiting.add") || "{}"); } catch (e) {}
@@ -2360,7 +2358,7 @@ function buildCard(it) {
   const card = h("article", { class: "card" + (sunk ? "" : " " + T) + (saved ? " answered" : " twoline") + (outsideFilter(it) ? " outside" : ""), id: "item-" + it.id, "aria-labelledby": "t-" + it.id, "data-seen": isSeen(it) ? "true" : null });
   const num = h("span", { class: "num", "aria-label": "No. " + it.n + ", " + (it.kind === "decision" ? "decision" : "task") + ", from " + it.owner, title: "Item number: the stable number you answer by; not a database id. From " + it.owner }, "No. " + it.n);
   const top = h("div", { class: "top" }, num,
-    // The section head says "Answered", so its pill drops the word: the ring or tick carries it.
+    // In its section a card's pill drops the word "Answered": the ring or tick carries it.
     byWait ? h("span", { class: "ans" }, (sunk ? "" : "Answered, "), h("span", { class: "t" }, "Sent" + (fmt(lastOf(it).at) ? " " + fmt(lastOf(it).at) : "")))
     : saved ? h("span", { class: "ans" + (rc.filed ? " filed" : "") }, rc.filed ? (sunk ? "Filed in " : "Answered, filed in ") + it.home + " " : sunk ? "Filing pending, sent " : "Answered, filing pending ", h("span", { class: "t" }, rc.filed ? fmt(rc.filed) : fmt(savedOf(it).at))) : h("span", {}, waited(it.added)));
   // The stake leads the age: what waits on this, or the deadline.
@@ -2695,15 +2693,15 @@ const isRead = (it) => { const d = readAt(it); return d !== null && !(Date.parse
 // An open answered item is routed once it is filed. One that waits on a run or a PR, sits on a lane, or has no filing yet keeps its card.
 const routedOpen = (it) => !isRuling(it) && !withTriage(it) && isSunk(it) && isSaved(it) && !waitsOf(it) && !laneOf(it) && !!rcOf(it).filed;
 const isLine = (it) => (it.status === "closed" ? isClosedLine(it) : routedOpen(it));
-// Behind "Show N read items": a line read at load (state.hidItems, read once like the asks'), or read at load and then given a press this visit. A mark made on a line this visit leaves it in place.
-const itemAway = (it) => isLine(it) && !!state.hidItems && state.hidItems.has(it.id) && (isRead(it) || !!state.mark[it.id]);
-// Out of the Answered count and the rail: a line drawn as "Marked read." A read item drawn as a card (taken to Change, on a lane, or with waits) counts where it is drawn.
+// Off the page: a line read at load (state.hidItems, read once like the asks'). A mark made on a line this visit leaves it in place until the next load.
+const itemAway = (it) => isLine(it) && !!state.hidItems && state.hidItems.has(it.id) && isRead(it) && !state.mark[it.id];
+// Out of the section's count and the rail: a line drawn as "Marked read." A read item drawn as a card (on a lane, or with waits) counts where it is drawn.
 const itemDropped = (it) => isLine(it) && markView(state.mark[it.id], isRead(it), false).dropped;
 const itemName = (it) => "No. " + it.n + ", " + shortOf(it);
 const markItem = (it, to) => writeRead("items", it.id, to, state.mark, { read: (x) => "idis-" + x, undo: (x) => "ires-" + x, row: () => "line-" + it.n }, () => {}, render);
-const itemPress = (it, undo, quiet) => {
+const itemPress = (it, undo) => {
   const g = state.mark[it.id], busy = !!g && g.state === "busy" && g.kind === (undo ? "restore" : "dismiss");
-  return undo ? markPress(quiet ? "quiet restore" : "alt restore", "ires-" + it.id, itemName(it), "Mark unread", busy, "Unmarking…", () => markItem(it, null))
+  return undo ? markPress("alt restore", "ires-" + it.id, itemName(it), "Mark unread", busy, "Unmarking…", () => markItem(it, null))
     : markPress("quiet dismiss", "idis-" + it.id, itemName(it), "Mark read", busy, "Marking…", () => markItem(it, new Date().toISOString()));
 };
 // The words of the line's second row: the short reply, else where it went.
@@ -2720,12 +2718,11 @@ function lineWhere(it) {
   const rc = rcOf(it);
   return "Filed in " + (home || "its home") + (rc.filed ? ", " + fmt(rc.filed) : "") + ".";
 }
-// dl: the line is in the read list, where it stays folded until pressed and its side press is Mark unread.
-function lineEl(it, dl) {
-  const k = it.id, n = it.n, g = state.mark[k], mv = markView(g, isRead(it), dl);
+function lineEl(it) {
+  const k = it.id, n = it.n, g = state.mark[k], mv = markView(g, isRead(it), false);
   if (mv.dropped) return h("article", { class: "askc dropped", id: "line-" + n, tabindex: "-1" },
     h("p", { class: "sline", role: "status" }, glyph("done"), h("span", {}, h("b", {}, "Marked read."), " ", h("span", { class: "dt" }, itemName(it))), itemPress(it, true)), markRowLine(g));
-  const open = state.lineOpen[k] === true, side = dl && isRead(it) ? itemPress(it, true, true) : itemPress(it, false), mark = newReply(it) ? h("span", { class: "newmark" }, "New reply") : null;
+  const open = state.lineOpen[k] === true, side = itemPress(it, false), mark = newReply(it) ? h("span", { class: "newmark" }, "New reply") : null;
   const toggle = () => { state.lineOpen[k] = !open; render(); const f = $("lrow-" + k) || $("lfold-" + k); if (f) f.focus({ preventScroll: true }); };
   if (!open) return h("article", { class: "askc folded withd rline", id: "line-" + n, "aria-labelledby": "lt-" + n },
     h("button", { class: "frow", type: "button", id: "lrow-" + k, "aria-expanded": "false", onclick: toggle }, glyph("done"),
@@ -2742,20 +2739,12 @@ function lineEl(it, dl) {
     h("div", { class: "replyend" }, h("div", { class: "endrow" }, side)), markRowLine(g));
 }
 // An open answered item draws as its line when routed, else as its card. A closed line draws as its line.
-const entryFor = (it) => (isLine(it) ? lineEl(it, false) : cardFor(it));
+const entryFor = (it) => (isLine(it) ? lineEl(it) : cardFor(it));
 // Where a home of the form "item N" goes: its line, or its card. Any other home is text.
 function homeLink(fl) {
   const m = /^item (\d+)$/i.exec(fl), n = m ? +m[1] : 0, it = n ? [...state.items, ...state.lines].find((x) => x.n === n) : null;
-  if (!it) return fl;
+  if (!it || itemAway(it)) return fl;
   return h("a", { href: "#line-" + n, onclick: (e) => { e.preventDefault(); state.answeredOpen = true; if (isLine(it)) state.lineOpen[it.id] = true; render(); jump($("line-" + n) ? "line-" + n : "item-" + it.id); } }, fl);
-}
-// The Show N read items fold and its list, at the end of the Answered section.
-function readItemsEls(read) {
-  if (!read.length) return [];
-  const on = state.showReadItems, list = read.slice().sort((a, b) => (readAt(b) || 0) - (readAt(a) || 0) || a.n - b.n);
-  return [h("button", { class: "unfold older", type: "button", id: "readItems", "aria-expanded": String(on), onclick: () => { state.showReadItems = !on; render(); } }, h("span", { class: "chev", "aria-hidden": "true" }),
-      h("span", { class: "uf-labels" }, h("span", { class: "uf-show" }, "Show " + read.length + " read " + (read.length === 1 ? "item" : "items")), h("span", { class: "uf-hide" }, "Hide read items"))),
-    on ? h("div", { class: "asklist dlist items", id: "readItemList", role: "group", "aria-label": "Read items, newest first" }, list.map((it) => lineEl(it, true))) : null].filter(Boolean);
 }
 // The Answered section's order, newest answer first; a closed line with no answer sits at its close time. The rail's Answered row reads the same order.
 const answeredAt = (it) => (it.status === "closed" ? Date.parse((lastOf(it) || {}).at) || closedAt(it) || 0 : Math.max(...mates(it).map((x) => Date.parse(sentOf(x).at) || 0)));
@@ -2764,24 +2753,22 @@ const answeredOrder = (list) => list.slice().sort(byAnswered);
 // The Answered section and its rail row split by repo the way a tier does, newest answer first inside each.
 const answeredPlan = (list) => repoPlan(list.slice(), byAnswered);
 // The items answered before this visit, and under SENT_MOVE "sink" those sent on it (isSunk), newest first. Open on load, each card folded.
-// lines: the closed items that stay as one line, and read: the lines behind Show N read items.
-function answeredEl(items, place, lines, read) {
+// lines: the closed items that stay as one line. The head reads "Sent"; the code and the ids keep the name "answered".
+function answeredEl(items, place, lines) {
   const on = state.answeredOpen, all = [...items, ...lines], at = answeredAt;
   const stamps = all.map(at).filter((t) => t > 0), body = [], done = new Set();
   const plan = answeredPlan(all), heads = headsOn("answered", plan);
   plan.forEach((g) => {
     const part = [];
-    g.items.forEach((it) => { if (it.status === "closed") part.push(lineEl(it, false)); else if (!done.has(it.id)) place(items, it, done, part); });
+    g.items.forEach((it) => { if (it.status === "closed") part.push(lineEl(it)); else if (!done.has(it.id)) place(items, it, done, part); });
     if (!heads) { body.push(...part); return; }
     const sub = subEl("answered", g, g.items.filter((i) => !itemDropped(i)).length);
     reconcile(sub.el, [sub.head, ...part]);
     body.push(sub.el);
   });
-  if (!all.length && read.length) body.push(h("p", { class: "allread" }, "All read."));
-  body.push(...readItemsEls(read));
-  return sectionEl("answered", { cls: "sunk", glyph: "done", name: "Answered", count: all.filter((it) => !itemDropped(it)).length, open: on, listId: "ab", btnId: "b-answered", body,
+  return sectionEl("answered", { cls: "sunk", glyph: "done", name: "Sent", count: all.filter((it) => !itemDropped(it)).length, open: on, listId: "ab", btnId: "b-answered", body,
     toggle: () => { state.answeredOpen = !state.answeredOpen; render(); },
-    sub: repoFirst(plan) + (SENT_MOVE === "sink" ? "Your sent answers, newest first." : "Sent before this visit, newest first.") + (on ? " A line you mark read stays as Marked read until the next load." : stamps.length ? " Newest " + fmt(new Date(Math.max(...stamps)).toISOString()) + "." : "") });
+    sub: repoFirst(plan) + (SENT_MOVE === "sink" ? "Your sent answers, newest first." : "Sent before this visit, newest first.") + (on ? " Read items clear on their own at the next load." : stamps.length ? " Newest " + fmt(new Date(Math.max(...stamps)).toISOString()) + "." : "") });
 }
 // The closed lines that show in the Answered section: not read at load. The rail's Answered row reads the same list, so its count is the section's.
 const shownLines = () => state.lines.filter((it) => !itemAway(it) && (!filterOn() || matchesFilter(it)));
@@ -2906,8 +2893,8 @@ function renderList() {
     reconcile(te.el, [te.head, ...body]);
     want.push(te.el);
   }
-  const lines = shownLines(), read = [...state.items.filter((it) => isSunk(it) && itemAway(it)), ...state.lines.filter(itemAway)];
-  if (by.answered.length || lines.length || read.length) want.push(answeredEl(by.answered, place, lines, read));
+  const lines = shownLines();
+  if (by.answered.length || lines.length) want.push(answeredEl(by.answered, place, lines));
   if (state.rulings.length) want.push(rulingsEl());
   const open = new Set(answerable().map((i) => i.id));
   Object.keys(cards).forEach((id) => { if (!open.has(id)) delete cards[id]; });
@@ -3018,9 +3005,9 @@ function renderRail() {
     kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-" + T.k, "aria-label": open + " open, " + T.name, onclick: (e) => { e.preventDefault(); jump("tier-" + T.k); } }, glyph(T.k), T.name, h("span", { class: "ct" }, String(open))), row));
   });
   if (by.wait.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-wait", "aria-label": by.wait.length + " " + WAIT.name.toLowerCase(), onclick: (e) => { e.preventDefault(); jump("tier-wait"); } }, glyph(WAIT.k), WAIT.name, h("span", { class: "ct" }, String(by.wait.length))), headsOn(WAIT.k, by.repos.wait) ? repoRuns(by.repos.wait) : chipRow(by.wait)));
-  // The Answered row: the section's chips. Its count is the section's size, and a press opens a folded section before it jumps.
+  // The Sent row: the section's chips. Its count is the section's size, and a press opens a folded section before it jumps.
   const ans = answeredOrder([...by.answered, ...shownLines()]).filter((it) => !itemDropped(it)), ansPlan = answeredPlan(ans);
-  if (ans.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-answered", "aria-label": ans.length + " answered", onclick: (e) => { e.preventDefault(); state.answeredOpen = true; render(); jump("tier-answered"); } }, glyph("done"), "Answered", h("span", { class: "ct" }, String(ans.length))), headsOn("answered", ansPlan) ? repoRuns(ansPlan) : chipRow(ans)));
+  if (ans.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-answered", "aria-label": ans.length + " sent", onclick: (e) => { e.preventDefault(); state.answeredOpen = true; render(); jump("tier-answered"); } }, glyph("done"), "Sent", h("span", { class: "ct" }, String(ans.length))), headsOn("answered", ansPlan) ? repoRuns(ansPlan) : chipRow(ans)));
   // One row for the rulings: no chips, so a ruling never counts as open or sent.
   if (state.rulings.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-ruled", "aria-label": state.rulings.length + (state.rulings.length === 1 ? " ruling" : " rulings") + ", Arbiter rulings", onclick: (e) => { e.preventDefault(); state.rulingsOpen = true; render(); jump("tier-ruled"); } }, glyph("ruled"), "Arbiter rulings", h("span", { class: "ct" }, String(state.rulings.length)))));
   kids.push(askRailRow());
@@ -3757,7 +3744,7 @@ const markPress = (cls, id, label, verb, busy, busyWord, onclick, extra) => h("b
   h("span", {}, busy ? busyWord : verb), h("span", { class: "sz", "aria-hidden": "true" }, busyWord));
 const askPress = (cls, id, k, t, verb, busy, busyWord, onclick) => markPress(cls, id + k, askShort(t.text), verb, busy, busyWord, onclick, { "data-ask": k });
 const gonePress = (k, kind) => { const g = askState.gone[k]; return !!g && g.kind === kind && g.state === "busy"; };
-// quiet: the row is in the read list, where Mark unread draws as the item read list's does (itemPress). On a Marked read line it is the loud press.
+// quiet: the row is in the read list, where Mark unread draws quiet. On a Marked read line it is the loud press.
 const restoreBtn = (t, quiet) => { const k = t.id; return askPress(quiet ? "quiet restore" : "alt restore", "res-", k, t, "Mark unread", gonePress(k, "restore"), "Unmarking…", () => restoreAsk(k)); };
 // Off while a record in the thread waits: a read thread would hide the answer the owner waits for. Off, not absent, so the reason sits beside it.
 function dismissBtns(t) {
