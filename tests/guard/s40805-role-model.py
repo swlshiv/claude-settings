@@ -1810,6 +1810,38 @@ PW_LINES = {
 }
 
 
+# On Windows chmod 0 does not stop a read, so the guard would read the file and print no note. The fixture holds the file
+# open with no sharing instead, so another process's open fails as an unopenable file's does on POSIX. Each handle is
+# released before the run folder goes (RELEASE_BEFORE_CLEANUP in hooks/test_guard.py), or Windows keeps the folder.
+UNOPENABLE_HANDLES = []
+
+
+def hold_unopenable(path):
+    """Open `path` for read with no sharing, and keep the handle until release_unopenable closes it."""
+    import ctypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = ctypes.c_void_p
+    kernel32.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+                                     ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    # GENERIC_READ, a share mode of 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL
+    handle = kernel32.CreateFileW(path, 0x80000000, 0, None, 3, 0x80, None)
+    if handle in (None, ctypes.c_void_p(-1).value):
+        raise OSError(ctypes.get_last_error(), "could not hold %s open with no sharing" % path)
+    UNOPENABLE_HANDLES.append((kernel32, handle))
+
+
+def release_unopenable():
+    """Close each handle hold_unopenable kept. A second call does nothing."""
+    while UNOPENABLE_HANDLES:
+        kernel32, handle = UNOPENABLE_HANDLES.pop()
+        kernel32.CloseHandle(handle)
+
+
+RELEASE_BEFORE_CLEANUP.append(release_unopenable)
+atexit.register(release_unopenable)
+
+
 def write_pw_transcripts():
     """Write each prior-work transcript as JSONL, the `agent` session's agent transcript beside it, and the `unreadable`
     folder: a transcript path the guard's open fails on."""
@@ -1822,7 +1854,10 @@ def write_pw_transcripts():
     with open(os.path.join(agent_dir, "agent-a1.jsonl"), "w", encoding="utf-8") as handle:
         handle.write("\n".join(pw_session(PW_SEARCH_LINES + PW_RUN_PRIOR)) + "\n")
     os.makedirs(pw_path("unreadable"), exist_ok=True)
-    os.chmod(pw_path("unreadable-file"), 0)  # a file that exists and cannot be opened: no read of it succeeds
+    if os.name == "nt":
+        hold_unopenable(pw_path("unreadable-file"))
+    else:
+        os.chmod(pw_path("unreadable-file"), 0)  # a file that exists and cannot be opened: no read of it succeeds
 
 
 lazy_fixture([pw_path(name) for name in PW_LINES] + [pw_path("unreadable")], write_pw_transcripts)
