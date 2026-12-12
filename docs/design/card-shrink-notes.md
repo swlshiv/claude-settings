@@ -126,9 +126,14 @@ Scanned before commit: no e-mail, key, token, password, UUID or home path in the
     Group `sweep`, plus fixes inside `rows`, `chips` and `ready`. With the design review of c46c46222f:
     - One left edge: an option row stacks name, how, then gain over lose at every width, so its text starts
       where a reply's does. Gain and lose never sit in two narrow columns. Up and Down take no room until ticked.
-    - One measure: text runs to about 65ch (context, replies, how, gain, lose, Details facts, tier line);
-      the title to about 60ch (was 40ch). Boxes (thread, options, Recommended, Waiting on) run the card's
-      full width; only their text is capped.
+    - One measure: text runs to about 65ch (context, replies, option names, how, gain, lose, Details
+      facts, tier line); the title to about 60ch (was 40ch). Boxes (thread, options, Recommended, Waiting
+      on, the Send row) stop at 43rem, about 70ch, so no wide empty strip sits right of the text.
+    - The recommended star sits inline after the option's name; no column is kept for it.
+    - Wide: the facts row starts under the title, one left edge past the number. Phone: number and facts
+      flow in one row. "Why here:" never wraps inside itself. A closed line's title takes its own line
+      on a phone. A thread with no messages draws only the box he writes in, with no frame around it.
+    - The age tip is at most 32ch wide and takes no room until opened, so a phone never pans sideways.
     - The ready line and Send are one unit at the row's end and never wrap inside; when they do not fit
       beside None of these and Park, those take the line above. An empty ready line keeps no room.
       Loss: on a phone the row can wrap when he picks. Departs from: `readyFits` holding room.
@@ -168,6 +173,7 @@ Cause: **design** (this mockup or the page), **field** (the data has no field fo
 | closed | 378 closed lines: 204 unread draw in the Answered list, 174 more behind "Show 174 read items". The mockup draws 4 and says so. | design |
 | closed | No open item waits on Triage at export (checked as above), so "Sent" never draws; the one-line form shows only closed items, so it reads "Closed". | data state |
 | 1086 | A closed line opens to the last answer and reply only (`lineEl`); its 12-message thread never shows. Shrunk opens the thread, folded by the same rule as a card. | design |
+| 1174 | Its Waiting on line, behind Details, names "session local_ebb70094": the writer put a session id in `context`. Kept as stored. | writer |
 | closed | `owner` holds a session id or account id, and the opened line prints "Reply from " + owner. | field (page bug) |
 
 ## Strings, old then new
