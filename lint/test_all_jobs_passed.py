@@ -399,7 +399,7 @@ class MacOnceByBatchRollup(unittest.TestCase):
 # The macOS jobs run on a schedule and a dispatch only (owner, 01:33 CST Nov 16): no job-level if lets a pull_request start one,
 # and all-jobs-passed needs none of them, so it names no scope-skips map. check.sh is the action's generic check, not this rule.
 CHECK_SH = os.path.join(HERE, "..", "actions", "all-jobs-passed", "check.sh")
-SHELL_MACOS_IF = "    if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') }}\n"
+SHELL_MACOS_IF = "    if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') }}\n"
 # Each defect is (label, the job whose block holds old or None for all of checks.yml, old, new). Each replaces one line, once, and the
 # wiring rule must add a problem for each.
 DAILY_DEFECTS = [
@@ -408,7 +408,7 @@ DAILY_DEFECTS = [
     ("a scope-skips input naming a macOS job", "all-jobs-passed", "          needs: ${{ toJSON(needs) }}\n",
      "          needs: ${{ toJSON(needs) }}\n          scope-skips: '{\"shell-macos\":[\"shell_macos\"]}'\n"),
     ("the old scope skip restored on shell-macos", "shell-macos", SHELL_MACOS_IF,
-     "    if: ${{ github.event_name != 'push' && (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') }}\n"),
+     "    if: ${{ github.event_name != 'push' && github.event_name != 'merge_group' && (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') }}\n"),
     ("shell-macos's if runs on a pull_request", "shell-macos", SHELL_MACOS_IF, "    if: ${{ github.event_name != 'push' }}\n"),
 ]
 
