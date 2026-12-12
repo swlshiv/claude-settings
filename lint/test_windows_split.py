@@ -379,9 +379,9 @@ MAC_SHELL_PLAIN = "needs.scope.outputs.shell_macos == 'true' || github.event_nam
 MAC_SHELL_CODE = "(needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true'"
 HANG_ENV = {"VERDICT_FULL_LOG": '"1"', "VERDICT_HANG_SECONDS": "600"}  # the two keys a bin/verdict step adds (decision hang-stop)
 HANG_SLICE_ENV = {"GUARD_TESTS": "macos-slice", **HANG_ENV}
-SHELL_JOB_IF = ("${{ github.event_name != 'pull_request' && github.event_name != 'push' && "
+SHELL_JOB_IF = ("${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && "
                 "(needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') }}")
-CHECKS_JOB_IF = ("${{ github.event_name != 'pull_request' && github.event_name != 'push' && "
+CHECKS_JOB_IF = ("${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && "
                  "(needs.scope.outputs.checks_macos == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request') }}")
 # Each old job and the new jobs that hold its steps. The install suite's shards are the old job's one step, in each of its new jobs.
 MAC_SPLIT_INTO = {"shell-macos": ("shell-macos", "shell-macos-2"), "checks-macos": ("checks-macos", "checks-macos-sweep")}
@@ -566,7 +566,7 @@ GUARD_JOB = "checks-windows-guard"
 # condition, so a run with no flag for the base job runs no shard.
 SHARD_VAR = {"checks-windows-guard": "GUARD_SHARD", "checks-windows-merge": "MERGE_SHARD"}
 SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windows-merge": "python merge/test_merge.py"}
-SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' }}"
+SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' }}"
 
 
 def shard_base(name):
@@ -2611,8 +2611,9 @@ def schedule_only(expr):
 
 def push_off_only(expr):
     """True when a job-level `if:` is the push guard and nothing else: false on a push with any flag and any draft state, true on a
-    schedule, a dispatch and a pull_request that is not a draft. A draft pull_request may read either way (a shard keeps the draft
-    guard, see shard_push_off). It reads no scope flag and no other job's output, so its answer holds for every flag and skip value."""
+    schedule, a dispatch, a merge_group (the merge queue runs a needed job, so a push guard runs there too) and a pull_request that is
+    not a draft. A draft pull_request may read either way (a shard keeps the draft guard, see shard_push_off). It reads no scope flag and
+    no other job's output, so its answer holds for every flag and skip value."""
     e = unwrap(expr)
     if not e:
         return False
@@ -2620,7 +2621,8 @@ def push_off_only(expr):
         return all(eval_if(e, event, flag, draft=draft, nightly_skip=skip) == want
                    for skip in SKIP_VALUES for flag in ("true", "false")
                    for event, draft, want in (("push", False, False), ("push", True, False), ("schedule", False, True),
-                                              ("workflow_dispatch", False, True), ("pull_request", False, True)))
+                                              ("workflow_dispatch", False, True), ("pull_request", False, True),
+                                              ("merge_group", False, True)))
     except Exception:
         return False
 
@@ -2628,7 +2630,7 @@ def push_off_only(expr):
 def shard_push_off(expr):
     """True when a shard's job-level `if:` is daily only (SHARD_JOB_IF, ruling, owner, 21:19 CST Nov 24 2026): true on a schedule and a
     dispatch, false on a push, on a draft pull_request and on a ready pull_request. Holds for every scope flag and skip value, since
-    it reads none. shard_daily_ok adds the check that the job is a shard."""
+    it reads none. A merge_group is no daily run, so the shard is off there too. shard_daily_ok adds the check that the job is a shard."""
     e = unwrap(expr)
     if not e:
         return False
@@ -2636,7 +2638,8 @@ def shard_push_off(expr):
         return all(eval_if(e, event, flag, draft=draft, nightly_skip=skip) == want
                    for skip in SKIP_VALUES for flag in ("true", "false")
                    for event, draft, want in (("push", False, False), ("pull_request", False, False), ("pull_request", True, False),
-                                              ("schedule", False, True), ("workflow_dispatch", False, True)))
+                                              ("merge_group", False, False), ("schedule", False, True),
+                                              ("workflow_dispatch", False, True)))
     except Exception:
         return False
 
@@ -2667,15 +2670,17 @@ def push_guard_jobs(text):
 
 
 def macos_daily_ok(name, expr):
-    """True when `expr` is macOS job `name`'s job-level if: false on a push, false on a pull_request whatever its flags and draft
-    state, true on a schedule and a workflow_dispatch. A step-level skip still starts the macOS runner, so the job-level if keeps it off."""
+    """True when `expr` is macOS job `name`'s job-level if: false on a push, false on a merge_group, false on a pull_request whatever its
+    flags and draft state, true on a schedule and a workflow_dispatch. A step-level skip still starts the macOS runner, so the job-level
+    if keeps it off."""
     if name not in MACOS_JOBS or not expr:
         return False
     flags = sorted(set(re.findall(r"needs\.scope\.outputs\.(\w+)", expr)))
     try:
         for values in itertools.product(("true", "false"), repeat=len(flags)):
             vals = dict(zip(flags, values))
-            if eval_with(expr, "push", vals) or not eval_with(expr, "schedule", vals) or not eval_with(expr, "workflow_dispatch", vals):
+            if eval_with(expr, "push", vals) or eval_with(expr, "merge_group", vals) or not eval_with(expr, "schedule", vals) \
+                    or not eval_with(expr, "workflow_dispatch", vals):
                 return False
             if any(eval_with(expr, "pull_request", vals, draft=draft) for draft in (False, True)):
                 return False
@@ -2837,8 +2842,9 @@ class MacOnceByBatch(unittest.TestCase):
         # Named failure: a macOS job's job-level if lets it run on a push or a pull_request, or keeps it off a schedule or a dispatch.
         self.assertEqual(macos_daily_problems(self.text), [])
 
-    def test_a_macos_job_never_runs_on_a_push_or_a_pull_request_whatever_its_flags(self):
-        # Named failure: a macOS job starts on a push, or on a pull_request with any scope flag and draft or ready (owner, 01:33 CST Nov 16).
+    def test_a_macos_job_never_runs_on_a_push_a_merge_group_or_a_pull_request_whatever_its_flags(self):
+        # Named failure: a macOS job starts on a push, on a merge_group (the merge queue is no daily run), or on a pull_request with any
+        # scope flag and draft or ready (owner, 01:33 CST Nov 16).
         jobs = all_jobs(self.text)
         for name in MACOS_JOBS:
             expr = jobs.get(name, {}).get("if")
@@ -2847,6 +2853,7 @@ class MacOnceByBatch(unittest.TestCase):
                 vals = dict(zip(("shell_macos", "checks_macos", "sweep"), values))
                 with self.subTest(job=name, flags=vals):
                     self.assertFalse(eval_with(expr, "push", vals), f"{name} runs on a push")
+                    self.assertFalse(eval_with(expr, "merge_group", vals), f"{name} runs on a merge_group with flags {vals}: {expr}")
                     for draft in (False, True):
                         self.assertFalse(eval_with(expr, "pull_request", vals, draft=draft),
                                          f"{name} runs on a pull_request (draft {draft}) with flags {vals}: {expr}")
@@ -3015,15 +3022,17 @@ class PushOffDaily(unittest.TestCase):
                 with self.subTest(job=name, event=event):
                     self.assertTrue(runs_on_event(self.jobs.get(name, {}).get("if"), event), f"{name} does not run on {event}")
 
-    def test_each_push_off_job_still_runs_on_a_ready_pull_request_except_a_windows_shard(self):
+    def test_each_push_off_job_still_runs_on_a_ready_pull_request_and_a_merge_group_except_a_windows_shard(self):
         # Ruling (owner, 21:19 CST Nov 24 2026): a ready pull request runs only the Windows-marked tests, so the shards of guard and
-        # merge (PUSH_OFF_SHARDS) are off on it. Every other Windows and mutation job still runs. Named failure: a shard starts on a
-        # ready pull request, or a job that the ready run needs does not.
-        for name in WINDOWS_PUSH_OFF_JOBS + MUTATE_PUSH_OFF_JOBS:
-            want = name not in PUSH_OFF_SHARDS
-            with self.subTest(job=name):
-                self.assertEqual(runs_on_event(self.jobs.get(name, {}).get("if"), "pull_request"), want,
-                                 f"{name} runs on a ready pull request: {not want}, want {want}")
+        # merge (PUSH_OFF_SHARDS) are off on it. Every other Windows and mutation job still runs. A merge queue run needs the same jobs as
+        # a ready pull request (all-jobs-passed reads them), and no shard starts there either. Named failure: a shard starts on a ready
+        # pull request or a merge_group, or a job that the ready run or the merge queue needs does not.
+        for event in ("pull_request", "merge_group"):
+            for name in WINDOWS_PUSH_OFF_JOBS + MUTATE_PUSH_OFF_JOBS:
+                want = name not in PUSH_OFF_SHARDS
+                with self.subTest(job=name, event=event):
+                    self.assertEqual(runs_on_event(self.jobs.get(name, {}).get("if"), event), want,
+                                     f"{name} runs on a {event}: {not want}, want {want}")
 
     def test_each_shard_keeps_the_draft_guard_beside_the_push_guard(self):
         # Named failure: a shard's job-level if drops the draft guard, so a draft pull request starts every shard. Control on the old file.
@@ -3044,7 +3053,9 @@ class PushOffPredicates(unittest.TestCase):
     def test_the_daily_only_shard_if_is_push_off_on_a_shard(self):
         # Ruling (owner, 21:19 CST Nov 24 2026): a shard's job-level if is daily only, so it is off on a pull_request too, draft or
         # ready. The R62 form (the push guard with the draft guard) lets a ready pull_request start a shard, so the ruling takes it out.
-        expr = "${{ (github.event_name != 'pull_request' && github.event_name != 'push') }}"
+        # The merge queue is no daily run, so the daily-only if also names merge_group (SHARD_JOB_IF). The red for the form without it is
+        # in the real-file cases (PushOffDaily), since these predicates are the test file's own helpers.
+        expr = "${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') }}"
         self.assertTrue(push_off_job_if("checks-windows-guard-2", expr))
 
     def test_a_push_guard_that_reads_a_flag_is_not_push_off(self):

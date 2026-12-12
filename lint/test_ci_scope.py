@@ -536,13 +536,13 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertFlags(run(["README.md"], base=bogus), want_true=ALL)
         self.assertFlags(run(["README.md"], base=""), want_true=ALL)
 
-    def test_push_schedule_and_dispatch_run_everything_even_for_docs(self):
+    def test_push_schedule_dispatch_and_merge_group_run_everything_even_for_docs(self):
         # Decision push-skip-on-proven-tree: a push with no proven base runs every flag, even for a docs-only diff. A schedule or
-        # a dispatch never scopes, even when CI hands it a base commit.
-        self.assertFlags(run(["README.md"], event="push", base=""), want_true=ALL)
-        for ev in ("schedule", "workflow_dispatch"):
+        # a dispatch never scopes, even when CI hands it a base commit. A merge_group has an empty BASE_SHA, so the merge queue run
+        # is a full run too, and the flags its rollup reads stay on. Named failure: a merge queue run scopes to a docs-only diff.
+        for ev, base in (("push", ""), ("merge_group", ""), ("schedule", "auto"), ("workflow_dispatch", "auto")):
             with self.subTest(event=ev):
-                self.assertFlags(run(["README.md"], event=ev), want_true=ALL)
+                self.assertFlags(run(["README.md"], event=ev, base=base), want_true=ALL)
 
     # Map gaps found in review: each path is read by a suite in another job.
     def test_merge_tool_change_turns_on_the_suites_that_load_it(self):
@@ -2624,9 +2624,10 @@ class DocGroups(unittest.TestCase):
 
 @unittest.skipUnless(BASH, "bash not on PATH")
 class MutationReport(unittest.TestCase):
-    """The mutation_report output: on a pull request only from a `batch-` branch, and on every other event."""
+    """The mutation_report output: on a pull request only from a `batch-` branch, on a push or a schedule, and never on a merge queue run."""
 
-    # Named failure: the mutation-report job starts on every pull request, or on none, not only the batch ones.
+    # Named failure: the mutation-report job starts on every pull request, or on none, not only the batch ones. A merge_group starts it
+    # too, since the case's `*)` arm is every other event.
     def test_only_a_batch_pull_request_turns_it_on_and_a_push_always_does(self):
         feature = run(["README.md"], head_ref="feature-x")
         self.assertIn("mutation_report", feature, feature)
@@ -2635,6 +2636,8 @@ class MutationReport(unittest.TestCase):
         self.assertEqual(batch["mutation_report"], "true", f"a pull request from batch-11: {batch}")
         push = run(["README.md"], event="push")
         self.assertEqual(push["mutation_report"], "true", f"a push: {push}")
+        merge = run(["README.md"], event="merge_group", base="")
+        self.assertEqual(merge["mutation_report"], "false", f"a merge queue run starts the mutation report: {merge}")
 
 
 # The guard-inputs gate. The daily runs the Windows guard shards (checks-windows-guard and its -2 to -n copies) when a diff touches a guard
