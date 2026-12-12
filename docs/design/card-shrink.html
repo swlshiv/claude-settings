@@ -1593,9 +1593,10 @@ function rail(tiers) {
   return `<nav class="rail${isNew("chips") ? " nochips" : ""}" id="rail" aria-label="Overview"${tag("chips", "phone: no number chips")}><div class="ov-prog"><div class="big"><b>0</b>of ${total} sent</div><div class="sub"><i class="sw"></i>1 ready to send</div><div class="track" aria-hidden="true"><i class="s" style="width:0%"></i><i class="r" style="width:${(100 / total).toFixed(1)}%"></i></div></div>`
     + tiers.filter((t) => t[2].length).map(tierRow).join("") + `</nav>`;
 }
-const TSUB = { holds: ["Most stopped work first, then nearest deadline, then newest.", "Most stopped work first, then nearest deadline, then latest activity."],
-  due: ["Nearest deadline first, then newest.", "Nearest deadline first, then latest activity."], calm: ["In the writer's order.", "In the writer's order."] };
-const tierHead = (k, name, ct) => `<header><h2 id="th-${k}">${G(k)}${name}<span class="ct">${ct}</span></h2><p class="tsub"${k === "calm" ? "" : tag("activity", "then latest activity")}>${esc(W("activity", TSUB[k][0], TSUB[k][1]))}</p></header>`;
+// Every open item has a rank, so the page reads its ranked tier lines (TIER_KEY); shrunk, "newest" becomes "latest activity".
+const TSUB = { holds: ["Triage's order first, then most stopped work, then nearest deadline, then newest.", "Triage's order first, then most stopped work, then nearest deadline, then latest activity."],
+  due: ["Triage's order first, then nearest deadline, then newest.", "Triage's order first, then nearest deadline, then latest activity."], calm: ["Triage's order first, then decisions, then newest.", "Triage's order first, then decisions, then latest activity."] };
+const tierHead = (k, name, ct) => `<header><h2 id="th-${k}">${G(k)}${name}<span class="ct">${ct}</span></h2><p class="tsub"${tag("activity", "then latest activity")}>${esc(W("activity", TSUB[k][0], TSUB[k][1]))}</p></header>`;
 function screen() {
   TIPN = 0;
   const rk = (x) => (Number.isFinite(x.rank) ? x.rank : Infinity);

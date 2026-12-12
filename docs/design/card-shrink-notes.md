@@ -157,12 +157,16 @@ Cause: **design** (this mockup or the page), **field** (the data has no field fo
 | 1049 | Stored thread order is not time order: an entry from Dec 10 sits before one from Dec 7. Today's page draws stored order. Shrunk sorts by each message's time. | writer |
 | 1049, 1109, and 11 more | 13 items hold some earlier replies as bare strings with no time. The page drops them without a word (`earlierOf`), so those replies never show. Drawn as the page does: gone. | writer |
 | all | "Since you last looked" needs his last visit, which lives in his browser. The data has only his last Send, so the fold uses that. | field |
-| all 45 | No item has `by`, so Upcoming is empty and not drawn. 44 sit in Whenever, in rank order, so "then latest activity" cannot apply there; its line reads "In the writer's order." | field |
+| all 45 | No item has `by`, so Upcoming is empty and not drawn. 44 sit in Whenever. Every item has a rank, so the tier lines are the page's ranked ones ("Triage's order first, ..."), and "latest activity" only breaks ties. | field |
+| all 45 | No item has `ranked`, so no ranked rows draw anywhere; the ranked-row rules are CSS only, not seen with real data. | data state |
+| 1005 | It is in group `pr-tagging-one-rule`, the only open member; no group head is drawn here. | design (mockup gap) |
+| asks | 2 open asks exist; the mockup does not draw the asks part of the page. | design (mockup gap) |
+| 32 of 45 | Each has a saved answer in `waiting/answers`, 31 with a filed receipt. None is newer than its item's reply (checked: answer `at` against `replied`), so none waits on Triage. The page's own rules (`savedOf`, `superseded`, `filedFor`, `staleAnswer`) may still draw some as saved cards or routed lines; the mockup draws all 45 as open cards and does not port those rules. The rail's "0 of 45 sent" is the mockup's, not read. | design (mockup gap) |
 | 1109 | Holds is one sentence plus `stops: ["PR #4611"]`. No lane names exist, so "Stops 2 lanes" from the sample becomes "Stops PR #4611" with the sentence on tap. | field |
 | rail | 45 chips. At 954 the rail sits above the list, so 44 chips came before the first question, not only on a phone. Fixed: no chips at 960 px and under. | design |
 | 1014, 1045, 1108 | `short` is longer than 24 characters, so the chip falls back to the full title, cut. | writer |
 | closed | 378 closed lines: 204 unread draw in the Answered list, 174 more behind "Show 174 read items". The mockup draws 4 and says so. | design |
-| closed | No open item waits on Triage at export, so "Sent" never draws; the one-line form shows only closed items, so it reads "Closed". | data state |
+| closed | No open item waits on Triage at export (checked as above), so "Sent" never draws; the one-line form shows only closed items, so it reads "Closed". | data state |
 | 1086 | A closed line opens to the last answer and reply only (`lineEl`); its 12-message thread never shows. Shrunk opens the thread, folded by the same rule as a card. | design |
 | closed | `owner` holds a session id or account id, and the opened line prints "Reply from " + owner. | field (page bug) |
 
