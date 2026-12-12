@@ -1,0 +1,178 @@
+KEEP	agent-brief-templates-plan.md	step:a2-10	plan for A2.10 brief templates; owner sheet L700-701 names it
+KEEP	agent-lint-run-pick.md	step:full-lint-barred-for-builders	pick on agents running full cheap-lints; item still queued
+DELETE	agents-members.md	PR 4087	input of the concept page built and merged in that PR
+DELETE	background-waits-members.md	PR 4082	input of the concept page built and merged in that PR
+DELETE	batch-efforts-prior-work.md	NONE	no trace on any sheet or the handoff
+DELETE	building-members.md	PR 4100	input of the concept page built and merged in that PR
+KEEP	check-before-add-plan-refuter.md	step:sheet-check-line-matches-search	owner sheet L903 names it (PR 4175 merged the add-item-search part)
+KEEP	check-before-add-plan.md	step:sheet-check-line-matches-search	owner sheet L894/899 names it (PR 4175 merged the add-item-search part)
+KEEP	checks-split-jobs.tsv	checks-job-slow	measure and plan data for the checks job split (checks-job-slow in build; Split item needs plan)
+KEEP	checks-split-split-brief.md	checks-job-slow	measure and plan data for the checks job split (checks-job-slow in build; Split item needs plan)
+KEEP	checks-split-split-plan.md	checks-job-slow	measure and plan data for the checks job split (checks-job-slow in build; Split item needs plan)
+KEEP	checks-split-steps.tsv	checks-job-slow	measure and plan data for the checks job split (checks-job-slow in build; Split item needs plan)
+DELETE	child-repos-members.md	PR 4093	input of the concept page built and merged in that PR
+KEEP	ci-containers-all-repos-brief.md	step:ci-container-earns-its-pull	brief of the wider container plan; item open
+DELETE	ci-members.md	PR 4086	input of the concept page built and merged in that PR
+DELETE	ci-queue-remeasure.md	NONE	Nov 25 measure; no trace on any sheet or the handoff
+KEEP	claude-settings-check-value-audit.md	checks-job-slow	measure and plan data for the checks job split (checks-job-slow in build; Split item needs plan)
+KEEP	claude-settings-compile-guard-spec.md	NEW	owner sheet L66 names the spec; no open item fits
+KEEP	claude-settings-consultant-owner-questions.md	NEW	done-sheet lines 537/542/543 cite it as the source of owner words
+KEEP	claude-settings-gripes-load-brake-ideas.md	NEW	owner sheet L71/L81 names it as record of the owner design answer Q4
+KEEP	claude-settings-gripes-red-main-plan.md	step:nothing-acts-on-a-red-main	plan for the unbuilt red-main ruling; item queued
+KEEP	claude-settings-role-definitions-plan.md	NEW	owner sheet L213/L219 names it; no open item fits
+KEEP	claude-settings-role-ideas.md	NEW	owner sheet L231 names it as basis; no open item fits
+DELETE	compile-queue-design.md	PR 4045	compile queue built and merged
+DELETE	compile-queue-home-refuter.md	PR 4045	refuter of the compile queue home; queue merged
+KEEP	concept-census.md	step:concept-pages	input of the still-queued cull and splits phases of the concept pages step
+DELETE	concept-write-only-on-change-brief.md	PR 4275	brief of the merged PR
+DELETE	cull-audit-brief.md	PR 4108	cull draft merged
+DELETE	cull-check-brief.md	PR 4106	lost-quote check merged
+DELETE	cull-dead-list.md	PR 4108	cull draft merged
+DELETE	cull-draft-brief.md	PR 4108	cull draft merged
+DELETE	cull-plan.md	PR 4106	check and draft it planned merged (PR 4106 check, PR 4108 draft)
+DELETE	cull-prior-work.md	PR 4108	cull draft merged
+DELETE	cull-proof-brief.md	PR 4106	no-loss proof check merged
+KEEP	cull-rules-audit.md	step:cull-words-dropped-check	backs the open item on words dropped from cull-rules line 11
+DELETE	design-ui-members.md	PR 4091	input of the concept page built and merged in that PR
+KEEP	draft-wait-and-new-file-picks-refuter.md	step:new-file-checks-before-slot	picks for the new-file checks; item part merged (PR 4270), rest open
+KEEP	draft-wait-and-new-file-picks.md	step:new-file-checks-before-slot	picks for the new-file checks; item part merged (PR 4270), rest open
+KEEP	every-reply-judge-brief.md	step:every-reply-judge-note	owner sheet L379 names it; PR 3967 merged the judge itself
+DELETE	every-reply-judge-plan.md	PR 3967	plan built as PR 3967 (reply judge reads every reply)
+DELETE	every-reply-judge-refuter.md	PR 3967	refuter of the plan built as PR 3967
+KEEP	fast-local-route-plan.md	step:windows-lane-lint-second-cause	handoff names it; fast local route still unrepaired
+DELETE	feedback-guard-home-reads-brief.md	PR 4252	brief of the merged PR (judge-timeout act 1)
+DELETE	feedback-guard-home-reads-round1.md	PR 4252	round 1 review of the merged PR
+KEEP	fixed-numbers-scope-plan-refuter.md	step:fixed-numbers-45a-rest	refuter of the plan for the open rest of 45a
+KEEP	generated-pages-off-pr-branches-brief.md	step:generated-pages-off-pr-branches	plan, refuter or brief of an item in planning (open sheet names the plan by glob)
+KEEP	generated-pages-off-pr-branches-plan-refuter.md	step:generated-pages-off-pr-branches	plan, refuter or brief of an item in planning (open sheet names the plan by glob)
+KEEP	generated-pages-off-pr-branches-plan.md	step:generated-pages-off-pr-branches	plan, refuter or brief of an item in planning (open sheet names the plan by glob)
+DELETE	git-shared-trees-members.md	PR 4098	input of the concept page built and merged in that PR
+KEEP	github-org-plan.md	R-ready-subagent	open sheet names it without .md; owner sheet L631-644 names it
+KEEP	group-10-refuter.md	G10	refuter of the plan for open group item G10
+KEEP	group-13-refuter.md	G13	refuter of the plan for open group item G13
+KEEP	group-14-refuter.md	G14	refuter of the plan for open group item G14
+KEEP	group-15-refuter.md	G15	refuter of the plan for open group item G15
+KEEP	group-16-refuter.md	G16	refuter of the plan for open group item G16
+KEEP	group-17-plan.md	Q23	plan of group 17; Q23 waits on its lane A
+KEEP	group-17-refuter.md	Q23	refuter of group 17 plan; Q23 waits on its lane A
+KEEP	group-18-refuter.md	G18	refuter of the plan for open group item G18
+KEEP	group-19-plan.md	Q26	plan of group 19; Q26 is its open question
+KEEP	group-19-refuter.md	Q26	refuter of group 19 plan; Q26 is its open question
+KEEP	group-2-refuter.md	G2	refuter of the plan for open group item G2
+KEEP	group-20-refuter.md	G20	open sheet names it without .md (G20)
+KEEP	group-21-refuter.md	G21	refuter of the plan for open group item G21
+KEEP	group-3-refuter.md	NEW	owner sheet L303 names it; no open item fits
+KEEP	group-4-refuter.md	G4	refuter of the plan for open group item G4
+KEEP	group-5-plan.md	G5	plan of group 5; open item G5
+KEEP	group-5-refuter.md	G5	refuter of group 5 plan; open item G5
+KEEP	group-6-refuter.md	step:compile-lease-lane	refuter of group 6 plan, whose lanes are open (G6, compile lease)
+DELETE	group-7-plan.md	NONE	group 7 (stop-guard noise): no open item; only an answered Q15 on the done sheet
+DELETE	group-7-refuter.md	NONE	group 7: no open item, no trace
+DELETE	group-9-plan.md	NONE	group 9 (page leftovers): no open item, no trace
+DELETE	group-9-refuter.md	NONE	group 9: no open item, no trace
+KEEP	guard-suite-blind-plan.md	K46	input of the guard-suite audit item K46 (open)
+KEEP	guard-suite-consultant-eval.md	K46	input of the guard-suite audit item K46 (open)
+KEEP	guard-suite.md	K46	open sheet names it without .md (K27, K46)
+DELETE	guards-members.md	PR 4060	input of the concept page built and merged in that PR
+DELETE	handoff-compaction-members.md	PR 4095	input of the concept page built and merged in that PR
+KEEP	hats-code-build-for-refuter.md	step:hats-code-build	refuter input of an item whose next PRs are queued
+KEEP	hats-code-build-plan-refuter.md	step:hats-code-build	refuter of an item whose next PRs are queued; handoff names it
+DELETE	hats-pr1-triage-lease-brief.md	PR 4256	brief of the merged first PR
+KEEP	head-read-time-blind-plan-refuter.md	step:ready-mark-hook	refuter of the handoff-named plan; item open
+KEEP	head-read-time-blind-plan.md	step:ready-mark-hook	handoff names it; item open
+KEEP	hook-changes-live-pc-probe-brief.md	step:hook-changes-live	brief of an item queued for this PC measure
+KEEP	hook-if-filters-brief.md	step:hook-wrapper-starts-cut	brief of the plan that item names
+KEEP	hook-output-cap-audit.md	step:read-cap-and-hook-cap-followups	audit behind the open item
+KEEP	hook-output-cap-plan-refuter.md	step:read-cap-and-hook-cap-followups	refuter behind the open item
+DELETE	hook-plumbing-members.md	PR 4097	input of the concept page built and merged in that PR
+KEEP	hook-suites.md	K47	input of the other-suites audit item K47 (open, same shape as K46)
+DELETE	idle-lanes-owed-line-brief.md	PR 4261	brief of the merged PR
+KEEP	ignored-files-in-worktrees-plan.md	NEW	owner sheet L715 names it; no open item fits
+DELETE	install-stable-members.md	PR 4078	input of the concept page built and merged in that PR
+DELETE	ios-sims-members.md	PR 4079	input of the concept page built and merged in that PR
+DELETE	janitor-members.md	PR 4080	input of the concept page built and merged in that PR
+KEEP	judge-flag-sweep-pc-brief.md	step:judge-flag-sweep-pc	brief of an open item
+KEEP	judge-hooks-app-limit-brief.md	step:judge-hooks-app-limit	item in build
+KEEP	judge-hooks-app-limit-plan-refuter.md	step:judge-hooks-app-limit	item in build
+KEEP	judge-hooks-app-limit-plan.md	step:judge-hooks-app-limit	item in build; handoff names it
+KEEP	judge-hooks-app-limit-pr1-brief.md	step:judge-hooks-app-limit	item in build; handoff names it
+KEEP	judge-timeout-under-load-plan-refuter.md	step:judge-timeout-under-load	refuter of an open item (act 2 unbuilt)
+DELETE	lane-agendas-1614.md	NONE	Nov 26 agenda; no trace on any sheet or the handoff
+KEEP	lane-order-plan-1739.md	collision-order	owner sheet L698 names it; item collision-order is its plan
+KEEP	ledger-check-second-pr-brief.md	step:open-sheet-stays-current	brief of the step in build
+KEEP	ledger-check-second-pr-for-refuter.md	step:open-sheet-stays-current	brief and plan for the refuter; step in build
+KEEP	ledger-check-second-pr-plan-refuter.md	step:open-sheet-stays-current	handoff names it; step in build
+KEEP	ledger-check-second-pr-plan.md	step:open-sheet-stays-current	handoff names it; step in build
+DELETE	ledger-done-lines-need-proof-brief.md	PR 4274	brief of the merged PR A
+DELETE	ledger-push-check-brief.md	PR 4251	brief of the merged PR
+DELETE	ledger-push-check-round1.md	PR 4251	round 1 review of the merged PR
+DELETE	ledger-push-check-round2.md	PR 4251	round 2 review of the merged PR
+KEEP	ledger-push-rules-holes-plan-refuter.md	step:open-sheet-stays-current	refuter of the handoff-named plan
+KEEP	ledger-push-rules-holes-plan.md	step:open-sheet-stays-current	handoff names it; step in build
+DELETE	ledger-ref-scope-pick-for-refuter.md	PR 4281	pick on round 1 finding F3 of the merged PR
+KEEP	ledger-refs-no-home-brief.md	step:open-sheet-stays-current	handoff names it (its PR 4281 merged)
+KEEP	lint-suites.md	K47	input of the other-suites audit item K47 (open, same shape as K46)
+DELETE	load-and-leases-members.md	PR 4084	input of the concept page built and merged in that PR
+KEEP	loose-file-candidates.md	I3	I3 keeps owner words on loose-file leftovers; candidates await his pick
+DELETE	map-members.md	PR 4099	input of the concept page built and merged in that PR
+DELETE	merge-catch-up-plan.md	PR 4046	catch-up loop removed (lane lint stops pushing a merge of main)
+KEEP	merge-queue-plan-3.md	step:merge-queue-for-claude-settings	handoff and owner sheet L699/L975 name it
+KEEP	merge-queue-plan.md	step:merge-queue-for-claude-settings	plan behind an open item
+DELETE	merging-members.md	PR 4085	input of the concept page built and merged in that PR
+DELETE	messaging-members.md	PR 4094	input of the concept page built and merged in that PR
+DELETE	mods-members.md	PR 4077	input of the concept page built and merged in that PR
+KEEP	open-work-rebuild-rules.md	step:open-sheet-stays-current	handoff names it
+KEEP	org-move-plan.md	K49	plan behind the open org-on-Team item K49
+KEEP	other-suites-blind-plan.md	K47	input of the other-suites audit item K47 (open, same shape as K46)
+DELETE	owner-grants-members.md	PR 4089	input of the concept page built and merged in that PR
+DELETE	owner-questions-members.md	PR 4088	input of the concept page built and merged in that PR
+DELETE	page-audit-brief.md	PR 4077	shared brief of the finished concept page build (24 PRs, 4077-4100)
+DELETE	page-build-brief.md	PR 4077	shared brief of the finished concept page build (24 PRs, 4077-4100)
+KEEP	page-read-cap-caveats.md	step:read-cap-and-hook-cap-followups	plan or measure behind the open item
+KEEP	page-read-cap-plan-refuter.md	step:read-cap-and-hook-cap-followups	plan or measure behind the open item
+KEEP	page-read-cap-plan.md	step:read-cap-and-hook-cap-followups	plan or measure behind the open item; handoff names it
+KEEP	pass-load-plan.md	step:cpu-queue-all-heavy-work	handoff and owner sheet L745 name it
+DELETE	pick-names-each-drop-pick.md	PR 4230	pick built as the merged PR
+KEEP	playwright-container-route-brief.md	step:ci-container-earns-its-pull	question 73 plan material for the open item
+KEEP	playwright-container-route-plan.md	step:ci-container-earns-its-pull	question 73 plan material for the open item
+DELETE	pr-4126-trace-line-plan.md	PR 4126	plans the trace line of PR 4126, merged
+KEEP	q12-compile-brief.md	step:compile-lease-lane	owner sheet L382/L386 names it; item open
+DELETE	q32-backlog-brief.md	PR 3969	main push runs skip a replaced run: merged
+DELETE	q32-backlog-plan.md	PR 3969	main push runs skip a replaced run: merged
+DELETE	q32-backlog-refuter.md	PR 3969	main push runs skip a replaced run: merged
+KEEP	q6-takeover-brief.md	step:g20-lane-b-picks	owner sheet L357/L365 names it; one-session-per-PR refusal text is still parked
+KEEP	q6-takeover-plan.md	step:g20-lane-b-picks	owner sheet L357/L365 names it; one-session-per-PR refusal text is still parked
+KEEP	q6-takeover-refuter.md	step:g20-lane-b-picks	owner sheet L357/L365 names it; one-session-per-PR refusal text is still parked
+DELETE	ready-cheap-checks-first-brief.md	PR 4269	brief of the merged first PR
+KEEP	ready-head-read-plan-refuter.md	step:ready-mark-hook	refuter of the handoff-named plan
+KEEP	ready-head-read-plan.md	step:ready-mark-hook	handoff and owner sheet L922 name it
+KEEP	ready-head-read-questions-58-61.md	step:ready-mark-hook	owner sheet L932 names it
+DELETE	ready-pass-scope-audit.md	NONE	Nov 30 audit; no trace on any sheet or the handoff
+KEEP	ready-rebuilds-generated-pages-brief.md	step:ready-rebuilds-generated-pages	item in build (PR 2 unmerged)
+KEEP	ready-rebuilds-generated-pages-for-refuter.md	step:ready-rebuilds-generated-pages	item in build (PR 2 unmerged)
+KEEP	ready-rebuilds-generated-pages-plan-refuter.md	step:ready-rebuilds-generated-pages	item in build (PR 2 unmerged)
+KEEP	ready-rebuilds-pages-pr2-brief.md	step:ready-rebuilds-generated-pages	item in build (PR 2 unmerged)
+KEEP	ready-rebuilds-pages-pr2-test-plan.md	step:ready-rebuilds-generated-pages	item in build (PR 2 unmerged)
+KEEP	records-page-conflict-refuter.md	step:ready-rebuilds-generated-pages	item in build (PR 2 unmerged)
+DELETE	records-prose-members.md	PR 4096	input of the concept page built and merged in that PR
+DELETE	relay-approval-places.md	NONE	Nov 28 audit; no trace on any sheet or the handoff
+DELETE	relay-chat-match-walkthrough.md	NONE	no trace on any sheet or the handoff
+KEEP	remaining-suites.md	K47	input of the other-suites audit item K47 (open, same shape as K46)
+DELETE	reply-judge-limit-45-brief.md	PR 4264	brief of the merged PR
+DELETE	reports-members.md	PR 4092	input of the concept page built and merged in that PR
+KEEP	reset-line-brief.md	NEW	owner sheet L305-313 names it (line dropped by PR 3879); no open item fits
+KEEP	reset-line-plan.md	NEW	owner sheet L305-313 names it (line dropped by PR 3879); no open item fits
+KEEP	reset-line-refuter.md	NEW	owner sheet L305-313 names it (line dropped by PR 3879); no open item fits
+DELETE	review-members.md	PR 4081	input of the concept page built and merged in that PR
+DELETE	roles-members.md	PR 4062	input of the concept page built and merged in that PR
+DELETE	shared-savings-owner-words.md	PR 4035	source of the shared-savings decision record, merged
+KEEP	shared-savings-reuse-plan.md	step:shared-savings-routes	part two of the open routes item
+KEEP	sheet-relief-ranking-dec3-evening.md	NEW	handoff names it twice; no open item fits
+KEEP	sheet-relief-ranking-dec3.md	NEW	input of the handoff-named evening ranking
+KEEP	split-method-mission-plan.md	step:mission-split-method	plan of the queued mission item
+DELETE	stamp-kind-no-folder-pick.md	PR 4193	pick built as the merged PR
+KEEP	taskstop-hook-pick-for-refuter.md	step:stop-kills-child-tree	handoff names it; item in build
+DELETE	testing-members.md	PR 4083	input of the concept page built and merged in that PR
+KEEP	unplaced-buckets-b.md	F44	sibling of unplaced-buckets-a, which F44 names
+KEEP	warm-hook-process-brief.md	step:hook-wrapper-starts-cut	brief of the plan that item names
+DELETE	windows-members.md	PR 4090	input of the concept page built and merged in that PR
