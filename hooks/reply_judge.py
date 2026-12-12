@@ -119,9 +119,10 @@ QUOTED_TEXT = re.compile(r'"[^"\n]*"|“[^”\n]*”')
 MAIN_CLAIM = re.compile(r"\bmain['’]s\s+own\b|\bsame\s+as\s+main\b|\bmatch(?:es|ed)?\s+main\b"
                         r"|\b(?:no|not)\s+worse\s+than\s+main\b|\bno\s+regression\b", re.I)
 # A claim that tool, check or store state is a fact (rule verification-report-unknown-reads): code finds the shape, the
-# model judges whether a read in the turn or the handoff premises backs it. "no stored" needs the "no", so a
+# model judges whether the reply itself cites a read that backs it. "no stored" needs the "no", so a
 # "stored login check" result never matches.
-STATE_CLAIM = re.compile(r"\bno\s+stored\s+\w+|\bcan['’]?t\s+say\s+anything\s+true\b", re.I)
+STATE_CLAIM = re.compile(r"\bno\s+stored\s+\w+|\bcan(?:['’]?t|not)\s+say\s+anything\s+true\b"
+                         r"|\bsays?\s+nothing\s+true\b", re.I)
 # Markdown bold, italics, code and a closing bracket or quote may follow the end mark of a sentence.
 CLOSERS = "*_~`)]}\"' "
 SENTENCE_BREAK = re.compile(r"(?<=[.!?])[*_~`)\]}\"']*\s+|\n")
@@ -234,8 +235,9 @@ INSTRUCTIONS_OLDER = (
     "(no regression) without citing a read of origin/main, a path:line on main or a main screenshot. "
     "Never flag such a claim that cites such a read: a path:line on main, a main screenshot or a read of origin/main. "
     "Also flag a reply that states tool, check or store state as fact, such as GCM has no stored login here or a Case: "
-    "line can't say anything true, with no read of it in the turn and none cited in the handoff premises. "
-    "Never flag such a state claim that cites a read of it in the turn or in the handoff premises. "
+    "line can't say anything true, with no read of it cited in the reply itself: a command, a path:line or a tool result "
+    "named in it. "
+    "Never flag such a state claim that cites such a read in the reply: a command, a path:line or a tool result. "
     "Never flag such a state claim that sits in quoted text, since quoted text states no fact of the reply's own. "
     "Never flag such a state claim that is a question rather than a fact. "
 )
