@@ -11,6 +11,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import sys
 
 
@@ -376,13 +377,14 @@ def peer_sender(rec):
     return found if isinstance(found, str) and found else None
 
 
-def last_incoming_index(records, acks=None):
+def last_incoming_index(records, acks=None, mailed=frozenset()):
     """Index of the last incoming message (is_incoming), or None when the transcript has none.
 
     `acks` maps a sender id to the send targets that reach it. A peer message from that sender, after a
     send of the same turn to one of those targets, is the ack of that send: it starts no turn, and the
     sends before it stay in the turn. The ack uses up that sender's targets, so only its first reply is an
-    ack; a later message from it starts a turn."""
+    ack; a later message from it starts a turn. `mailed` (mail_sent_tool_use_ids) names the `mail send` calls that count
+    as sends; with none, a Bash mail send is no send."""
     found, sent = None, set()
     for i, rec in enumerate(records):
         if is_incoming(rec):
@@ -393,7 +395,7 @@ def last_incoming_index(records, acks=None):
             found, sent = i, set()
         elif acks and not rec.get("isSidechain"):
             for use in tool_uses(rec):
-                sent |= send_targets(use)
+                sent |= send_targets(use, mailed)
     return found
 
 
@@ -491,12 +493,205 @@ def items_write(node, verb=None):
     return isinstance(node, list) and any(items_write(c) for c in node)
 
 
-def send_targets(use):
-    """The ids a send_message / SendMessage tool_use names (session_id and to), else an empty set."""
+def send_targets(use, mailed=frozenset()):
+    """The ids a send_message / SendMessage tool_use names (session_id and to), else an empty set. A Bash `mail send`
+    names a session by `--to cloud/<id>`: its id (`cloud/` stripped, the rest exact) counts only when the tool_use's id
+    is in `mailed` (mail_sent_tool_use_ids), so a send with no success line reaches no one. `parent`, `@parent` and an
+    address with no `cloud/` prefix name no session."""
     inp = use.get("input")
+    if use.get("name") == "Bash" and use.get("id") in mailed:
+        import layout  # lint/layout.py, the one home of the parent aliases; loaded only for a counted mail send
+        ids = {t[len(MAIL_CLOUD):] for t in mail_send_targets(use) if t.startswith(MAIL_CLOUD)}
+        return {i for i in ids if i and i not in layout.PARENT_TARGETS}
     if use.get("name") not in SEND_TOOLS or not isinstance(inp, dict):
         return set()
     return {v for v in (inp.get("session_id"), inp.get("to")) if isinstance(v, str)}
+
+
+MAIL_COMMANDS = ("mail", "mail.cmd")
+MAIL_CLOUD = "cloud/"  # the address prefix of a cloud session: `--to cloud/<session id>`
+# bin/mail send's success line (`sent <token_hex(6)> to <addr>`), printed once the message landed; no failure prints it.
+MAIL_SENT_RE = re.compile(r"^sent [0-9a-f]{12} to \S+[ \t\r]*$", re.M)
+HASH_MASK = "\ue000"  # a private-use character standing in for a mid-word `#` while shlex reads the line
+WORD_START_BEFORE = frozenset(" \t\r\n;&|()<>")  # a `#` after one of these starts a bash comment; after any other it is a word character
+INTERPRETER = re.compile(r"python[\d.]*")  # `python3 bin/mail send` runs the mail script
+SEGMENT_CHARS = frozenset(";&|()\n")  # shlex joins a run of these into one token, such as "|\n" or "&&"
+STDOUT_REDIRECTS = (">", ">>", ">&", "&>", "&>>")
+# Outside quotes, a redirect of fd 2 to 9 (`2>&1`, `2>/dev/null`) leaves stdout alone, so it is cut before the words
+# are read; a quoted string is matched first and kept.
+FD_REDIRECT = re.compile(r"""("(?:\\.|[^"\\])*"|'[^']*')|(?<![\w])[2-9]>(?:&\d+|>?\s*[^\s|;&<>()]+)""")
+# A shell result that reports a nonzero exit; report_guard reads a failed try the same way (CANNOT_FAIL_RE).
+EXIT_FAIL_RE = re.compile(r"^Exit code [1-9]")
+
+
+def exit_failed_tool_use_ids(records):
+    """The tool_use ids whose result text reports a nonzero shell exit (`Exit code 1`), which sets no is_error."""
+    return {b["tool_use_id"] for r in records if r.get("type") == "user" for b in tool_results(r)
+            if isinstance(b.get("tool_use_id"), str) and EXIT_FAIL_RE.search(result_text(b))}
+
+
+def _hide_word_hashes(text):
+    """`text` with each `#` that is no comment start swapped for HASH_MASK. Bash reads a `#` as a comment only at the
+    start of a word, outside quotes; shlex cuts the line at any unquoted `#`, `Ruling#12` included. A quoted or escaped
+    `#` is left to shlex, which already keeps it."""
+    out, quote, i = [], None, 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\" and quote != "'" and i + 1 < len(text):
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        if quote:
+            quote = None if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "#" and i and text[i - 1] not in WORD_START_BEFORE:
+            ch = HASH_MASK
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _tokens(chunk):
+    """The shell words and separators of one chunk of command text; ValueError when a quote is left open."""
+    text = _hide_word_hashes(FD_REDIRECT.sub(lambda m: m.group(1) or "", chunk))
+    lex = shlex.shlex(text, posix=True, punctuation_chars=";&|<>()\n")
+    lex.whitespace = " \t\r"
+    lex.whitespace_split = True
+    return [tok.replace(HASH_MASK, "#") for tok in lex]
+
+
+def _segments(command):
+    """The command's simple commands as dicts: words, piped (stdin comes from the command before), here (the heredoc
+    and here-string bodies fed to it) and to_file (stdout goes to a file). A word inside quotes stays one word, so
+    an echo or grep that only mentions `mail send` or `<<EOF` has no command word or heredoc. A line whose quote is
+    open joins the next line. Empty when the quoting never closes."""
+    lines, segments, i = re.sub(r"\\\r?\n", " ", command).split("\n"), [], 0
+    new = lambda piped: {"words": [], "piped": piped, "here": [], "to_file": False}  # noqa: E731
+    cur = new(False)
+    while i < len(lines):
+        chunk, i = lines[i], i + 1
+        while True:
+            try:
+                tokens = _tokens(chunk)
+                break
+            except ValueError:
+                if i >= len(lines):
+                    return []
+                chunk, i = chunk + "\n" + lines[i], i + 1
+        j = 0
+        while j < len(tokens):
+            tok = tokens[j]
+            if set(tok) <= SEGMENT_CHARS:
+                if cur["words"] or cur["here"]:
+                    segments.append(cur)
+                cur = new(tok.strip("\n") == "|")
+            elif tok == "<<" and j + 1 < len(tokens):
+                body = []
+                while i < len(lines) and lines[i].strip() != tokens[j + 1].lstrip("-"):
+                    body.append(lines[i])
+                    i += 1
+                i += 1
+                cur["here"].append("\n".join(body))
+                j += 1
+            elif tok == "<<<" and j + 1 < len(tokens):
+                cur["here"].append(tokens[j + 1])
+                j += 1
+            elif tok in STDOUT_REDIRECTS + ("<", "<&") and j + 1 < len(tokens):
+                cur["to_file"] = cur["to_file"] or tok in STDOUT_REDIRECTS
+                j += 1
+            else:
+                cur["words"].append(tok)
+            j += 1
+        if cur["words"] or cur["here"]:
+            segments.append(cur)
+            cur = new(False)
+    return segments
+
+
+def _is_mail_send(words):
+    """True when the words run the mail script's send, past any env assignments or a python interpreter."""
+    while words and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0]):
+        words = words[1:]
+    if words and INTERPRETER.fullmatch(os.path.basename(words[0])):
+        words = [w for w in words[1:] if not w.startswith("-")]
+    return (len(words) >= 2 and os.path.basename(words[0].replace("\\", "/")) in MAIL_COMMANDS
+            and words[1] == "send")
+
+
+def _mail_send_bodies(command):
+    """The body text of each `mail send` the command runs, and nothing else of its line. The body is a heredoc or
+    here-string on the send, or what a piped echo, printf or heredoc before it writes to the pipe. The `--to`
+    address and the other options are never part of it."""
+    segments, bodies = _segments(command), []
+    for n, seg in enumerate(segments):
+        if not _is_mail_send(seg["words"]):
+            continue
+        body = list(seg["here"])
+        before = segments[n - 1] if n and seg["piped"] else None
+        if not body and before and not before["to_file"]:
+            if before["here"]:
+                body = before["here"]
+            elif before["words"] and os.path.basename(before["words"][0]) in ("echo", "printf"):
+                body = [" ".join(w for w in before["words"][1:] if not re.fullmatch(r"-[neE]+", w))]
+        bodies.extend(body)
+    return bodies
+
+
+def _mail_send_words(command):
+    """The word list of each `mail send` the command runs, past any env assignments or python interpreter."""
+    return [seg["words"] for seg in _segments(command) if _is_mail_send(seg["words"])]
+
+
+def is_mail_send_use(use):
+    """True for a Bash tool_use whose command runs `mail send` (see _is_mail_send); an echo that only names it is no send."""
+    inp = use.get("input")
+    command = inp.get("command") if isinstance(inp, dict) else None
+    return use.get("name") == "Bash" and isinstance(command, str) and "send" in command and bool(_mail_send_words(command))
+
+
+def mail_send_targets(use):
+    """The `--to` addresses of each `mail send` a Bash tool_use runs (`--to X` or `--to=X`); empty for any other call."""
+    if not is_mail_send_use(use):
+        return set()
+    found = set()
+    for words in _mail_send_words(use["input"]["command"]):
+        for n, word in enumerate(words):
+            if word == "--to" and n + 1 < len(words):
+                found.add(words[n + 1])
+            elif word.startswith("--to="):
+                found.add(word[len("--to="):])
+    return found
+
+
+def mail_sent_tool_use_ids(records):
+    """The tool_use ids of Bash `mail send` calls whose tool_result holds bin/mail's success line (MAIL_SENT_RE). A
+    send whose result is missing, empty, an error or `send failed` is not read as sent, whatever its command text says:
+    a `false && mail send` or a send behind `|| echo` has none. Results pair with their calls by tool_use_id, as
+    `delivered_tool_use_ids` pairs them."""
+    results = {b["tool_use_id"]: result_text(b) for r in records if r.get("type") == "user"
+               for b in tool_results(r) if isinstance(b.get("tool_use_id"), str)}
+    return {use["id"] for r in records if r.get("type") == "assistant" for use in tool_uses(r)
+            if isinstance(use.get("id"), str) and is_mail_send_use(use)
+            and MAIL_SENT_RE.search(results.get(use["id"], ""))}
+
+
+def sent_message(use):
+    """The message text of a send tool_use, else "". For send_message / SendMessage it is input.message. For a Bash
+    tool_use that runs `mail send` (bin/mail, mail, mail.cmd) it is the body only: never the `--to` address or the
+    rest of the command line, so an address that names an item or repo proves nothing. A Bash call that only quotes
+    `mail send` (an echo, a grep) is no send. Whether the send succeeded is read from its tool_result, not here."""
+    inp = use.get("input")
+    if not isinstance(inp, dict):
+        return ""
+    name = use.get("name")
+    if name in SEND_TOOLS:
+        msg = inp.get("message")
+        return msg if isinstance(msg, str) else ""
+    command = inp.get("command")
+    if name == "Bash" and isinstance(command, str) and "send" in command:
+        return "\n".join(_mail_send_bodies(command))
+    return ""
 
 
 def result_text(block):

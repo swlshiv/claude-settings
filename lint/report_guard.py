@@ -11,12 +11,14 @@ or a landing GitHub MCP tool (LANDING_TOOLS, which includes delete_file, update_
 and enable_pr_auto_merge) after the last human message, refuse once unless the reply ends with one blockquote holding
 the bold labels Done, Deviations, Input Needed, Next, in that order (CLAUDE.md, "Reports, in
 order"; the blockquote and no-fence rule lives in the `shiv-stylisms` output style). Prose may sit above the report on any turn. Nothing may follow the report.
-When stop_hook_active is set, the reply is already a rewrite, so the guard stays quiet, with one
-exception: a refusal for the missing report or a wrong model name leaves a marker file
+When stop_hook_active is set, the reply is already a rewrite, so the guard stays quiet, with two
+exceptions. The first: a refusal for notification markup leaves its own empty marker
+(local_time.notification_marker_path), and the next stop_hook_active Stop checks the rewrite once for that markup
+alone. The second: a refusal for the missing report or a wrong model name leaves a marker file
 (local_time.report_marker_path, holding the index of the turn's human record, and for a wrong name the word
 "names"). The next stop_hook_active Stop consumes it and checks the rewrite once for model names (a "names"
 marker: the wrong name alone), the `Unstarted:` line, an unsourced "answered" line, an unsourced recovered
-item and the plain-form faults (a bare id, a UTC time, a contradiction with no question). A failure is refused with a correction.
+item, the notification markup and the plain-form faults (a bare id, a UTC time, a contradiction with no question). A failure is refused with a correction.
 Cost: one small file per missing-report or wrong-name refusal, written at that refusal, deleted at the next Stop with
 stop_hook_active; no process, timer or log. A refusal that carries the CI line's reason leaves one too, flagged ci-only (or "names", when a wrong
 name was refused too), and its rewrite is checked for that line. A correction's refusal leaves no marker, so no loop follows.
@@ -88,6 +90,21 @@ later than the turn. With no such stamp the sentence passes. "In place" alone do
 with no record file or a failed git read passes. Cost: one regex read of the reply, and only on a reply
 that matches it, one `git log -1` process per distinct cited id with a record file in the reply, at most
 REWRITE_CAP; no file written, no timer, no log.
+
+The notification-markup check (rule `no-self-written-notification`): on every Stop that is not a stop_hook_active
+rewrite, landed or not, with or without a human record, it refuses each line of the last reply that holds notification
+markup as an opening tag (NOTIFICATION_TAGS: `<task-notification`, `<cross-session-message`, `<agent-message`, `<teammate-message`, `<side-sessions-event`, `<ci-monitor-event`, `<webhook-payload`,
+`<system-reminder`, `<local-command-caveat`, `<child-session-event`, `<wake` with `reason=`, `<event` with `source=`; any
+case, mid-line or in a blockquote), outside fences and inline code spans, read as CommonMark: a fence closes at a bare run
+of its own character at least as long as its opener, and a backslash before a backtick makes it plain text. An unclosed
+fence runs to the end of the reply. One refusal per turn lists the lines and joins any other reason. It does not read a
+Stop when the hook is no Stop, its JSON is bad, the transcript is missing or unreadable, or stop_hook_active is set with
+no marker. A rewrite after a missing-report refusal is checked too. A refusal of this check leaves a marker
+(local_time.notification_marker_path, an empty file): the next stop_hook_active Stop consumes it and checks the rewrite
+once for the markup only, and the Stop after that is quiet. An error inside the check adds a systemMessage
+"Notification-markup guard: UNKNOWN, the check did not run". Risk kind and incident: decision no-self-written-notification.
+Cost: one read of the last reply at Stop, no process, no log; one empty file per refusal of this check, written at the
+block and deleted at the next Stop.
 
 The answered-source check (rule `answered-needs-source`): on any turn, landed or not, it refuses each line of the last reply
 that holds the whole word "answered" (any case, outside fences and inline code spans, not hyphen-joined to another word)
@@ -210,7 +227,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
-    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_stop_feedback, items_write, last_incoming_index, last_reply, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, result_text, tool_verb, undelivered_tool_use_ids,
+    ARTIFACT_DATA, EXIT_FAIL_RE, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_stop_feedback, items_write, last_incoming_index, last_reply, mail_sent_tool_use_ids, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, result_text, tool_verb, undelivered_tool_use_ids,
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
@@ -279,6 +296,9 @@ def _hooks_on_path():
 _hooks_on_path()
 from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
+from shared_names import (  # noqa: E402  the one home of the machine tag names, so NOTIFICATION_TAGS repeats none of them
+    CI_MONITOR_EVENT_NAME, HAND_BACK_NAME, PEER_FRAME_NAME, SIDE_SESSIONS_EVENT_NAME, SYSTEM_REMINDER_TAG,
+    TASK_NOTIFICATION_TAG, TEAMMATE_MESSAGE_NAME, WAKE_NAME, WEBHOOK_PAYLOAD_NAME)
 
 # guard.py owns the one shell parser this repo trusts: quote-aware segment splitting,
 # heredoc-body stripping, and `git_calls`, which resolves each `git` invocation past `sudo`
@@ -1278,6 +1298,103 @@ def answered_problem(text):
     return ANSWERED_REASON + "".join("\n- " + b for b in bad) if bad else ""
 
 
+# no-self-written-notification: a reply that holds notification markup as an opening tag reads, to the session and
+# its reader, as an agent, a result or an owner event that never happened. One constant names the tags: the value
+# is the attribute the same tag must carry (None: the tag name alone is enough), so a plain `<wake up>` or `<event>`
+# is no markup. The names that shared_names holds are read from it. A quote prefix is stripped before the fence
+# walk, as in _prose_rows; an unclosed fence runs to the end. The fence and code-span reads below follow CommonMark
+# and are this check's own.
+NOTIFICATION_TAGS = {
+    TASK_NOTIFICATION_TAG.strip("<>"): None,
+    PEER_FRAME_NAME: None,
+    HAND_BACK_NAME: None,
+    WEBHOOK_PAYLOAD_NAME: None,
+    SYSTEM_REMINDER_TAG.strip("<>"): None,
+    TEAMMATE_MESSAGE_NAME: None,
+    SIDE_SESSIONS_EVENT_NAME: None,
+    CI_MONITOR_EVENT_NAME: None,
+    "local-command-caveat": None,
+    "child-session-event": None,
+    WAKE_NAME: "reason",
+    "event": "source",
+}
+NOTIFICATION_RE = re.compile(
+    "|".join(
+        r"<%s(?=[\s>/])" % re.escape(name) if attr is None
+        else r"<%s\s[^<>]*?\b%s\s*=" % (re.escape(name), re.escape(attr))
+        for name, attr in NOTIFICATION_TAGS.items()),
+    re.I)
+NOTIFICATION_REASON = owner_line(
+    "Notification-markup guard (rule no-self-written-notification)",
+    "each line below holds notification markup as an opening tag, which reads as an agent, result or owner event "
+    "that never happened; a mention of the tag in an inline code span or a fence is no markup") + " Lines: "
+
+
+# CommonMark fences for this check's own walk: an opener is a run of 3 or more backticks or tildes (a backtick
+# opener's info string holds no backtick, so a span of three backticks at the line start opens nothing). A closer is
+# a bare run of the opener's character, at least as long as the opener, with no info string.
+NOTIFICATION_FENCE_OPEN_RE = re.compile(r"(`{3,})[^`]*$|(~{3,}).*$")
+NOTIFICATION_FENCE_CLOSE_RE = re.compile(r"(`{3,}|~{3,})[ \t]*$")
+
+
+def _notification_fence_closes(body, opener):
+    m = NOTIFICATION_FENCE_CLOSE_RE.match(body)
+    return bool(m) and m.group(1)[0] == opener[0] and len(m.group(1)) >= len(opener)
+
+
+def _outside_code_spans(body):
+    """The line with each inline code span blanked (CommonMark): a span opens at a run of backticks and closes at
+    the next run of the same length, a backtick or a backslash after a backslash opens nothing, and a run with no
+    closer is plain text. A backslash inside a span is a plain backslash."""
+    out, i, size = [], 0, len(body)
+    while i < size:
+        ch = body[i]
+        if ch == "\\" and body[i + 1:i + 2] in ("`", "\\"):
+            out.append("  ")
+            i += 2
+        elif ch == "`":
+            j = i
+            while j < size and body[j] == "`":
+                j += 1
+            ticks, close, k = j - i, -1, j
+            while close < 0 and k < size:
+                k = body.find("`", k)
+                if k < 0:
+                    break
+                e = k
+                while e < size and body[e] == "`":
+                    e += 1
+                if e - k == ticks:
+                    close = e
+                k = e
+            out.append(" " if close >= 0 else body[i:j])
+            i = close if close >= 0 else j
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def notification_markup_problem(text):
+    """The refusal for reply lines that hold notification markup as an opening tag, else ''."""
+    if "<" not in text:
+        return ""
+    bad, fence = [], ""
+    for line in text.splitlines():
+        body = QUOTE_PREFIX.sub("", line, count=1).strip()
+        if fence:
+            if _notification_fence_closes(body, fence):
+                fence = ""
+            continue
+        opened = NOTIFICATION_FENCE_OPEN_RE.match(body)
+        if opened:
+            fence = opened.group(1) or opened.group(2)
+            continue
+        if NOTIFICATION_RE.search(body) and NOTIFICATION_RE.search(_outside_code_spans(body)):
+            bad.append(body)
+    return NOTIFICATION_REASON + "".join("\n- " + b for b in bad) if bad else ""
+
+
 # An old Home Assistant page path in a reply. App pages are /<app slug> now, so a /hassio/... page path opens
 # nothing the owner reaches. /api/hassio/... is the supervisor API and passes: a bare path must start at /hassio/
 # (no word, dot, slash or dash before it), and in a URL /hassio/ must follow the host directly. Lines are read as
@@ -1801,10 +1918,11 @@ def unstarted_problem(text, spawned):
 # decisions-reach-a-clickable-pick: "a pick with options" in the Input Needed item is either two or
 # more distinct option markers, or the phrase "A or B". A marker is a lettered or numbered item at
 # a line start (`A:`, `A)`, `A.`, `A (my pick):`, `1.`, `2)`), or an inline letter A to F followed by
-# `:`, `)` or a "(my pick)" / "(recommended)" tag. Once a letter carries such a tag, another bare
+# `:`, `)` or a "(my pick)" / "(recommended)" tag. A lowercase `a)` line is a marker too: it is the chat form's
+# option line (option-keys-are-letters). Once a letter carries such a tag, another bare
 # capital letter A to F counts too, so "A (my pick) ... B ..." reads as two options. One marker alone
 # ("You picked A on Oct 26") is a quoted answer, never a pick.
-OPTION_LINE_RE = re.compile(r"^\s*(?:[-*+]\s+)?(?:\*\*)?([A-F])(?=[:).]|\s*\()", re.M)
+OPTION_LINE_RE = re.compile(r"^\s*(?:[-*+]\s+)?(?:\*\*)?([A-F](?=[:).]|\s*\()|[a-f](?=\)))", re.M)
 OPTION_INLINE_RE = re.compile(r"(?<![\w'(])([A-F])(?::|\))")
 OPTION_TAG_RE = re.compile(r"(?<![\w'])([A-F])\s*\((?i:my pick|recommended|pick)\)")
 OPTION_BARE_RE = re.compile(r"(?<![\w'(])([A-F])(?![\w'.])")
@@ -1825,6 +1943,14 @@ LANE_REFUSAL = owner_line(
     "its parent")
 NO_PAGE_NOTE = "pick not sent: this repo has no waiting page"
 NO_WRITER_NOTE = "question not sent: this repo has no page writer"
+# Once the question is on the page, the reply cites the item by the id the session sent and names no item number,
+# which only the page writer knows ("Chat first" in the waiting-page skill holds the form).
+ON_PAGE_FORM_REASON = owner_line(
+    "Pick guard",
+    "a send to the page writer or an items write went out this turn, so the question is on the page, and the reply "
+    "takes the chat form: with options, `Page item: <id>` and one `a) <label>` line per option, and nothing longer "
+    "but a `Departs from:` line; "
+    "with no options, `Page item: <id>` alone (owner ruling own-713-a, a page item plus option lines)")
 PARENT_TARGETS = set(layout.PARENT_TARGETS)
 # A "?" ends a question unless a word character follows it, so a URL query (a?b=1) never counts. Quoted
 # text, backticked text and a blockquoted line are past words, never a question asked now. A straight
@@ -1865,7 +1991,7 @@ def offers_a_pick(text):
     section = input_needed_section(text)
     if not section.strip():
         return False
-    letters = set(OPTION_LINE_RE.findall(section)) | set(OPTION_INLINE_RE.findall(section))
+    letters = {x.upper() for x in OPTION_LINE_RE.findall(section)} | set(OPTION_INLINE_RE.findall(section))
     tagged = set(OPTION_TAG_RE.findall(section))
     letters |= tagged
     if tagged:
@@ -2142,15 +2268,16 @@ def _is_page_writer(path):
     return tags is not None and ROLE_TAG_PREFIX + PAGE_WRITER_ROLE in tags
 
 
-def _turn_acts(records, turn, acks):
+def _turn_acts(records, turn, acks, mailed=frozenset()):
     """(main-session tool uses, the send targets of each) in the turn. `turn` ends at the last incoming
-    message; when that message is the ack of a send from a session in `acks`, the turn reaches back past it."""
+    message; when that message is the ack of a send from a session in `acks`, the turn reaches back past it. `mailed` is
+    the lane branch's `mail_sent_tool_use_ids`: only there does a Bash mail send count as a send."""
     cut = len(records) - len(turn)
     if cut and peer_sender(records[cut - 1]) in acks:
-        idx = last_incoming_index(records, acks)
+        idx = last_incoming_index(records, acks, mailed)
         turn = records if idx is None else records[idx + 1:]
     uses = [u for r in turn if not r.get("isSidechain") for u in tool_uses(r)]
-    return uses, [send_targets(u) for u in uses]
+    return uses, [send_targets(u, mailed) for u in uses]
 
 
 def _one_time_checkin(use, failed):
@@ -2193,6 +2320,32 @@ QUEUED_FACT = ("its send was only queued, and a queued send counts once the same
                "that the message reached it")
 
 
+def on_page_form_problem(text):
+    """ON_PAGE_FORM_REASON unless the reply's Input Needed item is the chat form of a question already on the page.
+    With options: cite lines and option lines, plus a Departs from line. The cites sit above the options, or
+    one sits below them (the cites rule in skills/waiting-page/SKILL.md): a reply with a cite after an option line
+    has no option line after its last cite. With none: the cite line alone. A cite line holds the cite and no other words.
+    The three line shapes are hooks/question_form.py's, the one home of each."""
+    _hooks_on_path()
+    import question_form
+    lines = [x.strip() for x in input_needed_section(text).splitlines() if x.strip()]
+    cites, options = [], []
+    for n, line in enumerate(lines):
+        cite = question_form.PAGE_ITEM_CITE.search(line)
+        if cite and not re.sub(r"[\s*_`.,;:()\-]+", "", line[:cite.start()] + line[cite.end():]):
+            cites.append(n)
+        elif question_form.CHAT_OPTION_LINE.match(line):
+            options.append(n)
+        elif not question_form.DEPARTS_LINE.match(line):
+            return ON_PAGE_FORM_REASON
+    if not cites:
+        return ON_PAGE_FORM_REASON
+    if not options:
+        return "" if len(lines) == 1 else ON_PAGE_FORM_REASON
+    # Every cite sits above the options, or the last cite sits below them all.
+    return "" if cites[-1] < options[0] or options[-1] < cites[-1] else ON_PAGE_FORM_REASON
+
+
 def question_problem(records, turn, text, hook):
     """(refusal, note) for a reply whose Input Needed item asks the owner a question (a pick or a "?"
     sentence), judged on `turn`, the records after the last incoming message (questions-reach-page). The
@@ -2212,7 +2365,9 @@ def question_problem(records, turn, text, hook):
     Lane: a send to the parent or the page writer; a send to @parent counts only in a lane. A session whose own
     newest get_session record carries cs-build:triage is the page writer, not a lane, though its record names a
     parent: it is owner-facing, so its items write to this repo's page passes.
-    Cost: nothing past the text check when the turn has no question or sends to the writer. Else the own-record
+    Once the question is on the page (a counted send or an items write), an owner-facing reply must hold the chat form
+    (`on_page_form_problem`); a lane that sent to the writer keeps its own route and is not form-checked.
+    Cost: nothing past the text check when the turn has no question or sends to the writer in the chat form. Else the own-record
     import and a transcript read, only in a session with a remote id. A lane reads no layout; an owner-facing
     turn with no counted send reads the extras file for the writer key (`layout.page_writer_key`) first, when the transcript
     has no meta/page read, then for the page (`layout.waiting_page`); a send to the key writer returns after the first read."""
@@ -2227,8 +2382,10 @@ def question_problem(records, turn, text, hook):
     # (inactive_tool_use_ids), as on the key path. A failed result that still reports delivery keeps main's verdict.
     failed = (failed_tool_use_ids(records) - inactive_tool_use_ids(records)
               - delivered_tool_use_ids(records, include_failed=True))
-    if writer and any(writer in t and (u.get("id") in confirmed or u.get("id") not in undelivered | failed)
-                      for u, t in zip(uses, sends)):
+    sent_to_writer = bool(writer) and any(writer in t and (u.get("id") in confirmed or u.get("id") not in undelivered | failed)
+                                          for u, t in zip(uses, sends))
+    form = on_page_form_problem(text) if sent_to_writer else ""
+    if sent_to_writer and not form:
         return "", ""
     _hooks_on_path()
     from override import remote_session_id
@@ -2237,13 +2394,15 @@ def question_problem(records, turn, text, hook):
     if lane:
         if parent:
             acks[parent] = {parent} | PARENT_TARGETS
-            uses, sends = _turn_acts(records, turn, acks)
+            uses, sends = _turn_acts(records, turn, acks, mail_sent_tool_use_ids(records))
         wanted = ({parent} if parent else set()) | ({writer} if writer else set()) | PARENT_TARGETS
         if any(t & wanted for t in sends):
             return "", ""
         if not _is_page_writer(hook.get("transcript_path")):
             return LANE_REFUSAL, ""
         # The triage session names a parent id in its record but is the page writer: its items write counts too.
+    if sent_to_writer:
+        return form, ""
     root = repo_root(hook.get("cwd"))
     if not writer and root and layout.page_writer_is_none(root):
         # The repo has no page writer, so the question owes no send and no page item; the note shows it was not sent.
@@ -2261,14 +2420,14 @@ def question_problem(records, turn, text, hook):
             queued, confirmed = _queued_to(records, uses, sends, writer)
             delivered = delivered_tool_use_ids(records) | inactive_tool_use_ids(records) | confirmed
             if any(writer in t and u.get("id") in delivered for u, t in zip(uses, sends)):
-                return "", ""
+                return on_page_form_problem(text), ""
     page = layout.waiting_page(root) if root else "unknown"
     here = None if page == "unknown" else page
     for u in uses:
         inp = u.get("input")
         if (str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(inp, dict) and items_write(inp, tool_verb(u.get("name")))
                 and (here is None or layout.is_waiting_page_url(root, str(inp.get("url", ""))))):
-            return "", ""
+            return ("" if here is None else on_page_form_problem(text)), ""
     if here is None:
         # No page: the question is asked in the reply or the box, so the box counts.
         return "", ("" if any(u.get("name") == ASK_TOOL for u in uses) else NO_PAGE_NOTE)
@@ -3004,7 +3163,7 @@ CANNOT_TARGET_FIELDS = ("pullNumber", "pull_number", "branch", "head")
 # A failed try: the result's error flag or an exit code above zero as the shell result reports it. An HTTP 4xx or 5xx
 # in an ok result is output text, not a failure; only a relayed agent result, which has no exit of its own, reads it.
 # A loose word such as refused in a successful call's output is none of these.
-CANNOT_FAIL_RE = re.compile(r"^Exit code [1-9]")
+CANNOT_FAIL_RE = EXIT_FAIL_RE  # the pattern has one home, lint/_transcript.py
 CANNOT_RELAY_FAIL_RE = re.compile(r"\bHTTP(?:/[\d.]+)?\s+[45]\d\d\b")
 CANNOT_PULLS_RE = re.compile(r"(?:^|/)pulls(/\d+)?(/merge)?/?(?:\?\S*)?$")
 CANNOT_TEXT_ROUTE_RE = re.compile(r"\bgh pr (create|merge|close|comment|ready|edit)\b|\bgit (push)\b")
@@ -3932,6 +4091,9 @@ def rewrite_problems(hook):
         answered = answered_problem(text)
         if answered:
             reasons.append(answered)
+        notification = notification_markup_problem(text)
+        if notification:
+            reasons.append(notification)
         hassio = hassio_path_problem(text)
         if hassio:
             reasons.append(hassio)
@@ -3945,6 +4107,49 @@ def rewrite_problems(hook):
         return reasons
     except Exception:
         return []
+
+
+def _notification_marker_path(hook):
+    _hooks_on_path()
+    import local_time
+    return local_time.notification_marker_path(hook.get("session_id"))
+
+
+def write_notification_marker(hook):
+    """Arm one re-check of the next stop_hook_active rewrite for notification markup. The file holds nothing:
+    its existence is the signal, so a turn with no human record arms it too. Fails open."""
+    try:
+        marker = _notification_marker_path(hook)
+        if marker is not None:
+            os.makedirs(os.path.dirname(marker), exist_ok=True)
+            with open(marker, "w", encoding="utf-8"):
+                pass
+    except Exception:
+        pass
+
+
+def clear_notification_marker(hook):
+    """True when a marker was there; it is deleted either way. Fails open."""
+    try:
+        marker = _notification_marker_path(hook)
+        if marker is None:
+            return False
+        os.remove(marker)
+        return True
+    except Exception:
+        return False
+
+
+def rewrite_notification_problem(hook):
+    """The refusal for a rewrite after this check's own block, or ''. The marker is consumed first, so a second
+    rewrite finds none and stays quiet. Only the markup check runs here: the other rewrite checks belong to
+    rewrite_problems and a missing-report block. Fails open on any error."""
+    try:
+        if not clear_notification_marker(hook):
+            return ""
+        return notification_markup_problem(last_reply(hook))
+    except Exception:
+        return ""
 
 
 # The marker's second word after a wrong-name refusal; a missing-report marker holds the index alone.
@@ -4376,7 +4581,7 @@ def _turn_spawned(records, hook):
     other turn readers read it: a peer's reply to a send of this turn is an ack and starts no turn. An agent's own call
     (isSidechain) is no spawn of the session. A guard that does not load cannot say, so it counts no spawn (it asks for no
     line)."""
-    start = last_incoming_index(records, _turn_acks(records, hook))
+    start = last_incoming_index(records, _turn_acks(records, hook), mail_sent_tool_use_ids(records))
     turn = records if start is None else records[start + 1:]
     if guard is None:
         _load_guard()
@@ -4545,6 +4750,9 @@ def _stop_hook():
     if active:
         pending_refusals(hook, last_reply(hook))  # clears what the rewrite names; never blocks on a refusal
         reasons = rewrite_problems(hook)
+        marked = rewrite_notification_problem(hook)  # a block of the notification check armed this re-check
+        if marked and marked not in reasons:  # a missing-report block's rewrite checks the markup already
+            reasons.append(marked)
         reasons += rewrite_relay(hook)
         if hold and not reasons:
             emit_stop({"decision": "block", "reason": hold_reason(hold)})
@@ -4560,6 +4768,7 @@ def _stop_hook():
         os.remove(_marker_path(hook))
     except Exception:
         pass
+    clear_notification_marker(hook)
 
     # Route-row flags ride in the systemMessage of whichever line this Stop prints, and never change its decision.
     # The refusals file is read for them before pending_refusals settles it.
@@ -4628,12 +4837,21 @@ def _stop_hook():
         pick_reason, note = question_problem(records, turn, text, hook)
     except Exception:
         pass
+    # The chat-form refusal joins last, so each other check's reason still opens the refusal.
+    page_form = ""
+    if pick_reason == ON_PAGE_FORM_REASON:
+        page_form, pick_reason = pick_reason, ""
     review, review_note = "", ""
     try:
         review, review_note = review_record_problem(hook, text)
     except Exception as err:  # a check that could not run is UNKNOWN, never silence and never a block
         review_note = "Review-record guard: UNKNOWN, the check did not run (%s)." % type(err).__name__
-    note = " ".join(filter(None, [note, hand_note, review_note]))
+    notification, notification_note = "", ""
+    try:
+        notification = notification_markup_problem(text)  # every Stop, with or without a human record
+    except Exception as err:  # a check that could not run is UNKNOWN, never silence and never a block
+        notification_note = "Notification-markup guard: UNKNOWN, the check did not run (%s)." % type(err).__name__
+    note = " ".join(filter(None, [note, hand_note, review_note, notification_note]))
     relay = []
     if last_human_idx is not None:  # a transcript with no human message never ran the relay and answered checks
         relay = relay_reasons(after, text, hook.get("cwd"), hook.get("session_id"))
@@ -4649,13 +4867,14 @@ def _stop_hook():
             relay.append(placeholder_problem(text))
         except Exception:
             pass
+    relay.append(notification)
     cannot = ""
     if last_human_idx is not None and cannot_refused is not None:
         try:
             # A try backs a claim only in this turn: after the last message, a peer's included. A peer's reply to a send of
             # this turn is an ack and starts no turn, as in the question check.
             acks = _turn_acks(records, hook)
-            idx = last_incoming_index(records, acks)
+            idx = last_incoming_index(records, acks, mail_sent_tool_use_ids(records))
             ack_turn = records if idx is None else records[idx + 1:]
             cannot = cannot_problem(ack_turn, text, cannot_refused)
         except Exception as exc:
@@ -4692,9 +4911,12 @@ def _stop_hook():
             pass
         try:
             pick.append(refusal)
+            pick.append(page_form)
             pick = [r for r in pick if r]
             if pick:
                 reason = " ".join(pick) + " (rule reports-order-of-labels)"
+                if notification:
+                    write_notification_marker(hook)
                 finish({"decision": "block", "reason": reason})
             else:
                 finish({"systemMessage": note} if note else None)
@@ -4769,6 +4991,8 @@ def _stop_hook():
     reasons += plain_form_reasons(text)
     if refusal:
         reasons.append(refusal)
+    if page_form:
+        reasons.append(page_form)
     if reasons:
         reason = " ".join(reasons) + " (rule reports-order-of-labels)"
         # A wrong-name refusal leaves a marker, as a missing report does: the harness's feedback record then counts as
@@ -4783,6 +5007,8 @@ def _stop_hook():
             marker_note = write_marker(hook, last_human_idx, NAMES_MARKER, states if ci else ())
         elif ci:
             marker_note = write_marker(hook, last_human_idx, MARKER_CI_ONLY, states)
+        if notification:
+            write_notification_marker(hook)
         payload = {"decision": "block", "reason": reason}
         if marker_note:
             payload["systemMessage"] = marker_note

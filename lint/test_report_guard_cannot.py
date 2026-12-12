@@ -2950,20 +2950,39 @@ class CannotClaimTests(trg.SameTurnWriter, unittest.TestCase):
                 self.assert_passes(out, "a claim of judgement or ability, not of an act: %r" % line)
 
     def test_cc_pass_parent_ack_of_a_send_to_parent_keeps_the_turn(self):
-        # Catches: _turn_acks giving the parent's id no parent targets, so the parent's message to a send of @parent starts a
-        # turn. The send then falls out of the turn, and the claim after it has no call in its turn and is refused for a
+        # Catches: _turn_acks giving the parent's id no parent targets, so the parent's message to a send to the parent starts
+        # a turn. The send then falls out of the turn, and the claim after it has no call in its turn and is refused for a
         # probe. The lane record names the parent, so the parent's message acks the send. Scope first: another peer's message
-        # is no ack, so the same claim still blocks; then the subject: the parent's ack keeps the send in the turn.
+        # is no ack, so the same claim still blocks; then the subject: the parent's ack keeps the send in the turn. The two
+        # send forms to the parent are SendMessage to @parent, and a Bash `mail send --to cloud/<parent id>` whose result holds
+        # bin/mail's success line. The negatives are a mail send with no success line, or to another target: no send to the
+        # parent, so the parent's ack after it does not keep the turn. Each negative is a pin of the refusal main has.
         line = "I cannot import it myself."
         lane = self.call("mcp__claude-code-remote__get_session", {"session_id": LANE_ID},
                          result=json.dumps({"ccr": {"id": LANE_ID, "tags": ["cs-build:lane"], "parent_session_id": PARENT}}))
-        send = self.call("SendMessage", {"to": "@parent", "message": "status?"}, result="sent")
-        other = [*lane, trg.human("check the import"), *send, trg.peer_msg("got it", from_session="session_peer"),
-                 trg.assistant_text(line)]
-        self.assert_probe_blocked(self.stop(other, env_id=LANE_ENV), line)
-        acked = [*lane, trg.human("check the import"), *send, trg.peer_msg("got it", from_session=PARENT),
-                 trg.assistant_text(line)]
-        self.assert_passes(self.stop(acked, env_id=LANE_ENV), "a probe claim after the parent acks its send to @parent")
+        sent = "sent 0123456789ab to cloud/%s" % PARENT
+        forms = (("SendMessage to @parent", self.call("SendMessage", {"to": "@parent", "message": "status?"}, result="sent")),
+                 ("mail send to cloud/<parent id>, with its success line",
+                  trg.QuestionReachesPageTests.mail_send(self, "cloud/" + PARENT, sent)))
+        for label, send in forms:
+            with self.subTest(form=label):
+                other = [*lane, trg.human("check the import"), *send, trg.peer_msg("got it", from_session="session_peer"),
+                         trg.assistant_text(line)]
+                self.assert_probe_blocked(self.stop(other, env_id=LANE_ENV), line)
+                acked = [*lane, trg.human("check the import"), *send, trg.peer_msg("got it", from_session=PARENT),
+                         trg.assistant_text(line)]
+                self.assert_passes(self.stop(acked, env_id=LANE_ENV), "a probe claim after the parent acks its %s" % label)
+        not_sends = (("no success line", "cloud/" + PARENT, "not sent: the mail ref kept moving, 5 tries"),
+                     ("no result", "cloud/" + PARENT, None),
+                     ("the alias parent, with its success line", "parent", "sent 0123456789ab to parent"),
+                     ("another session, with its success line", "cloud/session_other9",
+                      "sent 0123456789ab to cloud/session_other9"))
+        for label, target, result in not_sends:
+            with self.subTest(not_a_send=label):
+                send = trg.QuestionReachesPageTests.mail_send(self, target, result)
+                acked = [*lane, trg.human("check the import"), *send, trg.peer_msg("got it", from_session=PARENT),
+                         trg.assistant_text(line)]
+                self.assert_probe_blocked(self.stop(acked, env_id=LANE_ENV), line)
 
     # ---- Why yours lines whose reason is an access or permission form. The hand-off guard reads these as capability words.
 

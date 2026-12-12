@@ -114,6 +114,14 @@ Text: `ANSWERED_REASON`, rule `answered-needs-source` (a claim of "answered" nee
 - A mention of the word, not a claim, can go in an inline code span.
 - Lines inside a code fence, and lines that end in a question mark, are not checked.
 
+### Notification-markup guard (any reply)
+
+Text: `NOTIFICATION_REASON`, rule `no-self-written-notification` (a reply holds no notification markup as an opening tag).
+
+- On each listed line, say the event in plain words instead of writing the tag. A tag you wrote in your own reply is not an agent, a result or an owner event.
+- Or put a mention of the tag in an inline code span or a code fence, which are not checked.
+- A closing tag alone is not markup.
+
 ### Recovered guard (any reply whose report shape holds)
 
 Text: two inline facts in `recovered_problem`. The two line forms below live here only. The refusal states each form with its `none` variant. It adds that a label counts where it starts an item in the report blockquote, also after a bullet and a Done-item tag.
@@ -150,6 +158,13 @@ Text: `OWNER_REFUSAL`. Owner ruling, 2026-11-01 23:31 CST.
 - The route: `send_message` to the page writer by its session id. The refusal names the writer's id when it is known. If the writer is unknown, the refusal names the waiting page: read it with `ArtifactData` get, then `send_message` the question to its writer.
 - A queued desktop send (result text `(delivery: queued;`) counts only when the same turn also sets a one-time check-in that did not fail, or a later record is a message from the writer. Ruling home: decision `questions-go-to-owner` (owner, 10:25 CST 2026-11-25). Set the check-in in the same turn, after the send. At the check-in, the session reads the writer's session to verify the message reached it: that verify is practice, and no check reads it. This line holds no list: the check-in tools (the constant `CI_CHECKIN_TOOLS`) and the failed-send cases are in that decision.
 - In a repo with no waiting page, this check does not refuse. The question box counts instead.
+
+### Pick guard: chat form (any reply whose question is on the page)
+
+Text: `ON_PAGE_FORM_REASON`. Owner ruling own-713-a, 2026-11-15 11:57 CST (page item plus option lines), for a reply with options; the wording for a reply with no options is a lane pick of 17:26 CST Dec 10, 2026, as decision `questions-go-to-owner` says.
+
+- Once the question is on the page (a counted send, or an items write), the reply takes the chat form. A reply with options holds `Page item: <id>` and one `a) <label>` line per option, and nothing longer; a Departs from line may sit with it. Every cite sits above its options, or every cite below them. A reply with no options holds `Page item: <id>` alone.
+- The refusal names the form and what was sent, never an item number, which only the page writer knows. A lane keeps its own route.
 
 ### Lane pick guard (lane sessions)
 

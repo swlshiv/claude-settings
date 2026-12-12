@@ -53,11 +53,16 @@ TASK_NOTIFICATION_TAG = "<task-notification>"
 AGENT_WAITING_TEXT = "is waiting on its own background work"
 # An agent hand-back (CLI 2.1.316 text), bare or after a frame line: the plain one or the
 # mid-turn one. The tag name ends at `>` or whitespace.
-_HAND_BACK_TAGS = tuple("<agent-message" + end for end in "> \t\n\r")
+HAND_BACK_NAME = "agent-message"
+_HAND_BACK_TAGS = tuple("<" + HAND_BACK_NAME + end for end in "> \t\n\r")
 # Bandaid (debt inbox-saves-other-notices): a peer's send_message frame, bare at the start of the
 # prompt. The tag name ends at `>` or whitespace.
-_PEER_FRAME_TAGS = tuple("<cross-session-message" + end for end in "> \t\n\r")
-MACHINE_TAGS = ("<system-reminder>", TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + tuple(
+PEER_FRAME_NAME = "cross-session-message"
+_PEER_FRAME_TAGS = tuple("<" + PEER_FRAME_NAME + end for end in "> \t\n\r")
+# lint/report_guard.py NOTIFICATION_TAGS reads the tag names of this file (the *_NAME constants and the *_TAG ones), so it
+# repeats none of them. It spells only local-command-caveat, child-session-event and event, which no other file names.
+SYSTEM_REMINDER_TAG = "<system-reminder>"
+MACHINE_TAGS = (SYSTEM_REMINDER_TAG, TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + tuple(
     frame + "\n" + tag
     for frame in ("Another Claude session sent a message:",
                   "Another Claude session sent a message while you were working:")
@@ -66,8 +71,14 @@ MACHINE_TAGS = ("<system-reminder>", TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + 
 # of MACHINE_TAGS is ruled one tag at a time (debt inbox-saves-other-notices), and test_shared_names pins its copy.
 # The desktop app's own frames are here too: a <side-sessions-event> frame that follows an app block, and a bare
 # <ci-monitor-event> frame. Their words are the app's, never the owner's.
-NOTICE_FRAMES = tuple(tag + end
-                      for tag in ("<webhook-payload", "<wake", "<teammate-message", "<side-sessions-event", "<ci-monitor-event")
+WEBHOOK_PAYLOAD_NAME = "webhook-payload"
+WAKE_NAME = "wake"
+TEAMMATE_MESSAGE_NAME = "teammate-message"
+SIDE_SESSIONS_EVENT_NAME = "side-sessions-event"
+CI_MONITOR_EVENT_NAME = "ci-monitor-event"
+NOTICE_FRAMES = tuple("<" + name + end
+                      for name in (WEBHOOK_PAYLOAD_NAME, WAKE_NAME, TEAMMATE_MESSAGE_NAME, SIDE_SESSIONS_EVENT_NAME,
+                                   CI_MONITOR_EVENT_NAME)
                       for end in "> \t\n\r") + ("[SYSTEM NOTIFICATION",)
 
 # An Explore may run Sonnet, above its Haiku row, only when its brief's first non-blank line carries this marker

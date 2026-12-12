@@ -93,6 +93,9 @@ Guard: hooks/feedback_guard.py (env FEEDBACK_GUARD_UNDER_TEST overrides the path
     at later turn ends until it is jotted. The guard keeps its turn state beside the inbox, in
     <session_id>.inbox.turns. With no state file, every captured message counts as this turn's.
   - stop_hook_active true: exit 0, nothing on stdout. It still counts the turn's messages.
+  - A repeated heading is one message. Two blocks with the same stamp and the same text count as
+    one: an item under either copy counts, and a block's reason names the message once. The same
+    text under another stamp, or other text under the same stamp, is another message.
   - No inbox, or an empty inbox: nothing on stdout.
   - A block is {"decision": "block", "reason": ...}. The reason names each offending id, or the
     message by its Central stamp or the start of its text. Offences: a burst message with no
@@ -1141,6 +1144,222 @@ def case_guard_router_home_names_the_tracked_ruling_homes():
           FIXTURE_RULING_HOME in reason, reason)
 
 
+# --------------------------------------------------------------------------- repeated heading cases
+
+DUP_TIME = "2026-11-10 16:16 CST (UTC-06:00)"
+DUP_LATER = "2026-11-10 16:18 CST (UTC-06:00)"  # a second message, under another stamp
+DUP_TEXT = ("Two notes for the handoff:\n"
+            "the heading came out twice,\n"
+            "and the item went under the second copy.")
+DUP_OTHER = "A different note\nwith its own second line\nand a third line."
+DUP_ITEM = "- fb-1616-1 [note] -> noted"
+DUP_GRANT = "You have my go-ahead to merge the batch."  # a grant word and an act word: a message that needs a home
+DUP_NOT_A_GRANT_ITEM = "- fb-1616-2 [note] -> not-a-grant"
+DUP_PAGE_ANSWER_ITEM = "- fb-1616-3 [page] -> page:143"  # the page item a chat answer "143 b" is for
+DUP_NOT_PAGE_FORM_ITEM = "- fb-1616-4 [note] -> not-page-form"
+DUP_PAGE_ITEM = "- fb-1616-6 [page] -> page:98"  # sent by DUP_PAGE_SEND, which names 98
+DUP_REPO_ITEM = "- fb-1616-7 [repo] -> repo:acme/widgets"  # sent by DUP_REPO_SEND, which names the repo
+DUP_PAGE_SEND = "Ruling on page item 98: a"
+DUP_REPO_SEND = "Filed the rename in `acme/widgets`"
+
+
+def dup_copies(first_items=(), second_items=(), text=DUP_TEXT):
+    """One message written twice under the same heading and quote. Each copy holds the items under it."""
+    return (render_block(text, header=DUP_TIME, items=first_items)
+            + render_block(text, header=DUP_TIME, items=second_items))
+
+
+def case_guard_repeated_heading_item_under_second_copy_passes():
+    """The item is under the second copy. The first copy is the same message, so it needs no item."""
+    cfg, sid = new_cfg(), "dup-second"
+    write_file(inbox_of(cfg, sid), dup_copies(second_items=(DUP_ITEM,)))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    expect_silent("dup heading: an item under the second copy passes silently", guard(cfg, sid))
+
+
+def case_guard_repeated_heading_item_under_first_copy_passes():
+    """The item is under the first copy. The second copy is the same message, so it needs no item."""
+    cfg, sid = new_cfg(), "dup-first"
+    write_file(inbox_of(cfg, sid), dup_copies(first_items=(DUP_ITEM,)))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    expect_silent("dup heading: an item under the first copy passes silently", guard(cfg, sid))
+
+
+def case_guard_repeated_heading_with_no_items_is_one_message():
+    """Two copies and no items: one message, so the reason names it once."""
+    cfg, sid = new_cfg(), "dup-none"
+    write_file(inbox_of(cfg, sid), dup_copies())
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    p = guard(cfg, sid)
+    expect_block("dup heading: two copies with no items", p)
+    reason = block_reason(p) or ""
+    check("dup heading: the reason names the one message once", reason.count("has no items") == 1, reason)
+
+
+def case_guard_repeated_heading_second_copy_clears_the_next_stop():
+    """The first Stop blocks on the copy with no items. The item then goes under a second copy of the
+    same heading and quote, and the next Stop passes without a second block."""
+    cfg, sid = new_cfg(), "dup-stop"
+    write_file(inbox_of(cfg, sid), render_block(DUP_TEXT, header=DUP_TIME))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    expect_block("dup stop: the copy with no items blocks at the first Stop", guard(cfg, sid))
+    append_file(inbox_of(cfg, sid), render_block(DUP_TEXT, header=DUP_TIME, items=(DUP_ITEM,)))
+    expect_silent("dup stop: the next Stop passes once the second copy holds the item", guard(cfg, sid))
+
+
+def case_guard_same_heading_different_quote_is_two_messages():
+    """Control: the same stamp over other text is another message. Its item does not cover the first."""
+    cfg, sid = new_cfg(), "dup-quote"
+    write_file(inbox_of(cfg, sid),
+               render_block(DUP_TEXT, header=DUP_TIME)
+               + render_block(DUP_OTHER, header=DUP_TIME, items=(DUP_ITEM,)))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    p = guard(cfg, sid)
+    expect_block("dup quote: the same stamp over other text blocks", p)
+    reason = block_reason(p) or ""
+    check("dup quote: the reason names the first message, which has no items",
+          "Two notes for the handoff" in reason, reason)
+
+
+def case_guard_same_quote_different_time_is_two_messages():
+    """Control: the same text at another stamp is another message. Its item does not cover the first."""
+    cfg, sid = new_cfg(), "dup-stamp"
+    write_file(inbox_of(cfg, sid),
+               render_block(DUP_TEXT, header=DUP_TIME)
+               + render_block(DUP_TEXT, header=DUP_LATER, items=(DUP_ITEM,)))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    p = guard(cfg, sid)
+    expect_block("dup stamp: the same text at another stamp blocks", p)
+    reason = block_reason(p) or ""
+    check("dup stamp: the reason names the first stamp, which has no items", DUP_TIME in reason, reason)
+
+
+def case_guard_repeated_grant_item_under_second_copy_passes():
+    """A grant repeated under one heading and quote, with its not-a-grant item under the second copy. The first copy
+    is the same message, so the item gives it a home too."""
+    cfg, sid = new_cfg(), "dup-grant-second"
+    write_file(inbox_of(cfg, sid), dup_copies(second_items=(DUP_NOT_A_GRANT_ITEM,), text=DUP_GRANT))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    expect_silent("dup grant: a not-a-grant item under the second copy passes silently", guard(cfg, sid))
+
+
+def case_guard_repeated_grant_item_under_first_copy_passes():
+    """The same grant with its not-a-grant item under the first copy. The second copy is the same message."""
+    cfg, sid = new_cfg(), "dup-grant-first"
+    write_file(inbox_of(cfg, sid), dup_copies(first_items=(DUP_NOT_A_GRANT_ITEM,), text=DUP_GRANT))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    expect_silent("dup grant: a not-a-grant item under the first copy passes silently", guard(cfg, sid))
+
+
+def dup_page_comment_run(cfg, sid, first_items=(), second_items=()):
+    """Two copies of one waiting-page comment under one heading, the items under each copy, this session as the page
+    writer, and the guard run at a Stop in the claude-settings repo. Returns (root, Proc)."""
+    root = claude_settings_repo()
+    comment = PAGE_COMMENT.format(url=PAGE_CODE_URL, wake=ASKED_WAKE)
+    write_file(inbox_of(cfg, sid), render_block(comment, header=DUP_TIME, items=first_items)
+               + render_block(comment, header=DUP_TIME, items=second_items))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    write_transcript(cfg, sid, writer_records(sid))
+    return root, guard(cfg, sid, cwd=root, transcript=transcript_of(cfg, sid))
+
+
+def case_page_form_repeated_comment_not_page_form_under_second_copy_passes():
+    """A waiting-page comment repeated under one heading, with its `[note] -> not-page-form` opt-out under the
+    second copy. The first copy is the same comment, so the opt-out covers it."""
+    cfg, sid = new_cfg(), "dup-pform-second"
+    root, p = dup_page_comment_run(cfg, sid, second_items=(DUP_NOT_PAGE_FORM_ITEM,))
+    name = "dup page form: the not-page-form opt-out under the second copy"
+    if expect_facts(name, page_comment_facts(cfg, sid, root, PAGE_CODE_URL, ASKED_WAKE), SCOPE_IN):
+        expect_silent(name + " passes silently", p)
+
+
+def case_page_form_repeated_comment_not_page_form_under_first_copy_passes():
+    """The same repeated comment, with the opt-out under the first copy. The second copy is the same comment."""
+    cfg, sid = new_cfg(), "dup-pform-first"
+    root, p = dup_page_comment_run(cfg, sid, first_items=(DUP_NOT_PAGE_FORM_ITEM,))
+    name = "dup page form: the not-page-form opt-out under the first copy"
+    if expect_facts(name, page_comment_facts(cfg, sid, root, PAGE_CODE_URL, ASKED_WAKE), SCOPE_IN):
+        expect_silent(name + " passes silently", p)
+
+
+def case_chat_answer_repeated_heading_with_page_item_under_second_copy_is_not_blocked():
+    """Control: the chat answer "143 b" repeated under one heading, its page item under the second copy, and a send
+    naming 143 after the owner's record. The send proves the answer, so no copy is blocked."""
+    cfg, sid = new_cfg(), "dup-answer"
+    repo = waiting_repo()
+    write_file(inbox_of(cfg, sid), dup_copies(second_items=(DUP_PAGE_ANSWER_ITEM,), text="143 b"))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    write_transcript(cfg, sid, [owner_rec("143 b"), send_rec("Ruling on page 143: b")])
+    p = guard(cfg, sid, cwd=repo, transcript=transcript_of(cfg, sid))
+    check("dup answer control: a repeated chat answer with its send is not blocked", block_reason(p) is None, p.desc())
+
+
+def dup_send_run(cfg, sid, first_items=(), second_items=(), text=DUP_TEXT, send=None):
+    """Two copies of one message under one heading and quote, the items under each copy. The transcript holds the
+    owner's one record of the message and, when `send` is given, that send after it. Returns the guard's Proc."""
+    write_file(inbox_of(cfg, sid), dup_copies(first_items, second_items, text=text))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    write_transcript(cfg, sid, [owner_rec(text), said_rec("Noted.")] + ([send] if send else []))
+    return guard(cfg, sid, transcript=transcript_of(cfg, sid))
+
+
+def case_dup_page_item_under_second_copy_blocks_without_a_send():
+    """One owner record, no send, and a [page] item under the second copy of a repeated heading. The item belongs to
+    the message, so its send check runs and blocks. On the head the second copy's index is 2, the transcript has one
+    owner record, and the check stands down."""
+    p = dup_send_run(new_cfg(), "dup-send-page-second", second_items=(DUP_PAGE_ITEM,))
+    expect_block("dup send: a page item under the second copy blocks for the missing send", p, named=("fb-1616-6",))
+
+
+def case_dup_repo_item_under_second_copy_blocks_without_a_send():
+    """One owner record, no send, and a [repo] item under the second copy of a repeated heading. Its send check
+    runs and blocks, as the same item under the first copy does."""
+    p = dup_send_run(new_cfg(), "dup-send-repo-second", second_items=(DUP_REPO_ITEM,))
+    expect_block("dup send: a repo item under the second copy blocks for the missing send", p, named=("fb-1616-7",))
+
+
+def case_dup_grant_page_item_under_second_copy_blocks_without_a_send():
+    """A grant with its [page] item under the second copy of a repeated heading, one owner record, no send. The grant
+    has a home in the item, so the block is the page item's missing send."""
+    p = dup_send_run(new_cfg(), "dup-send-grant-second", second_items=(DUP_PAGE_ITEM,), text=DUP_GRANT)
+    expect_block("dup send: a grant with its page item under the second copy blocks for the missing send", p,
+                 named=("fb-1616-6",))
+
+
+def case_dup_page_item_under_first_copy_blocks_without_a_send():
+    """Control: the same [page] item under the first copy blocks for the missing send, with the same record and no send."""
+    p = dup_send_run(new_cfg(), "dup-send-page-first", first_items=(DUP_PAGE_ITEM,))
+    expect_block("dup send control: a page item under the first copy blocks for the missing send", p,
+                 named=("fb-1616-6",))
+
+
+def case_dup_repo_item_under_first_copy_blocks_without_a_send():
+    """Control: the same [repo] item under the first copy blocks for the missing send."""
+    p = dup_send_run(new_cfg(), "dup-send-repo-first", first_items=(DUP_REPO_ITEM,))
+    expect_block("dup send control: a repo item under the first copy blocks for the missing send", p,
+                 named=("fb-1616-7",))
+
+
+def case_dup_grant_page_item_under_first_copy_blocks_without_a_send():
+    """Control: the grant with its [page] item under the first copy blocks for the missing send."""
+    p = dup_send_run(new_cfg(), "dup-send-grant-first", first_items=(DUP_PAGE_ITEM,), text=DUP_GRANT)
+    expect_block("dup send control: a grant with its page item under the first copy blocks for the missing send", p,
+                 named=("fb-1616-6",))
+
+
+def case_dup_items_under_either_copy_are_not_blocked_once_sent():
+    """Control: each item under the second copy, with its send after the owner's record, is not blocked. The head
+    passes this only because the second copy's send check stands down, so the case asserts no block alone."""
+    for label, kwargs, send in (
+            ("a page item", {"second_items": (DUP_PAGE_ITEM,)}, send_rec(DUP_PAGE_SEND)),
+            ("a repo item", {"second_items": (DUP_REPO_ITEM,)}, send_rec(DUP_REPO_SEND)),
+            ("a grant with its page item", {"second_items": (DUP_PAGE_ITEM,), "text": DUP_GRANT},
+             send_rec(DUP_PAGE_SEND))):
+        p = dup_send_run(new_cfg(), "dup-send-sent", send=send, **kwargs)
+        check("dup send control: %s under the second copy, with its send, is not blocked" % label,
+              block_reason(p) is None, p.desc())
+
+
 # --------------------------------------------------------------------------- page cases
 
 def transcript_of(cfg, sid):
@@ -1274,7 +1493,188 @@ def case_page_sendmessage_proof_passes():
     expect_silent("page: a SendMessage naming 98 after the owner record passes", p)
 
 
-CLOUD_UNVERIFIED = "target session could not be verified; retry send_message shortly"  # a cloud send_message failure
+MAIL_SEND = "mail send --to cloud/session_x --kind inform --body-file -"
+MAIL_FAILED = "mail: session cloud/session_x could not be reached"  # a fixture text: only the is_error flag is read
+NOT_SENT = "not sent: the mail ref kept moving, 5 tries"  # bin/mail's stderr line when every try fails
+
+
+def sent_line(addr):
+    """bin/mail send's success line for a send to `addr`: `sent <hex> to <addr>`, the id 12 hex digits (token_hex(6)).
+    A mail send counts as sent only when its tool_result holds this line."""
+    return "sent 0123456789ab to %s" % addr
+
+
+def mail_rec(body, head=MAIL_SEND, result=None, tail="", after="", is_error=False):
+    """The records of one Bash `mail send`: its tool_use, then its tool_result. The body is a heredoc on stdin, the way
+    a mail send takes it. `head` is the command before `<<'EOF'`, `tail` is text after the marker on the opener line
+    (`|| echo ...`), and `after` is text after the closing EOF (a later echo). `result` is the result text; None gives
+    bin/mail's success line for the `--to` address of `head`. `is_error` sets the result's is_error flag."""
+    text = sent_line(re.search(r"--to (\S+)", head).group(1)) if result is None else result
+    call = used_rec("Bash", {"command": "%s <<'EOF'%s\n%s\nEOF%s" % (head, tail, body, after)}, tool_id="m1")
+    return [call, result_rec("m1", text, is_error=is_error)]
+
+
+def mail_not_sent(body):
+    """The mail sends that did not send, as (label, records), each with the body that would prove its item if it
+    counted. A result without the success line never proves: a send that failed behind `|| echo`, a send behind
+    `false &&` that never ran (an empty result), and a send whose error text a later echo's exit 0 hides."""
+    return (("a send that failed, with || echo after it, whose result reads send failed",
+             mail_rec(body, tail=' || echo "send failed"', result="send failed")),
+            ("a send behind false && that never ran, with an empty result",
+             mail_rec(body, head="false && " + MAIL_SEND, result="")),
+            ("a send whose error a later echo hides, the echo exit 0",
+             mail_rec(body, after="\necho done", result=NOT_SENT + "\ndone")))
+
+
+def mail_sent_twins(body):
+    """The three shapes of mail_not_sent, each with the success line in its result. Each proves its item: the twin
+    shows the body is read, so a refusal of a shape comes from its missing line alone."""
+    return (("a send after || echo, whose result holds the success line",
+             mail_rec(body, tail=' || echo "send failed"')),
+            ("a send behind true &&, whose result holds the success line",
+             mail_rec(body, head="true && " + MAIL_SEND)),
+            ("a send before a later echo, whose result holds the success line",
+             mail_rec(body, after="\necho done", result=sent_line("cloud/session_x") + "\ndone")))
+
+
+def case_page_mail_send_proof_passes():
+    """A Bash `mail send` whose heredoc body names page item 98 as a whole token, after the owner record, proves the
+    send as a send_message does. The head may be `mail` or `bin/mail`. The item may sit on the last line of a long body.
+    A send proves only with its success line in the result, and each shape of mail_not_sent has a twin that holds it."""
+    long_body = "\n".join(["- a plain reason sentence"] * 300 + ["Ruling on page item 98: a"])
+    for label, head, body in (
+            ("a mail send whose body names 98", MAIL_SEND, "Ruling on page item 98: a"),
+            ("a bin/mail send whose body names 98", "bin/" + MAIL_SEND, "Ruling on page item 98: a"),
+            ("a mail send with 98 on the last line of a 301-line body", MAIL_SEND, long_body)):
+        p = page_run(new_cfg(), "page-mail", [("98: a", (PAGE_ITEM,))],
+                     [owner_rec("98: a"), *mail_rec(body, head=head)])
+        expect_silent("page: %s passes" % label, p)
+    for label, records in mail_sent_twins("Ruling on page item 98: a"):
+        p = page_run(new_cfg(), "page-mail-twin", [("98: a", (PAGE_ITEM,))], [owner_rec("98: a"), *records])
+        expect_silent("page: %s passes" % label, p)
+    crlf = mail_rec("Ruling on page item 98: a", result=sent_line("cloud/session_x") + "\r\n")
+    p = page_run(new_cfg(), "page-mail-crlf", [("98: a", (PAGE_ITEM,))], [owner_rec("98: a"), *crlf])
+    expect_silent("page: a mail send whose result ends CRLF still proves 98", p)
+
+
+def case_page_mail_send_exit_code_result_does_not_count():
+    """A mail send whose tool_result reads `Exit code 1`, with no is_error, did not send: the shell's nonzero exit is a
+    failed result, as the report guard reads it (`^Exit code [1-9]`). An `Exit code 0` result is no failure, and the
+    success line still proves the send."""
+    failed = page_run(new_cfg(), "page-exit-one", [("98: a", (PAGE_ITEM,))],
+                      [owner_rec("98: a"),
+                       *mail_rec("Ruling on page item 98: a", result="Exit code 1\nmail: no session cloud/session_x")])
+    expect_send_missing("page: a mail send whose result reads Exit code 1, with no is_error, does not prove 98",
+                        failed, "fb-0958-7", "98")
+    passed = page_run(new_cfg(), "page-exit-zero", [("98: a", (PAGE_ITEM,))],
+                      [owner_rec("98: a"),
+                       *mail_rec("Ruling on page item 98: a", result="Exit code 0\n" + sent_line("cloud/session_x"))])
+    expect_silent("page: a mail send whose result reads Exit code 0 still proves 98", passed)
+
+
+def case_page_grep_quoting_a_heredoc_does_not_swallow_the_send():
+    """A quoted `<<EOF` on an earlier line of the same Bash call is a grep's text, not a heredoc. It must not take the
+    real send's heredoc for its own body: the send's body names item 5, so the send proves it."""
+    command = ('grep -n "<<EOF" f\n'
+               "mail send --to pw --kind inform --body-file - <<'EOF'\n"
+               "Ruling on page item 5: a\n"
+               "EOF")
+    p = page_run(new_cfg(), "page-grep-heredoc", [("5: a", ("- fb-0958-11 [page] -> page:5",))],
+                 [owner_rec("5: a"), used_rec("Bash", {"command": command}, tool_id="e1"),
+                  result_rec("e1", sent_line("pw"))])
+    expect_silent("page: an earlier grep of \"<<EOF\" does not swallow the send's heredoc; its body names 5", p)
+
+
+def case_page_mail_send_false_alarms_pass():
+    """Shapes that send and must pass. An echo whose line ends in a backslash continues into `mail send`, so the pipe
+    carries 5. `python3 bin/mail send` runs the mail script, as `bin/mail send` does. Bash reads a `#` as a comment
+    only at the start of a word, so `echo Ruling#12 item 5: a` sends its whole line, and the pipe carries item 5. A word-start
+    comment line is read as no command, so the real send after it proves its item, and the comment's heredoc is no heredoc.
+    A `#` inside quotes is text, and a lone apostrophe in a comment line or a heredoc body breaks no read."""
+    for label, command in (
+            ("an echo 5 piped into a mail send on a continued line",
+             "echo 5 | \\\nmail send --to pw --kind inform --body-file -"),
+            ("python3 bin/mail send with a heredoc naming 5",
+             "python3 bin/mail send --to pw --kind inform --body-file - <<'EOF'\nRuling on page item 5: a\nEOF"),
+            ("an echo of Ruling#12 item 5 piped into a mail send, which bash sends whole",
+             "echo Ruling#12 item 5: a | mail send --to pw --kind inform --body-file -"),
+            ("a word-start # comment line with a heredoc, then a real send naming 5",
+             "# mail send --to cloud/session_y --kind inform --body-file - <<'EOF'\n"
+             "mail send --to pw --kind inform --body-file - <<'EOF'\nRuling on page item 5: a\nEOF"),
+            ("a comment line with a lone apostrophe, then a real send naming 5",
+             "# don't resend the ruling\nmail send --to pw --kind inform --body-file - <<'EOF'\nRuling on page item 5: a\nEOF"),
+            ("a heredoc body with a lone apostrophe, its send naming 5",
+             "mail send --to pw --kind inform --body-file - <<'EOF'\nIt's Ruling on page item 5: a\nEOF"),
+            ("an echo with a # inside quotes, and item 5 after the #",
+             'echo "see #1, Ruling on page item 5: a" | mail send --to pw --kind inform --body-file -')):
+        p = page_run(new_cfg(), "page-false-alarm", [("5: a", ("- fb-0958-11 [page] -> page:5",))],
+                     [owner_rec("5: a"), used_rec("Bash", {"command": command}, tool_id="e1"),
+                      result_rec("e1", sent_line("pw"))])
+        expect_silent("page: %s passes" % label, p)
+
+
+def case_page_mail_send_refusals_block():
+    """Still refused. No send at all, or a Bash call that is no mail send: an `ls` naming 98, or an echo or a grep that
+    only quotes `mail send`. A mail send whose body names another item, or whose body is empty. A mail send before the
+    owner record, and a mail send whose result is an error. A send whose result lacks the success line, in each shape
+    of mail_not_sent. Each block names item 98 and the page writer. Each mail send here holds its success line, except
+    the shapes of mail_not_sent, so each row is refused for its own cause alone."""
+    owner = owner_rec("98: a")
+    # A comment's `mail send` after a `;` is no send: the comment is read as no command, so its here-string never proves 98.
+    comment_command = ("# was: true; mail send --to cloud/session_y --kind inform --body-file - <<< 'Ruling on page item 98: a'\n"
+                       "mail send --to cloud/session_x --kind inform --body-file - <<'EOF'\nNoted.\nEOF")
+    comment_send = [used_rec("Bash", {"command": comment_command}, tool_id="m1"), result_rec("m1", sent_line("cloud/session_x"))]
+    rows = (
+            ("no send at all", [owner, said_rec("Noted.")]),
+            ("a comment's mail send naming 98, and the real send's body Noted.", [owner, *comment_send]),
+            ("a Bash ls that names 98", [owner, used_rec("Bash", {"command": "ls items/98"}), said_rec("Noted.")]),
+            ("an echo that quotes a mail send naming 98",
+             [owner, used_rec("Bash", {"command": "echo 'mail send --to cloud/session_x --body-file - Ruling on page item 98: a'"})]),
+            ("a grep for mail send that names 98",
+             [owner, used_rec("Bash", {"command": 'grep -n "mail send" docs/items/98.md'})]),
+            ("a mail send naming item 980", [owner, *mail_rec("Ruling on page item 980: a")]),
+            ("a mail send naming item 198", [owner, *mail_rec("Ruling on page item 198: a")]),
+            ("a mail send with an empty body, its --to naming 98",
+             [owner, *mail_rec("", head="mail send --to x/98 --kind inform --body-file -")]),
+            ("a mail send before the owner record",
+             [*mail_rec("Ruling on page item 98: a"), owner, said_rec("Noted.")]),
+            ("a mail send whose result is an error",
+             [owner, *mail_rec("Ruling on page item 98: a", result=MAIL_FAILED, is_error=True)]))
+    rows += tuple((label, [owner, *records]) for label, records in mail_not_sent("Ruling on page item 98: a"))
+    for label, records in rows:
+        p = page_run(new_cfg(), "page-mail-refused", [("98: a", (PAGE_ITEM,))], records)
+        expect_send_missing("page: %s does not prove 98" % label, p, "fb-0958-7", "98")
+
+
+def case_page_mail_send_to_address_proves_nothing():
+    """A mail send whose --to address is `x/98` and whose body names no item does not prove page item 98: the address is
+    no part of the message."""
+    p = page_run(new_cfg(), "page-mail-to", [("98: a", (PAGE_ITEM,))],
+                 [owner_rec("98: a"), *mail_rec("Noted.", head="mail send --to x/98 --kind inform --body-file -")])
+    expect_send_missing("page: a mail send whose --to is x/98 and whose body is Noted. does not prove 98", p,
+                        "fb-0958-7", "98")
+
+
+def case_page_mail_send_fd_redirect_proves_nothing():
+    """A redirect is no part of the body. `2>&1` is a file-descriptor number and a redirect, so the echo's text is
+    `build ok` and the send does not prove item 2. `> f` sends the echo's text to a file, so the pipe carries nothing."""
+    fd_redirect = page_run(new_cfg(), "page-fd", [("2: a", ("- fb-0958-9 [page] -> page:2",))],
+                           [owner_rec("2: a"),
+                            used_rec("Bash", {"command": 'echo "build ok" 2>&1 | mail send --to pw --kind inform --body-file -'},
+                                     tool_id="e1"),
+                            result_rec("e1", sent_line("pw"))])
+    expect_send_missing("page: an echo with 2>&1 piped into mail send does not prove item 2", fd_redirect,
+                        "fb-0958-9", "2")
+    file_redirect = page_run(new_cfg(), "page-redirect", [("5: a", ("- fb-0958-11 [page] -> page:5",))],
+                             [owner_rec("5: a"),
+                              used_rec("Bash", {"command": "echo 5 > f | mail send --to pw --kind inform --body-file -"},
+                                       tool_id="e1"),
+                              result_rec("e1", sent_line("pw"))])
+    expect_send_missing("page: an echo 5 > f piped into mail send does not prove item 5", file_redirect,
+                        "fb-0958-11", "5")
+
+
+CLOUD_UNVERIFIED ="target session could not be verified; retry send_message shortly"  # a cloud send_message failure
 # A failed local SendMessage (unknown name) has no is_error flag: the text is this JSON, and the user record's
 # toolUseResult carries success false. The name here is a fixture, since the real message is not fixed.
 LOCAL_UNKNOWN_NAME = '{"success":false,"message":"No agent named page-writer is reachable"}'
@@ -2355,6 +2755,51 @@ def case_repo_send_naming_the_repo_passes():
         expect_silent("repo: %s passes" % label, p)
 
 
+def case_repo_mail_send_naming_the_repo_passes():
+    """A Bash `mail send` whose heredoc body names owner/name as a whole token, after the owner record, proves the repo
+    item as a send_message does. The name may sit in backticks, before a colon, or in another letter case."""
+    for label, body in (("in backticks", "Filed the rename in `acme/widgets`"),
+                        ("before a colon", "acme/widgets: the rename is filed"),
+                        ("in another letter case", "rename filed in ACME/widgets now")):
+        p = page_run(new_cfg(), "repo-mail", [("rename", (REPO_ITEM,))], [owner_rec("rename"), *mail_rec(body)])
+        expect_silent("repo: a mail send whose body names the repo, %s, passes" % label, p)
+    for label, records in mail_sent_twins("Filed the rename in `acme/widgets`"):
+        p = page_run(new_cfg(), "repo-mail-twin", [("rename", (REPO_ITEM,))], [owner_rec("rename"), *records])
+        expect_silent("repo: %s passes" % label, p)
+
+
+def case_repo_mail_send_refusals_block():
+    """Still refused. A Bash call that is no mail send, an `ls` or an echo, though it names the repo. A mail send whose
+    body names another repo, or only the owner. A mail send before the owner record, and one whose result is an error.
+    A send whose result lacks the success line, in each shape of mail_not_sent. Each block names the repo's slug. Each
+    mail send here holds its success line, except those shapes, so each row is refused for its own cause alone."""
+    owner = owner_rec("rename")
+    rows = (
+            ("a Bash ls that names the repo",
+             [owner, used_rec("Bash", {"command": "ls acme/widgets"}), said_rec("Noted.")]),
+            ("an echo that quotes a mail send naming the repo",
+             [owner, used_rec("Bash", {"command": "echo 'mail send --to cloud/session_x --body-file - filed in acme/widgets'"})]),
+            ("a mail send naming another repo", [owner, *mail_rec("filed in acme/gadgets")]),
+            ("a mail send naming the owner alone", [owner, *mail_rec("filed by acme")]),
+            ("a mail send before the owner record", [*mail_rec("filed in acme/widgets"), owner, said_rec("Noted.")]),
+            ("a mail send whose result is an error",
+             [owner, *mail_rec("Filed the rename in `acme/widgets`", result=MAIL_FAILED, is_error=True)]))
+    rows += tuple((label, [owner, *records]) for label, records in mail_not_sent("Filed the rename in `acme/widgets`"))
+    for label, records in rows:
+        p = page_run(new_cfg(), "repo-mail-refused", [("rename", (REPO_ITEM,))], records)
+        expect_repo_unsent("repo: %s does not prove the item" % label, p, "fb-0958-21", REPO_SLUG)
+
+
+def case_repo_mail_send_to_address_proves_nothing():
+    """A mail send whose --to address is acme/widgets and whose body names no repo does not prove the repo item: the
+    address is no part of the message."""
+    p = page_run(new_cfg(), "repo-mail-to", [("rename", (REPO_ITEM,))],
+                 [owner_rec("rename"),
+                  *mail_rec("Noted.", head="mail send --to acme/widgets --kind inform --body-file -")])
+    expect_repo_unsent("repo: a mail send whose --to is acme/widgets and whose body is Noted. does not prove the item",
+                       p, "fb-0958-21", REPO_SLUG)
+
+
 def case_repo_send_with_error_result_does_not_count():
     """A send that names the repo, whose tool_result (the one with its tool_use_id) is an error, does not prove
     the repo item. repo_problem reads the same proof through Pages.sent, so the fix must reach that path too."""
@@ -2840,6 +3285,42 @@ def case_chat_pick_with_a_send_passes():
                 "action": "set", "url": PAGE_URL, "collection": "items", "doc_id": "99", "data": {"n": 99}})])):
         p = page_run(new_cfg(), "pick-sent", [(text, ())], records, cwd=repo)
         expect_silent("pick answer: %r with a send proving its numbers passes" % text, p)
+
+
+def case_chat_pick_mail_send_passes():
+    """A Bash `mail send` whose body names each number of a chat answer proves it, as a send_message does."""
+    repo = waiting_repo()
+    for text, body in (("143 b", "Ruling on page item 143: b"),
+                       ("137 a, 138 b", "Ruling on pages 137 and 138: a, b")):
+        p = page_run(new_cfg(), "pick-mail", [(text, ())], [owner_rec(text), *mail_rec(body)], cwd=repo)
+        expect_silent("pick answer: %r with a mail send whose body proves its numbers passes" % text, p)
+    for label, records in mail_sent_twins("Ruling on page item 143: b"):
+        p = page_run(new_cfg(), "pick-mail-twin", [("143 b", ())], [owner_rec("143 b"), *records], cwd=repo)
+        expect_silent("pick answer: 143 b, %s, proves item 143" % label, p)
+
+
+def case_chat_pick_mail_send_refusals_block():
+    """Still refused. A mail send whose body names 1430, not 143. A mail send whose result is an error, or that comes
+    before the owner record. A Bash ls, or an echo that only quotes a mail send. A send whose result lacks the success
+    line, in each shape of mail_not_sent. Each block names item 143. Each mail send here holds its success line, except
+    those shapes, so each row is refused for its own cause alone."""
+    repo = waiting_repo()
+    text = "143 b"
+    owner = owner_rec(text)
+    rows = (
+            ("a mail send naming 1430", [owner, *mail_rec("Ruling on page 1430: b")]),
+            ("a mail send whose result is an error",
+             [owner, *mail_rec("Ruling on page item 143: b", result=MAIL_FAILED, is_error=True)]),
+            ("a mail send before the owner record",
+             [*mail_rec("Ruling on page item 143: b"), owner, said_rec("Noted.")]),
+            ("a Bash ls that names 143",
+             [owner, used_rec("Bash", {"command": "ls items/143"}), said_rec("Noted.")]),
+            ("an echo that quotes a mail send naming 143",
+             [owner, used_rec("Bash", {"command": "echo 'mail send --to cloud/session_x --body-file - Ruling on page item 143: b'"})]))
+    rows += tuple((label, [owner, *records]) for label, records in mail_not_sent("Ruling on page item 143: b"))
+    for label, records in rows:
+        p = page_run(new_cfg(), "pick-mail-refused", [(text, ())], records, cwd=repo)
+        expect_numbers_named("pick answer: 143 b, %s, does not prove item 143" % label, p, ("143",))
 
 
 def case_chat_prose_and_no_waiting_page_pass():
@@ -6227,8 +6708,33 @@ CASES = (
     case_guard_apple_tv_burst_names_where_items_go,
     case_guard_burst_heading_after_a_jotted_message_names_its_line,
     case_guard_router_home_names_the_tracked_ruling_homes,
+    case_guard_repeated_heading_item_under_second_copy_passes,
+    case_guard_repeated_heading_item_under_first_copy_passes,
+    case_guard_repeated_heading_with_no_items_is_one_message,
+    case_guard_repeated_heading_second_copy_clears_the_next_stop,
+    case_guard_same_heading_different_quote_is_two_messages,
+    case_guard_same_quote_different_time_is_two_messages,
+    case_guard_repeated_grant_item_under_second_copy_passes,
+    case_guard_repeated_grant_item_under_first_copy_passes,
+    case_page_form_repeated_comment_not_page_form_under_second_copy_passes,
+    case_page_form_repeated_comment_not_page_form_under_first_copy_passes,
+    case_chat_answer_repeated_heading_with_page_item_under_second_copy_is_not_blocked,
+    case_dup_page_item_under_second_copy_blocks_without_a_send,
+    case_dup_repo_item_under_second_copy_blocks_without_a_send,
+    case_dup_grant_page_item_under_second_copy_blocks_without_a_send,
+    case_dup_page_item_under_first_copy_blocks_without_a_send,
+    case_dup_repo_item_under_first_copy_blocks_without_a_send,
+    case_dup_grant_page_item_under_first_copy_blocks_without_a_send,
+    case_dup_items_under_either_copy_are_not_blocked_once_sent,
     case_page_send_message_proof_passes,
     case_page_sendmessage_proof_passes,
+    case_page_mail_send_proof_passes,
+    case_page_mail_send_exit_code_result_does_not_count,
+    case_page_grep_quoting_a_heredoc_does_not_swallow_the_send,
+    case_page_mail_send_false_alarms_pass,
+    case_page_mail_send_refusals_block,
+    case_page_mail_send_to_address_proves_nothing,
+    case_page_mail_send_fd_redirect_proves_nothing,
     case_page_send_with_error_result_does_not_count,
     case_page_send_with_ok_result_still_counts,
     case_page_error_result_of_another_call_does_not_cancel_the_send,
@@ -6287,6 +6793,9 @@ CASES = (
     case_page_write_without_a_url_is_no_send_proof,
     case_page_desktop_send_must_be_delivered_to_prove_the_item,
     case_repo_send_naming_the_repo_passes,
+    case_repo_mail_send_naming_the_repo_passes,
+    case_repo_mail_send_refusals_block,
+    case_repo_mail_send_to_address_proves_nothing,
     case_repo_send_with_error_result_does_not_count,
     case_repo_desktop_send_must_be_delivered_to_prove_the_repo,
     case_repo_slug_match_ignores_case,
@@ -6322,6 +6831,8 @@ CASES = (
     case_chat_pick_shapes_block,
     case_pick_letters_a_to_h_passes,
     case_chat_pick_with_a_send_passes,
+    case_chat_pick_mail_send_passes,
+    case_chat_pick_mail_send_refusals_block,
     case_chat_prose_and_no_waiting_page_pass,
     case_grant_without_a_home_blocks,
     case_grant_with_a_home_passes,
