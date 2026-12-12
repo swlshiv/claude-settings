@@ -9,10 +9,12 @@ bin/cheap-lints runs the repo's merge.readyChecks (.github/stamp.json) through m
 - A `<job>:<step>` entry runs under its own job. A bare entry is a step of job `checks`.
 - A read that cannot run exits 2 with an `unknown cheap-lints:` line and no traceback: a bad call, a copy with no
   hooks/ beside it, and a run with no claude-settings checkout to find.
-- The records step (`Rules and records move together`) gets the PR body only from PR_BODY. With no PR_BODY it is
-  reported as not run, and it does not count against the exit. With PR_BODY set, its verdict counts, and an empty
-  body is still a body. With no PR_BODY, the `Rules checked:` lines that the changed records owe print under the not-run
-  line, one per record. They change neither the verdict nor the exit.
+- The records step (`Rules and records move together`) gets the PR body from PR_BODY. With PR_BODY set, its verdict counts,
+  and an empty body is still a body, and no GitHub read is made. With PR_BODY unset, the body of the open pull request for
+  the checkout's branch is read once through gh, and the step runs on it. With no open pull request, or a read that fails,
+  the step is reported as not run, and it does not count against the exit. Class RecordsBodyRead holds these cases; gh is
+  a stand-in on PATH, so no case reads the network. With no PR body, the `Rules checked:` lines that the changed records
+  owe print under the not-run line, one per record. They change neither the verdict nor the exit.
 - A check that FAILs on the checkout names its base read in its row: `passes on <sha9>: this change broke it`,
   `also fails on <sha9>`, or `base not read: <reason>`. The row stays `fail` and the run exits 1. A passing check reads no base.
   Class BaseRun holds these cases; its base is the merge base of HEAD and origin/main in the case's own repo, the commit the change started from.
@@ -122,14 +124,73 @@ def config_text(checks, diff=NO_KEY):
     return json.dumps({"merge": merge}) + "\n"
 
 
-def git_env(case):
-    """The environment of a cheap-lints run. The caller's variables that the tool reads for its own run are dropped.
-    The temp files, the ci-job log and the step cache stay in the case folder."""
+# The gh stand-in: a case's `gh` on PATH, so no run reads GitHub. It logs each call's argv to gh_calls.log, and answers from gh_spec.json:
+# "pr" answers the open pull request with the body given, "none" finds no pull request, "fail" cannot reach GitHub.
+FAKE_GH = '''\
+#!/usr/bin/env python3
+# The gh stand-in of lint/test_cheap_lints.py: it logs its argv beside itself and answers from gh_spec.json.
+import json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(here, "gh_calls.log"), "a", encoding="utf-8") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+kind, body = json.load(open(os.path.join(here, "gh_spec.json"), encoding="utf-8"))
+if kind == "fail":
+    sys.stderr.write("error connecting to api.github.com\\n")
+    sys.exit(1)
+if kind == "none":
+    if "list" in sys.argv:
+        print("[]")
+        sys.exit(0)
+    sys.stderr.write('no pull requests found for branch "feat"\\n')
+    sys.exit(1)
+row = {"number": 7, "headRefName": "feat", "body": body}
+print(json.dumps([row] if "list" in sys.argv else row))
+sys.exit(0)
+'''
+GH_DIR = "gh-bin"  # the folder under a case that holds the stand-in
+
+
+def install_gh(case, kind, body=None):
+    """Write the gh stand-in of `case` with the spec (kind, body), and clear its call log. -> the folder to put first on PATH."""
+    bin_dir = os.path.join(case, GH_DIR)
+    os.makedirs(bin_dir, exist_ok=True)
+    script = os.path.join(bin_dir, "gh_stand_in.py")
+    with open(script, "w", encoding="utf-8") as f:
+        f.write(FAKE_GH)
+    with open(os.path.join(bin_dir, "gh_spec.json"), "w", encoding="utf-8") as f:
+        json.dump([kind, body], f)
+    log = os.path.join(bin_dir, "gh_calls.log")
+    if os.path.exists(log):
+        os.remove(log)
+    if os.name == "nt":
+        launcher, text = os.path.join(bin_dir, "gh.cmd"), '@"%s" "%s" %%*\r\n' % (sys.executable, script)
+    else:
+        launcher, text = os.path.join(bin_dir, "gh"), "#!/bin/sh\nexec '%s' '%s' \"$@\"\n" % (sys.executable, script)
+    with open(launcher, "w", encoding="utf-8") as f:
+        f.write(text)
+    if os.name != "nt":
+        os.chmod(launcher, 0o755)
+    return bin_dir
+
+
+def gh_calls(case):
+    """The argv of each gh call the run of `case` made, in order. [] when it made none."""
+    try:
+        with open(os.path.join(case, GH_DIR, "gh_calls.log"), encoding="utf-8") as f:
+            return [json.loads(line) for line in f if line.strip()]
+    except FileNotFoundError:
+        return []
+
+
+def git_env(case, gh=("none", None)):
+    """The environment of a cheap-lints run. The caller's variables that the tool reads for its own run are dropped (GH_REPO too). The gh
+    stand-in is first on PATH, with the spec `gh` (default: no open pull request). The temp files, the ci-job log and the step cache stay in the case folder."""
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("GITHUB_", "CI_JOB_")) and k not in ("PR_BODY", "VERDICT_LOG")}
+           if not k.startswith(("GITHUB_", "CI_JOB_")) and k not in ("PR_BODY", "VERDICT_LOG", "GH_REPO")}
     env.update(TMPDIR=case, XDG_CACHE_HOME=case, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull,
                CLAUDE_CONFIG_DIR=os.path.join(case, "config"),  # an empty config dir: no global rules file points at a checkout
                PYTHONIOENCODING="utf-8")  # run_repo reads UTF-8; a Windows pipe is cp1252, where an em dash is byte 0x97
+    env["PATH"] = install_gh(case, *gh) + os.pathsep + os.environ.get("PATH", "")
     return _test_git.apply(env)
 
 
@@ -151,10 +212,10 @@ def new_case():
     return tempfile.mkdtemp(prefix="cheap_", dir=RUN_FOLDER)
 
 
-def run_in(case, text, script, args=(), body=None):
+def run_in(case, text, script, args=(), body=None, gh=("none", None)):
     """Run `script` with `args` in a fixture repo under `case` whose stamp.json is `text`. `body` is the PR_BODY the run gets;
-    None leaves PR_BODY unset. -> (exit code, output lines, stderr merged in)."""
-    return run_repo(make_fixture(case, text), case, script, args, body)
+    None leaves PR_BODY unset. `gh` is the gh stand-in's spec (install_gh). -> (exit code, output lines, stderr merged in)."""
+    return run_repo(make_fixture(case, text), case, script, args, body, gh)
 
 
 # THE CPU WAIT AND THE DISK FLOOR, STOOD IN FOR THE PLAIN RUN (testing/cpu_wait.py; merge.refuse_full_disk). The full cheap-lints waits
@@ -181,9 +242,9 @@ def cheap_argv(script, args=()):
     return [sys.executable, "-c", CPU_DISK_STAND_IN, CHEAP, *args]
 
 
-def run_repo(repo, case, script, args=(), body=None):
-    """Run `script` with `args` in the existing fixture repo `repo` of `case`. `body` as in run_in. -> (exit code, output lines)."""
-    env = git_env(case)
+def run_repo(repo, case, script, args=(), body=None, gh=("none", None)):
+    """Run `script` with `args` in the existing fixture repo `repo` of `case`. `body` and `gh` as in run_in. -> (exit code, output lines)."""
+    env = git_env(case, gh)
     if body is not None:
         env["PR_BODY"] = body
     done = subprocess.run(cheap_argv(script, args), cwd=repo, env=env, stdout=subprocess.PIPE,
@@ -326,6 +387,44 @@ class CheapLints(unittest.TestCase):
         self.assertTrue(any(line.startswith("unknown cheap-lints: no claude-settings checkout found") for line in lines),
                         "no `unknown cheap-lints: no claude-settings checkout found` line: %r" % lines)
         self.assertFalse(any("Traceback" in line for line in lines), "a run with no checkout prints a traceback: %r" % lines)
+
+
+PR_BODY_TEXT = "Rules checked: a-record - no change\n"  # the body of the open pull request in the RecordsBodyRead cases: a non-empty body passes the stub
+
+
+class RecordsBodyRead(unittest.TestCase):
+    """With PR_BODY unset, bin/cheap-lints reads the body of the open pull request for the checkout's branch, with one gh read, and runs the
+    records step on it. PR_BODY, when set, wins and makes no read. With no open pull request, or a read that fails, the step is not run, with
+    its reason, and the exit is what it was. Each case's gh is the stand-in of install_gh, so no case reads the network."""
+
+    def test_unset_pr_body_reads_the_open_pull_request_once_and_runs_the_records_step(self):  # red on the old code: the step is not run
+        case = new_case()
+        repo = make_fixture(case, config_text(["Pass one", RECORDS_STEP]))
+        rc, lines = run_repo(repo, case, CHEAP, gh=("pr", PR_BODY_TEXT))
+        self.assertIn(("pass", RECORDS_STEP), verdicts(lines),
+                      "the records step did not pass on the open pull request's body, so it did not run on one: %r" % lines)
+        self.assertEqual(rc, 0, "exit %d with the open pull request's body, want 0: the step ran and passed" % rc)
+        self.assertEqual(len(gh_calls(case)), 1, "gh was read %d times for the body, want one: %r" % (len(gh_calls(case)), gh_calls(case)))
+
+    def test_pr_body_set_wins_and_makes_no_gh_read(self):  # control: as today. The open pull request's body is empty here, so a read would fail the step
+        case = new_case()
+        repo = make_fixture(case, config_text(["Pass one", RECORDS_STEP]))
+        rc, lines = run_repo(repo, case, CHEAP, body=PR_BODY_TEXT, gh=("pr", ""))
+        self.assertIn(("pass", RECORDS_STEP), verdicts(lines),
+                      "the records step did not pass on PR_BODY: PR_BODY did not reach it, or the open pull request's empty body did: %r" % lines)
+        self.assertEqual(gh_calls(case), [], "PR_BODY is set, yet gh was read for the body: %r" % gh_calls(case))
+
+    def test_no_open_pull_request_or_a_failed_read_prints_not_run_with_its_reason_and_keeps_the_exit(self):  # control: as today
+        for label, gh in (("no open pull request", ("none", None)), ("a read that fails", ("fail", None))):
+            with self.subTest(case=label):
+                case = new_case()
+                repo = make_fixture(case, config_text(["Pass one", RECORDS_STEP]))
+                rc, lines = run_repo(repo, case, CHEAP, gh=gh)
+                not_run = [line for line in lines if RECORDS_STEP in line and "not run" in line]
+                self.assertTrue(not_run, "no not-run line for the records step with %s: %r" % (label, lines))
+                self.assertRegex(not_run[0], r"not run .*: \S", "the not-run line for %s names no reason: %r" % (label, not_run[0]))
+                self.assertFalse([v for v in verdicts(lines) if v[1] == RECORDS_STEP], "the records step has a verdict line with %s, so it ran: %r" % (label, lines))
+                self.assertEqual(rc, 0, "exit %d with %s: the records step is not counted, so want 0" % (rc, label))
 
 
 DIFF_READY = ["Pass one", "Pass two", "Fail one", "other:Other pass"]  # merge.readyChecks of the diff cases; Fail one is the row --diff must skip
