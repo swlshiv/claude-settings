@@ -756,11 +756,11 @@ CHECKOUT_DEFINES = {"checks.yml": workflow_text([REQUIRED_CHECK, "unit"])}   # t
 CHECKOUT_NO_JOB = {"checks.yml": workflow_text(["lint", "unit"])}            # its workflows define no rollup job
 CHECKOUT_NO_FOLDER = None                                                      # no .github folder at all
 # The stamp on origin's main that a merge-watch case reads (merge/merge.py main_run_judged): merge.ignoreChecks names the pages
-# run, which the verdict leaves out. UNREADABLE_STAMP is a file the merge tool cannot read.
+# run, which the verdict leaves out. UNREADABLE_MERGE_CONFIG is a file the merge tool cannot read.
 # defaultBranch is set in the stamp: without it load_config asks gh for the default branch, and the stub gh has no such path.
-PAGES_STAMP = json.dumps({"defaultBranch": "main",
+PAGES_MERGE_CONFIG = json.dumps({"defaultBranch": "main",
                           "merge": {"ignoreChecks": [{"name": "pages", "reason": "the pages site is written by its own workflow"}]}})
-UNREADABLE_STAMP = "{ this stamp is not json"
+UNREADABLE_MERGE_CONFIG = "{ this stamp is not json"
 
 
 def late(run_id, appears, conclusion="success", jobs=None):
@@ -1083,9 +1083,9 @@ def run_hook(payload, scen, path="stub", extra=None, lock=None, stdin=None, modu
     run instead. launcher: a script that runs the module with a changed stderr, given the module.
     checkout: the workflow files of the folder the hook runs in (see CHECKOUT_DEFINES).
     stamp: the text of the stamp on that folder's origin main (write_origin_main). A run with the merge verdict launcher gets
-    PAGES_STAMP unless a stamp is given: the merge tool reads merge.ignoreChecks from it."""
+    PAGES_MERGE_CONFIG unless a stamp is given: the merge tool reads merge.ignoreChecks from it."""
     if stamp is None and launcher == VERDICT_LAUNCHER:
-        stamp = PAGES_STAMP
+        stamp = PAGES_MERGE_CONFIG
     case, fixture_path, log = new_case(scen, checkout, stamp)
     search = BIN
     if path == "missing":
@@ -1111,8 +1111,8 @@ def run_hook(payload, scen, path="stub", extra=None, lock=None, stdin=None, modu
 
 
 def start_watcher(payload, scen, extra=None, launcher=None):
-    """Start the real hook and return without waiting. launcher: as for run_hook (the merge verdict launcher gets PAGES_STAMP). -> (process, lock folder)."""
-    case, fixture_path, log = new_case(scen, stamp=PAGES_STAMP if launcher == VERDICT_LAUNCHER else None)
+    """Start the real hook and return without waiting. launcher: as for run_hook (the merge verdict launcher gets PAGES_MERGE_CONFIG). -> (process, lock folder)."""
+    case, fixture_path, log = new_case(scen, stamp=PAGES_MERGE_CONFIG if launcher == VERDICT_LAUNCHER else None)
     env = base_env(BIN, fixture_path, log, case, extra)
     payload = dict(payload)
     payload.setdefault("cwd", case)
@@ -3514,19 +3514,19 @@ def case_merge_verdict_host_holds_the_ignore_list_read_from_origin_main():
     ignore list it was handed, and the list holds `pages`, so a pages run is left out of the verdict (merge/merge.py
     main_run_judged). The verdict is asked once, for the merge commit."""
     env = verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN")))
-    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN]), extra=env, launcher=VERDICT_LAUNCHER, stamp=PAGES_STAMP)
+    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN]), extra=env, launcher=VERDICT_LAUNCHER, stamp=PAGES_MERGE_CONFIG)
     recs = verdict_records(env)
     check("merge watch, stamp names pages: the verdict is asked once", len(recs) == 1, why(res))
     check("merge watch, stamp names pages: the verdict's Host ignores pages, read from origin's main",
           bool(recs) and "pages" in recs[0]["ignore"], why(res))
 
 
-def case_merge_watch_unreadable_stamp_wakes_once_as_unknown_with_no_verdict_call():
+def case_merge_watch_unreadable_merge_config_wakes_once_as_unknown_with_no_verdict_call():
     """The stamp on origin's main is not JSON, so the merge tool cannot read merge.ignoreChecks. The watch wakes once, exit 2,
     on the line `main run <sha9>: unknown.`, and the merge tool's verdict is never asked: a verdict with the pages run in it
     could read green for a red checks run."""
     env = verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN")))
-    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN]), extra=env, launcher=VERDICT_LAUNCHER, stamp=UNREADABLE_STAMP)
+    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN]), extra=env, launcher=VERDICT_LAUNCHER, stamp=UNREADABLE_MERGE_CONFIG)
     check("merge watch, unreadable stamp: exit 2 with one line, and that line is unknown for the merge commit",
           res.rc == 2 and not res.hung and len(res.lines) == 1 and first_line(res).startswith("main run %s: unknown." % SHA9), why(res))
     check("merge watch, unreadable stamp: the merge tool's verdict is never asked", verdict_records(env) == [], why(res))
@@ -4137,7 +4137,7 @@ def main():
     # The merge: `merge N --confirm` watches the push run of the merge commit, and the merge tool judges it.
     case_merge_confirm_watches_the_push_run_of_the_merge_commit()
     case_merge_verdict_host_holds_the_ignore_list_read_from_origin_main()
-    case_merge_watch_unreadable_stamp_wakes_once_as_unknown_with_no_verdict_call()
+    case_merge_watch_unreadable_merge_config_wakes_once_as_unknown_with_no_verdict_call()
     case_each_main_run_outcome_wakes_or_stays_silent()
     case_carried_merges_stay_silent_and_a_new_break_wakes_once()
     case_push_run_still_going_at_the_deadline_wakes_unknown()
