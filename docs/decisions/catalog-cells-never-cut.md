@@ -3,7 +3,7 @@
 ## Ruling
 
 The cell cap in `docs/catalog.md` sits above the longest cell, so no cell is cut. Test e13, no real cell is
-cut, goes red on any cut cell, so cut text never reaches main, or the branch `pages` that PR 4719 (the CI pages writer) will publish it to (ruling 111c, Dec 4, 2026). A cell that grows past the cap, such as a
+cut, goes red on any cut cell, so cut text never reaches main, or the branch `pages` that PR 4719 (the CI pages writer) will publish it to (ruling 111c, the generated pages leave main, Dec 4, 2026). A cell that grows past the cap, such as a
 `skills/impeccable` description that impeccable-sync pulls from upstream, needs a shorter source description
 or a higher cap.
 
