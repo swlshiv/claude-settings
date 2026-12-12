@@ -58,9 +58,11 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 # module adds hooks/ last, and only when _nowindow is not importable yet, as a script run from lint/ needs.
 try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
+    import limits  # the one home of the outsiders' numbers (hooks/limits.json)
 except ImportError:
     sys.path.append(os.path.join(HERE, "..", "hooks"))
     import _nowindow  # noqa: E402
+    import limits  # noqa: E402
 
 ENTRIES_LIFT_GUARDS = True  # an open entry governs the guard rules it names
 STORE_REF = "origin/roadmap"
@@ -76,6 +78,9 @@ SESSION_ENTRIES = 5  # entry lines after the header; with the header and the com
 RULING_CUT = 100
 REF_CUT = 80
 GIT_TIMEOUT = 30
+# The row for the most characters one Windows command line holds, NUL included. Read when a batch is cut, not at import:
+# a fixture tree whose limits file holds one row (testing/capped_tree.py) imports this module and never cuts a batch.
+COMMAND_LINE_LIMIT_ROW = "windows-cmdline-chars"
 _fetched = False  # set once the process has run its one store fetch (_fetch_store_ref)
 # A git start must read REPO, never an outer repo that a hook or CI step points at through these.
 STRIPPED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE")
@@ -256,11 +261,38 @@ def is_shallow(repo_dir):
     return {b"true": True, b"false": False}.get(out.strip())
 
 
+def _path_batches(repo_dir, args, paths):
+    """`paths` split into lists whose git start (`git -C repo_dir <args> <batch>`) stays under the command-line limit
+    (row COMMAND_LINE_LIMIT_ROW). git status takes no pathspec file, so a long list cannot ride on stdin. The count is
+    the exact Windows command line (subprocess.list2cmdline, the string Python hands CreateProcess) and the limit
+    includes the terminating NUL, so a line of at most limit - 1 characters fits. A path too long to fit alone still
+    gets its own batch: git fails on it, as one call always did."""
+    limit = limits.limit(COMMAND_LINE_LIMIT_ROW)
+    used = len(subprocess.list2cmdline(["git", "-C", repo_dir] + list(args)))
+    batches, batch = [], []
+    for path in paths:
+        cost = 1 + len(subprocess.list2cmdline([path]))  # the space before the argument, then the argument
+        if batch and used + cost >= limit:
+            batches.append(batch)
+            batch, used = [], len(subprocess.list2cmdline(["git", "-C", repo_dir] + list(args)))
+        batch.append(path)
+        used += cost
+    if batch:
+        batches.append(batch)
+    return batches
+
+
 def last_commit_touching(repo_dir, ref, paths):
     """(commit, state) for the newest commit reachable from `ref` that touched one of `paths` in repo_dir. The commit is
-    the 40-hex sha, or None when no commit touched any of them. The state is "unreadable" when git cannot answer. Each
-    path is literal: a `*` in it is no glob. A path that was deleted counts: the deleting commit touched it."""
-    code, out = _git(repo_dir, ["--literal-pathspecs", "log", "-1", "--format=%H", ref, "--"] + list(paths))
+    the 40-hex sha, or None when no commit touched any of them (an empty `paths` is no filter: it gives the newest
+    commit on `ref`). The state is "unreadable" when git cannot answer. Each path is literal: a `*` in it is no glob. A
+    path that was deleted counts: the deleting commit touched it. One git start answers for any list length."""
+    # The revision and paths go on stdin, not argv: a long list passes the Windows command-line limit. One call also
+    # keeps history simplification whole; run per batch of paths, it hides a merge commit that touches paths of
+    # several batches. Stdin carries one path per line, so a path with a newline would read as two paths; record paths
+    # have none.
+    text = ("\n".join([ref, "--"] + list(paths)) + "\n").encode("utf-8")
+    code, out = _git(repo_dir, ["--literal-pathspecs", "log", "-1", "--format=%H", "--stdin"], text)
     if code != 0:
         return None, "unreadable"
     found = out.decode("utf-8", "replace").strip()
@@ -269,13 +301,18 @@ def last_commit_touching(repo_dir, ref, paths):
 
 def uncommitted_paths(repo_dir, paths):
     """The paths git status lists as changed under `paths` in repo_dir (staged, unstaged or untracked, each file named),
-    [] when none, or None when git cannot answer. Each path is literal: a `*` in it is no glob."""
+    [] when none, or None when git cannot answer. Each path is literal: a `*` in it is no glob. A long list goes in
+    batches (_path_batches); a path two batches both report is named once."""
     if not paths:
         return []
-    code, out = _git(repo_dir, ["--literal-pathspecs", "status", "--porcelain", "--untracked-files=all", "--"] + list(paths))
-    if code != 0:
-        return None
-    return [line[3:] for line in out.decode("utf-8", "replace").splitlines() if line.strip()]
+    args = ["--literal-pathspecs", "status", "--porcelain", "--untracked-files=all", "--"]
+    changed = []
+    for batch in _path_batches(repo_dir, args, list(paths)):
+        code, out = _git(repo_dir, args + batch)
+        if code != 0:
+            return None
+        changed += [line[3:] for line in out.decode("utf-8", "replace").splitlines() if line.strip()]
+    return list(dict.fromkeys(changed))
 
 
 def _fetch_store_ref(repo_dir):
