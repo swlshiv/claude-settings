@@ -1,0 +1,12 @@
+{
+  "id": "pr-4671-review-nits",
+  "title": "Four review nits on pull request 4671 (retire the checked ledger push), none blocking",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-11T21:06:30-06:00",
+  "why": "The lane that wrote pull request 4671 found four small issues in review and asked that they be recorded.",
+  "note": "21:06 CST Dec 11 (lane Lucidity, relayed; not checked by triage): F7: decision lucidity-design line 5 says slices 2 to 5 are built, but its line 29 says the slice 3 export note 'not placed <n>' is not built. F3: the push-ledger case in hooks/test_feedback_inbox.py:3489 is kept on purpose; it still checks that a refusal does not name push-ledger. F4: the Case trailer on commit c092de6a8f says 'extended' for hooks/test_guard.py::handoff-plan-unread, but the commit changes no test_guard file. F5: the repo= parameter of read_pr_states in hooks/reread_check.py:716 has no caller now. Each is a nit. No builder.",
+  "source": "Lucidity lane message 21:06 CST Dec 11"
+}
