@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T18:33:59-06:00",
+  "context": "Goal: a bad commit trailer is caught before a lane pushes, not after.\nProblem (goal): a bad Red-run commit trailer is caught today only at the ready pass, after the pull request is up, and one line in the stamp file would add it to the cheap lints on a diff.\nBased on (notes): the Lucidity lane's own report at 18:24 CST Dec 11, relayed; I read neither the stamp file nor the lints.\nDeparts from: main \u2014 the Red-run trailer check is not in the cheap lints on a diff; option a adds it.\nWaiting on: the Lucidity lane waits for your answer and does nothing else meanwhile.",
+  "home": "step cheap-lints-red-run-trailer",
+  "kind": "decision",
+  "n": 1161,
+  "options": [
+    {
+      "gain": "A bad trailer is caught before the push, as the lane leans.",
+      "how": "One line in the stamp file lists the Red-run trailer check among the diff checks that run before a lane pushes.",
+      "id": "add-it-to",
+      "key": "a",
+      "label": "Add it to the cheap lints on a diff",
+      "lose": "One more check on every diff, and the lane's claim that it is one line is unchecked."
+    },
+    {
+      "gain": "No new check on every diff.",
+      "how": "No change; the trailer is checked when the pull request is marked ready.",
+      "id": "leave-it-caught",
+      "key": "b",
+      "label": "Leave it caught at the ready pass",
+      "lose": "A bad trailer is found late, after the pull request is up."
+    }
+  ],
+  "owner": "local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5",
+  "port": false,
+  "rank": 91,
+  "rankWhy": "Only the Lucidity lane waits on it.",
+  "recommended": "a",
+  "ref": "step cheap-lints-red-run-trailer (Red-run trailer in the diff lints)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Red-run trailer in lints",
+  "shown": [
+    {
+      "id": "add-it-to",
+      "key": "a",
+      "label": "Add it to the cheap lints on a diff"
+    },
+    {
+      "id": "leave-it-caught",
+      "key": "b",
+      "label": "Leave it caught at the ready pass"
+    }
+  ],
+  "status": "open",
+  "title": "Should the cheap lints on a diff also check the Red-run commit trailer?",
+  "why": "The lane's lean: it moves the catch earlier for one line."
+}

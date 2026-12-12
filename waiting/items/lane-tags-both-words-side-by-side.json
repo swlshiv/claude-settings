@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T18:33:59-06:00",
+  "context": "Goal: the tag decision matches what you mean, so no lane builds on a wrong reading.\nProblem (rule): two sets of your words may point opposite ways on session tags, and a lane is rewriting the rules around the first set, so only you can say which you mean.\nBased on (ruling): own-tags-retired-leases-only (2026-12-07, widened 17:52 CST Dec 11), may be stale: your 17:52 word was a bare \"approved\" to the lane's question whether tags are retired everywhere, and the question reached me second-hand.\nBased on (notes): your words typed in the coordinator-role lane's chat at 18:31 CST Dec 11, relayed by the Coordinator as a paraphrase, not word for word: lane tags exist and work, and other sessions may be trying to retire them on the belief that they do not.\nBased on (notes): lane claims, unverified by the Coordinator or me: the guard that refuses a lane message to a lane with different labels reads the lane's topic and step tags; no Desktop tool can set a tag on a session; a separate open question to you asks whether work messages should be checked against lane labels the same way.\nDeparts from: main \u2014 the retire ruling covers every session tag; option b keeps the two lane tags and retires the rest.\nWaiting on: the session-tags lane keeps its rewrite as a draft; the Coordinator files no further tag-retirement step.",
+  "home": "step session-tags-retired-readers-rest",
+  "kind": "decision",
+  "n": 1162,
+  "options": [
+    {
+      "gain": "One way to find a session; matches your 17:52 word.",
+      "how": "Every session tag goes, the two lane tags too; the guard that reads them moves to leases, and the lane's rewrite goes ahead.",
+      "id": "tags-retired-everywhere",
+      "key": "a",
+      "label": "Tags retired everywhere, leases only",
+      "lose": "The guard that refuses a message to the wrong lane must be rebuilt on leases first (unchecked)."
+    },
+    {
+      "gain": "The wrong-lane message guard keeps working with no rebuild.",
+      "how": "The lane topic and step tags stay and keep working; the consultant tag and the rest retire, and the lane's rewrite is narrowed to match.",
+      "id": "keep-the-two",
+      "key": "b",
+      "label": "Keep the two lane tags, retire the other tags",
+      "lose": "Two ways to find a session, so the rule must say which is which."
+    }
+  ],
+  "owner": "local_072434c6-b316-4775-a642-90bebfd0e80a",
+  "port": false,
+  "rank": 92,
+  "rankWhy": "A rewrite of the rules by the session-tags lane waits on it.",
+  "recommended": "b",
+  "ref": "step session-tags-retired-readers-rest (retired tags, both words)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Lane tags: retired or ke",
+  "shown": [
+    {
+      "id": "tags-retired-everywhere",
+      "key": "a",
+      "label": "Tags retired everywhere, leases only"
+    },
+    {
+      "id": "keep-the-two",
+      "key": "b",
+      "label": "Keep the two lane tags, retire the other tags"
+    }
+  ],
+  "status": "open",
+  "title": "Are session tags retired everywhere, or do the two lane tags stay?",
+  "why": "It keeps a working guard until a lease-based one exists; the lane's facts are unverified."
+}
