@@ -4419,13 +4419,14 @@ const SCROLLER_JS = `(window.__scroller = window.__scroller || (() => {
   return hits[0];
 }))`;
 const ensureScroller = (page) => page.evaluate(SCROLLER_JS);
-// N is the receipts whose bottom edge is at or above the scrolling part's top edge, with 0.5 px of tolerance.
+// N is the receipts whose top edge lies above the scrolling part's top edge by more than 0.5 px. A receipt cut by that edge counts, since part of it
+// is above the list; a receipt whose top sits at the edge does not, so a landing at the receipt's top edge counts none.
 const earlierByGeometry = async (page) => {
   await ensureScroller(page);
   return page.evaluate(() => {
     const edge = window.__scroller().getBoundingClientRect().top;
     const rows = [...document.querySelectorAll("#sentIn > .sent-one")];
-    return { n: rows.filter((r) => r.getBoundingClientRect().bottom <= edge + 0.5).length, rows: rows.length };
+    return { n: rows.filter((r) => r.getBoundingClientRect().top < edge - 0.5).length, rows: rows.length };
   });
 };
 // stop: "top", "middle" or "bottom" of the scrolling part's scroll range.
@@ -4480,6 +4481,46 @@ test("strip polish: earlier line: three comment receipts scrolled to the top: th
   await stackComments(page, EAR_THREE);
   await scrollReceipts(page, "top");
   await checkEarlier(page, "three receipts at the top");
+});
+// The sweep: the scrolling part moves 2 px at a time from its top stop to its bottom stop. At each offset it reads the row's height and text, and each
+// receipt's top and bottom edges from the scrolling part's top edge, after two frames so the scroll's own event has run.
+const sweepOffsets = (page) => page.evaluate(async () => {
+  const sc = window.__scroller(), row = document.querySelector("#sent [data-earlier]");
+  const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))));
+  const max = sc.scrollHeight - sc.clientHeight, out = [];
+  for (let y = 0; y <= max; y += 2) {
+    sc.scrollTop = y;
+    await frames();
+    const edge = sc.getBoundingClientRect().top, rr = row.getBoundingClientRect();
+    out.push({ y: sc.scrollTop, h: rr.height, text: row.textContent.replace(/\s+/g, " ").trim(),
+      edges: [...document.querySelectorAll("#sentIn > .sent-one")].map((e) => { const b = e.getBoundingClientRect(); return [b.top - edge, b.bottom - edge]; }) });
+  }
+  return out;
+});
+// A receipt is cut when its top lies above the edge by more than 0.5 px and its bottom below it. The count reads the top, so a cut receipt is counted.
+const cutAt = (s) => s.edges.some(([t, b]) => t < -0.5 && b > 0.5);
+const topCount = (s) => s.edges.filter(([t]) => t < -0.5).length;
+const wantEarlier = (n) => (n ? `${n} earlier` : "");
+test("strip polish: earlier line: 390 by 844, three comment receipts swept 2 px at a time: at every offset the row counts each receipt its top edge has passed, so a receipt cut at the top is counted", async (t) => {
+  const page = await open(t, { items: EAR_THREE, viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
+  await stackComments(page, EAR_THREE);
+  await ensureScroller(page);
+  const steps = await sweepOffsets(page);
+  assert.ok(steps.some(cutAt), "no offset of the sweep cuts a receipt at the top, so the sweep cannot show the count");
+  for (const s of steps) {
+    assert.equal(s.h, 24, `at ${s.y} px the earlier row is ${s.h.toFixed(1)} px high, not 24 px`);
+    assert.equal(s.text, wantEarlier(topCount(s)), `at ${s.y} px the earlier row reads "${s.text}", not "${wantEarlier(topCount(s))}": a receipt its top edge has passed is not counted`);
+  }
+});
+test("strip polish: earlier line: 390 by 844, three comment receipts swept 2 px at a time (control): the row stays 24 px high at every offset, and at each offset with no receipt cut it reads the receipts above the top", async (t) => {
+  const page = await open(t, { items: EAR_THREE, viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
+  await stackComments(page, EAR_THREE);
+  await ensureScroller(page);
+  const steps = await sweepOffsets(page);
+  const whole = steps.filter((s) => !cutAt(s));
+  assert.ok(whole.length > 0, "the sweep has no offset with no receipt cut, so the control cannot show the count");
+  for (const s of steps) assert.equal(s.h, 24, `at ${s.y} px the earlier row is ${s.h.toFixed(1)} px high, not 24 px`);
+  for (const s of whole) assert.equal(s.text, wantEarlier(topCount(s)), `at ${s.y} px, with no receipt cut, the earlier row reads "${s.text}", not "${wantEarlier(topCount(s))}"`);
 });
 test("strip polish: earlier line: one comment receipt at 390 by 844: no earlier line shows", async (t) => {
   const page = await open(t, { items: EAR_ONE, viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
@@ -4825,9 +4866,9 @@ for (const [w, h] of [[390, 844], [390, 700], [390, 600]]) {
 }
 // The layout reads a page makes: each getBoundingClientRect or getClientRects of an element, and of a text range.
 const COUNT_READS_JS = `(() => { window.__reads = 0; const wrap = (p, n) => { const f = p[n]; p[n] = function (...a) { window.__reads++; return f.apply(this, a); }; }; wrap(Element.prototype, "getBoundingClientRect"); wrap(Element.prototype, "getClientRects"); wrap(Range.prototype, "getBoundingClientRect"); wrap(Range.prototype, "getClientRects"); })()`;
-// One more receipt on six: the ten reads a Send already makes (holdView, patch, tops) and at most fourteen for the line's own. At rest the line makes none, on any tick.
+// One more receipt on six makes at most CHANGE_READS layout reads, the Send's and the line's together. At rest the line makes none, on any tick.
 const CHANGE_READS = 24;
-test("strip polish: earlier line: six comment receipts at rest: over 3.5 s of the once-a-second render the line's text is written 0 times and the page makes 0 layout reads, and one more receipt makes at most 24 layout reads: the Send's own 10 and at most 14 for the line", async (t) => {
+test("strip polish: earlier line: six comment receipts at rest: over 3.5 s of the once-a-second render the line's text is written 0 times and the page makes 0 layout reads, and one more receipt makes at most 24 layout reads", async (t) => {
   const seventh = itemFor("a comment", 7);
   const page = await open(t, { items: [...STACK6, seventh], viewport: { width: 390, height: 844 }, hasTouch: true, timers: true }); if (!page) return;
   await stackComments(page, STACK6);
@@ -4848,7 +4889,7 @@ test("strip polish: earlier line: six comment receipts at rest: over 3.5 s of th
   await page.locator(`#b-send-${seventh.id}`).click();
   await page.waitForFunction((id) => !!window.__answers()[id], seventh.id);
   const change = await page.evaluate(() => window.__reads);
-  assert.ok(change <= CHANGE_READS, `one more receipt made ${change} layout reads, over the ${CHANGE_READS} allowed: the Send's own 10 and at most 14 for the line`);
+  assert.ok(change <= CHANGE_READS, `one more receipt made ${change} layout reads, over the ${CHANGE_READS} allowed`);
 });
 // The receipt box takes at most its max-height, a share of the screen that the page sets (40vh). Receipts fit whole when that share holds the box at its
 // content: the row, the box's border and the receipts. The case reads the share from the page's computed max-height and sets the screen so it holds them.
@@ -4924,6 +4965,36 @@ test("strip polish: earlier line: 1280 by 260, a bar Send of 14 picks with 2 blo
   assert.ok(landed.undo && landed.close, "the newest receipt has no Undo or no Close button at 1280 by 260");
   assert.equal(landed.undo.inBox && landed.close.inBox, true, `at 1280 by 260 Undo (${Math.round(landed.undo.top)} to ${Math.round(landed.undo.bottom)} px) or Close is outside the scrolling part's visible area when the Send lands`);
 });
+
+// The 8 s Undo on a tall receipt: 4 s after the Send, inside the window, the Undo must be where the list shows it, so a press there takes the picks back.
+// The 844 variant is the green control: its Undo is in the list's view 4 s after the Send. At 600 the receipt's Undo sits below the list, so it fails.
+for (const h of [844, 600]) {
+  test(`strip polish: earlier line: 390 by ${h}, a bar Send of 14 picks: 4 s after the Send the Undo lies in the list's visible area, and a press there takes the picks back`, async (t) => {
+    const items = DENSE_PICKS();
+    const page = await open(t, { items, viewport: { width: 390, height: h }, hasTouch: true, timers: true }); if (!page) return;
+    for (const it of items) await choose(page, it, "a");
+    await send(page);
+    await page.locator("#sent .stamp").first().waitFor();
+    const sentAt = await page.evaluate(() => Date.now());
+    await runTo(page, sentAt + 4000);
+    await waitFrames(page);
+    await ensureScroller(page);
+    const press = await page.evaluate(() => {
+      const btn = document.querySelector("#sentIn > .sent-one:last-child .btn.undo");
+      if (!btn) return null;
+      const box = window.__scroller().getBoundingClientRect(), r = btn.getBoundingClientRect();
+      const top = Math.max(r.top, box.top), bottom = Math.min(r.bottom, box.bottom);
+      const x = (r.left + r.right) / 2, y = (top + bottom) / 2;
+      const hit = bottom - top >= 1 ? document.elementFromPoint(x, y) : null;
+      return { x, y, shown: [Math.round(r.top), Math.round(r.bottom)], reach: !!hit && btn.contains(hit) };
+    });
+    assert.ok(press, `the newest receipt at 390 by ${h} has no Undo 4 s after the Send`);
+    assert.equal(press.reach, true, `4 s after the Send at 390 by ${h}, Undo (${press.shown[0]} to ${press.shown[1]} px) is outside the list's visible area, so a press cannot reach it`);
+    await page.mouse.click(press.x, press.y);
+    await frameWait(page, 3);
+    assert.deepEqual(Object.keys(await answers(page)), [], `a press on Undo in view at 390 by ${h} left answers in place`);
+  });
+}
 
 // A bar Send of 14 picks puts 14 sent chips in the rail. Each sent chip keeps its row layout: the display its container gives an inline-flex
 // chip, and flex-direction row. Where a chip's title shows, the number and the title sit on one line and the title lies inside the chip.
