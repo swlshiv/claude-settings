@@ -304,9 +304,9 @@ def dropped_of(state):
     return [folded(" ".join(flat_values(item))) for item in state["dropped"]]
 
 
-def drops(state, phrase):
-    """True when one dropped item holds `phrase` and names SECTION, whitespace folded."""
-    return any(folded(phrase) in item and SECTION in item for item in (dropped_of(state) or []))
+def drops(state, phrase, section=SECTION):
+    """True when one dropped item holds `phrase` and names `section`, whitespace folded."""
+    return any(folded(phrase) in item and section in item for item in (dropped_of(state) or []))
 
 
 def tree_bytes(root):
@@ -426,6 +426,168 @@ def case_precompact_writes_digest_and_state():
                   state_names_path(state, c.repo), "state: %r" % state)
         agent_rows(c, tpath)
         check_cut_between_compactions()
+    finally:
+        c.cleanup()
+
+
+def case_repeated_precompact_keeps_dropped():
+    """A repeated compaction on the same text keeps the dropped list: the line a rewrite cut stays reported while the
+    handoff reads the same. Red on main: no dropped list is written."""
+    c = Case("repeat")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, _, _ = compact_twice(c, tpath, section_text([ASK_LINE, KEEP_LINE]), section_text([KEEP_LINE]))
+        check("repeat: the second PreCompact stores the cut line under its section", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+        c.run_precompact(tpath)
+        state3 = c.read_state()
+        check("repeat: a repeated PreCompact on the same text still stores the cut line", drops(state3, ASK_PHRASE),
+              "dropped after the repeat: %r" % dropped_of(state3))
+    finally:
+        c.cleanup()
+
+
+def case_first_compaction_writes_no_dropped():
+    """The first compaction has no stored text to compare with, so it writes no dropped list. A pin: main writes none,
+    and its mutant (a dropped list on every state) turns the check red."""
+    c = Case("first")
+    try:
+        tpath = dropped_transcript(c)
+        put(c.handoff_path(), section_text([ASK_LINE, KEEP_LINE]))
+        proc = c.run_precompact(tpath)
+        state = c.read_state()
+        check("first: the first PreCompact exits 0", proc.returncode == 0,
+              "returncode=%r stderr=%r" % (proc.returncode, proc.stderr[-300:]))
+        check("first: the first PreCompact writes a state file that is ok", state is not None and state.get("ok") is True,
+              "state: %r" % state)
+        check("first: the first PreCompact writes no dropped list", state is not None and "dropped" not in state,
+              "dropped: %r" % dropped_of(state))
+    finally:
+        c.cleanup()
+
+
+def case_whitespace_only_change_is_not_dropped():
+    """A line that changes only in its spacing is the same line: it is not reported dropped, while a line the rewrite
+    cut is. Red on main: no dropped list is written."""
+    c = Case("space")
+    try:
+        tpath = dropped_transcript(c)
+        spaced = "- `lane:spacing`  has   extra    spaces"
+        p1, p2, state, _, _ = compact_twice(
+            c, tpath, section_text([spaced, ASK_LINE]), section_text(["- `lane:spacing` has extra spaces"]))
+        check("space: the second PreCompact stores the cut line under its section", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+        check("space: a line that changes only in its spacing is not stored as dropped",
+              not drops(state, "`lane:spacing` has extra spaces"), "dropped: %r" % dropped_of(state))
+    finally:
+        c.cleanup()
+
+
+# The incident, trimmed: the 21:25 CST Dec 11 handoff held the ask under its section, and the 22:03 rewrite reworded
+# that lane's line and dropped the ask. The reworded line is new text, so the old line is reported dropped.
+INCIDENT_FIRST = section_text([ASK_LINE])
+INCIDENT_SECOND = section_text(["- `lane:card-wording-shrink` (approved 14:00 CST, not started; the reply clamp "
+                                "\"Show more\" needs a designer first): refuter said revise."])
+
+
+def case_incident_trimmed_ask_is_dropped():
+    """The incident, trimmed to the ask line and the lane line that replaced it. Red on main: no dropped list."""
+    c = Case("incident")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, _, _ = compact_twice(c, tpath, INCIDENT_FIRST, INCIDENT_SECOND)
+        check("incident: the reworded rewrite stores the dropped ask line under its section", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+    finally:
+        c.cleanup()
+
+
+def case_rewrite_to_empty_section_drops_every_line():
+    """Empty state: a rewrite that leaves its section empty drops every line the section held."""
+    c = Case("empty")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, _, _ = compact_twice(c, tpath, section_text([ASK_LINE, KEEP_LINE]), section_text([]))
+        check("empty: the dropped ask line is stored under its section", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+        check("empty: the dropped keep line is stored under its section", drops(state, KEEP_PHRASE),
+              "dropped: %r" % dropped_of(state))
+    finally:
+        c.cleanup()
+
+
+def case_full_size_rewrite_drops_only_the_cut_line():
+    """Full size: a handoff near the 10,000-token cap (about 34 KB) with one line cut. The cut line is stored, and no
+    other line is."""
+    filler = ["- `lane:filler-%03d` %s" % (i, "x" * 100) for i in range(280)]
+    c = Case("full")
+    try:
+        tpath = dropped_transcript(c)
+        first = section_text(filler + [ASK_LINE])
+        check("full: the first handoff is about 34 KB", 30000 <= len(first.encode("utf-8")) <= 40000,
+              "bytes: %d" % len(first.encode("utf-8")))
+        p1, p2, state, _, _ = compact_twice(c, tpath, first, section_text(filler))
+        check("full: the cut line at full size is stored under its section", drops(state, ASK_PHRASE),
+              "dropped items: %d" % len(dropped_of(state) or []))
+        check("full: no other line is stored as dropped",
+              not any("lane:filler-" in item for item in (dropped_of(state) or [])),
+              "dropped items: %d" % len(dropped_of(state) or []))
+    finally:
+        c.cleanup()
+
+
+def restamp_premises(text):
+    """HANDOFF_WITH_PREMISES with P1's Checked stamp re-dated and P2 removed."""
+    out = []
+    for line in text.splitlines(True):
+        if line.startswith("- P2 "):
+            continue
+        if line.startswith("- P1 "):
+            line = line.replace("Checked 2026-10-21.", "Re-checked 2026-12-12.")
+        out.append(line)
+    return "".join(out)
+
+
+def case_restamped_premise_is_not_dropped():
+    """A premise whose only change is its Checked stamp is not dropped, and a premise the rewrite removes is. The stamp
+    is cut before the diff (strip_premise_checks). Red on main: no dropped list is written."""
+    c = Case("restamp")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, _, _ = compact_twice(c, tpath, HANDOFF_WITH_PREMISES, restamp_premises(HANDOFF_WITH_PREMISES))
+        check("restamp: the removed premise P2 is stored under its section",
+              drops(state, "The guard denies only a Haiku model below the floor.", "Working premises"),
+              "dropped: %r" % dropped_of(state))
+        check("restamp: the re-dated premise P1 is not stored as dropped",
+              not drops(state, "An audit Explore may run Opus.", "Working premises"), "dropped: %r" % dropped_of(state))
+    finally:
+        c.cleanup()
+
+
+def case_unreadable_handoff_carries_dropped_forward():
+    """A compaction that cannot read the handoff carries the stored text and the dropped list forward, so the next
+    readable compaction still compares with the last readable text. The unreadable handoff is a directory at its path:
+    the read fails, and the path's mtime still reads."""
+    c = Case("unreadable")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, _, _ = compact_twice(c, tpath, section_text([ASK_LINE, KEEP_LINE]), section_text([KEEP_LINE]))
+        check("unreadable: the readable second compaction stores the cut line", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+        os.remove(c.handoff_path())
+        os.makedirs(c.handoff_path())
+        p3 = c.run_precompact(tpath)
+        state3 = c.read_state()
+        check("unreadable: the compaction that cannot read the handoff exits 0", p3.returncode == 0,
+              "returncode=%r stderr=%r" % (p3.returncode, p3.stderr[-300:]))
+        check("unreadable: that compaction keeps the dropped ask line", drops(state3, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state3))
+        shutil.rmtree(c.handoff_path())
+        put(c.handoff_path(), section_text([]))
+        c.run_precompact(tpath)
+        state4 = c.read_state()
+        check("unreadable: the next readable compaction still compares with the last readable text",
+              drops(state4, KEEP_PHRASE), "dropped: %r" % dropped_of(state4))
     finally:
         c.cleanup()
 
@@ -4708,6 +4870,14 @@ def main() -> int:
     case_owner_waits_alone_on_line_names_act()
     case_owner_waits_prose_line_names_no_act()
     case_f3_audit_brief_done_names_answered_items()
+    case_repeated_precompact_keeps_dropped()
+    case_first_compaction_writes_no_dropped()
+    case_whitespace_only_change_is_not_dropped()
+    case_incident_trimmed_ask_is_dropped()
+    case_rewrite_to_empty_section_drops_every_line()
+    case_full_size_rewrite_drops_only_the_cut_line()
+    case_restamped_premise_is_not_dropped()
+    case_unreadable_handoff_carries_dropped_forward()
     run_goal_order_cases()
 
     if FAILED:
