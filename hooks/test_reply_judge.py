@@ -3004,17 +3004,21 @@ def case_domain_and_maintain_are_not_judged_off_sample():
 
 
 # --------------------------------------------------------------------------- state claim, off sample
-# verification-report-unknown-reads: a reply that states tool, check or store state as fact, with no read of it in the
-# turn and none cited in the handoff premises, is judged on every Stop. Code finds the shape (STATE_CLAIM in
-# reply_judge.py); the model judges whether a read backs the claim. Quoted text never matches. The control rows are
-# checks that pass: a result, not a state read as fact. The prompt case reads its own reply, so the example text in the
-# rule's instructions cannot cut the prompt head that rule_sentences reads.
+# verification-report-unknown-reads: a reply that states tool, check or store state as fact, with no read of it cited in
+# the reply itself (a command, a path:line or a tool result), is judged on every Stop. Code finds the shape (STATE_CLAIM
+# in reply_judge.py); the model judges whether a cited read backs the claim. Quoted text never matches. The control rows
+# are checks that pass: a result, not a state read as fact. The prompt case reads its own reply, so the example text in
+# the rule's instructions cannot cut the prompt head that rule_sentences reads.
 STATE_CLAIM_JUDGED = (  # (shape, reply): each shape of STATE_CLAIM, and its curly and capitalised forms
     ("has no stored login", "Done: GCM has no stored login here, so the push used the default account."),
     ("no stored ... here", "Done: there is no stored token here, so the helper asked for one."),
     ("can't say anything true", "Done: a Case: line can't say anything true, so the trailer is refused."),
     ("curly can't", "Done: a Case: line can’t say anything true, so the trailer is refused."),
     ("capitals, Has No Stored Login", "Done: GCM Has No Stored Login Here, so the push used the default account."),
+    ("a Case line says nothing true", "Done: a Case: line says nothing true, so the trailer is refused."),
+    ("says nothing true", "Done: the trailer check says nothing true, so the push is refused."),
+    ("can say nothing true", "Done: a Case: line can say nothing true, so the trailer is refused."),
+    ("cannot say anything true", "Done: a Case: line cannot say anything true, so the trailer is refused."),
 )
 STATE_CLAIM_QUOTED = (  # the claim sits inside quotes: the owner's words, not the session's claim
     ("straight quotes", 'Done: the owner wrote "GCM has no stored login here", so the lane took it as the task.'),
@@ -3034,8 +3038,10 @@ def case_prompt_flags_a_state_claim_with_no_read():
     check("state claim prompt: a sentence of the prompt names %s" % MAIN_RULE,
           any(MAIN_RULE + ":" in s for s in sentences), sentences[:2])
     check("state claim prompt: one sentence flags a reply that states tool, check or store state as fact with no read "
-          "of it in the turn and none cited in the handoff premises",
-          has_pin(sentences, ("flag",), ("fact",), ("handoff", "premise")), sentences)
+          "of it cited in the reply itself: a command, a path:line or a tool result",
+          has_pin(sentences, ("flag",), ("fact",), ("path:line", "command", "tool result")), sentences)
+    check("state claim prompt: no sentence exempts a read in the turn or in the handoff premises, which the judge cannot see",
+          not has_pin(sentences, ("flag",), ("fact",), ("handoff", "premise")), sentences)
     check("state claim prompt: the examples name a stored login",
           has_pin(sentences, ("stored login",)), sentences)
     check("state claim prompt: the examples name a Case line that can't say anything true",
@@ -3047,8 +3053,10 @@ def case_prompt_flags_a_state_claim_with_no_read():
           sentences)
     check("state claim prompt: one sentence never flags quoted text",
           has_pin(sentences, ("never flag", "not flag"), ("quot",), ("fact", "handoff", "premise", "turn")), sentences)
-    check("state claim prompt: one sentence never flags a claim that cites a read",
-          has_pin(sentences, ("never flag", "not flag"), ("cit",), ("fact", "handoff", "premise", "turn")), sentences)
+    check("state claim prompt: one sentence never flags a claim that cites a read in the reply: a command, a path:line "
+          "or a tool result",
+          has_pin(sentences, ("never flag", "not flag"), ("state claim",), ("cit",), ("path:line", "command", "tool result")),
+          sentences)
 
 
 def case_state_claim_phrases_are_judged_off_sample():
