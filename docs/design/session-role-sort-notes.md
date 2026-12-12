@@ -45,8 +45,9 @@ Options. Each draws the same five Blocking items of one repo. Picture ids: `#ord
   stops, each a lane slug, a PR number or a step id (`["lane fix-proxy", "PR #1201"]`). The session that
   asks names them with `holds` (SKILL.md "Add an item": fill `holds` whenever a lane, a merge or a PR waits),
   and the writer writes them. The count is the list's length; a group counts each entry once across members.
-  Sort in Blocking: arrival, then new before seen, then most `stops`, then `rank`, then newest. An item with
-  `holds` and no `stops` counts 0 and sits after the counted ones (No. 57).
+  Sort in Blocking: arrival, then new before seen, then a live trusted `rank` that lifts (ruling on item
+  1084 d), then most `stops`, then newest. Among items with equal or no lifting rank, an item with `holds` and no
+  `stops` counts 0 and sits after the counted ones (No. 57).
   Gain: the order follows the owner's own rule, the count shows on the card, and each entry is checkable
   (the writer can see that a lane or PR is live). Loss: one more field on every Blocking item; `holds` and
   `stops` say the same thing twice, so they can drift apart.
@@ -56,7 +57,8 @@ Options. Each draws the same five Blocking items of one repo. Picture ids: `#ord
 - "Oldest first" (`#s=key-oldest`). No field; `rank` dropped from the key. Gain: nothing to set or keep.
   Loss: a small item filed first sits above one that stops four lanes.
 - Departs from: SKILL.md "Item fields", `rank` ("orders items inside a tier") and page.html `sorted()`
-  `by.holds` (`byRank` first). In Blocking, `stops` goes ahead of `rank`; `rank` breaks ties. Not blocking.
+  `by.holds` (`byRank` first). As ruled on item 1084 d, a live trusted `rank` still lifts above `stops` in
+  Blocking; `stops` orders the rest. Not blocking.
 - Upcoming, Whenever and Pick stands keep today's keys (`sorted()`): triage's rank, then deadline (Upcoming)
   or decisions first (Whenever), then newest. The long Whenever list is fixed by the repo sub-groups (point 2),
   not by a new key.
@@ -136,7 +138,7 @@ Picture ids: `#repos-pin`, `#repos-free`, `#repos-az`. Each draws one Blocking t
 ## Needed outside the design folder
 
 - SKILL.md item schema: a new field `stops` (list), its rule beside `holds`, and the writer's refusal of `stops`
-  without `holds`. `rank` text changes to "breaks ties after `stops` in Blocking".
+  without `holds`. `rank` text says that a live trusted rank lifts above `stops` in Blocking.
 - SKILL.md `meta/page`: a new field `repo` (`owner/name`).
 - page.html: `sorted()` and `renderList()`/`renderRail()` per points 1 to 5.
 
