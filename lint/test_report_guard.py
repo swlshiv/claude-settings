@@ -4555,6 +4555,59 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                 out = self.stop([human("decide"), *send, assistant_text(self.reply(self.PICK))])
                 self.assert_blocked(out, "Pick guard")
 
+    # Relayed question: a peer's "?" sentence that the reply's Input Needed item quotes, word for word with the
+    # spacing collapsed and the case folded. It owes the same send to the page writer as a question the reply asks itself.
+    RELAYED = "Should we merge it?"
+    RELAY_MAIL = "Windows lane status: green. " + RELAYED + " Reply by 5pm."
+    QUOTED_ASK = 'The Windows lane asks "%s"' % RELAYED
+
+    def test_rq_red_quoted_peer_question_blocks_with_no_send(self):
+        # Catches: a "?" sentence quoted in Input Needed read as no question, so a peer's question that the reply relays
+        # never reaches the page writer. A nested blockquote of the same sentence, and a differently cased and spaced quote, owe the send too.
+        for label, body in (("quoted", [self.QUOTED_ASK]),
+                            ("nested blockquote", ["The Windows lane asks:", "> " + self.RELAYED]),
+                            ("case and spacing", ['The Windows lane asks "should  we MERGE it?"'])):
+            with self.subTest(form=label):
+                out = self.stop([human("decide"), peer_msg(self.RELAY_MAIL), assistant_text(self.reply(body))])
+                self.assert_blocked(out, "Pick guard")
+
+    def test_rq_green_quoted_peer_question_with_a_delivered_send_passes(self):
+        # Catches: the green control of the block above. A delivered send to the page writer after the peer mail passes it.
+        out = self.stop([human("decide"), peer_msg(self.RELAY_MAIL), *self.writer_read(self.WRITER),
+                         *self.send(session_id=self.WRITER, result=self.DELIVERED),
+                         assistant_text(self.reply([self.QUOTED_ASK]))])
+        self.assertIsNone(out)
+
+    def test_rq_green_quoted_owner_question_is_no_relay(self):
+        # Catches: a "?" sentence the owner typed, quoted back in Input Needed, read as a peer's relayed question.
+        out = self.stop([human(self.RELAYED), assistant_text(self.reply([self.QUOTED_ASK]))])
+        self.assertIsNone(out)
+
+    def test_rq_green_quoted_question_in_no_peer_mail_is_no_relay(self):
+        # Catches: a quoted "?" sentence matched to a peer mail that holds some other question, not the quoted one.
+        out = self.stop([human("decide"), peer_msg("Is the Linux lane green?"),
+                         assistant_text(self.reply([self.QUOTED_ASK]))])
+        self.assertIsNone(out)
+
+    def test_rq_red_lane_quoted_peer_question_blocks_with_no_parent_send(self):
+        # Catches: a lane's relayed question passing with no send to its parent. A lane's chat never reaches the owner.
+        out = self.lane(peer_msg(self.RELAY_MAIL), assistant_text(self.reply([self.QUOTED_ASK])))
+        self.assert_blocked(out, "Lane pick guard", "its parent")
+
+    def test_rq_green_lane_quoted_peer_question_passes_with_a_parent_send(self):
+        # Catches: a lane's send to its parent not read as the send for a relayed question, in either parent form.
+        forms = (("@parent", self.send(session_id="@parent")), ("parent id", self.send(session_id=self.PARENT)))
+        for label, send in forms:
+            with self.subTest(form=label):
+                out = self.lane(peer_msg(self.RELAY_MAIL), *send, assistant_text(self.reply([self.QUOTED_ASK])))
+                self.assertIsNone(out)
+
+    def test_rq_green_peer_question_not_quoted_in_input_needed_is_no_relay(self):
+        # Catches: a peer's "?" sentence that the reply's Input Needed does not quote read as a question owed a send.
+        out = self.stop([human("decide"), peer_msg(self.RELAY_MAIL),
+                         assistant_text(self.reply(["The Windows lane is green; nothing is needed from you."]))])
+        self.assertIsNone(out)
+
     # Owner-facing turn with no meta/page read: the layout's "page-writer" key is the writer.
 
     def test_qm_layout_writer_green_send_to_the_key_id_passes(self):
