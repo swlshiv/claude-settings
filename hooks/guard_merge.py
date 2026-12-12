@@ -967,6 +967,8 @@ def shell_hit(call):
 # Where the repo tracks the page, it is rebuilt only at merge. Where the base's .gitignore lists it (the page lives on the
 # branch `pages`) and the base holds none, a commit that holds a page git stages (a tracked one, or one `git add -f`
 # reaches) is refused too, unless it equals HEAD's or origin/<base>'s page. A first adoption (no page, no ignore line) is no hit.
+# A forced add that reaches an untracked page counts with no file on disk yet, since an earlier segment of the same call
+# (the generator) may write it after the hook has read the tree. `add -A`, `add -f src`, `git rm` and a merge that drops the page pass.
 # Cost: a commit in a repo whose base has no page adds one `git ls-files` (a tracked-page read, and a page's hash when the working
 # copy rides in); the base's .gitignore and the lint import are read only when that commit holds a page of its own.
 # The commit is refused when the page it would hold differs from
@@ -1251,6 +1253,11 @@ def records_page_hit(stripped: str, cwd: str) -> str:
             # one, or one an earlier `git add -f` reaches. An ignored file on disk that `add -A` skips is no hit.
             held = _commit_page_id(top, working and (forced or _page_tracked(top)))
             if held and held not in (head_id, origin_id) and _base_lists_page(top, base):
+                return "git commit " + RECORDS_PAGE
+            # The hook runs before an earlier segment writes the page (`hook_catalog.py && git add -f docs/records.md && git commit`),
+            # so a forced add that reaches an untracked page counts even with no file on disk yet. A tracked page that is gone stages
+            # its removal, which is no hit.
+            if held == "" and working and forced and not head_id and not _page_tracked(top) and _base_lists_page(top, base):
                 return "git commit " + RECORDS_PAGE
             continue
         opens = _git(top, "cat-file", "-p", base_id)   # a hand-written page is no generated page: no hit
