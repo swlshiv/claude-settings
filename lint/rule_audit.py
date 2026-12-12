@@ -432,7 +432,7 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
 def _label_wrappers(tree):
     """Names of module-level defs that pass their own first parameter to a registrar as its label: a section file's
     `def tgt_send(name, ...): add(name, ...)`. A call to one with a literal label registers a case of that label.
-    A def that registers a fixed label, takes the label and registers nothing, or rebinds the label before it registers, is no wrapper."""
+    A def that registers a fixed label, takes the label and registers nothing, or binds its first parameter anywhere (a normalizing wrapper reads as none: the safe side), is no wrapper."""
     found = set()
     for fn in tree.body:
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or not fn.args.args:

@@ -1,7 +1,7 @@
 # Operating model
 
 Paste this into the project instructions. Replace each `<placeholder>`. The roster is not pasted: it is derived from the hat leases
-(`roster.md` is its form; ruling R22).
+(`roster.md` is its form; decision `lease`, owner pick 15:41 CST Dec 11, 2026).
 
 ## Session tiers
 
