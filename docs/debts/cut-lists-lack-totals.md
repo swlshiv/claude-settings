@@ -6,4 +6,4 @@
 
 **Decision.** None yet. The owner asked at 14:02 CST Dec 12, 2026, for a widespread rule that fails on what does not comply, with the old places fixed in place.
 
-**Retire.** One shared helper cuts a list and ends with its total. A check fails on a list cut by hand, red first. Each place above uses the helper.
+**Retire.** One shared helper cuts a list and ends with its total. A check fails on a list cut by hand, red first, in a new suite `lint/test_check_cut_lists.py`. Each place above uses the helper.
