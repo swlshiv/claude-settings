@@ -1032,7 +1032,7 @@ class JudgeModelRows(unittest.TestCase):
 
 class PermissionsAllow(unittest.TestCase):
     """permissions.allow in settings.json holds the page-tool names that cloud page writes need, so the writes do
-    not ask. ArtifactComments posts visible text, so it stays off the list. The desktop archive tool is listed too.
+    not ask. ArtifactComments posts visible text, so it stays off the list. The desktop archive tool stays off it too.
     Each name is a literal here. The list itself is read from SETTINGS, never copied."""
 
     def allow_list(self):
@@ -1057,11 +1057,11 @@ class PermissionsAllow(unittest.TestCase):
         self.assertIn("mcp__claude-artifacts__read_artifact", self.allow_list(),
                       "read_artifact is missing from permissions.allow, so its page write would ask")
 
-    def test_desktop_archive_session_is_allowed(self):
-        # The owner's archive grant names the remote tool. The desktop app's archive tool is the same act, so it is listed
-        # by exact name beside it: the archive guard judges both, and neither asks when its checks pass.
-        self.assertIn("mcp__ccd_session_mgmt__archive_session", self.allow_list(),
-                      "the desktop archive tool is missing from permissions.allow, so each of its calls would ask")
+    def test_desktop_archive_session_is_not_allowed(self):
+        # The owner's allow entry covers the remote archive tool only. The desktop tool is judged by the archive guard, so
+        # its name stays off the silent-allow list: a listed name would let its calls through without the guard's checks.
+        self.assertNotIn("mcp__ccd_session_mgmt__archive_session", self.allow_list(),
+                         "the desktop archive tool is in permissions.allow, so its calls pass without the archive guard's checks")
 
     def test_artifactcomments_is_not_allowed(self):
         # ArtifactComments posts visible text, so it stays asking. A scoped form such as ArtifactComments(...)
