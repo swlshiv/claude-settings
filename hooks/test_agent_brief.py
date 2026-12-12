@@ -79,6 +79,15 @@ import limits  # noqa: E402  the one reader of the caps (hooks/limits.py field_c
 sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))  # appended: a module already in sys.modules wins
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
+import agent_brief  # noqa: E402  the one home of the split line (COMMON in hooks/agent_brief.py), read here and never typed here
+# The split line is one constant, SPLIT_RULE, holding the whole brief line with its "- " bullet. A missing constant is None,
+# and the set and copy cases below then fail by name instead of crashing.
+SPLIT_RULE = getattr(agent_brief, "SPLIT_RULE", None)
+SPLIT_LINE = SPLIT_RULE if SPLIT_RULE is not None else "- (agent_brief has no SPLIT_RULE constant)"  # no brief holds it
+SPLIT_COPY_KEY = "into plain, separate commands"  # a stable fragment of the one-sentence copy each agent file carries
+# The measured shapes the constant must carry: avoid a loop, heredoc, $(...), backticks, subshell or $VAR in git arguments,
+# prefer one plain command per call with literal absolute paths, and python3 -I -c. Each is a stable fragment.
+SPLIT_SHAPES = ("loop", "heredoc", "$(", "backtick", "subshell", "$VAR", "absolute path", "python3 -I -c", "hide git")
 
 CWD = "/tmp/agent-brief-test"
 MISSING = object()  # payload() leaves agent_type out of the JSON when this is passed
@@ -127,6 +136,7 @@ WRITER_RULES = [
     "Standing rules for this agent:",
     STASH_LINE,
     RESET_LINE,
+    SPLIT_LINE,
     "- Push only with: git push origin HEAD:<branch>.",
     "- Make no gh call unless your brief names it.",
     REPORT_LINE,
@@ -138,6 +148,7 @@ READER_RULES = [
     "Standing rules for this agent:",
     STASH_LINE,
     RESET_LINE,
+    SPLIT_LINE,
     "- Make no gh call unless your brief names it.",
     REPORT_LINE,
 ]
@@ -478,17 +489,17 @@ add("line set: a general (unknown) type gets the writer set, and no code-reading
 add("line set: a missing agent type gets the writer set, and no code-reading line", "context", payload(),
     line_set_check(WRITER_RULES, staged=True, code_read=False))
 for _t in CODE_READ_NONROLES:
-    add("line set: %s gets the six-line set, and no code-reading line" % _t, "context", payload(_t),
+    add("line set: %s gets the reader set, and no code-reading line" % _t, "context", payload(_t),
         line_set_check(READER_RULES, code_read=False))
-# The read-only roles that read code to decide get the six-line set and the one code-reading line (decision plan-refuter
+# The read-only roles that read code to decide get the reader set and the one code-reading line (decision plan-refuter
 # names the refuter). Failure class: a read-only role given the writer set, or a role that reads code with no line about it.
 for _t in CODE_READ_ROLES:
-    add("line set: %s gets the six-line set and the one code-reading line" % _t, "context", payload(_t),
+    add("line set: %s gets the reader set and the one code-reading line" % _t, "context", payload(_t),
         line_set_check(READER_RULES, code_read=True))
 # Plugin-prefixed read-only types take the reader set too (the prefix split must reach them).
-add("line set: plugin-prefixed my-plugin:reviewer gets the six-line set, and no code-reading line", "context",
+add("line set: plugin-prefixed my-plugin:reviewer gets the reader set, and no code-reading line", "context",
     payload("my-plugin:reviewer"), line_set_check(READER_RULES, code_read=False))
-add("line set: plugin-prefixed ns:Explore gets the six-line set and the one code-reading line", "context",
+add("line set: plugin-prefixed ns:Explore gets the reader set and the one code-reading line", "context",
     payload("ns:Explore"), line_set_check(READER_RULES, code_read=True))
 # The code-reading line prints with no git on PATH: the hook makes no git call at agent start.
 add("code-reading line: an Explore brief holds it with no git on PATH, so the hook starts no git", "custom",
@@ -722,7 +733,7 @@ add("general: %d odd-input rows each get the general scope line" % len(GENERAL_C
 # Explore scope, so it gets none of the push, trailer and record-path lines.
 add("case: Builder gets the builder scope line", "context", payload("Builder"), scope_check("builder"))
 add("case: explore gets the Explore scope line", "context", payload("explore"), scope_check("Explore"))
-add("case: explore gets the six-line set", "context", payload("explore"), line_set_check(READER_RULES))
+add("case: explore gets the reader set", "context", payload("explore"), line_set_check(READER_RULES))
 
 # The push, trailer and record-path lines are for the write-capable types and the general
 # case, and never for reviewer or Explore.
@@ -838,7 +849,7 @@ def guard_core_control_check():
     return line_set_check(READER_RULES)(text)
 
 
-add("control: with guard_core working, the refuter gets the six-line set through the same runner", "custom",
+add("control: with guard_core working, the refuter gets the reader set through the same runner", "custom",
     fn=guard_core_control_check)
 
 # SHARED-TREE FAILS ON IMPORT: the hook imports guard_shared_tree in its own try block, so a failed import drops only
@@ -1111,19 +1122,29 @@ def agent_list_check():
     return None
 
 
-def copies_check():
-    """No agent file carries its own copy of the staged-diff step."""
+def copies_check(key=STAGED_KEY):
+    """No agent file carries its own copy of the line that holds `key`: the staged-diff step by default."""
     copies = []
     try:
         for name in sorted(os.listdir(AGENTS_DIR)):
             if name.endswith(".md"):
                 with open(os.path.join(AGENTS_DIR, name), encoding="utf-8") as handle:
-                    if STAGED_KEY in handle.read():
+                    if key in handle.read():
                         copies.append("agents/" + name)
     except OSError as exc:
         return "agents/ cannot be read: %s" % exc
     if copies:
-        return "own copy of %r in %s; the one home is agent_brief's COMMON" % (STAGED_KEY, ", ".join(copies))
+        return "own copy of %r in %s; the one home is agent_brief's COMMON" % (key, ", ".join(copies))
+    return None
+
+
+def split_shapes_check():
+    """The split constant exists and carries each measured shape, so a brief that drops one fails by name."""
+    if SPLIT_RULE is None:
+        return "agent_brief has no SPLIT_RULE constant"
+    for shape in SPLIT_SHAPES:
+        if shape not in SPLIT_RULE:
+            return "the split constant lacks the measured shape %r" % shape
     return None
 
 
@@ -1133,6 +1154,9 @@ for _name, _writes in AGENT_ENTRIES:
     add("staged-diff step, agent %s: one line if it commits, none if it is read-only" % _name,
         "custom", fn=staged_check(_name, _writes))
 add("staged-diff step: no agents/*.md file carries its own copy of it", "custom", fn=copies_check)
+add("split line: no agents/*.md file carries its own copy of the split sentence", "custom",
+    fn=lambda: copies_check(SPLIT_COPY_KEY))
+add("split line: the split constant holds each measured shape", "custom", fn=split_shapes_check)
 
 
 def staged_once_check(agent_type):
