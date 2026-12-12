@@ -373,6 +373,14 @@ def load_hook():
     return mod
 
 
+def wording_row():
+    """(model, effort) of the SendMessage wording judge's row, read by the reader the call uses (guard_agent_spawn.judge_rows
+    on the record beside this checkout). The hook types neither (owner ruling, 2026-12-12 14:43 CST: one model table), so the
+    expected model is the row's, and None when the row is gone."""
+    from guard_agent_spawn import judge_rows
+    return (judge_rows(os.path.dirname(HERE)) or {}).get("sendmessage wording judge")
+
+
 # ---- the hook, run as a child with the harness's stdin shape
 
 def case_idle_and_waiting_allow_with_no_model_call():
@@ -496,7 +504,7 @@ def case_model_failures_fail_open_with_no_deny():
 def case_model_row_names_the_call():
     # The model-per-role table has one row per model call of this hook; each row's model and effort
     # must equal what the call uses. Busy judge: decision_watch.MODEL at invoke_model's default effort.
-    # Wording judge: the hook's WORDING_MODEL, and no --effort (the model's default).
+    # Wording judge: its row's model, and no --effort (the model's default).
     # The busy judge is retired for SendMessage, so its row goes from the table.
     record = os.path.join(os.path.dirname(HERE), "docs", "decisions", "agent-model-cap.md")
     try:
@@ -513,15 +521,15 @@ def case_model_row_names_the_call():
           repr(wording_rows)[:200])
     if len(wording_rows) == 1:
         cells = [c.strip() for c in wording_rows[0].strip().strip("|").split("|")]
-        model = getattr(load_hook(), "WORDING_MODEL", None)  # None on a hook with no wording judge: a FAIL
-        check("model table: wording row model is the call's model (%s)" % model,
+        model = (wording_row() or (None, None))[0]  # None when the row is gone: a FAIL
+        check("model table: wording row names the model its row reads (%s)" % model,
               bool(model) and model in cells[1], repr(cells[1:2]))
         check("model table: wording row effort is the model default", cells[2].startswith("model default"),
               repr(cells[2:3]))
 
 
 def case_wording_call_carries_its_model_and_no_effort():
-    model = getattr(load_hook(), "WORDING_MODEL", None)
+    model = (wording_row() or (None, None))[0]
     r = run_hook(hook_input(), reader_mode="idle")
     argv = r.wording_calls[0] if len(r.wording_calls) == 1 else []
     pairs = list(zip(argv, argv[1:]))
@@ -1433,7 +1441,8 @@ class CostTests(unittest.TestCase):
         # The busy judge is retired for SendMessage: no busy model call, whatever the clock.
         fast = self.hook(self.send("peer", "Done"), state="busy", clock=(1000.0, 0))
         slow = self.hook(self.send("peer", "Done"), state="busy", clock=(1000.0, 10))
-        busy = [m for runs in (fast, slow) for m in runs["models"] if m["model"] != self.sm.WORDING_MODEL]
+        wording = (wording_row() or (None, None))[0]
+        busy = [m for runs in (fast, slow) for m in runs["models"] if m["model"] != wording]
         self.assertEqual(busy, [], "no busy call in either run; got %r" % busy)
 
     def test_the_wording_call_and_join_wait_the_time_left_of_the_deadline_on_every_platform(self):
