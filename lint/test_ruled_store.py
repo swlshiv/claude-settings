@@ -1741,6 +1741,64 @@ class LongPathListTests(RepoCase):
         self.assertEqual(listed, (touched, "ok"), "last_commit_touching over a list at the limit read %r, want the commit %s"
                          % (listed, touched))
 
+    def test_last_commit_touching_of_a_long_list_whose_newest_touch_is_a_merge_names_the_merge(self):
+        repo = self.make_repo("merged")
+        self.write_files(repo, {"README.md": "base\n"})
+        base = self.commit_all(repo, "fixture: a base")
+        git(repo, "checkout", "-q", "-b", "side-a")
+        self.write_files(repo, {listed_path(0): "from side a\n"})
+        self.commit_all(repo, "fixture: side a changes the first listed record")
+        git(repo, "checkout", "-q", "-b", "side-b", base)
+        self.write_files(repo, {listed_path(LONG_LIST - 1): "from side b\n"})
+        self.commit_all(repo, "fixture: side b changes the last listed record")
+        git(repo, "merge", "-q", "--no-ff", "-m", "fixture: the merge changes both listed records", "side-a")
+        merge = git(repo, "rev-parse", "HEAD")
+        side_b, side_a = git(repo, "rev-parse", merge + "^1"), git(repo, "rev-parse", merge + "^2")
+        ends = [listed_path(0), listed_path(LONG_LIST - 1)]
+        full = [listed_path(i) for i in range(LONG_LIST)]
+        self.assertTrue(git(repo, "diff", "--name-only", side_b, merge, "--", *ends),
+                        "scope: the merge changes no listed record against its first parent, so it is not a touch of its own")
+        self.assertTrue(git(repo, "diff", "--name-only", side_a, merge, "--", *ends),
+                        "scope: the merge changes no listed record against its second parent, so it is not a touch of its own")
+        self.assertTrue(at_windows_limit(["git", "-C", repo, "--literal-pathspecs", "log", "-1", "--format=%H", "HEAD", "--"]
+                                         + full),
+                        "scope: the listed paths fit one command line, so this case does not reach the limit")
+        _refused, stub = self.over_limit()
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            short_answer = ruled_store.last_commit_touching(repo, "HEAD", ends)
+            listed = ruled_store.last_commit_touching(repo, "HEAD", full)
+        self.assertEqual(short_answer, (merge, "ok"),
+                         "scope: the two ends in one call read %r, want the merge %s" % (short_answer, merge))
+        self.assertEqual(listed, (merge, "ok"), "last_commit_touching over %d listed paths read %r, want the merge %s, the "
+                         "newest touch" % (LONG_LIST, listed, merge))
+
+    def test_a_failed_ancestry_start_never_names_the_older_of_two_batch_answers(self):
+        repo = self.make_repo("ancestry")
+        self.write_files(repo, {listed_path(0): "first\n"})
+        # The parent is dated after the child, so date order would name the parent. Only the ancestry check corrects that.
+        parent = self.commit_all(repo, "fixture: the parent touches the first listed record", when="2026-12-01T09:00:05-06:00")
+        self.write_files(repo, {listed_path(LONG_LIST - 1): "second\n"})
+        child = self.commit_all(repo, "fixture: the child touches the last listed record", when="2026-12-01T09:00:00-06:00")
+        full = [listed_path(i) for i in range(LONG_LIST)]
+        self.assertEqual(git(repo, "rev-parse", child + "^"), parent, "scope: the child is not the parent's child")
+        self.assertGreater(int(git(repo, "show", "-s", "--format=%ct", parent)), int(git(repo, "show", "-s", "--format=%ct", child)),
+                           "scope: the parent is not dated after the child, so date order does not name the parent")
+        self.assertTrue(at_windows_limit(["git", "-C", repo, "--literal-pathspecs", "log", "-1", "--format=%H", "HEAD", "--"]
+                                         + full),
+                        "scope: the listed paths fit one command line, so this case does not reach the limit")
+
+        def answer(argv):
+            if "merge-base" in argv:
+                return subprocess.CompletedProcess(argv, 128, b"", b"fatal: the ancestry check failed")
+            return OSError(errno.ENAMETOOLONG, "The filename or extension is too long")
+
+        _refused, stub = git_start_stub(lambda argv: at_windows_limit(argv) or "merge-base" in argv, answer)
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            listed = ruled_store.last_commit_touching(repo, "HEAD", full)
+        self.assertIn(listed, [(child, "ok"), (None, "unreadable")],
+                      "last_commit_touching over %d listed paths with its ancestry start refused read %r: want the child %s, "
+                      "or unreadable, and never the parent %s" % (LONG_LIST, listed, child, parent))
+
 
 def tearDownModule():
     for folder in _RUN:
