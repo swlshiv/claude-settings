@@ -108,9 +108,9 @@ def put(root, files):
                 fh.write(body)
 
 
-def make_repo(name, base, head=None):
-    """A git repo in this run's folder. `base` is committed first. `head`, the files written or changed on top, is committed
-    second when given. Returns (root, base sha)."""
+def make_repo(name, base, head=None, gone=()):
+    """A git repo in this run's folder. `base` is committed first. `head`, the files written or changed on top, and `gone`, the
+    paths removed, are committed second when either is given. Returns (root, base sha)."""
     root = os.path.join(RUN, name)
     os.makedirs(root)
     git(root, "init", "-q", "-b", "main")
@@ -118,8 +118,10 @@ def make_repo(name, base, head=None):
     git(root, "add", "-A")
     git(root, "commit", "-q", "--allow-empty", "-m", "base")
     base_sha = head_sha(root)
-    if head:
-        put(root, head)
+    if head or gone:
+        put(root, head or {})
+        for path in gone:
+            git(root, "rm", "-q", path)
         git(root, "add", "-A")
         git(root, "commit", "-q", "-m", "head")
     return root, base_sha
@@ -463,6 +465,30 @@ class JsonKeptCaseGone(unittest.TestCase):
         self.assertEqual(len(lines), 1, out)
         self.assertIn("%s#uv_flags" % KEPT_FILE, lines[0])
         self.assertIn("does not exist", lines[0])
+
+
+class JsonKeptScope(unittest.TestCase):
+    """Behaviour 3: a range reads a row only when it touches the row's JSON file or its test file. A range that deletes only the
+    test file reads the row and refuses it. A range that touches neither reads no row, even a stale one."""
+
+    def test_range_that_deletes_only_the_test_file_is_refused(self):
+        base = {KEPT_FILE: json_block("uv_flags", TWELVE), KEPT_TEST: kept_test()}
+        root, base_sha = make_repo("scope-delete", base=base, gone=(KEPT_TEST,))
+        rc, out = check_range(root, base_sha, kept=KEPT_TABLE)
+        self.assertEqual(rc, 1, out)
+        lines = [line for line in out.splitlines() if "JSON_KEPT" in line]
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn("%s#uv_flags" % KEPT_FILE, lines[0])
+
+    def test_range_touching_neither_file_reads_no_row(self):
+        base = {KEPT_FILE: json_block("uv_flags", TWELVE), KEPT_TEST: kept_test(with_equal=False)}  # a stale row
+        root, base_sha = make_repo("scope-neither", base=base, head={"lint/unrelated.py": "VALUE = 1\n"})
+        rc_all, out_all = run_check(root, "--all", kept=KEPT_TABLE)  # scope first: the tree holds the stale row
+        self.assertEqual(rc_all, 1, out_all)
+        self.assertIn("JSON_KEPT", out_all)
+        rc, out = check_range(root, base_sha, kept=KEPT_TABLE)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("JSON_KEPT", out)
 
 
 if __name__ == "__main__":
