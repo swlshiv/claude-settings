@@ -32137,15 +32137,18 @@ class DraftReady(CloudSession):
         put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], readyChecks=["check invariants"]))))
 
     @contextlib.contextmanager
-    def ready_check_answers(self, checks_state, generator=False):
+    def ready_check_answers(self, checks_state, generator=False, events=None):
         """merge.ci_job_run answers a ready check (its --pinned run) with LINT_STATES[checks_state]. The temp tree lives in this run's folder.
         generator: the Hook catalog check step answers with the generator's own --check, run in the ready tree (generator_check), not with
-        checks_state. Yields the --pinned calls the run made, so a case reads whether a ready check ran."""
+        checks_state. events: a list that each ready check's answer appends to, as ("ready", its step name), in the order the checks ran.
+        Yields the --pinned calls the run made, so a case reads whether a ready check ran."""
         ran = []
 
         def answer(wt, *args, **kw):
             if "--pinned" in args:
                 ran.append(args)
+                if events is not None and "--step" in args:
+                    events.append(("ready", args[args.index("--step") + 1]))
                 self.check_reads.append((sh(wt, "git", "rev-parse", "HEAD^{tree}"), self.lane_pushes()))  # the tree the check reads, and the lane's pushes before it
                 state = LINT_STATES[checks_state]
                 if generator and "--step" in args and args[args.index("--step") + 1] == "Hook catalog check":
@@ -32285,6 +32288,137 @@ class DraftReady(CloudSession):
         self.assertEqual(self.host.readies, [101], "under requiredChecks none a head with no draft run was not marked ready: %s" % out)
         self.assertEqual(rc, 0, "a ready pass under requiredChecks none exited %s, not 0: %s" % (rc, out))
 
+    # The draft run is judged on the head the pull request keeps, but only this tool's own page commits sit above a head: a records page the
+    # generator writes under the page subject, and a clean merge of the base (proven_head, the one reader of which head a PR's checks prove).
+    # A green run on the lane commit stands under the tool's own page, so a retry that finds the page pushed asks for no second draft run.
+
+    def green_rows(self):
+        return [draft_row("touched"), draft_row("run (ubuntu-latest)", job=3)]
+
+    def page_over_lane(self, n, changes=None, generate=True, message=merge.PAGE_SUBJECT):
+        """Lane n's branch gets one commit more, pushed to origin. generate: the commit is the tool's own records page, the commit
+        RecordsEnv.tool_page writes over the head (`changes` join it before the rebuild). Otherwise it is a commit by hand: `changes` as
+        written, under `message`. -> the new head."""
+        sh(self.co, "git", "fetch", "-q", "origin")  # the lane commit was made in the other clone: this clone reads it from origin
+        if generate:
+            page = RecordsEnv.tool_page(self, self.head(f"lane-{n}"), changes=changes)
+            sh(self.co, "git", "push", "-q", "origin", f"{page}:refs/heads/lane-{n}")
+            return page
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin")
+        sh(o, "git", "checkout", "-q", "-B", f"lane-{n}", "origin/" + f"lane-{n}")
+        for rel, text in (changes or {}).items():
+            put_lf(os.path.join(o, *rel.split("/")), text)
+        sh(o, "git", "add", "-A")
+        sh(o, "git", "commit", "-q", "-m", message)
+        sh(o, "git", "push", "-q", "origin", f"lane-{n}")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        return self.head(f"lane-{n}")
+
+    def draft_on_top(self, n, lane_rows=None, page_rows=None, changes=None, generate=True, message=merge.PAGE_SUBJECT, debt=True):
+        """Lane n: a draft with the draft workflow, its lane commit (with a debt, so the generator has a row to write), and one commit more on
+        top (page_over_lane). The draft run rows are scripted per head; None leaves a head with no rows. -> (lane head, top head)."""
+        lane = self.lane(n, workflow=True, debt=debt)
+        top = self.page_over_lane(n, changes=changes, generate=generate, message=message)
+        self.host.batch_pulls[n]["draft"] = True
+        self.host.draft_rows = {sha: rows for sha, rows in ((lane, lane_rows), (top, page_rows)) if rows is not None}
+        self.assertEqual(self.host.pr_info(n)["head"], top, "scope: the pull request's head is not the commit on top")
+        return lane, top
+
+    def assert_page_scope_on(self, top, parent):
+        """Scope before subject: `top` is one commit over `parent`, its subject is PAGE_SUBJECT and the records page alone changed (RecordsEnv's
+        assert_page_scope, the one home of that read)."""
+        sh(self.co, "git", "fetch", "-q", "origin")
+        RecordsEnv.assert_page_scope(self, top, parent)
+
+    def ready_text(self):
+        """`merge 101 --ready` with stdout and stderr in one stream, so the lines read in the order they printed. -> (rc, text)."""
+        buf = io.StringIO()
+        try:
+            rc = self.run_merge("101", "--ready", stdout=buf, stderr=buf)[0]
+        except SystemExit as e:
+            rc = e.code
+        return rc, buf.getvalue()
+
+    def assert_refused_ready(self, rc, out, what):
+        self.assertEqual(self.host.readies, [], f"{what}: the draft was marked ready: {out}")
+        self.assertEqual(rc, 1, f"{what}: exited {rc}, not 1: {out}")
+        self.assertTrue(self.host.batch_pulls[101]["draft"], f"{what}: the draft left draft: {out}")
+
+    def test_a_green_draft_run_on_the_lane_stands_over_the_tools_page_commit(self):  # red on the old code: the run is read on the page commit
+        lane, page = self.draft_on_top(101, lane_rows=self.green_rows())
+        self.assert_page_scope_on(page, lane)
+        rc, out = self.ready_text()
+        self.assertEqual(self.host.readies, [101], f"a green draft run on the lane commit did not stand under the tool's page commit, so #101 was not marked ready once: {out}")
+        self.assertEqual(rc, 0, f"a green draft run under the tool's page commit exited {rc}, not 0: {out}")
+
+    def test_a_green_draft_run_on_the_lane_stands_over_a_page_commit_whose_own_run_is_unfinished(self):  # red on the old code: the page's run holds it
+        lane, page = self.draft_on_top(101, lane_rows=self.green_rows(), page_rows=[draft_row("touched", status="in_progress")])
+        self.assert_page_scope_on(page, lane)
+        rc, out = self.ready_text()
+        self.assertEqual(self.host.readies, [101], f"a green draft run on the lane commit did not stand while the page commit's own run was unfinished, so #101 was not marked ready once: {out}")
+        self.assertEqual(rc, 0, f"the draft exited {rc}, not 0, over a page commit whose run is unfinished: {out}")
+
+    def test_an_unfinished_draft_run_on_the_lane_commit_still_refuses_under_the_tools_page(self):  # control: green on the old code, which reads the page's (no) run
+        lane, page = self.draft_on_top(101, lane_rows=[draft_row("touched", status="in_progress")])
+        self.assert_page_scope_on(page, lane)
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "an unfinished run on the proven commit")
+
+    def test_a_red_draft_run_on_the_tools_page_commit_still_refuses_over_a_green_lane_run(self):  # control: green on the old code, which reads the red page
+        lane, page = self.draft_on_top(101, lane_rows=self.green_rows(), page_rows=[draft_row("touched", "failure", job=1)])
+        self.assert_page_scope_on(page, lane)
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "a red run on the live page commit")
+
+    def test_a_red_draft_run_on_the_lane_commit_still_refuses_under_the_tools_page(self):  # control: green on the old code, which refuses the unread page
+        lane, page = self.draft_on_top(101, lane_rows=[draft_row("touched", "failure")])
+        self.assert_page_scope_on(page, lane)
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "a red run on the proven commit")
+
+    def test_an_unread_draft_run_on_the_lane_commit_still_refuses_under_the_tools_page(self):  # control: green on the old code, which refuses the unread page
+        lane, page = self.draft_on_top(101, lane_rows=None)
+        self.assert_page_scope_on(page, lane)
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "an unread run on the proven commit")
+
+    # The safety side: a commit that is not the tool's own page commit, on top of a green lane run, keeps the refusal. The mutants of these
+    # cases read the head below the top commit (the first parent, or the second), and must go red.
+
+    def test_a_lane_commit_on_top_of_a_green_lane_run_still_refuses_the_ready_mark(self):  # control: green on the old code
+        lane, top = self.draft_on_top(101, lane_rows=self.green_rows(), changes={"lanes/101-again.txt": "more\n"}, generate=False, message="lane 101 again")
+        self.assertEqual(sh(self.co, "git", "log", "-1", "--format=%s", top), "lane 101 again", "scope: the top commit is not the lane commit")
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "a lane commit on top of a green run")
+
+    def test_a_hand_edited_records_page_under_the_page_subject_still_refuses_the_ready_mark(self):  # control: green on the old code
+        lane, top = self.draft_on_top(101, lane_rows=self.green_rows(), changes={merge.RECORDS_PAGE: "hand edit\n"}, generate=False, debt=False)
+        self.assert_page_scope_on(top, lane)  # the hand page has the page's shape; only its content is not the generator's
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "a hand-edited records page under the page subject")
+
+    def test_a_hand_commit_under_the_page_subject_still_refuses_the_ready_mark(self):  # control: green on the old code
+        lane, top = self.draft_on_top(101, lane_rows=self.green_rows(), changes={"lanes/101-hand.txt": "hand\n"}, generate=False, debt=False)
+        self.assertEqual(sh(self.co, "git", "log", "-1", "--format=%s", top), merge.PAGE_SUBJECT, "scope: the hand commit does not carry the page subject")
+        self.assertEqual(sh(self.co, "git", "diff-tree", "--no-commit-id", "--name-only", "-r", top), "lanes/101-hand.txt", "scope: the hand commit changes another file than the lane file")
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "a hand commit under the page subject")
+
+    def test_a_hand_edited_catalog_under_the_page_subject_still_refuses_the_ready_mark(self):  # control: green on the old code
+        lane, top = self.draft_on_top(101, lane_rows=self.green_rows(), changes={"docs/catalog.md": "hand edit\n"}, generate=False, debt=False)
+        self.assertEqual(sh(self.co, "git", "diff-tree", "--no-commit-id", "--name-only", "-r", top), "docs/catalog.md", "scope: the catalog commit changes another file")
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "a hand-edited catalog under the page subject")
+
+    def test_a_page_commit_over_a_lane_commit_over_a_green_lane_run_still_refuses_the_ready_mark(self):  # control: green on the old code
+        lane, middle = self.draft_on_top(101, lane_rows=self.green_rows(), changes={"lanes/101-again.txt": "more\n"}, generate=False, message="lane 101 again")
+        top = self.page_over_lane(101)  # the tool's page, generated over the lane commit above it
+        self.assertEqual(self.host.pr_info(101)["head"], top, "scope: the pull request's head is not the page commit")
+        self.assert_page_scope_on(top, middle)
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "a page commit over a lane commit over a green run")
+
     def debt_close_on_green_head(self, test_exit):
         """DebtRetire's close fixture, run on PR 7 of this class: feat deletes a debt whose Retire test exits with `test_exit`, and the host reads green CI."""
         DebtRetire.pr_on_debt(self, test_exit)
@@ -32353,11 +32487,13 @@ class DraftReady(CloudSession):
         DebtRetire.spy_checks(self, events)
         DebtRetire.spy_pushes(self, events)
         self.spy_rebuilds(events)
-        with self.ready_check_answers("pass") as ran:
+        with self.ready_check_answers("pass", events=events) as ran:
             rc, out = self.run_merge("7", route)
         return rc, out, ran
 
     def assert_page_pushed_before_the_debt_refusal(self, route):
+        """The page goes out before the debt-close lint, and every ready check that needs no pushed page runs before the page goes out
+        (run_ready_checks before the push, the debt row after it). Only the debt retire row needs the pushed page."""
         self.page_citing_close()
         events = []
         rc, out, ran = self.run_draft_on_close(route, events)
@@ -32371,6 +32507,144 @@ class DraftReady(CloudSession):
         pushes = [i for i, e in enumerate(events) if e == ("push", "feat")]
         self.assertTrue(pushes, f"the rebuilt records page was not pushed before the debt-close lint refused, so the head keeps its cite of the deleted debt (run order: {events})")
         self.assertLess(pushes[0], checks[0], f"the rebuilt records page was pushed after the debt-close check refused (run order: {events})")
+        ready = [i for i, e in enumerate(events) if e == ("ready", "check invariants")]
+        self.assertTrue(ready, f"scope: the ready check of main did not run in the run (run order: {events})")
+        self.assertLess(ready[0], pushes[0], f"a ready check that needs no pushed page ran after the records page was pushed (run order: {events})")
+
+    def test_a_failing_ready_check_on_a_debt_close_pushes_nothing(self):  # red on the old code: the page goes out before the check that fails
+        self.page_citing_close()
+        events = []
+        DebtRetire.spy_checks(self, events)
+        DebtRetire.spy_pushes(self, events)
+        self.spy_rebuilds(events)
+        buf = io.StringIO()
+        with self.ready_check_answers("fail", events=events) as ran:
+            rc = self.run_merge("7", "--ready", stdout=buf, stderr=buf)[0]
+        out = buf.getvalue()
+        self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
+        self.assertEqual([e for e in events if e[0] == "push"], [], f"a failing ready check came after the records page was pushed (run order: {events})")
+        self.assertEqual(rc, 1, "a failing ready check exited %s, not 1: %s" % (rc, out))
+        self.assertIn("nothing was pushed", out, "the refusal of a failing ready check does not say nothing was pushed: " + out)
+        self.assertNotIn("before the checks ran", out, "the refusal says the page was pushed before the checks ran: " + out)
+        self.assertEqual(self.host.readies, [], "a failing ready check marked #7 ready: " + out)
+
+    def wait_with_quick_checks(self, checks_state):
+        """Lane 101, a draft whose draft run is not finished, and readyChecks on main. `merge 101 --ready` runs with the ready checks answering
+        `checks_state`. -> (rc, text in print order, the ready checks' ci-job calls, the events of the run)."""
+        self.ready_checks_on_main()
+        self.draft_run_rows_on_lane_draft([draft_row("touched", status="in_progress")], workflow=True)
+        events = []
+        with self.ready_check_answers(checks_state, events=events) as ran:
+            rc, out = self.ready_text()
+        return rc, out, ran, events
+
+    def test_a_draft_run_not_finished_prints_the_quick_checks_before_it_refuses(self):  # red on the old code: the refusal comes before any check
+        rc, out, ran, events = self.wait_with_quick_checks("pass")
+        self.assertTrue(ran, "the quick checks made no ci-job call while the draft run was not finished: " + out)
+        verdict, refusal = out.find("the ready checks (check invariants) pass"), out.find("is not finished, not a pass")
+        self.assertNotEqual(refusal, -1, "scope: the draft run was not refused as not finished: " + out)
+        self.assertNotEqual(verdict, -1, "the quick check's verdict line was not printed while the draft run was not finished: " + out)
+        self.assertLess(verdict, refusal, "the quick check's verdict line came after the refusal for the draft run: " + out)
+        self.assertEqual(rc, 1, "a draft run not finished exited %s, not 1: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [], "a draft run not finished marked #101 ready: " + out)
+        self.assertEqual(self.lane_pushes(), [], "a draft run not finished pushed to the lane: " + out)
+
+    def test_a_failing_quick_check_while_the_draft_run_is_not_finished_prints_it_and_pushes_nothing(self):  # red on the old code: no check line
+        rc, out, ran, events = self.wait_with_quick_checks("fail")
+        self.assertTrue(ran, "the quick checks made no ci-job call while the draft run was not finished: " + out)
+        failure, refusal = out.find("FAIL: lint-marker"), out.find("is not finished, not a pass")
+        self.assertNotEqual(failure, -1, "a failing quick check was not printed while the draft run was not finished: " + out)
+        self.assertNotEqual(refusal, -1, "scope: the draft run was not refused as not finished: " + out)
+        self.assertLess(failure, refusal, "the failing quick check came after the refusal for the draft run: " + out)
+        self.assertEqual(rc, 1, "a failing quick check on a draft run not finished exited %s, not 1: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [], "a failing quick check marked #101 ready: " + out)
+        self.assertEqual(self.lane_pushes(), [], "a failing quick check pushed to the lane: " + out)
+
+    # A lane cut before main dropped a generated page still tracks it. The page main no longer tracks is not rebuilt: nothing is committed for it,
+    # one line says so, and the pass goes on. A page main still tracks is rebuilt as today. A base tree that cannot be read stops the pass.
+
+    def main_keeps_pages(self, rels):
+        """origin/main tracks each page in `rels`, so a lane cut now tracks them too: one commit on main, pushed to origin."""
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin"); sh(o, "git", "checkout", "-q", "-B", "main", "origin/main")
+        for rel in rels:
+            put(os.path.join(o, *rel.split("/")), "old page\n")
+        sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "main keeps the generated pages"); sh(o, "git", "push", "-q", "origin", "main")
+
+    def main_drops_pages(self, rels):
+        """origin/main deletes each page in `rels`, as a base that no longer tracks them does: one commit, pushed to origin."""
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin"); sh(o, "git", "checkout", "-q", "-B", "main", "origin/main")
+        sh(o, "git", "rm", "-q", *rels); sh(o, "git", "commit", "-qm", "main drops the generated pages"); sh(o, "git", "push", "-q", "origin", "main")
+
+    def page_pushes(self, rel):
+        """The shas pushed to lane 101 that change `rel`."""
+        return [s for s in self.lane_pushes() if rel in sh(self.co, "git", "diff-tree", "--no-commit-id", "--name-only", "-r", s).split()]
+
+    def assert_lane_tracks_and_main_does_not(self, head, rels, tracks=False):
+        """Scope before subject: the lane head tracks each page of `rels` and origin/main does not (`tracks`: origin/main tracks them too)."""
+        sh(self.co, "git", "fetch", "-q", "origin")
+        for rel in rels:
+            self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", head, "--", rel), rel, f"scope: the lane head does not track {rel}")
+            self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", rel), rel if tracks else "", f"scope: origin/main tracks {rel} = {tracks} is not the fixture")
+
+    def untracked_lane(self, rels=(merge.RECORDS_PAGE, hook_catalog.PAGE)):
+        """Lane 101 on a stale debt, a green draft run, cut while main tracks `rels`; then main drops them. -> the lane head."""
+        self.main_keeps_pages(rels)
+        head = self.lane(101, debt=True, workflow=True)
+        self.main_drops_pages(rels)
+        self.host.batch_pulls[101]["draft"] = True
+        self.host.draft_rows = {head: self.green_rows()}
+        self.assert_lane_tracks_and_main_does_not(head, rels)
+        return head
+
+    def test_a_ready_pass_does_not_rebuild_a_page_main_no_longer_tracks(self):  # red on the old code: the rebuild commits the pages main dropped
+        self.untracked_lane()
+        rc, out = self.ready_text()
+        self.assertEqual(rc, 0, "the ready pass exited %s, not 0, for a page main no longer tracks: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [101], "the ready pass did not mark #101 ready over a page main no longer tracks: " + out)
+        for rel in (merge.RECORDS_PAGE, hook_catalog.PAGE):
+            self.assertEqual(self.page_pushes(rel), [], f"the ready pass committed a rebuild of {rel}, which main no longer tracks: {out}")
+            self.assertEqual(len([line for line in out.splitlines() if rel in line]), 1, f"the ready pass does not say in one line that it skips {rel}: {out}")
+
+    def test_a_ready_pass_still_rebuilds_a_page_main_tracks(self):  # control: the rebuild commits the page as today
+        rels = (merge.RECORDS_PAGE,)
+        self.main_keeps_pages(rels)
+        head = self.lane(101, debt=True, workflow=True)
+        self.host.batch_pulls[101]["draft"] = True
+        self.host.draft_rows = {head: self.green_rows()}
+        self.assert_lane_tracks_and_main_does_not(head, rels, tracks=True)
+        rc, out = self.ready_text()
+        self.assertEqual(rc, 0, "the ready pass exited %s, not 0, for a page main tracks: %s" % (rc, out))
+        self.assertTrue(self.page_pushes(merge.RECORDS_PAGE), "the records page main still tracks was not rebuilt and pushed: " + out)
+        self.assertEqual(self.host.readies, [101], "the ready pass did not mark #101 ready once: " + out)
+
+    def test_a_base_tree_that_cannot_be_read_stops_the_ready_pass_and_never_reads_as_untracked(self):  # red on the old code: the base is never read
+        self.untracked_lane(rels=(merge.RECORDS_PAGE,))  # the base's read of the page fails below, so it must not read as "main dropped it"
+        real = merge.git
+
+        def unreadable(cwd, *a, input=None):
+            if a[:1] == ("ls-tree",) and merge.RECORDS_PAGE in a and any(x.startswith("origin/") for x in a):
+                return 128, "fatal: origin/main cannot be read"
+            return real(cwd, *a, input=input)
+        with unittest.mock.patch.object(merge, "git", unreadable):
+            rc, out = self.ready_text()
+        self.assertNotEqual(rc, 0, "a base tree that cannot be read did not stop the ready pass: " + out)
+        self.assertEqual(self.lane_pushes(), [], "a base tree that cannot be read still pushed to the lane: " + out)
+        self.assertEqual(self.host.readies, [], "a base tree that cannot be read still marked #101 ready: " + out)
+        self.assertNotRegex(out, r"(?i)not tracked", "a base tree that cannot be read reads as untracked: " + out)
+
+    def test_a_confirm_on_a_base_that_dropped_the_page_repairs_nothing_and_stops_nothing(self):  # red on the old code: the heal rebuilds the page
+        put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none"))))
+        rels = (merge.RECORDS_PAGE,)
+        self.main_keeps_pages(rels)
+        head = self.lane(101, debt=True)
+        self.main_drops_pages(rels)
+        self.assert_lane_tracks_and_main_does_not(head, rels)
+        rc, out = self.run_merge("101", "--confirm")
+        self.assertEqual(self.page_pushes(merge.RECORDS_PAGE), [], "the confirm healed a records page the base no longer tracks: " + out)
+        self.assertEqual(rc, 0, "the confirm exited %s, not 0, for a page the head did not change and the base dropped: %s" % (rc, out))
+        self.assertTrue(getattr(self.host, "merged", False), "the confirm did not merge a head whose only stale page no base tracks: " + out)
 
     def test_ready_pushes_the_rebuilt_page_before_the_debt_retire_refusal(self):
         self.assert_page_pushed_before_the_debt_refusal("--ready")
