@@ -4758,6 +4758,8 @@ for (const [w, h, kind] of RULE_CASES) {
 // within 1 px. The oldest receipt is wholly above once the list lands on a tall receipt (a bar Send of 14 picks) or on the newest of three or five comments.
 const ABOVE_SIZES = [[390, 844], [390, 700], [390, 600], [640, 300], [667, 280], [740, 340]];
 const ABOVE_KINDS = (w) => (w === 390 ? ["three", "five", "picks"] : ["five", "picks"]);
+// page.html: a receipt's Undo window (UNDO_S, 8 s) and its close timer (20 s after its Send).
+const UNDO_MS = 8000, TIMER_MS = 20000;
 for (const [w, h] of ABOVE_SIZES) {
   for (const kind of ABOVE_KINDS(w)) {
     for (const scheme of ["light", "dark"]) {
@@ -4771,19 +4773,41 @@ for (const [w, h] of ABOVE_SIZES) {
           const items = kind === "three" ? EAR_THREE : kind === "five" ? STACK : [comment, ...picks];
           const count = kind === "picks" ? 2 : items.length;
           const page = await open(t, { items, viewport: { width: w, height: h }, hasTouch: true, scheme, timers: cause === "expiry" }); if (!page) return;
-          // Expiry: receipt 1 goes first and the rest 5 s later, so at 19 s only receipt 1 is at its 20 s timer.
+          // The picks are chosen before receipt 1 is sent. On the fake clock the page's time moves with real time, so clicks sent between the two
+          // Sends would come out of the 5 s gap and carry receipt 1 toward its timer.
+          if (kind === "picks") for (const it of picks) await choose(page, it, "a");
           await stackComments(page, kind === "picks" ? [comment] : items.slice(0, 1));
-          if (cause === "expiry") await page.clock.runFor(5000);
-          if (kind === "picks") await pickAndSend(page, picks, 2);
-          else await stackComments(page, items.slice(1));
-          if (cause === "expiry") await page.clock.runFor(14000);
+          const s1 = await page.evaluate(() => Date.now());
+          // Expiry: receipt 1 goes first and the rest 5 s later. Each clock step runs to a page time midway between two edges, so real time spent
+          // between steps cannot carry a read onto an edge: the box is read between receipt 2's Undo ending and receipt 1's timer, and receipt 1 is
+          // checked between its timer and receipt 2's own.
+          if (cause === "expiry") await runTo(page, s1 + 5000);
+          const sent = [];
+          if (kind === "picks") {
+            await send(page);
+            await page.waitForFunction((n) => document.querySelectorAll("#sentIn > .sent-one").length === n, 2);
+            sent.push(await page.evaluate(() => Date.now()));
+          } else for (const it of items.slice(1)) {
+            await stackComments(page, [it]);
+            sent.push(await page.evaluate(() => Date.now()));
+          }
+          let after = 0;
+          if (cause === "expiry") {
+            const lastSent = Math.max(...sent), firstSent = Math.min(...sent);
+            // Scope before the count: the box read has a window only if the rest were sent close enough to receipt 1. A slow run between the Sends
+            // uses up that window, and the failure names that gap, not the count.
+            const readWindow = s1 + TIMER_MS - (lastSent + UNDO_MS);
+            assert.ok(readWindow >= 2000, `the rest were sent ${lastSent - s1} ms after receipt 1 at ${w} by ${h}, ${scheme}, so no 2 s window is left between receipt 2's Undo and receipt 1's timer`);
+            await runTo(page, (lastSent + UNDO_MS + s1 + TIMER_MS) / 2);
+            after = (s1 + TIMER_MS + firstSent + TIMER_MS) / 2;
+          }
           await ensureScroller(page);
           // The list is at its bottom stop when the older receipt closes. From the top edge the Send left it at, the landing below cannot tell a landing from no landing.
           if (oneLeft) { await scrollReceipts(page, "bottom"); await waitFrames(page); }
           const b0 = await receiptBoxes(page);
           assert.equal(b0.rows.length, count, `the box holds ${b0.rows.length} receipts, not ${count}, at ${w} by ${h}, ${scheme}`);
           assert.ok(b0.rows[0][1] <= b0.view[0] + 0.5, `receipt 1 is not wholly above the list's top at ${w} by ${h}, ${scheme}, so the case shows nothing`);
-          await leaveFirst(page, cause, count);
+          if (cause === "expiry") await runTo(page, after); else await leaveFirst(page, cause, count);
           if (cause !== "expiry") await waitFrames(page);
           const b1 = await receiptBoxes(page);
           assert.equal(b1.rows.length, count - 1, `${cause} left ${b1.rows.length} receipts, not ${count - 1}`);
