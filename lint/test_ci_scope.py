@@ -971,9 +971,10 @@ class Scope(FlagAsserts, unittest.TestCase):
         # hooks/mutate_shared.py keeps every flag origin/main gives it, less shell_macos: checks_windows and sweep, because
         # janitor/mutate_sweep.py imports it and sweep gates the Janitor sweep mutation test (checks.yml, the sweep fixture steps).
         # No shell-macos suite reads it, so shell_macos stays off. Named failure: the hooks/* arm drops checks_windows and sweep.
+        # pr_full is the fast-PR flag: true on a base with no merge queue (run()'s default rules), so it is in the set too.
         got = run(["hooks/mutate_shared.py"], existing=["hooks/mutate_shared.py"])
         want = {"checks_guard", "checks_macos", "checks_windows", "checks_windows_rest", "checks_windows_rest_2",
-                "checks_windows_sweep", "code", "guard", "lint_comment_narration", "lint_red_run", "sweep", "windows_guard"}
+                "checks_windows_sweep", "code", "guard", "lint_comment_narration", "lint_red_run", "pr_full", "sweep", "windows_guard"}
         self.assertEqual({k for k in got if got[k] == "true"}, want,
                          "hooks/mutate_shared.py flags are not origin/main's less shell_macos")
 
@@ -2860,13 +2861,15 @@ class WindowsGuardShards(unittest.TestCase):
         shards = guard_shards_run(got)
         self.assertEqual(set(shards.values()), {False}, f"a guard shard runs after a records-only push: {shards}")
 
-    # The gate adds one output and changes no other: each sample diff keeps the flags the pre-gate script set. The records-only short run
-    # is that one output (RecordsOnlyShortRun), so it is no test flag and stays out of the set.
+    # The gate adds outputs and changes no other: each sample diff keeps the flags the pre-gate script set. The records-only short run
+    # (RecordsOnlyShortRun) and the fast-PR flag are those outputs, so neither is a test flag and both stay out of the set. The fast-PR
+    # flag is asserted on its own: these samples run on a base with no merge queue (run()'s default rules), so it reads "true".
     def test_every_other_flag_keeps_its_value_for_the_sample_diffs(self):
         for paths, kw, want in SNAPSHOT_DIFFS:
             with self.subTest(paths=paths, kw=kw):
                 got = run(paths, **kw)
-                have = sorted(n for n, v in got.items() if v == "true" and n not in ("windows_guard", split.SHORT_RUN_OUTPUT))
+                self.assertEqual(got.get(PR_FULL), "true", f"the fast-PR flag is not true off a queue base for {paths}: {got}")
+                have = sorted(n for n, v in got.items() if v == "true" and n not in ("windows_guard", split.SHORT_RUN_OUTPUT, PR_FULL))
                 self.assertEqual(have, sorted(want), f"a flag changed for {paths}: {got}")
 
 

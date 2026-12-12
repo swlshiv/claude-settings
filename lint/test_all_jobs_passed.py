@@ -24,7 +24,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_windows_split import CHECKS, CHECKS_DEBT_JOB, CHECKS_JOB, LINUX_GUARD_JOBS, MACOS_JOBS, all_jobs, eval_with, job_if_of, yaml_scalar  # noqa: E402  the one home of the checks.yml path, the job names and the guard shards
 from test_windows_split import ALL_JOBS_PASSED_JOB, LINT_FAMILY, PUSH_OFF_SHARDS, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, SUITE_FLAG, short_run_heavy_jobs, unwrap  # noqa: E402  the one home of the rollup job name, the lint family, the shard list, the records-only skip, the short run output and the suite flags
-from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, DELTA_CLAUSES, SHORT_RUN_CLAUSE, all_problems,  # noqa: E402  the one home of the rules
+from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, DELTA_CLAUSES, PR_FULL_CLAUSE, QUEUE_DEFERRED_JOB,  # noqa: E402  the one home of the rules
+                                   SHORT_RUN_CLAUSE, all_problems,
                                    child_problems, ci_done_problems, needs_of, needs_problems, off_problems, scope_if_problems,
                                    scope_skips_map, scope_skips_problems, shape_problems, short_run_jobs, split_jobs, step_with, steps_problems,
                                    steps_part, without_short_run)
@@ -174,9 +175,10 @@ class AllJobsPassedJob(unittest.TestCase):
 
     def test_a_rollup_with_no_scope_skips_input_is_flagged(self):
         # Named failure: without the input, check.sh reads a records-only run as red (actions/all-jobs-passed/check.sh, "Only a set SCOPE_SKIPS opts in").
-        line = "          scope-skips: '{}'\n"
-        self.assertEqual(self.text.count(line), 1, "the rollup's scope-skips line changed: this case must follow it")
-        self.assertTrue(scope_skips_problems(self.text.replace(line, "", 1)), "a rollup with no scope-skips input passes the rules")
+        # The line is the rollup's own scope-skips input, whatever map it names: the case takes it out of the rollup block.
+        lines = [ln for ln in job_block(self.text, ALL_JOBS_PASSED_JOB).splitlines(keepends=True) if ln.startswith("          scope-skips: ")]
+        self.assertEqual(len(lines), 1, "the rollup's scope-skips line changed: this case must follow it")
+        self.assertTrue(scope_skips_problems(self.text.replace(lines[0], "", 1)), "a rollup with no scope-skips input passes the rules")
 
     def test_scope_skips_only_a_draft_pr(self):
         self.assertEqual(scope_if_problems(self.text), [])
@@ -228,9 +230,10 @@ def planned_nightly_skip(text):
 
 
 # checks-hooks' header and its job-level if in checks.yml. A case swaps that if line for its own, so the subject is the job's one if.
-# The if is the records-only skip, then the short-run clause (ruling MQa): only the records file's own delta skips it (ruling own-830-c).
+# The if is the records-only skip, then the short-run clause (ruling MQa; only the records file's own delta skips it, ruling own-830-c),
+# then the fast-PR clause (checks-hooks is a named scope skip, so its if reads pr_full: all_jobs_passed_rules.PR_FULL_CLAUSE).
 HOOKS_HEAD = "  checks-hooks:\n\n    runs-on: ubuntu-latest\n    needs: scope\n"
-HOOKS_IF = "    if: ${{ " + RECORDS_ONLY_CONDITION + SHORT_RUN_CLAUSE + " }}\n"
+HOOKS_IF = "    if: ${{ " + RECORDS_ONLY_CONDITION + SHORT_RUN_CLAUSE + PR_FULL_CLAUSE + " }}\n"
 
 
 # The delta clauses a job-level if may join after the records-only skip. skip_comment_delta is read by checks (its lint steps read the
@@ -393,7 +396,8 @@ class MacOnceByBatchRollup(unittest.TestCase):
         # Control: a job-level if that reads a scope flag is refused on a needed job that is no macOS job.
         self.assertEqual(self.text.count(HOOKS_HEAD + HOOKS_IF), 1,
                          "checks-hooks' if is not the records-only skip alone (or its header changed): this case must follow it")
-        text = self.text.replace(HOOKS_HEAD + HOOKS_IF, HOOKS_HEAD + "    if: ${{ needs.scope.outputs.checks_macos == 'true'" + SHORT_RUN_CLAUSE + " }}\n", 1)
+        text = self.text.replace(HOOKS_HEAD + HOOKS_IF, HOOKS_HEAD + "    if: ${{ needs.scope.outputs.checks_macos == 'true'" + SHORT_RUN_CLAUSE
+                                 + PR_FULL_CLAUSE + " }}\n", 1)
         self.assertTrue(off_problems(text) or needs_problems(text), "a flag-reading job-level if on an unnamed job passes the rollup rules")
 
 
@@ -501,7 +505,8 @@ class DailyOnlyWiring(unittest.TestCase):
         # Control: a needed job with a job-level if that is no macOS job is refused, since all-jobs-passed would read its skip as red.
         self.assertEqual(self.text.count(HOOKS_HEAD + HOOKS_IF), 1,
                          "checks-hooks' if is not the records-only skip alone (or its header changed): this case must follow it")
-        text = self.text.replace(HOOKS_HEAD + HOOKS_IF, HOOKS_HEAD + "    if: ${{ github.event_name != 'push'" + SHORT_RUN_CLAUSE + " }}\n", 1)
+        text = self.text.replace(HOOKS_HEAD + HOOKS_IF, HOOKS_HEAD + "    if: ${{ github.event_name != 'push'" + SHORT_RUN_CLAUSE + PR_FULL_CLAUSE
+                                 + " }}\n", 1)
         clean = all_problems(self.text)
         self.assertTrue([p for p in all_problems(text) if p not in clean], "a needed job with a job-level if passes the rules")
 
@@ -1038,7 +1043,8 @@ class FastPrRollup(unittest.TestCase):
         self.assertEqual(code, 0, f"the rollup refuses a queued pull request with every job run: {out}")
 
     # Named failure: a named job runs on a queued pull request (its if ignores the flag), or skips on a plain pull request. ci-done
-    # takes the same clause, so a queued pull request's fast jobs alone reach it.
+    # takes the same clause, so a queued pull request's fast jobs alone reach it. Every other scope output reads "false" (records-only
+    # skip off, short run off), so pr_full alone decides each if.
     def test_each_named_job_and_ci_done_skip_only_when_pr_full_is_false(self):
         self.assertTrue(self.named, "scope-skips names no job, so no heavy job carries the fast-PR clause")
         jobs = all_jobs(self.text)
@@ -1046,9 +1052,9 @@ class FastPrRollup(unittest.TestCase):
             expr = jobs.get(name, {}).get("if")
             with self.subTest(job=name):
                 self.assertIsNotNone(expr, f"{name} has no job-level if")
-                self.assertFalse(eval_with(expr, "pull_request", {PR_FULL: "false"}, default="true"),
+                self.assertFalse(eval_with(expr, "pull_request", {PR_FULL: "false"}, default="false"),
                                  f"{name} runs on a pull request with {PR_FULL} false: if {expr}")
-                self.assertTrue(eval_with(expr, "pull_request", {PR_FULL: "true"}, default="true"),
+                self.assertTrue(eval_with(expr, "pull_request", {PR_FULL: "true"}, default="false"),
                                 f"{name} skips on a pull request with {PR_FULL} true: if {expr}")
 
 

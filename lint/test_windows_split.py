@@ -696,7 +696,8 @@ FLAGS = ["checks_windows", "checks_windows_merge", "checks_windows_rest", "check
 def eval_value(expr, event, flag_value, draft=False, nightly_skip="", push_skip="", results=None, needs=(), steps=None, values=None,
                outputs=None):
     """The value of an `${{ }}` expression, as eval_if reads it. Every scope output reads flag_value, except the outputs named in
-    `values` ({output: value}). With `results` None every status function reads True, as eval_if always has. With `results`
+    `values` ({output: value}) and the fast-PR flag PR_FULL_FLAG, which reads "true" unless `values` names it (a pull request on a base with
+    no merge queue sets it true, ci-scope.sh). With `results` None every status function reads True, as eval_if always has. With `results`
     ({job: result}), needs.<job>.result reads that job's result, and the status functions read the jobs in `needs`: success() is
     all of them succeeded, failure() any failed, cancelled() False (the run is not cancelled), always() True. With `steps`
     ({step id: {output: value}}), steps.<id>.outputs.<name> reads that output. With `outputs` ({job: {output: value}}),
@@ -707,6 +708,7 @@ def eval_value(expr, event, flag_value, draft=False, nightly_skip="", push_skip=
     e = expr.strip()
     if e.startswith("${{") and e.endswith("}}"):
         e = e[3:-2]
+    from all_jobs_passed_rules import PR_FULL_FLAG  # lazy: that module imports this one (the one home of the flag's name)
     e = e.replace("github.event.pull_request.draft", repr(draft))
     if results is None:
         e = e.replace("!cancelled()", "True").replace("success()", "True").replace("always()", "True")
@@ -716,7 +718,8 @@ def eval_value(expr, event, flag_value, draft=False, nightly_skip="", push_skip=
         e = e.replace("failure()", repr(any(results[j] == "failure" for j in needs)))
     e = e.replace("&&", " and ").replace("||", " or ")
     e = e.replace("github.event_name", repr(event))
-    e = re.sub(r"needs\.scope\.outputs\.(\w+)", lambda m: repr((values or {}).get(m.group(1), flag_value)), e)
+    e = re.sub(r"needs\.scope\.outputs\.(\w+)",
+               lambda m: repr((values or {}).get(m.group(1), "true" if m.group(1) == PR_FULL_FLAG else flag_value)), e)
     # Only the two skip jobs' skip outputs are read. Any other job's output stays unread, so the reader raises on it, as before.
     e = re.sub(rf"needs\.{re.escape(NIGHTLY_SKIP_JOB)}\.outputs\.skip\b", repr(nightly_skip), e)
     e = re.sub(rf"needs\.{re.escape(PUSH_SKIP_JOB)}\.outputs\.skip\b", repr(push_skip), e)
@@ -1220,7 +1223,9 @@ def scope_problems(text):
     """A `scope` job on ubuntu with every flag as a job output; every other job passes job_check_problems
     (the lint jobs in LINT_JOBS need scope but run always). The lint family (LINT_FAMILY) has its own needs and if rules
     (test_scope_job_checks_every_other_job reads them with checks_if_problems), and the Debt retire job its needs
-    (checks_needs_problems, DebtRetireJob), so each is skipped here."""
+    (checks_needs_problems, DebtRetireJob), so each is skipped here. The queue-deferred marker has its own if and needs
+    (QueueDeferredJob in test_all_jobs_passed.py), so it is skipped here too."""
+    from all_jobs_passed_rules import QUEUE_DEFERRED_JOB  # lazy: that module imports this one (the one home of the marker job's name)
     jobs = all_jobs(text)
     problems = []
     sc = jobs.get("scope")
@@ -1238,7 +1243,8 @@ def scope_problems(text):
     for name, job in jobs.items():
         # ci-done is the fan-in that comments when a run ends red: it needs every job, not scope
         # alone (actions/ci-done-comment/test_comment.py checks its needs and if). The two skip jobs have their own checks.
-        if name not in ("scope", "ci-done", ALL_JOBS_PASSED_JOB, NIGHTLY_SKIP_JOB, PUSH_SKIP_JOB, CHECKS_JOB, CHECKS_DEBT_JOB, *LINT_FAMILY):
+        if name not in ("scope", "ci-done", ALL_JOBS_PASSED_JOB, NIGHTLY_SKIP_JOB, PUSH_SKIP_JOB, QUEUE_DEFERRED_JOB, CHECKS_JOB,
+                        CHECKS_DEBT_JOB, *LINT_FAMILY):
             problems += job_check_problems(name, job, FLAG_OF.get(name))
     return problems
 
