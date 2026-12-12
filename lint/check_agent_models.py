@@ -702,9 +702,9 @@ def exception_problems(rows, entries=NO_POINTER_EXCEPTIONS):
 # docstring and a message that mentions a model hold none), in Python, the mods' JavaScript, settings.json and other config text. The prose
 # reader takes a sentence of a live Markdown file that says which model a role or judge runs.
 FAMILY_ALT = "|".join(MODEL_FAMILIES)
-WHOLE_NAME = re.compile(r"^\s*(?:(%s)|claude-(%s)-[\w.]+)(?:\[\w+\])?\s*$" % (FAMILY_ALT, FAMILY_ALT), re.IGNORECASE)
+WHOLE_NAME = re.compile(r"^\s*(?:(%s)|claude-(%s)-[\w.-]+)(?:\[\w+\])?\s*$" % (FAMILY_ALT, FAMILY_ALT), re.IGNORECASE)
 CONFIG_SUFFIXES = (".json", ".sh", ".yml", ".yaml", ".ps1", ".toml")
-QUOTED_NAME = re.compile(r"""(['"])\s*(?:(%s)|claude-(%s)-[\w.]+)(?:\[\w+\])?\s*\1""" % (FAMILY_ALT, FAMILY_ALT), re.IGNORECASE)
+QUOTED_NAME = re.compile(r"""(['"])\s*(?:(%s)|claude-(%s)-[\w.-]+)(?:\[\w+\])?\s*\1""" % (FAMILY_ALT, FAMILY_ALT), re.IGNORECASE)
 CODE_FIX = "Read its row (judge_model_effort in hooks/guard_agent_spawn.py), or name an exception in NO_POINTER_EXCEPTIONS with why no pointer works."
 
 
