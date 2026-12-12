@@ -501,6 +501,25 @@ def _artifact_data(tool, args):
     return _transcript.as_artifact_data(tool, args)
 
 
+def _box_route_refusal(payload):
+    """lint/report_guard.py box_problem for this box, or "" (step question-reaches-writer). A transcript that cannot be
+    read or judged passes: the model judge below still reviews the question."""
+    path = payload.get("transcript_path")
+    if not path:
+        return ""
+    try:
+        lint = os.path.join(shared_names.install_root(HERE), "lint")
+        if lint not in sys.path:
+            sys.path.insert(0, lint)
+        import _transcript
+        import report_guard
+        return report_guard.box_problem(_transcript.read_transcript(path),
+                                        {"transcript_path": path, "cwd": payload.get("cwd")}) or ""
+    except Exception as exc:
+        print("box route check failed open: %s" % type(exc).__name__, file=sys.stderr)
+        return ""
+
+
 def main():
     started = time.monotonic()
     try:
@@ -522,6 +541,10 @@ def main():
             if code_rule:
                 reason = "%s (%s)" % (question_form.CHAT_REASONS[code_rule], matched)
                 return refuse(payload, tool, args, code_rule, reason)
+            if not payload.get("agent_id"):  # a subagent's box is not this session's question
+                why = _box_route_refusal(payload)
+                if why:
+                    return refuse(payload, tool, args, QUESTION_RULE, why)
             shown = json.dumps(args, ensure_ascii=False)
             units = question_form.chat_units(args)
             if units:  # a none of the sheet or the repo in a box rests on an item-search 0 hits line, or the box is refused

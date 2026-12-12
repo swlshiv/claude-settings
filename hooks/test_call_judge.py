@@ -758,19 +758,55 @@ SC_BOX_INCIDENT = "Problem (risk): No inbox cleanup item found on the open sheet
 SC_BOX_SHEET = "ledger/claude-settings-open-work.md"
 
 
+# The page writer a box's transcript reads and sends its question to. The route check (call_judge _box_route_refusal)
+# refuses a main-session box whose turn holds no delivered send to the writer, so each transcript below carries one.
+PAGE_WRITER_SESSION = "session_pagewriter1"
+
+
+def ask_record():
+    """The user's ask that starts the turn of a box's transcript."""
+    return {"type": "user", "message": {"role": "user", "content": "check the sheet"}}
+
+
+def writer_sent_records(writer=PAGE_WRITER_SESSION):
+    """The records of a turn that reads the page's writer, then sends to it and sees delivery: a meta/page read whose
+    result names `writer`, and a SendMessage to `writer` whose cloud body reports delivered. The one home of a send to the
+    page writer in a box's transcript (lint/_transcript.py page_writer_id and delivered_tool_use_ids read these records)."""
+    return [
+        {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "pw-read", "name": "ArtifactData",
+             "input": {"action": "get", "path": "meta/page"}}]}},
+        {"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "pw-read", "content": json.dumps({"writer": writer}), "is_error": False}]}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "pw-send", "name": "SendMessage",
+             "input": {"to": writer, "summary": "pick", "message": "Two ways"}}]}},
+        {"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "pw-send", "content": json.dumps({"status": "delivered"}),
+             "is_error": False}]}},
+    ]
+
+
+def transcript_file(name, records):
+    """Write `records` as a session transcript file of `name` under ROOT, and return its path."""
+    path = os.path.join(ROOT, name + ".jsonl")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(json.dumps(r) for r in records) + "\n")
+    return path
+
+
 def sc_box_transcript(name, results):
-    """A session transcript file of `name`: the user's ask, then one Bash call per (command, result, error) of `results`."""
-    records = [{"type": "user", "message": {"role": "user", "content": "check the sheet"}}]
+    """A session transcript file of `name`: the user's ask, the turn's delivered send to the page writer (so the route
+    check passes and the search-claim check is what a case tests), then one Bash call per (command, result, error) of
+    `results`."""
+    records = [ask_record(), *writer_sent_records()]
     for index, (command, text, error) in enumerate(results):
         use = "sc%d" % index
         records.append({"type": "assistant", "message": {"role": "assistant", "content": [
             {"type": "tool_use", "id": use, "name": "Bash", "input": {"command": command}}]}})
         records.append({"type": "user", "message": {"role": "user", "content": [
             {"type": "tool_result", "tool_use_id": use, "content": text, "is_error": error}]}})
-    path = os.path.join(ROOT, name + ".jsonl")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("\n".join(json.dumps(r) for r in records) + "\n")
-    return path
+    return transcript_file(name, records)
 
 
 SC_BOX_UNSEARCHED = sc_box_transcript("sc-box-unsearched", [("git status --short", "", False)])
@@ -842,6 +878,44 @@ def case_question_box_incident_none_naming_the_sheet_is_refused():
     r = run_hook(question_input(box=good_box(problem=SC_BOX_INCIDENT), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
     check("question box: the incident's none naming the open sheet is refused on the search-claim rule",
           sc_box_refused(r), detail(r))
+
+
+# The route check (call_judge _box_route_refusal) in the hook. Its transcripts: one turn with no send to the page writer,
+# and the same turn with a delivered send to the writer.
+ROUTE_RULE_TEXT = "Pick guard: a question to the owner was not sent to the page writer"
+ROUTE_NO_SEND = transcript_file("route-no-send", [ask_record()])
+ROUTE_SENT = transcript_file("route-sent", [ask_record(), *writer_sent_records()])
+
+
+def case_box_route_refuses_a_main_box_with_no_send_to_the_writer():
+    # Catches: a main-session box in a repo with a waiting page, asked in a turn with no send to the page writer, that
+    # runs. The route check refuses it in code, before any model call.
+    r = run_hook(question_input(transcript=ROUTE_NO_SEND), answer=ALLOW)
+    d = r.deny() or {}
+    check("question box: a main-session box with no send to the page writer is denied on the Pick guard",
+          d.get("permissionDecision") == "deny" and ROUTE_RULE_TEXT in r.reason(), detail(r))
+
+
+def case_box_route_sent_box_reaches_the_model_judge():
+    # Control: the same box with a delivered send to the page writer in its turn passes the route check and reaches the
+    # model judge once, as it did before the route check.
+    r = run_hook(question_input(transcript=ROUTE_SENT), answer=ALLOW)
+    check("question box: a main-session box with a delivered send to the page writer reaches the model judge",
+          r.code == 0 and not r.deny() and len(r.calls) == 1, detail(r))
+
+
+def case_box_route_skips_a_subagent_box():
+    # Control: a subagent's box (agent_id set) is not this session's question, so the route check does not run on it.
+    r = run_hook(question_input(agent="agent_route1", transcript=ROUTE_NO_SEND), answer=ALLOW)
+    check("question box: a subagent's box with no send to the page writer is not refused by the route check",
+          r.code == 0 and not r.deny(), detail(r))
+
+
+def case_box_route_skips_a_box_with_no_transcript():
+    # Control: a payload with no transcript_path gives the route check nothing to read, so it passes the box on.
+    r = run_hook(question_input(transcript=None), answer=ALLOW)
+    check("question box: a box with no transcript_path is not refused by the route check",
+          r.code == 0 and not r.deny(), detail(r))
 
 
 def case_question_departs():
@@ -2718,6 +2792,8 @@ def main():
                  case_question_box_sheet_check_none_with_no_search_is_refused, case_question_box_grep_exit_1_backs_no_none,
                  case_question_box_prose_none_beside_a_backed_sheet_check_none_is_refused,
                  case_question_box_three_hits_back_no_none, case_question_box_incident_none_naming_the_sheet_is_refused,
+                 case_box_route_refuses_a_main_box_with_no_send_to_the_writer, case_box_route_sent_box_reaches_the_model_judge,
+                 case_box_route_skips_a_subagent_box, case_box_route_skips_a_box_with_no_transcript,
                  case_page_fixture_passes_the_form, case_page_reject_and_accept,
                  case_page_no_model_call, case_page_batch_one_call, case_page_override,
                  case_page_model_failure_fails_open, case_page_str_replace_judged,
