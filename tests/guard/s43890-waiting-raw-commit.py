@@ -202,6 +202,12 @@ raw_allow("a # inside a string holding a git add line is allowed", 'echo "# git 
 raw_allow("a // inside a string holding a git rm line is allowed", "echo '// rm waiting/x'")
 raw_allow("a multi-line string holding a git rm line is allowed", 'echo "first\n# git rm waiting/x"')
 
+# REFUSED, a /* inside a string does not hide a store rm after it: the shell reads a /* as text, so the rm after the string runs.
+raw_refuse("a /* inside a string does not hide an rm of a store item after it",
+           'echo "/* git add waiting/x */" && rm %s' % RAW_ITEM)
+# ALLOWED. A git line after a /* inside a string is text.
+raw_allow("a /* inside a string holding a git add line is allowed", 'echo "/* git add waiting/x */"')
+
 # REFUSED, a store path under a folder whose name differs in case only (`Waiting/`), which is the store on a case-folding
 # disk. The path is relative, so no lowercase word of the checkout's own path can stand in for the store name.
 raw_file_refuse("Write under a Waiting/ folder, the store on a case-folding disk, is refused", "Write",
