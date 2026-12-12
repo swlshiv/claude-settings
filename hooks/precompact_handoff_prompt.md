@@ -33,29 +33,34 @@ Change it only in a PR, never as this update.
 Use the compaction summary above. Read the digest file the reorient message named, when
 it named one. Together they cover the work since the handoff's last write.
 
-After a compaction, also send one Explore agent on Sonnet to audit the handoff. Print its
-brief with the command that the guard's refusal and the Stop block print, which ends in
+After a compaction, also send two Explore agents on Sonnet, in one message, to audit the handoff. Print both
+briefs with the command that the guard's refusal and the Stop block print, which ends in
 `--audit-brief --handoff <your handoff path>`. After you read the handoff, the guard refuses a
-Bash call until the audit runs, so a refusal gives you the command. Send that brief as it is.
-Its first line is `Audit:`, and it names this session's transcript path: a spawn whose brief
-lacks the path clears nothing. It reads the session transcript from the previous
-"This session is being continued" marker to the end (with no earlier marker, from the start),
-and compares it with the handoff. A marker is a `compact_boundary` system record and the
-summary that follows it. A line that only quotes the text, such as this prompt in a tool
-result, is no marker. The transcript is
-`<config dir>/projects/<project>/<session_id>.jsonl`; the session id is in the handoff's
-path. It reports three lists in 40 lines or fewer, one item per line, each with one backticked
-token: MISSING (rulings, facts and work in the transcript that the handoff lacks), STALE
-(handoff lines the transcript replaced) and DONE (handoff lines whose work landed on main,
-or whose question or feedback id is answered, closed or withdrawn). After the spawn, end your turn: the
-guard holds every other call (a Read, the printed helper command, a disk cleanup and a second `Audit:` spawn still
-pass) until the agent reports or ends, and its end wakes you. Then rewrite the handoff whole (step 4) from
-that report. The rewrite owes no re-read: you wrote the text yourself (owner, 16:34 CST Dec 6, 2026). One agent
-per compaction, never per Stop checkpoint.
+Bash call until the audits run, so a refusal gives you the command. It prints brief 1, a divider line, and brief 2.
+Send each brief as it is, as its own spawn, with `model` set to `sonnet`. Set `effort` to `high` on the spawn of brief 2.
+Each brief's first line is `Audit:`, and each names this session's transcript path: a spawn whose brief lacks the path
+clears nothing.
+- Agent 1 reads the session transcript from the previous "This session is being continued" marker to the end (with no
+  earlier marker, from the start), and compares it with the handoff. A marker is a `compact_boundary` system record and
+  the summary that follows it. A line that only quotes the text, such as this prompt in a tool result, is no marker. It
+  reports three lists in 40 lines or fewer, one item per line, each with one backticked token: MISSING (rulings, facts
+  and work in the transcript that the handoff lacks), STALE (handoff lines the transcript replaced) and DONE (handoff
+  lines whose work landed on main, or whose question or feedback id is answered, closed or withdrawn).
+- Agent 2 covers the whole session. The helper first runs a script that writes every message the owner typed (mid-turn
+  messages and question-box answers included) and every line an earlier handoff version had that this one lacks, and brief
+  2 names that file. Agent 2 lists each ask or ruling of his that is not done, answered or withdrawn and is missing, with
+  his words, the time and the transcript line, and each promise made to him that is not kept or carried. Same three lists,
+  80 lines or fewer, one token per item: a verbatim fragment of his words, or an id.
+The transcript is `<config dir>/projects/<project>/<session_id>.jsonl`; the session id is in the handoff's path. The
+transcript path is the only one: brief 1 and brief 2 both name it. After the spawns, end your turn: the guard holds every
+other call (a Read, the printed helper command, a disk cleanup and a further `Audit:` spawn still pass) until both agents
+report or end, and each end wakes you. Send only one of the two and the guard asks for the other. Then rewrite the
+handoff whole (step 4) from both reports. The rewrite owes no re-read: you wrote the text yourself (owner, 16:34 CST
+Dec 6, 2026). Two agents per compaction, never per Stop checkpoint.
 
 After that rewrite, the next Stop checks it. Keep each `#N`, `fb-`, `step:` and `lane:` id the old
-handoff held, each token the audit lists MISSING, and each job or agent that still runs. A token may
-go for three reasons only: the audit lists it DONE or STALE; GitHub shows its pull request merged or
+handoff held, each token either audit lists MISSING, and each job or agent that still runs. A token may
+go for three reasons only: an audit lists it DONE or STALE; GitHub shows its pull request merged or
 closed (the guard reads that when you write the handoff); or the owner-feedback inbox marks its `fb-`
 id closed. A token that none of these frees stays, even when the size limit is tight: summarize text
 around it. Name each step as `step:<slug>` and each lane as `lane:<slug>`, each with a description of
@@ -114,7 +119,11 @@ next act; the pid and port of each running server; each `## ` section the marker
 names, and the owner section above; and each open `[standing]` item's `fb-` id, as a whole
 token.
 
-Cut in this order: the history of past review rounds; mid-run CI reads; pace numbers that
+A line that quotes the owner stays in his words: never cut it, shorten it or reword it, until its work has landed or
+he has withdrawn it (owner, 16:17 CST Dec 12, 2026). The handoff is the one place his quotes stay. Carry each item
+agent 2 found, with his words, the time and the transcript line.
+
+Cut in this order, and never a line that quotes him: the history of past review rounds; mid-run CI reads; pace numbers that
 another file already holds; anything a tracked record on main already holds. A refused
 write is fixed by summarizing more, never by dropping a ruling or an open id. A write that
 leaves the file smaller than it is now passes, even while it is still over the limit, so

@@ -86,6 +86,9 @@ NOTICE_FRAMES = tuple(tag + end
 # An Explore may run Sonnet, above its Haiku row, only when its brief's first non-blank line carries this marker
 # (rule agent-role-model). Here, not in the guard, so the spawn judge names it without importing the guard.
 EXPLORE_AUDIT_MARKER = "Audit:"
+# The first line of the second handoff audit's brief starts with this text (decision precompact-handoff, item 16). It is the
+# marker line plus two words, so the one `Audit:` row still finds it; the compaction hold tells the two audits apart by it.
+AUDIT_WORDS_MARKER = EXPLORE_AUDIT_MARKER + " owner words"
 
 # A reviewer's brief for a guard or check diff has a line that starts with this text (rule agent-role-model); the guard then
 # reads the `1 guard` round row of the model record for it. It is the review record's field line for such a change, which

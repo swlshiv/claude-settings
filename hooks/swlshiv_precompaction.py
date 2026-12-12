@@ -9,8 +9,10 @@ Modes:
 - --reorient: At SessionStart after compact, clear or fork, tells the session to rewrite
   its handoff from the digest. After clear or fork, it also names the handoff of the prior
   session for the same project.
-- --audit-brief: Prints the brief of the handoff audit (prompt step 3) with the session's transcript path,
-  its compaction boundaries and its handoff path filled in. The session comes from stdin JSON, or from
+- --audit-brief: Prints the two briefs of the handoff audit (prompt step 3), with a divider line between them. Brief 1
+  has the session's transcript path, its compaction boundaries and its handoff path filled in. Brief 2 names the extract
+  that hooks/handoff_extract.py writes to `state/handoff/<session_id>.words`: the owner's words and the lines earlier
+  handoff versions held. The session comes from stdin JSON, or from
   `--handoff <path>`. PreCompact also stores the handoff's `#N` and `fb-` ids in the state file, the baseline
   that reread_check --stop judges the rewritten handoff against.
 - --session-end: At SessionEnd with reason clear, writes a pointer file that holds the old
@@ -108,8 +110,9 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 try:
-    from shared_names import config_dir  # noqa: E402  the one home of the config dir
+    from shared_names import AUDIT_WORDS_MARKER, config_dir  # noqa: E402  the one home of the config dir and the audit marker
 except ImportError:  # a copy by need: the hook lands before its sibling in an install, and must still build its digest
+    AUDIT_WORDS_MARKER = "Audit: owner words"  # a copy by need, as config_dir below is
     def _config_dir_fallback():
         return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
     config_dir = _config_dir_fallback
@@ -615,6 +618,12 @@ def audit_flag_path(session_id):
     return os.path.join(config_dir(), "state", "handoff", "%s.audit" % session_id)
 
 
+def words_path(session_id):
+    """The extract the second handoff audit reads (hooks/handoff_extract.py): the owner's words and the lines earlier
+    handoff versions held. Written when the audit brief prints. Defined here so SessionEnd and sweep can drop it."""
+    return os.path.join(config_dir(), "state", "handoff", "%s.words" % session_id)
+
+
 def rewrite_flag_path(session_id):
     """The flag reread_check sets when the audit spawn passes: the rewritten handoff is still to be judged at Stop.
     Defined here so SessionEnd and sweep can drop it."""
@@ -757,7 +766,7 @@ def recorded_dir(session_id):
 
 def run_session_end(payload):
     """SessionEnd: record the dir for any reason. Only reason `clear` leaves a pointer to
-    the old session, and drops that session's re-read, audit, rewrite, gone and plan flags."""
+    the old session, and drops that session's re-read, audit, rewrite, gone, words and plan files."""
     session_id = payload.get("session_id", "")
     if not session_id:
         return 0
@@ -766,7 +775,7 @@ def run_session_end(payload):
     if payload.get("reason") != "clear":
         return 0
     for flag in (reread_flag_path(session_id), audit_flag_path(session_id), rewrite_flag_path(session_id),
-                 gone_path(session_id), plans_flag_path(session_id)):
+                 gone_path(session_id), plans_flag_path(session_id), words_path(session_id)):
         try:
             os.remove(flag)
         except OSError:
@@ -839,8 +848,70 @@ def audit_brief(session_id, transcript):
     ])
 
 
+AUDIT_SECOND_DIVIDER = ("=== BRIEF 2 OF 2 BEGINS BELOW THIS LINE. Brief 1 is all the text above it. Send each brief, "
+                        "alone and unchanged, as its own Explore spawn on Sonnet, both in one message. ===")
+
+
+def audit_words_brief(session_id, transcript, extract):
+    """The second audit agent's brief (prompt step 3): the owner's words and the handoff's own history. Its first line
+    carries the audit marker and AUDIT_WORDS_MARKER, and the transcript path is on a line of its own, as in audit_brief.
+    `extract` is the path of the file build_extract wrote, or "" when it could not be written: the brief then tells the
+    agent to find both lists in the transcript itself. The reply is parsed as the first audit's is (reread_check.parse_audit)."""
+    where = ("Extract: %s\nA script wrote it. Read it in pieces (Read with offset and limit). Part 1 holds every message the "
+             "owner typed in the whole session, mid-turn messages and question-box answers included. Part 2 holds each line "
+             "an earlier handoff version had and the current one lacks." % extract) if extract else (
+             "Extract: none was written. Find the same two lists yourself: every message the owner typed in the whole "
+             "transcript (user records and `queued_command` attachments, never tool results, notices, hook text, reminders or "
+             "compaction summaries), and each line the Write and Edit calls to the handoff path held that the current handoff lacks.")
+    return "\n".join([
+        "%s and handoff history: list what the handoff lost of his words, asks and rulings, and of its own earlier "
+        "versions. Read only." % AUDIT_WORDS_MARKER,
+        "",
+        "Transcript: %s" % (transcript or "<config dir>/projects/<project>/%s.jsonl" % session_id),
+        "Handoff: %s" % handoff_path(session_id),
+        where,
+        "",
+        "List each ask or ruling of his that is not done, answered or withdrawn and that the handoff does not carry. Done "
+        "means its work landed on main, or a later message of his answered or withdrew it: read the messages after it. List "
+        "each Part 2 line whose fact still holds and that the handoff lacks. Then list each promise made to him in the "
+        "assistant text that the transcript does not show kept and the handoff does not carry: search the transcript for "
+        "\"I'll\", \"I will\", \"next:\" and \"queued\".",
+        "",
+        "Reply in 80 lines or fewer, as three lists, each under its own heading line `MISSING`, `STALE` or `DONE`. One item "
+        "per line, each with exactly one backticked token: a verbatim fragment of three to eight words of his words (copy "
+        "it from the extract, with no backtick inside it), or of the lost line or the promise; or a `#N`, `fb-HHMM-N`, "
+        "`step:<slug>` or `lane:<slug>` id when one names the item. After the token give his words in full, the time, and "
+        "the transcript line as L<line>.",
+        "- MISSING: asks, rulings, lost lines and promises as above.",
+        "- STALE: handoff lines that a later message of his replaced.",
+        "- DONE: asks and promises that landed, were answered or were withdrawn, with the line that shows it.",
+        "",
+    ])
+
+
+def write_words(session_id, transcript):
+    """Writes the extract (hooks/handoff_extract.py) to words_path and returns that path, or "" when it could not be
+    made or written: the brief then says so and the agent finds the lists itself. Never raises."""
+    try:
+        import handoff_extract
+        if not transcript or not os.path.isfile(transcript):
+            return ""
+        text = handoff_extract.build_extract(session_id, transcript, handoff_path(session_id), handoff_path)
+        path = words_path(session_id)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+        return path
+    except Exception as e:
+        sys.stderr.write("swlshiv_precompaction: audit extract not written: %s\n" % e)
+        return ""
+
+
 def run_audit_brief(payload, argv):
-    """--audit-brief: print the audit brief. The session comes from the payload on stdin, else from the handoff path
+    """--audit-brief: print the two audit briefs (audit_brief, then AUDIT_SECOND_DIVIDER, then audit_words_brief) and write
+    the extract the second one names. The session comes from the payload on stdin, else from the handoff path
     after --handoff (its file name is <session_id>.md); the transcript path from the payload, else the newest
     projects file of that session."""
     session_id = payload.get("session_id") if isinstance(payload.get("session_id"), str) else ""
@@ -853,6 +924,8 @@ def run_audit_brief(payload, argv):
     transcript = payload.get("transcript_path")
     transcript = transcript if isinstance(transcript, str) and transcript else find_transcript(session_id)
     sys.stdout.write(audit_brief(session_id, transcript))
+    sys.stdout.write(AUDIT_SECOND_DIVIDER + "\n")
+    sys.stdout.write(audit_words_brief(session_id, transcript, write_words(session_id, transcript)))
     return 0
 
 
@@ -894,7 +967,7 @@ def pointers():
 
 def sweep(cwd):
     """Drop records no session can use: a malformed pointer, a pointer for this dir whose
-    session has no handoff, and a .dir, .reread, .audit, .rewrite, .gone, .checkpoint, .plans or .planread record older than
+    session has no handoff, and a .dir, .reread, .audit, .rewrite, .gone, .checkpoint, .plans, .words or .planread record older than
     STALE_AGE. Another dir's pointer stays: that dir can be mid-/clear. Each failed delete is logged."""
     for path, (sid, pcwd) in pointers().items():
         if sid is None or (same_dir(pcwd, cwd) and not os.path.isfile(handoff_path(sid))):
@@ -904,7 +977,7 @@ def sweep(cwd):
     for name in os.listdir(sdir) if os.path.isdir(sdir) else []:
         base, ext = os.path.splitext(name)
         path = os.path.join(sdir, name)
-        flat = ext in (".dir", ".reread", ".audit", ".rewrite", ".gone", ".checkpoint", ".plans") and "." not in base
+        flat = ext in (".dir", ".reread", ".audit", ".rewrite", ".gone", ".checkpoint", ".plans", ".words") and "." not in base
         if (flat or ext == ".planread") and os.path.isfile(path):
             try:
                 old = now - os.path.getmtime(path) > STALE_AGE
