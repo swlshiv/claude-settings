@@ -3642,7 +3642,7 @@ def review_record_problem(hook, text):
             reasons.append(REVIEW_NO_RECORD % (n, n, n))
         else:
             state, why = _live_state(merge_mod, rec, live, cwd, end)
-            if state in ("open", "held"):
+            if state == "open":
                 reasons.append(REVIEW_NOT_DONE % (n, state, why))
             elif state != "done":
                 reasons.append(REVIEW_NO_RECORD % (n, n, n))

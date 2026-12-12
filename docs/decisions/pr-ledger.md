@@ -59,7 +59,7 @@ One ledger. Home: `merge/merge.py`. It extends `merge --reviewed`. It adds no to
 Each open PR gets exactly one next act. The tool reads it from GitHub alone. The first match wins:
 
 - Done review log for the live head, with a lane-lint PASS at that head: `batch`. Without the PASS: `lane lint`, owner the lane (coordinator pick, 12:01 CST Nov 12). A PR whose lane lint was skipped because its CI is green reads `batch`. A clean merge of main keeps a record for the live head (decision pr-review-record, The review a changed head owes). Not built.
-- Review record open: `lane round n`, n the next round owed. A failed fix check: `lane round 1`.
+- Review record open: `lane round n`, n the next round owed: one past the top recorded round, also after a failed fix check.
 - Review log stale, newest record has no Fix check line: fix check.
 - Review log stale, newest record has a PASS Fix check, and the live head is a conflicted merge of main into the fixed head: one more fix verifier (decision pr-review-record). Its prior record must be a PASS that `review_state` accepts. Not built.
 - Review log stale, in any other case: the fresh full review at the live head, as decision pr-review-record (The review a changed head owes) sets it.

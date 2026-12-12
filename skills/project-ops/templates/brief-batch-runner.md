@@ -30,7 +30,7 @@ Archiving stays its own act.
 Limits:
 - It merges no PR whose own run is red. It may merge onto a red main (owner ruling Q5 v). The red is the top lane: its first act is a rerun of the failed jobs, then the revert of the blamed merge or its fix if the rerun stays red (ruling `own-1015-a-rerun-first`, owner, 13:30 CST Dec 6, 2026; rule `git-red-main-reverts`). It merges nothing while main reads UNKNOWN.
 - It merges nothing while a batch's CI run is in progress.
-- The merge grant covers the merge act only. Green CI, a fresh review and the net-value hold still apply.
+- The merge grant covers the merge act only. Green CI, a fresh review and the net-value rule (a part with negative net value does not land) still apply.
 - It compacts in routine use. When it hands over to a successor, it writes a role handoff note
   (`templates/role-handoff.md`) in the record branch's `handoffs/` folder.
 
