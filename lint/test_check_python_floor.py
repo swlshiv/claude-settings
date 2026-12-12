@@ -668,17 +668,22 @@ class Bootstrap(unittest.TestCase):
     def test_cache_for_another_pin_is_not_used(self):
         python = bare_python()
         pin = require_pin()
-        tmp = tempfile.mkdtemp(prefix="tmp_", dir=RUN_FOLDER)
-        other = os.path.join(tmp, "floor-vermin-0.0.1-py%d%d" % sys.version_info[:2])
+        home = tempfile.mkdtemp(prefix="home_", dir=RUN_FOLDER)
+        local = os.path.join(home, "AppData", "Local")
+        tmp = tempfile.mkdtemp(prefix="tmp_", dir=RUN_FOLDER)  # the temp folder: the check must not cache here
+        root = default_user_cache(home, local)
+        other = os.path.join(root, "floor-vermin-0.0.1-py%d%d" % sys.version_info[:2])
         os.makedirs(other)
         with open(os.path.join(other, ".ok"), "w", encoding="utf-8") as handle:
             handle.write("0.0.1\n")
-        ours = os.path.join(tmp, "floor-vermin-%s-py%d%d" % ((pin,) + tuple(sys.version_info[:2])))
-        env = {"FLOOR_VENV_DIR": None, "TMPDIR": tmp, "TEMP": tmp, "TMP": tmp}
+        ours = os.path.join(root, "floor-vermin-%s-py%d%d" % ((pin,) + tuple(sys.version_info[:2])))
+        env = {"FLOOR_VENV_DIR": None, "HOME": home, "USERPROFILE": home, "LOCALAPPDATA": local,
+               "XDG_CACHE_HOME": None, "TMPDIR": tmp, "TEMP": tmp, "TMP": tmp}
         code, out = run_check(tree({"hooks/x.py": IGLOB}), env=env, python=python)
         self.assertEqual(code, 1, "a cache for another pin was used instead of the pinned one: exit %d, output %r"
                          % (code, out))
-        self.assertTrue(os.path.isfile(os.path.join(ours, ".ok")), "the pinned cache %s was not built" % ours)
+        self.assertTrue(os.path.isfile(os.path.join(ours, ".ok")),
+                        "the pinned cache %s was not built in the user's cache folder" % ours)
 
     def test_install_outside_the_venv_leaves_no_marker_and_a_later_run_rebuilds(self):
         python = bare_python()
