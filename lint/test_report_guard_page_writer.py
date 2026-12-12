@@ -652,6 +652,102 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                                   "check-in needs recurring false (%s)" % path)
 
 
+class BoxProblemTests(PickFixture, unittest.TestCase):
+    """box_problem judges an AskUserQuestion box at PreToolUse. The box is not in the transcript, so the turn is what
+    follows the last incoming message, and the box stands for the question with no reply text. Its route is
+    question_problem's: an owner-facing box needs a delivered send to the page writer in the turn, a lane's box needs a
+    send to its parent, the page writer's own box passes, and a box counts in a repo with no waiting page. The Stop-side
+    box cases (QuestionReachesPageTests.test_qm_green_box_in_the_turn_passes and test_ln_red_box_or_items_write_blocks,
+    PickGuardTests.test_pk_green_unknown_page_box_and_write_pass) judge a reply through question_problem, not this check."""
+
+    lane_record = trg.QuestionReachesPageTests.lane_record  # the lane's own get_session result (one home)
+    LANE_ENV = trg.QuestionReachesPageTests.LANE_ENV  # the lane's remote id; override reads it as LANE_ID
+    LANE_ID = trg.QuestionReachesPageTests.LANE_ID  # the id lane_record names for this session
+    PARENT = trg.QuestionReachesPageTests.PARENT
+
+    def box_hook(self, root, acts, before=(), incoming=None):
+        """(records, hook) for a box asked after `acts` in its turn. `before` holds earlier turns, ahead of the message the
+        turn starts on (the owner's, unless `incoming` gives another). The box itself is not in the records."""
+        records = [*before, *([trg.human("decide")] if incoming is None else incoming), *acts]
+        hook = {"transcript_path": trg.write_transcript(records, self.run_dir), "cwd": root}
+        return records, hook
+
+    def box_refusal(self, root, acts, before=(), incoming=None):
+        """The refusal box_problem gives a box asked after `acts` in its turn, judged from `root`. '' passes."""
+        records, hook = self.box_hook(root, acts, before=before, incoming=incoming)
+        return trg.RG.box_problem(records, hook)
+
+    def page_repo(self, name, page=True):
+        """A fixture repo whose extras file names FIXTURE_WRITER as page writer and the waiting page, or no page when
+        page is false. The scope is checked first: the key and the page read as the case needs them."""
+        root = self.make_repo(name, page=page, writer=FIXTURE_WRITER)
+        if page:
+            self.assertEqual(layout.page_writer_key(root), FIXTURE_WRITER, "scope: the fixture's extras file does not name its page writer")
+            self.assertTrue(str(layout.waiting_page(root)).startswith("https://"), "scope: the fixture's extras file names no waiting page url: %r" % layout.waiting_page(root))
+        return root
+
+    def test_bx_red_owner_box_with_no_send_is_refused(self):
+        # Catches: an owner's box in a repo with a waiting page passing with no same-turn send to the page writer. The box is
+        # the question, so the page writer must hear it in the turn it is asked.
+        root = self.page_repo("box_owner")
+        refusal = self.box_refusal(root, [])
+        self.assertNotEqual(refusal, "", "an owner's box with no same-turn send to the page writer passed the box check")
+
+    def test_bx_green_delivered_send_to_the_writer_in_the_turn_passes(self):
+        # Catches: a delivered send to the page writer in the same turn not counted for the owner's box, so the box is refused.
+        root = self.page_repo("box_sent")
+        for label, send in (("session_id", self.send(session_id=FIXTURE_WRITER, result=self.DELIVERED)),
+                            ("to", self.send(to=FIXTURE_WRITER, result=self.DELIVERED))):
+            with self.subTest(field=label):
+                refusal = self.box_refusal(root, send)
+                self.assertEqual(refusal, "", "a box after a delivered send to the page writer in the same turn was refused: %s" % refusal)
+
+    def test_bx_red_send_in_an_earlier_turn_does_not_count(self):
+        # Catches: a delivered send from an earlier turn counted for this turn's box, so a box with no send in its own turn
+        # passes. The control is the same send in the turn, which the case above passes.
+        root = self.page_repo("box_earlier")
+        before = [trg.human("first"), *self.send(session_id=FIXTURE_WRITER, result=self.DELIVERED), trg.assistant_text("Sent earlier.")]
+        refusal = self.box_refusal(root, [], before=before)
+        self.assertNotEqual(refusal, "", "a send from an earlier turn counted for this turn's box")
+
+    def test_bx_red_lane_box_with_no_send_is_refused(self):
+        # Catches: a lane's box passing with no send to its parent. A lane's box never reaches the owner.
+        root = self.page_repo("box_lane")
+        os.environ[REMOTE_ENV] = self.LANE_ENV
+        refusal = self.box_refusal(root, [], before=self.lane_record(), incoming=[trg.peer_msg("pick?")])
+        self.assertNotEqual(refusal, "", "a lane's box with no send to its parent passed the box check")
+
+    def test_bx_green_lane_send_to_the_parent_passes(self):
+        # Catches: a lane's send to its parent, in either field, not counted for the lane's box, so the box is refused.
+        root = self.page_repo("box_lane_sent")
+        os.environ[REMOTE_ENV] = self.LANE_ENV
+        for label, send in (("@parent", self.send(to="@parent", result=self.DELIVERED)),
+                            ("parent id", self.send(session_id=self.PARENT, result=self.DELIVERED))):
+            with self.subTest(target=label):
+                refusal = self.box_refusal(root, send, before=self.lane_record(), incoming=[trg.peer_msg("pick?")])
+                self.assertEqual(refusal, "", "a lane's box after a send to %s was refused: %s" % (label, refusal))
+
+    def test_bx_green_page_writer_box_with_no_send_passes(self):
+        # Catches: the page writer's own box refused as a lane's box, because its record names a parent. The page writer is
+        # owner-facing, so its box passes with no send.
+        root = self.page_repo("box_triage")
+        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
+        before = trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"], parent=PARENT_ID)
+        records, hook = self.box_hook(root, [], before=before)
+        self.assertTrue(trg.RG._is_page_writer(hook["transcript_path"]),
+                        "scope: the triage record does not read as the page writer, so the case proves nothing")
+        refusal = trg.RG.box_problem(records, hook)
+        self.assertEqual(refusal, "", "the page writer's own box was refused with no send: %s" % refusal)
+
+    def test_bx_green_box_in_a_repo_with_no_waiting_page_passes(self):
+        # Catches: a box refused in a repo with no waiting page, where the box is the route.
+        root = self.page_repo("box_bare", page=False)
+        self.assertFalse(str(layout.waiting_page(root)).startswith("https://"),
+                         "scope: the repo with no page names a waiting page: %r" % layout.waiting_page(root))
+        refusal = self.box_refusal(root, [])
+        self.assertEqual(refusal, "", "a box in a repo with no waiting page was refused: %s" % refusal)
+
+
 class PeerSenderTests(unittest.TestCase):
     """The session that sent a peer message record. A cloud record names it in origin.fromSession; a desktop record
     names it in the `from` attribute of its cross-session tag."""
