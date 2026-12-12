@@ -30,6 +30,7 @@ Measured Dec 12, 2026 over 0ec9ecb7dd..7fb12714f9 (the last 7 days of main): 1,3
 ## What it gives up
 
 - A repeat worded very differently from its twin, so that few words are shared, may fall outside the nearest 5. On 30 known folds the twin lands in the top 5 for 28 (either twin new), and for 24 in both directions; in the top 10, 28 and 27. The two misses sit at rank 15 and rank 119 or lower.
+- A test that shares no telling word with any other has fewer than 5 neighbours, or none, and goes in alone: padding it with unrelated tests only costs tokens. The run prints how many went in with fewer than 5 and how many alone.
 - Raw files (shell, JavaScript) are read only against themselves.
 - A test moved to another file reads as added.
 - Three planted pairs per pack (two repeats, one look-alike) show the agent is awake, not its true hit rate. An agent that reads the pack text only cannot see the plants' history; it could still spot one by finding it absent from main, which this record does not stop.

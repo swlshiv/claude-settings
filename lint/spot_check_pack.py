@@ -271,9 +271,10 @@ def added_lines(repo, since, head, old, new):
     return [l[1:] for l in out.splitlines() if l.startswith("+") and not l.startswith("+++")]
 
 
-def targets_of(repo, since, head, files, units_at_head):
+def targets_of(repo, since, head, files, units_at_head, unsplit):
     """(targets, raw, notes): the units added or edited since `since` (each with a `status`), the raw items for files with no
-    case splitter, and the lines that say what was and was not read."""
+    case splitter, and the lines that say what was and was not read. `unsplit` is [(path, why)] for the Python files the
+    parser could not read: each changed one goes in raw here, once, with the parser's reason."""
     notes, targets, raw = [], [], []
     by_path = {}
     for u in units_at_head:
@@ -301,8 +302,8 @@ def targets_of(repo, since, head, files, units_at_head):
                 elif was["text"] != u["text"]:
                     targets.append(dict(u, status="edited"))
             continue
-        why = ("no case splitter for %s files" % (os.path.splitext(new)[1] or "this kind of")
-               if not new.endswith(".py") else "the file yields no case the parser can split")
+        why = dict(unsplit).get(new) or ("no case splitter for %s files" % (os.path.splitext(new)[1] or "this kind of")
+                                         if not new.endswith(".py") else "the file yields no case the parser can split")
         added = added_lines(repo, since, head, old, new)
         if added:
             raw.append({"path": new, "why": why, "lines": added})
@@ -472,10 +473,7 @@ def run_pack(args):
     paths_mod = guard_paths_module()
     units, unsplit = corpus(repo, head, paths_mod)
     files = changed_test_files(repo, since, head, paths_mod)
-    targets, raw, notes = targets_of(repo, since, head, files, units)
-    for path, why in unsplit:
-        if any(f[2] == path for f in files):
-            raw.append({"path": path, "why": why, "lines": added_lines(repo, since, head, path, path)})
+    targets, raw, notes = targets_of(repo, since, head, files, units, unsplit)
     raw = [r for r in raw if r["lines"]]
     index = Index(units)
     pos = dict((key_of(u), i) for i, u in enumerate(units))
@@ -506,6 +504,9 @@ def run_pack(args):
     print("since %s, head %s (%s)" % (since[:10], head[:10], args.out))
     print("tests added: %d, edited: %d, packed: %d (every one)" % (
         sum(1 for t in targets if t["status"] == "new"), sum(1 for t in targets if t["status"] == "edited"), len(packed)))
+    print("tests with fewer than %d neighbours: %d (alone, with none: %d); a test that shares no telling word with another "
+          "is packed with what it has, never padded" % (NEAREST, sum(1 for b in blocks if "target" in b and len(b["near"]) < NEAREST),
+                                                       sum(1 for b in blocks if "target" in b and not b["near"])))
     print("raw files (no case splitter, added lines only, no old twins): %d" % len(raw))
     for r in raw:
         print("  %s: %d lines (%s)" % (r["path"], len(r["lines"]), r["why"]))
