@@ -12,14 +12,14 @@ Rule `building-one-home-per-capability` says each shared thing has one home, and
 
 - A list is a Python list, set, tuple or dict (its string keys), a JSON array, or the step names or run commands of a workflow in `.github/workflows/`.
 - It is a copy when another file holds a list with at least 80 percent of its strings (`lint/check_copied_lists.py` `SHARE`), and both lists hold 6 strings or more (`FLOOR`).
-- The home is the non-test list, else the older file by `git log` (`judge`). A test is never the home of a non-test list.
+- The home is the non-test list, else the older file by `git log` (`judge`). A test is never the home of a non-test list. When two test files hold each other, the test is the home, and the line says to move the list to a non-test file and import it in both: 173 of the 330 lines on this tree, so no line tells a reader to import from a test.
 - `--base REF` judges the lists the range adds or changes. `--all` lists every copy on the tree and ends with `copied-lists: total <n>`.
 - The fix is to import the home or read it at run time. A copy that must stay carries a marker on the line above the list's opener: `# copy-of: <home-path>: <reason>`. `stated_copy` refuses a marker with no reason, and a marker whose home no longer holds the list. JSON and workflow files take no comment, so a copy there is fixed by reading the home.
 - Exit 2 is unknown, never a pass: a base the clone lacks, or a changed file that is not UTF-8 text or does not parse.
 
 ## The mistake and the harm
 
-The mistake: a session retypes a list that another file holds. No check read for it, so each copy passed review. A probe on Dec 12, 2026 found 114 of 637 assigned lists of 6 strings or more that another file mostly held. The check reads every list display, tests included, and finds 330 copies in 1437 lists. Examples: `MAIN_STEPS` in `lint/test_checks_step_scope.py` holds 208 of the 210 step names of `.github/workflows/checks.yml`, and `LINUX_SUITES` in `lint/test_windows_split.py` holds 121 of its 132 run commands.
+The mistake: a session retypes a list that another file holds. No check read for it, so each copy passed review. A probe on Dec 12, 2026 found 114 of 637 assigned lists of 6 strings or more that another file mostly held (635 when run again on this tree). The check reads every list display, tests included, and finds 330 copies in 1437 lists. Examples: `MAIN_STEPS` in `lint/test_checks_step_scope.py` holds 208 of the 210 step names of `.github/workflows/checks.yml`, and `LINUX_SUITES` in `lint/test_windows_split.py` holds 121 of its 132 run commands.
 
 The harm: the home and its copy drift. A step is renamed in one place, and the other keeps the old name, so a check that reads the copy tests a thing that no longer exists.
 
@@ -47,6 +47,7 @@ On the last 100 first-parent merges of main (Dec 12, 2026), the check passes 91 
 
 - Not built yet: the CI steps that run the check. They wait for the pull request that changes the workflow.
 - A JSON array cannot say it is a copy, so a change that edits `.github/stamp.json` `merge.readyChecks` is refused. That list is a deliberate selection of workflow step names. Open: how a JSON list says it is a copy.
+- A marker whose home drifts is caught when a range touches the marked list. An edit to the home alone does not judge it again.
 - Python, JSON and the workflow are read. JavaScript, shell and Swift lists are not.
 - A file that git moved reads as new, so it ranks as the newest.
 

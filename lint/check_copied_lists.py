@@ -15,7 +15,9 @@ extension set that two files each spell. A list is a copy when another file hold
 strings (`k of n strings are held by`), and that other list is the home. A list counts only when it holds FLOOR strings or more,
 and so does a home.
 
-Which of two lists is the home: a test path never is the home of a non-test list. Between two lists that hold each other, the
+Which of two lists is the home: a test path never is the home of a non-test list, and a non-test home is named before a test one
+that holds more. When the home is a test (two test files hold each other), the line ends `Fix: move the list to one non-test file,
+and import it in both.`, so no line tells a reader to import from a test. Between two lists that hold each other, the
 one that rank_key puts first is: a non-test file before a test file, the file added to git first, a file the range leaves
 alone, then the path. The add order is the position of each file's first adding commit in one `git log`, so two files that
 one commit added tie, and a file git has no commit for (a new one) is the newest. A list that holds another, and is not held
@@ -96,6 +98,7 @@ SHARE = 80
 FLOOR = 6
 MARKER = re.compile(r"#\s*copy-of:\s*([^\s:]*)[ \t]*(?::[ \t]*(.*))?$")
 WORKFLOWS = ".github/workflows/"
+TEST_HOME_FIX = "move the list to one non-test file, and import it in both."  # the only home is a test: the fix never says to import from one
 
 
 class Lst:
@@ -348,9 +351,10 @@ def judge(root, lists, candidates, in_range, comments_of, unchanged=()):
                  if (rank_key(other.path) < rank_key(lst.path) if mutual
                      else is_test(lst.path) or not is_test(other.path))]
         if homes:
-            k, home = min(homes, key=lambda h: (-h[0], rank_key(h[1].path), h[1].line))
-            out.append((lst.path, lst.line, "%s:%d: copied-lists: %d of %d strings are held by %s:%d. Fix: import or read the home."
-                        % (lst.path, lst.line, k, len(lst.strings), home.path, home.line)))
+            k, home = min(homes, key=lambda h: (is_test(h[1].path), -h[0], rank_key(h[1].path), h[1].line))
+            fix = TEST_HOME_FIX if is_test(home.path) else "import or read the home."
+            out.append((lst.path, lst.line, "%s:%d: copied-lists: %d of %d strings are held by %s:%d. Fix: %s"
+                        % (lst.path, lst.line, k, len(lst.strings), home.path, home.line, fix)))
     return [text for _, _, text in sorted(out)]
 
 
