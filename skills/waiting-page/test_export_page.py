@@ -1905,6 +1905,7 @@ def answer_for(item_id, n):
 
 RECORD_BRANCH = "roadmap"  # the record branch: layout.py record_branch()'s default
 COPY_FOLDER = "waiting"  # the copy folder on the record branch: layout.py path <repo> waiting-data
+VIEW_FILE = COPY_FOLDER + "/view.json"  # the view the export's commit writes beside the copy (view.py builds it)
 DAY_ONE = "2026-11-22T10:00:00+0000"  # fixed commit times for the fixture: no case reads the clock
 DAY_TWO = "2026-11-23T10:00:00+0000"
 FULL_IDS = {"item-%03d" % n for n in range(1, 121)}  # the 120 open items the record fixture's copy holds
@@ -2795,10 +2796,13 @@ class Rebuild(RecordBranch):
         self.assertEqual(got, {("items", "item-001"), ("receipts", "park.colour-pick"), ("meta", "page")}, shown(r))
 
     def test_a_rebuild_and_a_merge_skip_the_sightings_folder(self):
-        """sightings/ is the export's record of which accounts hold an item open, not a page collection."""
+        """sightings/ is the export's record of which accounts hold an item open, not a page collection. view.json is the view
+        the export's commit writes beside the copy: it is no doc, so a rebuild and a merge skip it as they skip sightings/."""
         copy = self.copy_of({"items": {"item-001": item(1)}, "sightings": {"item-001": {"open": ["x"]}}}, name="sighted")
+        write_text(os.path.join(copy, "view.json"), canonical({"v": 1, "items": {}}))
         batches = os.path.join(self.tmp.name, "sighted-batches")
         r = self.rebuild(copy, batches)
+        self.assertNotIn("view.json", shown(r), "the rebuild refuses the copy's view.json, as a folder that is no collection")
         self.assertBatches(r, 1, 1)
         live = self.fetch(items={"item-050": item(50)})
         r = self.merge_run(copy, live, os.path.join(self.tmp.name, "sighted-merge"))
@@ -3032,8 +3036,8 @@ class ExportCommit(RecordBranch):
         new = self.new_commits(clone, before)
         self.assertEqual(len(new), 1, "the changed export made %d commit(s), not one: the copy stays uncommitted. Output:\n%s"
                          % (len(new), shown(r)))
-        self.assertEqual(self.files_of(clone, new[0]), {COPY_FOLDER + "/items/item-050.json"},
-                         "the commit holds more than the copy folder's changed item")
+        self.assertEqual(self.files_of(clone, new[0]), {COPY_FOLDER + "/items/item-050.json", VIEW_FILE},
+                         "the commit holds more than the copy folder's changed item and its view")
         self.assertFalse(self.git(clone, "log", "-1", "--format=%s", new[0]).startswith("DELETE:"),
                          "a commit that deletes nothing starts DELETE:")
         self.assertIn("notes/staged.txt", self.git(clone, "diff", "--cached", "--name-only").splitlines(),
@@ -3067,13 +3071,17 @@ class ExportCommit(RecordBranch):
         before = self.head(clone)
         r = self.export_in(clone, fetched)
         self.assertChanged(r, 1)
-        self.assertEqual(len(self.new_commits(clone, before)), 1, "the changed run made no commit. Output:\n" + shown(r))
+        new = self.new_commits(clone, before)
+        self.assertEqual(len(new), 1, "the changed run made no commit. Output:\n" + shown(r))
+        self.assertIn(VIEW_FILE, self.files_of(clone, new[0]), "the changed run's commit holds no view beside the copy")
+        view_bytes = read_bytes(os.path.join(clone, VIEW_FILE))
         self.push_record(clone)
         after = self.head(clone)
         r = self.export_in(clone, fetched)
         self.assertVerdict(r, "same")
         self.assertEqual(r.returncode, 0, shown(r))
         self.assertEqual(self.head(clone), after, "the same run made a commit")
+        self.assertEqual(read_bytes(os.path.join(clone, VIEW_FILE)), view_bytes, "the same run rewrote the view")
 
     def test_a_same_run_after_a_no_commit_run_commits_the_copy_it_left_uncommitted(self):
         """A run with --no-commit writes the copy and makes no commit. A later run whose fetch is the same, while that copy is
@@ -3099,8 +3107,8 @@ class ExportCommit(RecordBranch):
         new = self.new_commits(clone, before)
         self.assertEqual(len(new), 1, "the same run after --no-commit made %d commit(s), not one: the copy stays uncommitted. "
                          "Output:\n%s" % (len(new), shown(r)))
-        self.assertEqual(self.files_of(clone, new[0]), {COPY_FOLDER + "/items/item-050.json"},
-                         "the commit holds more than the copy's changed item")
+        self.assertEqual(self.files_of(clone, new[0]), {COPY_FOLDER + "/items/item-050.json", VIEW_FILE},
+                         "the commit holds more than the copy's changed item and its view")
         self.assertEqual(self.git(clone, "status", "--porcelain", "--", COPY_FOLDER), "",
                          "the copy folder is still uncommitted after the same run")
         self.push_record(clone)
@@ -3180,8 +3188,8 @@ class ExportCommit(RecordBranch):
         new = self.new_commits(clone, before)
         self.assertEqual(len(new), 1, "the export from a detached HEAD at the record tip made %d commit(s), not one. Output:\n%s"
                          % (len(new), shown(r)))
-        self.assertEqual(self.files_of(clone, new[0]), {COPY_FOLDER + "/items/item-050.json"},
-                         "the commit holds more than the copy's changed item")
+        self.assertEqual(self.files_of(clone, new[0]), {COPY_FOLDER + "/items/item-050.json", VIEW_FILE},
+                         "the commit holds more than the copy's changed item and its view")
         self.assertEqual(self.git(origin, "rev-parse", RECORD_BRANCH), origin_before, "the run pushed the record branch")
 
     def test_a_detached_head_that_lacks_the_record_tip_makes_no_commit(self):
@@ -3250,8 +3258,8 @@ class ExportCommit(RecordBranch):
         self.assertChanged(r, 1)
         new = self.new_commits(clone, before)
         self.assertEqual(len(new), 1, "the first export made %d commit(s), not one. Output:\n%s" % (len(new), shown(r)))
-        self.assertEqual(self.files_of(clone, new[0]), {COPY_FOLDER + "/items/item-001.json"},
-                         "the first commit does not hold the copy's one doc")
+        self.assertEqual(self.files_of(clone, new[0]), {COPY_FOLDER + "/items/item-001.json", VIEW_FILE},
+                         "the first commit does not hold the copy's one doc and its view")
 
     def refuse_commits_with_a_hook(self, clone):
         """Point this checkout's hooks at a pre-commit hook that refuses every commit. core.hooksPath is set in the checkout, so
