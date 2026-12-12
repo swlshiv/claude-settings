@@ -2622,6 +2622,71 @@ class UnstartedItemsTests(unittest.TestCase):
              "a symbol need with the symbol before from PR #3916"),
         ])
 
+    def test_un_red_owner_wait_with_no_asked_owner_blocks(self):
+        # Red without the owner check: there every row passes. A wait on him is refused when no Input Needed item asks
+        # him, when Input Needed says none, or when the only cite is a bare clock time.
+        self.assert_refused_for_owner([
+            # Catches: a wait on his word with no Input Needed passes the turn.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your word", "a wait on his word, no Input Needed"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on the owner's word",
+             "a wait on the owner's word, no Input Needed"),
+            # Catches: a none in Input Needed asks nothing, so the wait on his word passes the turn.
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: lint-stub waits on your word",
+             "a wait on his word, Input Needed None."),
+            (self.DONE + "> **Input Needed** Nothing from you now.\n> **Next** Unstarted: lint-stub waits on your word",
+             "a wait on his word, Input Needed Nothing from you now."),
+            # Catches: a bare clock time beside no asking word is no ask, so the wait passes the turn.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your word (07:02)",
+             "a wait on his word, a bare 07:02 as the only cite"),
+        ], turns=ALL_TURNS)
+
+    def test_un_green_owner_wait_with_him_asked_or_already_given_passes(self):
+        # Red by named mutant, one per group (the commit's Red-run lines): an Input Needed item, a none that still holds the
+        # ask, a cite on the item's own line, and words he already gave each fail when their check is gone.
+        asked = self.DONE + "> **Input Needed** "
+        waits = "> **Next** Unstarted: lint-stub waits on your word"
+        self.assert_passes_unstarted([
+            # Catches: an Input Needed item that is not none shows he was asked.
+            (asked + "Lint-stub batch slot, for your pick.\n" + waits, "an Input Needed item"),
+            # Catches: a none that holds the ask, by a need for a ruling, a Say line, a question mark, or a send to the
+            # coordinator, shows he was asked.
+            (asked + "None; the lint-stub slot needs a ruling.\n" + waits, "none, and a need for a ruling"),
+            (asked + 'None. Say "go" to start it.\n' + waits, "none, and a Say line"),
+            (asked + "None; sent to the coordinator.\n" + waits, "none, and the ask sent to the coordinator"),
+            # Catches: a cite on the wait's own line shows where he was asked, in each form.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your ruling (page:12)", "a page item"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your answer to item 12", "an item number"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your answer to question 3", "a question number"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your pick 2", "a pick number"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your ruling on Q4", "Q4"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your ruling, card #4", "a card number"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your ruling, fb-3a9c", "an fb id"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your ruling, ask-7f2", "an ask id"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your ruling, asked at 14:05 CST",
+             "a time beside an asking word"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your ruling, sent Dec 12",
+             "a date beside an asking word"),
+            # Catches: words he already gave are no wait for an ask, so each row passes with no Input Needed.
+            (self.DONE + "> **Next** Unstarted: lint-stub held by your ruling", "held by your ruling"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on the owner's pause", "the owner's pause"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits, because you said so", "because you said"),
+        ], turns=ALL_TURNS)
+
+    def test_un_control_waits_on_others_and_a_pr_with_an_owner_wait_keep_their_reasons(self):
+        # Controls: green with or without the owner check. A wait on triage's, the reviewer's or the coordinator's answer
+        # is no wait on the owner. Where a PR wait and an owner wait share an item, the PR reason refuses it, asked or not.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on triage's answer", "triage's answer"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on the reviewer's answer", "the reviewer's answer"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on the coordinator's answer", "the coordinator's answer"),
+        ], turns=ALL_TURNS)
+        self.assert_refused_for_shared_file([
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge and on your ruling",
+             "a PR wait and an owner wait, no Input Needed"),
+            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge and on your ruling",
+             "a PR wait and an owner wait, with the owner asked"),
+        ], turns=ALL_TURNS)
+
     # keep-going-next-lines: a Next line that promises work ("will start ... next turn") writes one guard.log line per
     # Stop, and the Stop's verdict does not move. Logging only: a hit never refuses. Each case pairs its hit with a
     # control, read by verdict first and log count second.
