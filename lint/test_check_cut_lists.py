@@ -16,6 +16,7 @@ inside a string is not a marker. merge/merge.py is EXEMPT: a folder walk skips i
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -160,6 +161,57 @@ class GreenTests(unittest.TestCase):
         for i, (case, source) in enumerate(self.SEPARATOR_ROWS):
             with self.subTest(case=case):
                 self.assertGreen(source, "separator_%02d.py" % i)
+
+
+CUT = 'rows = []\nprint(", ".join(rows[:20]))\n'
+
+
+class TreeTests(unittest.TestCase):
+    """A folder walk reads each Python file and each extensionless python script, in every folder but tests/, and skips
+    a test_ file. Each green row sits in a tree with a control file that the walk does flag, so a green row proves the
+    walk ran over its folder."""
+
+    # (case, path in the tree, source, flagged line)
+    FLAG_ROWS = [
+        ("an extensionless python script in bin/", "bin/tool", "#!/usr/bin/env python3\n" + CUT, 3),
+        ("a file in testing/", "testing/helper.py", CUT, 2),
+    ]
+    # (case, path in the tree, source): the walk does not read these
+    GREEN_ROWS = [
+        ("a file in tests/", "tests/helper.py", CUT),
+        ("an extensionless shell script in bin/", "bin/run", "#!/bin/sh\n" + CUT),
+    ]
+
+    def walk(self, files):
+        """Write each {path: source} under a new folder of this run and run the check on that folder: (exit code,
+        output, folder)."""
+        root = tempfile.mkdtemp(dir=FOLDER)
+        for rel, source in files.items():
+            path = os.path.join(root, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(source)
+        proc = subprocess.run([sys.executable, CHECK, root], capture_output=True, text=True)
+        return proc.returncode, proc.stdout + proc.stderr, root
+
+    def test_a_walk_flags_each_python_file_it_reads(self):
+        for case, rel, source, line in self.FLAG_ROWS:
+            with self.subTest(case=case):
+                rc, out, root = self.walk({rel: source})
+                flagged = os.path.normpath(os.path.join(root, *rel.split("/")))
+                self.assertEqual(rc, 1, "a walk does not flag a hand-cut list in %s: exit %d, output %r" % (rel, rc, out))
+                self.assertIn("%s:%d:" % (flagged, line), out, "the flag does not name %s line %d: %r" % (rel, line, out))
+
+    def test_a_walk_skips_a_tests_folder_and_a_shell_script(self):
+        for case, rel, source in self.GREEN_ROWS:
+            with self.subTest(case=case):
+                control = "testing/control.py"
+                rc, out, root = self.walk({rel: source, control: CUT})
+                control_path = os.path.normpath(os.path.join(root, *control.split("/")))
+                self.assertIn("%s:2:" % control_path, out,
+                              "control: the walk did not flag %s, so the green row proves nothing: %r" % (control, out))
+                target = os.path.normpath(os.path.join(root, *rel.split("/")))
+                self.assertNotIn("%s:" % target, out, "a walk flags %s, which it should not read: %r" % (rel, out))
 
 
 class ExemptTests(unittest.TestCase):
