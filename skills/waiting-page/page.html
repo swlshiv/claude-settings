@@ -1427,8 +1427,8 @@ function freezeSeen() {
   const last = times.length ? Math.max(...times) : -Infinity;
   state.sendAt = last;
   // Seen means its last activity (activityOf) is at or before the last Send, so anything later, such as the writer's reply, makes an older question new.
-  // An item with no valid time has activity -Infinity, so it counts as seen once any Send exists.
-  const old = (it) => Number.isFinite(last) && !isRuling(it) && !state.answers[it.id] && !answeredByWait(it) && activityOf(it) <= last;
+  // An item with no valid time has activity -Infinity and is never seen.
+  const old = (it) => !isRuling(it) && !state.answers[it.id] && !answeredByWait(it) && Number.isFinite(activityOf(it)) && activityOf(it) <= last;
   state.seen = new Set(state.items.filter(old).map((it) => it.id));
   // Known, kept beside seen: every item present at load. An item outside it arrived later and sorts first in its tier; a group is known only while every member is.
   state.known = new Set(state.items.map((it) => it.id));
@@ -1490,9 +1490,10 @@ const ranksLive = () => {
 // (ux-order-holds-still). A reload works them out again. The tier stays live, as an item that gains `holds` must still change tier.
 // `rank` is kept only when live at that moment, so a clock tick that ages a rank out moves no card, and the tier key reads the same value.
 // `activity` is the item's last activity: the latest of `added`, the owner's answer and each of his messages, the writer's reply, and each earlier exchange's reply and answer.
+// The item's `replied` counts only beside reply text: a waits change sets it with no comment, and that moves no card.
 // A time that is missing or unparseable counts as nothing; an item with none sorts oldest.
 const activityOf = (it) => {
-  const la = lastOf(it), times = [it.added, it.replied, ...(la ? [la.at, ...(Array.isArray(la.messages) ? la.messages : []).map((m) => m && m.at)] : []),
+  const la = lastOf(it), times = [it.added, replyOf(it) ? it.replied : undefined, ...(la ? [la.at, ...(Array.isArray(la.messages) ? la.messages : []).map((m) => m && m.at)] : []),
     ...earlierOf(it).flatMap((r) => [r.replied, r.answer && r.answer.at])].map((x) => Date.parse(x)).filter(Number.isFinite);
   return times.length ? Math.max(...times) : -Infinity;
 };
