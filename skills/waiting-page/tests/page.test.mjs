@@ -8885,6 +8885,26 @@ for (const scheme of ["light", "dark"]) for (const width of SIZES) {
   });
 }
 
+// The overview rail is the sticky column beside the list on the wide layout. A rail taller than the window scrolls on its own: its max-height
+// is the window less its top offset, with overflow-y auto. The narrow layout stacks it above the list, so it stays static and unclipped.
+test("the overview rail scrolls on its own when it is taller than the window on the wide layout, and stays static and unclipped on the narrow layout", async (t) => {
+  const rows = Array.from({ length: 30 }, (_, i) => mk("rail-row-" + (i + 1), i + 1, { title: "Rail row " + (i + 1) }));
+  const railBox = (page) => page.evaluate(() => {
+    const rail = document.querySelector(".rail"), cs = getComputedStyle(rail);
+    return { position: cs.position, overflowY: cs.overflowY, top: parseFloat(cs.top), height: rail.getBoundingClientRect().height, content: rail.scrollHeight, vh: innerHeight };
+  });
+  const narrow = await open(t, { items: rows, viewport: { width: 390, height: 844 } }); if (!narrow) return;
+  const n = await railBox(narrow);
+  assert.equal(n.position, "static", `on the narrow layout the rail's position is ${n.position}, not static`);
+  assert.equal(n.overflowY, "visible", `on the narrow layout the rail's overflow-y is ${n.overflowY}, not visible: its content is clipped`);
+  assert.ok(n.height >= n.content - 0.5, `on the narrow layout the rail is ${Math.round(n.height)} px tall under ${n.content} px of content: it is clipped`);
+  const wide = await open(t, { items: rows, viewport: { width: 1280, height: 900 } }); if (!wide) return;
+  const w = await railBox(wide);
+  assert.ok(w.content > w.vh, `on the wide layout the rail's content is ${w.content} px, not taller than the ${w.vh} px window, so the case shows no overflow`);
+  assert.match(w.overflowY, /^(auto|scroll)$/, `on the wide layout the rail's overflow-y is ${w.overflowY}, not auto or scroll: a rail taller than the window cannot scroll on its own`);
+  assert.ok(w.height <= w.vh - w.top + 0.5, `on the wide layout the rail is ${Math.round(w.height)} px tall, more than the ${w.vh - w.top} px under its ${w.top} px top offset`);
+});
+
 test("a rail jump after Send lands on its card", async (t) => {
   const items = Array.from({ length: 14 }, (_, i) => noRec(mk("q" + i, i + 1, { context: LONG })));
   const page = await open(t, { items: inArrayOrder(items), viewport: { width: 1280, height: 800 } }); if (!page) return;
