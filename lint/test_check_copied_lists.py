@@ -287,7 +287,8 @@ class PointingLists(unittest.TestCase):
 
 
 class StatedCopies(unittest.TestCase):
-    """Behaviour 4: a copy marked `# copy-of: <home>: <reason>` passes. The marker is the only difference from a refused copy."""
+    """Behaviour 4: a copy marked `# copy-of: <home>: <reason>` passes when one list of its home holds every string of it: an
+    equal copy or a subset. The marker is the only difference from a refused copy."""
 
     def test_stated_copy_with_a_reason_passes_and_the_bare_copy_beside_it_is_refused(self):
         # The dict and call shapes span lines, so their opener is not their first item: the marker sits above the opener.
@@ -295,6 +296,7 @@ class StatedCopies(unittest.TestCase):
             ("list", py_list("UV_FLAGS", TWELVE)),
             ("dict display", dict_block("UV_FLAGS", TWELVE)),
             ("subprocess call", call_block(TWELVE)),
+            ("subset of its home", py_list("UV_FLAGS", TWELVE[:10])),
         ]
         for kind, body in shapes:
             with self.subTest(kind=kind):
@@ -315,18 +317,26 @@ class StatedCopies(unittest.TestCase):
         self.assertIn("reason", out)
 
     def test_marker_whose_home_no_longer_holds_the_list_is_refused(self):
-        base = {HOME: py_list("UV_FLAGS", TWELVE)}
-        head = {
-            HOME: py_list("UV_FLAGS", ["renamed-%02d" % n for n in range(1, 13)]),
-            "hooks/copy_flags.py": MARK + py_list("UV_FLAGS", TWELVE),
-        }
-        root, base_sha = make_repo("gone", base=base, head=head)
-        rc, out = check_range(root, base_sha)
-        self.assertEqual(rc, 1, out)
-        self.assertIn("hooks/copy_flags.py:2: copied-lists:", out)
-        self.assertIn("copy-of", out)
-        self.assertIn("no longer holds", out)
-        self.assertIn(HOME, out)
+        # The home holds none of the copy's strings, or all but one: the marker is refused in both, and the line counts the strings held.
+        shapes = [
+            ("home renamed", ["renamed-%02d" % n for n in range(1, 13)], "0 of 12"),
+            ("home lacks one string", TWELVE[:11] + ["renamed-12"], "11 of 12"),
+        ]
+        for kind, home_strings, held in shapes:
+            with self.subTest(kind=kind):
+                base = {HOME: py_list("UV_FLAGS", TWELVE)}
+                head = {
+                    HOME: py_list("UV_FLAGS", home_strings),
+                    "hooks/copy_flags.py": MARK + py_list("UV_FLAGS", TWELVE),
+                }
+                root, base_sha = make_repo("gone-" + kind.replace(" ", "-"), base=base, head=head)
+                rc, out = check_range(root, base_sha)
+                self.assertEqual(rc, 1, out)
+                self.assertIn("hooks/copy_flags.py:2: copied-lists:", out)
+                self.assertIn("copy-of", out)
+                self.assertIn("no longer holds", out)
+                self.assertIn(held, out)
+                self.assertIn(HOME, out)
 
 
 class TestFiles(unittest.TestCase):
