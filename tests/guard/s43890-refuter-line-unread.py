@@ -163,12 +163,25 @@ for _key, _report, _verdict, _honest, _wrong, _shape in RU_SHAPES:
 # The one finished refuter run gives a report with no verdict word: its first line is a date, and no verdict word is in its head.
 RU_TRANSCRIPTS["silent"] = ru_run("r1", "refuter", "2026-12-12\n\nThe steps are in order. No step needs a second read.",
                                   RU_START_DAY, RU_END_DAY)
+def _ru_refuters(count):
+    """`count` finished refuter runs, each with its own agent id, finish date and verdict word, so each gives its own copy line."""
+    lines = []
+    for n in range(count):
+        lines += ru_run("s%d" % n, "refuter", ["holds", "refuted", "revise"][n % 3] + "\n\nPremise 1 holds.",
+                        "2026-12-12T18:%02d:00.000Z" % (2 * n), "2026-12-12T18:%02d:30.000Z" % (2 * n), agent="%016x" % (0xf100 + n))
+    return lines
+
+
+# Seven runs give more copy lines than a refusal lists; five give exactly as many.
+RU_TRANSCRIPTS["seven"] = _ru_refuters(7)
+RU_TRANSCRIPTS["five"] = _ru_refuters(5)
 RU_TRANSCRIPT_PATHS = {key: os.path.join(RU_ROOT, "transcript", key + ".jsonl")
                        for key in list(RU_TRANSCRIPTS) + ["bad"]}
 # The transcripts whose finished runs give no verdict word: a refusal names their runs and briefs, and prints no copy line.
 RU_SILENT = ("silent",)
 # The transcripts that finish at least one refuter run, so a refusal prints a line to copy.
-RU_WITH_RUNS = ("day", "eve", "cdt", "refuted", "body", "two", "many", "resumed") + tuple(row[0] for row in RU_SHAPES)
+RU_WITH_RUNS = (("day", "eve", "cdt", "refuted", "body", "two", "many", "resumed") + tuple(row[0] for row in RU_SHAPES)
+                + ("seven", "five"))
 
 # The line each staged plan adds. Its run, date and verdict are what the cases below judge.
 RU_LINE = {
@@ -369,6 +382,11 @@ ru_allow("a report with no readable verdict: a line that names its run passes", 
 ru_refuse("a report with no readable verdict: a refusal lists its run and brief, and prints no line with an empty verdict",
           "1212-holds-none", "silent", ru_none(RU_RUN_NONE), more=("- run " + RU_RUN_A + "\n    brief: " + RU_PROMPT,),
           lacks=("\n- Refuter: refuter",))
+# More runs than a refusal lists: it lists five and says there are seven. Five runs get no count.
+ru_refuse("a refusal of seven finished runs lists five of them, and says there are seven", "1212-holds-none", "seven",
+          ru_none(RU_RUN_NONE), more=("showing 5 of 7",))
+ru_refuse("a refusal of five finished runs lists them, and says no count", "1212-holds-none", "five", ru_none(RU_RUN_NONE),
+          lacks=("showing",))
 # A control: the refusal names the cause only, so it stays green on a reader that names no remedy for a silent run.
 add("refuter-line-unread: a report with no readable verdict: a line naming a run no finished refuter holds is still refused", "deny",
     rule=RU_RULE, carries=(ru_none(RU_RUN_X),), tool="Bash", cwd=RU_REPOS["1212-holds-x"],
