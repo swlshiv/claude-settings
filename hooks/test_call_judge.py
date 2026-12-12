@@ -1395,6 +1395,7 @@ REPLY_ANCHOR = "style-simple-answer-short"  # the anchor of the real style file 
 REAL_STYLE = os.path.join(REPO, "output-styles", "shiv-stylisms.md")
 REPLY_SENTENCE = "PROPORTION-FIXTURE-6b1e: Answer in proportion to what was asked, the answer first."
 REPLY_FLAG = '{"ok": false, "reason": "the reply runs past what the comment asked for."}'
+REPLY_MISS = '{"ok": false, "reply": true, "reason": "the reply runs past what the comment asked for."}'  # a combined call's marked reply miss (REPLY_WITH_QUESTION)
 REPLY_OLD = "REPLYOLD-9e4d"
 REPLY_PAIRS = os.path.join(HERE, "test_reply_pairs.json")
 REPLY_HOOKS = {}
@@ -1509,6 +1510,22 @@ def case_reask_reply_with_a_question_is_one_call():
           len(r.calls) == 1 and r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
     check("reply with a question: the one prompt holds the question item and the reply",
           PAGE_MARK in prompt and reply_marker(reply) in prompt, detail(r))
+
+
+def case_reply_miss_beside_a_question_is_refused_as_the_reply():
+    # A question write and a reply write in one call. The one model call marks the reply miss ("reply": true). The refusal
+    # names page-reply-in-proportion and keeps the judge's reason, so it is not the question's rule.
+    reply = reply_pair("P09")["reply"]
+    writes = [{"op": "set", "collection": PAGE_ITEMS, "doc_id": "p1", "data": good_page_item(PAGE_MARK)},
+              {"op": "update", "collection": PAGE_ITEMS, "doc_id": "p9",
+               "data": reply_update(reply, "D also seems like a good thing to have")}]
+    r = run_hook(page_batch_input(writes), answer=REPLY_MISS, hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("reply miss beside a question: one model call, whose prompt holds the question item and the reply",
+          len(r.calls) == 1 and PAGE_MARK in prompt and reply_marker(reply) in prompt, detail(r))
+    check("reply miss beside a question: the deny is rule page-reply-in-proportion, with the judge's reason",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny"
+          and r.reason().startswith(REPLY_RULE + ": ") and "runs past what the comment asked for" in r.reason(), detail(r))
 
 
 def case_reask_reply_renamed_anchor_fails_open():
@@ -2895,6 +2912,7 @@ def main():
                  case_reask_reply_refusal_names_the_rule, case_reask_reply_explain_in_full_passes,
                  case_reask_reply_prompt_holds_the_style_sentence, case_reask_reply_close_batch_is_judged,
                  case_reask_reply_str_replace_is_judged, case_reask_reply_with_a_question_is_one_call,
+                 case_reply_miss_beside_a_question_is_refused_as_the_reply,
                  case_reask_reply_renamed_anchor_fails_open, case_reply_anchor_is_in_the_real_style_file,
                  case_picked_choice_with_note_lacks_rule, case_none_choice_with_note_holds_rule_once,
                  case_done_answer_is_not_reask,
