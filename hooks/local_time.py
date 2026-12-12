@@ -28,7 +28,8 @@ Advisory, fail-open: any error prints one stderr line and exits 0.
 This hook is also the owner feedback inbox's capture (decision owner-feedback-inbox). Each UserPromptSubmit prompt that
 passes the skips below is appended verbatim to <config dir>/handoffs/<session_id>.inbox.md, with its Central time, in a
 backtick fence longer than any backtick run in the text. No word opens or closes capture. Three prompts are never saved.
-A notice or an agent hand-back (a prompt that starts with a shared_names.MACHINE_TAGS entry). A prompt that is only a
+A notice or an agent hand-back (a prompt that starts with a shared_names.MACHINE_TAGS entry; an app block ahead of typed
+words is cut and the words are saved, _past_app_blocks). A prompt that is only a
 bash-input echo (`<bash-input>`, `<bash-stdout>` and `<bash-stderr>` records, the trace a `!` command leaves): it holds no
 word of the owner's own. A session's own timed check-in (is_harness_prompt): its own transcript record (payload
 transcript_path) is not an owner's typed turn, and no user or assistant record follows it. A paste-only prompt is saved,
@@ -330,6 +331,16 @@ def is_harness_prompt(prompt, transcript):
         return False
 
 
+def _past_app_blocks(prompt):
+    """`prompt` less the app blocks at its start (override._typed), so the owner's words behind a block are saved. The
+    prompt as given when there is no block, or when override or its notice tags cannot load: the notice skip then holds."""
+    try:
+        import override
+        return override._typed(prompt) if override.NOTICE_TAGS else prompt
+    except Exception:
+        return prompt
+
+
 def capture(raw, stamp):
     """Saves one owner prompt to the inbox. `raw` is the hook's stdin as bytes."""
     hook = json.loads(raw.decode("utf-8"))
@@ -338,16 +349,24 @@ def capture(raw, stamp):
     if paths is None or not isinstance(prompt, str):
         return
     try:
-        from shared_names import MACHINE_TAGS  # stdlib only: this hook loads no guard module
+        from shared_names import MACHINE_TAGS  # stdlib only
     except ImportError:  # missing or stale helper: only the notice check degrades; capture and the grant run on
         MACHINE_TAGS = ()
+    words, notice_tags = prompt, MACHINE_TAGS
     if MACHINE_TAGS and prompt.strip().startswith(MACHINE_TAGS):
+        words = _past_app_blocks(prompt)
+        if words != prompt:
+            import override  # loaded by _past_app_blocks
+            notice_tags = override.NOTICE_TAGS  # behind an app block, the app's own frames are notices too
+            if not words.strip():
+                return
+    if notice_tags and words.strip().startswith(notice_tags):
         return  # a notice is not an owner message
-    if is_bash_input_echo(prompt):
+    if is_bash_input_echo(words):
         return
     if is_harness_prompt(prompt, hook.get("transcript_path")):
         return  # a session's own timed check-in is no owner message
-    err = save_message(paths[0], stamp, prompt)
+    err = save_message(paths[0], stamp, words)
     if err is not None:
         print(not_saved("message", err))
         return

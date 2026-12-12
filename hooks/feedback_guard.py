@@ -217,7 +217,7 @@ import override  # noqa: E402  the one home of the roadmap record ref and folder
 import ruling_home  # noqa: E402  the one home of "a branch's tree holds this file"
 import swlshiv_precompaction  # noqa: E402  the one home of the handoff path
 import reread_check  # noqa: E402  the one home of the compaction-audit hold's reading (audit_held)
-from shared_names import MACHINE_TAGS, PRE_MOVE_SETTINGS_REPOS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, and the template dir
+from shared_names import MACHINE_TAGS, NOTICE_FRAMES, PRE_MOVE_SETTINGS_REPOS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, and the template dir
 from guard_core import SHELL_TOOLS  # noqa: E402  the one home of the shell tool names (Bash, PowerShell)
 
 # The Stop's reminder while the compaction-audit hold reads held (inbox_stop). One `%s`: the reasons found.
@@ -986,7 +986,7 @@ class Pages:
             self.queued = _transcript.queued_tool_use_ids(self.records, errored) if undelivered else set()
             self.delivered = _transcript.delivered_tool_use_ids(self.records) if undelivered else set()
             for i, rec in enumerate(self.records):
-                text = _transcript.owner_text(rec, MACHINE_TAGS)
+                text = _owner_words(rec, MACHINE_TAGS)
                 if text is not None:
                     self.owners.append((i, norm(text)))
         return not self.unread
@@ -1962,9 +1962,16 @@ def export_check(cwd, transcript_path, session_id):
     return (None, None) if int(out or 0) >= newest else (EXPORT_REASON % (branch, folder), None)
 
 
+def _owner_words(rec, notice_tags=()):
+    """_transcript.owner_text with the app blocks at its start cut: the one read of an owner record's words here."""
+    return _transcript.owner_text(rec, notice_tags, app_notes=override.FIRED_TASK)
+
+
 def _turn_text(rec):
     """The text of a user record or queued owner message, or "" for any other record."""
-    text = _transcript.owner_text(rec)
+    text = _owner_words(rec)
+    if text is not None and text.startswith(NOTICE_FRAMES):
+        text = _transcript.owner_text(rec)  # an app frame behind an app block: read whole, so it stays a notice
     if text is None and _transcript.is_incoming(rec):  # a peer message starts a turn too
         content = (rec.get("message") or {}).get("content")
         text = content if isinstance(content, str) else "\n".join(
@@ -1975,7 +1982,7 @@ def _turn_text(rec):
 def _is_notice(rec):
     """True for a message record whose text starts with a machine tag (MACHINE_TAGS): a system reminder, a task
     notification, a hand-back or a framed peer message."""
-    return ((_transcript.owner_text(rec) is not None or _transcript.is_incoming(rec))
+    return ((_owner_words(rec) is not None or _transcript.is_incoming(rec))
             and _turn_text(rec).strip().startswith(tuple(MACHINE_TAGS)))
 
 
@@ -1985,7 +1992,7 @@ def _turn_records(records):
     queued owner message or an unframed peer message. A notice and a tool result start none."""
     start = None
     for i, rec in enumerate(records):
-        if (_transcript.owner_text(rec) is not None or _transcript.is_incoming(rec)) and not _is_notice(rec):
+        if (_owner_words(rec) is not None or _transcript.is_incoming(rec)) and not _is_notice(rec):
             start = i
     if start is None:
         return [], []

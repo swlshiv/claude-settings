@@ -33,7 +33,9 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   quoted in owner words, or owner words beside a record, keep the whole prompt. A session's own
   cron-fired check-in is not saved either (see Notices).
 - **Notices.** A message that starts with a tag in `shared_names.MACHINE_TAGS` is agent or system
-  text. It is never captured, and it does not count toward a burst. Hand-backs and the
+  text. It is never captured, and it does not count toward a burst. An app block ahead of the typed
+  words is the one exception: capture saves the words without the block (`override._typed`), and saves
+  nothing when none are left or they start with a tag in `override.NOTICE_TAGS`. Hand-backs and the
   `<cross-session-message` frame are skipped. That skip is a bandaid (owner ruling 2026-11-01
   04:29 CST, covering this skip only; debt `inbox-saves-other-notices`, which tracks other notices
   the inbox saves). Other peer messages are skipped by a tag, or by their own transcript record
@@ -97,13 +99,10 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   Not measured: whether the own record is on disk when the hook starts or ends. When it is not yet on disk, a
   recurring check-in with identical text matches an older check-in that has assistant records after it, so it is
   saved, and the skip does nothing there. Also unmeasured: whether the hook payload carries an origin field.
-  Open, not ruled: the tag test is a text prefix. A prompt that starts with an app block is dropped
-  whatever its record says, so owner words after the block are not saved. The test author shows this
-  in a fixture; whether the real payload carries the block is unmeasured. Step
-  inbox-capture-app-block-drop holds it, routed to triage.
 - **Burst.** A turn's messages are the ones captured since the last Stop. They are a burst when there
   are two or more, or when one message has three or more non-blank lines or two or more bullet lines.
   Only a burst's messages need items. A lone message of one or two plain lines never triggers the guard.
+  Owner, 16:02 CST Dec 12, on making every short ask need a record or fixing the logging first: "i think just hte logging needs to get fixed"; the Burst rule stays.
   The guard keeps its turn count in `<session_id>.inbox.turns`, beside the inbox. A missing or damaged
   count makes every saved message this turn's, so it fails toward asking.
 - **Jot, not solve.** For each burst message, the session writes one or more items: an id, one kind,
