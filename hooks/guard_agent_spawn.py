@@ -207,8 +207,8 @@ def role_model_table(pointer_root):
 # (`prose judge`). Each Python call of invoke_model passes `row='<key>'` and types no model or effort; the call reads both when it
 # runs, so one edit of the record changes the call, and lint/check_agent_models.py compares the copies that cannot read it (a mod, an
 # argv, settings.json env). Cost: one more read of the record per model call.
-# THE FALLBACK. A call whose record cannot be read (no rules pointer, as in a cloud session or a repo with none; no record in it; no row
-# for the key) runs on JUDGE_FALLBACK_MODEL at JUDGE_FALLBACK_EFFORT and says so once on stderr. Haiku is never above a row's model.
+# THE FALLBACK. A call reads the pointer checkout's record, then the record of the clone that holds this file; only when neither can be read
+# (no pointer and no record beside the code; no row for the key in either) it runs on JUDGE_FALLBACK_MODEL at JUDGE_FALLBACK_EFFORT and says so once on stderr. Haiku is never above a row's model.
 JUDGE_FALLBACK_MODEL = "haiku"
 JUDGE_FALLBACK_EFFORT = "xhigh"
 JUDGE_KEY_CUT = re.compile(r"\s*\(")
@@ -257,22 +257,31 @@ def judge_rows(pointer_root):
 
 
 def judge_model_effort(key):
-    """(model, effort) of judge row `key`, read from the pointer checkout's record when the call runs. A record that cannot be read,
-    or that has no such row, gives (JUDGE_FALLBACK_MODEL, JUDGE_FALLBACK_EFFORT) and one stderr line that says `fallback`."""
+    """(model, effort) of judge row `key`, read when the call runs: from the pointer checkout's record, else from the record of the
+    clone that holds this file (hooks/ and docs/decisions/ sit in one clone, and a symlinked hooks/ resolves to it), else
+    (JUDGE_FALLBACK_MODEL, JUDGE_FALLBACK_EFFORT) with one stderr line that says `fallback`. One file read per source; a source with no
+    record or no such row is passed over."""
     import sys
+    whys = []
     try:
+        clone = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
         pointer = pointer_checkout()
-        rows = judge_rows(pointer) if pointer else None
-        why = "no rules pointer" if not pointer else "the model record cannot be read" if rows is None else None
-        if rows is not None and key.lower() in rows:
-            return rows[key.lower()]
-        why = why or "the model record has no row for it"
+        for name, root in (("rules pointer", pointer), ("this clone", clone)):
+            if not root:
+                whys.append("no %s" % name)
+            elif name == "this clone" and os.path.normcase(root) == os.path.normcase(pointer or ""):
+                continue  # the pointer is this clone: its record was read once already
+            else:
+                rows = judge_rows(root)
+                if rows is not None and key.lower() in rows:
+                    return rows[key.lower()]
+                whys.append("%s has %s" % (name, "no model record" if rows is None else "no row for it"))
     except Exception as exc:  # a judge never dies for the table
-        why = "%s: %s" % (type(exc).__name__, exc)
+        whys.append("%s: %s" % (type(exc).__name__, exc))
     if key not in JUDGE_FALLBACK_SAID:
         JUDGE_FALLBACK_SAID.add(key)
         print("judge row %r: %s, so its call runs on the fallback %s at %s (hooks/guard_agent_spawn.py)."
-              % (key, why, JUDGE_FALLBACK_MODEL, JUDGE_FALLBACK_EFFORT), file=sys.stderr)
+              % (key, "; ".join(whys), JUDGE_FALLBACK_MODEL, JUDGE_FALLBACK_EFFORT), file=sys.stderr)
     return JUDGE_FALLBACK_MODEL, JUDGE_FALLBACK_EFFORT
 
 

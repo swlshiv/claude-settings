@@ -36,6 +36,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+THIS_REPO = ROOT  # ROOT is patched to a fixture folder in the tests; the named exceptions are read only in this repository
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 sys.path.insert(0, os.path.join(ROOT, "hooks"))
@@ -576,12 +577,64 @@ class CallScan(ast.NodeVisitor):
                 self.add(node, "red", "`%s %s` differs from its row, which says %s." % (MODEL_ARGV_FLAG, value, " or ".join(rows)))
 
 
+# THE NAMED EXCEPTIONS (decision agent-model-cap, owner 15:39 CST Dec 12, 2026). A model or effort that code must hold because no pointer
+# can work there is one entry: (file, name, why no pointer works, the row it is kept equal to, field). Field "model" or "effort" means the
+# file holds the module constant `name`, which this check compares with that field of the row. Field "call scan" means the copy is a call
+# or an env value that judge_call_problems compares with the row; this list then holds only that the file, the name and the row exist.
+# The one list of them: a copy not on it is no exception.
+NO_POINTER_EXCEPTIONS = (
+    ("hooks/guard_agent_spawn.py", "JUDGE_FALLBACK_MODEL", "it runs only when neither the pointer's record nor the record beside the code can be read", "judge fallback", "model"),
+    ("hooks/guard_agent_spawn.py", "JUDGE_FALLBACK_EFFORT", "it runs only when neither the pointer's record nor the record beside the code can be read", "judge fallback", "effort"),
+    ("bin/hook-cap-test", "MODEL", "a stand-alone script that starts its own `claude` run", "hook cap test", "model"),
+    ("mods/decision-watch/hooks/register.mjs", "$.model.complete", "a mod runs inside the app and cannot read the table", "decision watch mod", "call scan"),
+    ("mods/plain-diff/hooks/register.mjs", "$.model.complete", "a mod runs inside the app and cannot read the table", "plain-diff mod note", "call scan"),
+    ("settings.json", "CLAUDE_CODE_SUBAGENT_MODEL", "the app reads the env before any code runs", "claude_code_subagent_model", "call scan"),
+)
+
+
+def exception_problems(rows, entries=NO_POINTER_EXCEPTIONS):
+    """One line per NO_POINTER_EXCEPTIONS entry whose file, name or row is gone, and per constant that differs from its row. `rows` is
+    judge_call_rows()'s {key: (model, effort)}."""
+    record = os.path.join(ROOT, LANE_RECORD)
+    problems = []
+    for rel, name, _why, key, field in entries:
+        path = os.path.join(ROOT, rel)
+        row = rows.get(key)
+        if row is None:
+            problems.append("%s: the named exception %s in %s keeps to row %r, which the model table does not hold." % (record, name, rel, key))
+        try:
+            with open(path, encoding="utf-8-sig") as handle:
+                text = handle.read()
+        except (OSError, UnicodeDecodeError):
+            problems.append("%s: the named exception %s names %s, which cannot be read." % (record, name, rel))
+            continue
+        if field == "call scan":
+            if name not in text:
+                problems.append("%s: the named exception %s is gone from %s." % (rel, name, rel))
+            continue
+        line, value = None, None
+        try:
+            for node in ast.parse(text).body:
+                if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+                    line = node.lineno
+                    value = node.value.value if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str) else None
+        except (SyntaxError, ValueError):
+            pass
+        if line is None:
+            problems.append("%s: the named exception %s is gone from %s." % (rel, name, rel))
+        elif row is not None and str(value).lower() != str(row[0 if field == "model" else 1]).lower():
+            problems.append("%s:%d: %s is %r, and its row %r says %r." % (rel, line, name, value, key, row[0 if field == "model" else 1]))
+    return problems
+
+
 def judge_call_problems():
     """([(path:line: text) of each red], [... of each unknown]) of the judge calls, mods and settings.json env copies of this repository."""
     rows, by_file, row_problems = judge_call_rows()
     red, unknown = list(row_problems), []
     if rows is None:
         return red, unknown
+    if os.path.realpath(ROOT) == THIS_REPO:  # the list names this repository's files; a fixture tree holds none of them
+        red += exception_problems(rows)
     parsed, modules = [], {}
     for rel, text in source_files():
         if rel.endswith(JS_SUFFIXES):
