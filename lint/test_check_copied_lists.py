@@ -349,6 +349,15 @@ class StatedCopies(unittest.TestCase):
         self.assertIn("no longer holds", out)
         self.assertIn("11 of 12", out)
 
+    def test_marker_naming_its_own_file_is_refused(self):
+        # A list marked as a copy of its own file: that file is no home, so the marker is refused even though it holds the list.
+        head = {"hooks/copy_self.py": "# copy-of: hooks/copy_self.py: names itself\n" + py_list("UV_FLAGS", TWELVE)}
+        root, base = make_repo("self-named", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+        rc, out = check_range(root, base)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("hooks/copy_self.py:2: copied-lists:", out)
+        self.assertIn("copy-of names its own file", out)
+
 
 class TestFiles(unittest.TestCase):
     """Test files obey the same rule. An expected value that repeats a home is refused unless the test imports the home or
@@ -463,11 +472,19 @@ class JsonKeptRow(unittest.TestCase):
     """Behaviour 1: a JSON_KEPT row whose case exists excuses its array. The same array under any other key is judged."""
 
     def test_row_whose_case_exists_passes(self):
-        head = {KEPT_FILE: json_block("uv_flags", TWELVE), KEPT_TEST: kept_test()}
-        root, base = make_repo("kept-pass", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
-        rc, out = check_range(root, base, kept=KEPT_TABLE)
-        self.assertEqual(rc, 0, out)
-        self.assertIn("none copied", out)
+        # The row names a method of a class, a method of a class nested in one, or a module function: each is a case the file holds.
+        kinds = [
+            ("class method", kept_test(), "Keep.test_equal"),
+            ("nested class", "class Outer:\n    class Inner:\n        def test_equal(self):\n            pass\n", "Outer.Inner.test_equal"),
+            ("module function", "def test_equal():\n    pass\n", "test_equal"),
+        ]
+        for kind, test_text, case in kinds:
+            with self.subTest(kind=kind):
+                head = {KEPT_FILE: json_block("uv_flags", TWELVE), KEPT_TEST: test_text}
+                root, base = make_repo("kept-pass-" + kind.replace(" ", "-"), base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+                rc, out = check_range(root, base, kept={KEPT_FILE + "#uv_flags": KEPT_TEST + "::" + case})
+                self.assertEqual(rc, 0, out)
+                self.assertIn("none copied", out)
 
     def test_same_array_under_another_key_is_refused(self):
         head = {KEPT_FILE: json_block("other_flags", TWELVE), KEPT_TEST: kept_test()}
@@ -483,24 +500,40 @@ class JsonKeptCaseGone(unittest.TestCase):
     The refusal line names JSON_KEPT and the row's key."""
 
     def test_case_gone_from_a_test_file_that_exists_is_refused(self):
-        head = {KEPT_FILE: json_block("uv_flags", TWELVE), KEPT_TEST: kept_test(with_equal=False)}
-        root, base = make_repo("gone-file", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
-        rc, out = check_range(root, base, kept=KEPT_TABLE)
-        self.assertEqual(rc, 1, out)
-        lines = [line for line in out.splitlines() if "JSON_KEPT" in line]
-        self.assertEqual(len(lines), 1, out)
-        self.assertIn("%s#uv_flags" % KEPT_FILE, lines[0])
-        self.assertIn("does not exist", lines[0])
+        # The file has no test_equal at all; or it has only a method of that name, which a bare module-function row does not match.
+        kinds = [
+            ("no test_equal", kept_test(with_equal=False), KEPT_TEST + "::Keep.test_equal"),
+            ("method only, row names a module function", kept_test(), KEPT_TEST + "::test_equal"),
+        ]
+        for i, (kind, test_text, case) in enumerate(kinds):
+            with self.subTest(kind=kind):
+                head = {KEPT_FILE: json_block("uv_flags", TWELVE), KEPT_TEST: test_text}
+                root, base = make_repo("gone-file-%d" % i, base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+                rc, out = check_range(root, base, kept={KEPT_FILE + "#uv_flags": case})
+                self.assertEqual(rc, 1, out)
+                lines = [line for line in out.splitlines() if "JSON_KEPT" in line]
+                self.assertEqual(len(lines), 1, out)
+                self.assertIn("%s#uv_flags" % KEPT_FILE, lines[0])
+                self.assertIn("does not exist", lines[0])
 
     def test_case_whose_test_file_is_gone_is_refused(self):
-        head = {KEPT_FILE: json_block("uv_flags", TWELVE)}  # KEPT_TEST is never written
-        root, base = make_repo("gone-missing", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
-        rc, out = check_range(root, base, kept=KEPT_TABLE)
-        self.assertEqual(rc, 1, out)
-        lines = [line for line in out.splitlines() if "JSON_KEPT" in line]
-        self.assertEqual(len(lines), 1, out)
-        self.assertIn("%s#uv_flags" % KEPT_FILE, lines[0])
-        self.assertIn("does not exist", lines[0])
+        # The JSON file stays, or the range deletes it with its test file: the row is refused in both.
+        def assert_refused(root, base):
+            rc, out = check_range(root, base, kept=KEPT_TABLE)
+            self.assertEqual(rc, 1, out)
+            lines = [line for line in out.splitlines() if "JSON_KEPT" in line]
+            self.assertEqual(len(lines), 1, out)
+            self.assertIn("%s#uv_flags" % KEPT_FILE, lines[0])
+            self.assertIn("does not exist", lines[0])
+
+        with self.subTest(json="stays"):
+            head = {KEPT_FILE: json_block("uv_flags", TWELVE)}  # KEPT_TEST is never written
+            root, base = make_repo("gone-missing", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+            assert_refused(root, base)
+        with self.subTest(json="deleted with its test file"):
+            base_files = {HOME: py_list("UV_FLAGS", TWELVE), KEPT_FILE: json_block("uv_flags", TWELVE), KEPT_TEST: kept_test()}
+            root, base = make_repo("gone-both", base=base_files, gone=(KEPT_FILE, KEPT_TEST))
+            assert_refused(root, base)
 
 
 # A docstring whose last line is the marker form: the list below it is no stated copy.
