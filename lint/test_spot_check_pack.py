@@ -46,13 +46,8 @@ PLANTS = [
 PLANT_BY_ID = dict((p["id"], p) for p in PLANTS)
 
 
-def plant_doc(repeat=2, look=1, rows=PLANTS):
-    return {"perPack": {"repeat": repeat, "lookAlike": look}, "plants": rows}
-
-
-def placed(p, file, group):
-    """The planted pair p with both sides placed in one real class: its file and group, as the plants file gives them."""
-    return dict(p, a=dict(p["a"], file=file, group=group), b=dict(p["b"], file=file, group=group))
+def plant_doc(repeat=2, look=1):
+    return {"perPack": {"repeat": repeat, "lookAlike": look}, "plants": PLANTS}
 
 
 PLANT_DOC = plant_doc()
@@ -284,6 +279,43 @@ def alone_targets(packs):
             if m and nearest_labels(pack, m.group(1)) == []:
                 out.append(pack["locations"][m.group(1)])
     return out
+
+
+HEAD_LINE = re.compile(r"^### (T\d+) \[(\w+)\](?: group (G\d+))?(?: \(shown above\))?$")
+RAW_LINE = re.compile(r"^### (T\d+) \[raw\] ")
+NEAR_LINE = re.compile(r"^Nearest to (T\d+), most alike first:$")
+
+
+def pack_shape(text):
+    """({id: set of (marker, group) over every header the pack shows for it}, {block id: [(id, marker, group), ...]}).
+    A block's list runs from its `Nearest to` line to the next block's own header, or to a raw item, as an agent reads it."""
+    events = []
+    for line in text.splitlines():
+        m = HEAD_LINE.match(line)
+        if m:
+            events.append(("head", m.group(1), m.group(2), m.group(3) or ""))
+            continue
+        m = RAW_LINE.match(line)
+        if m:
+            events.append(("raw", m.group(1), "raw", ""))
+            continue
+        m = NEAR_LINE.match(line)
+        if m:
+            events.append(("near", m.group(1)))
+    own = {}
+    for at, ev in enumerate(events):
+        if ev[0] == "near":
+            own[at] = max(k for k in range(at) if events[k][0] == "head" and events[k][1] == ev[1])
+    appear = {}
+    for ev in events:
+        if ev[0] in ("head", "raw"):
+            appear.setdefault(ev[1], set()).add((ev[2], ev[3]))
+    lists, nears = {}, sorted(own)
+    for n, at in enumerate(nears):
+        end = own[nears[n + 1]] if n + 1 < len(nears) else len(events)
+        end = min([end] + [k for k in range(at, end) if events[k][0] == "raw"])
+        lists[events[at][1]] = [(e[1], e[2], e[3]) for e in events[at + 1:end] if e[0] == "head"]
+    return appear, lists
 
 
 # ---- ranking fixture: six real pairs from the pairs file, copied with `git show` at their parent commits ---------------
@@ -583,20 +615,30 @@ class PackModeTests(unittest.TestCase):
                 self.assertNotIn("plant-", p["text"], "the pack names a planted pair")
                 self.assertNotIn("planted", p["text"], "the pack labels a planted pair")
 
-    def test_a_planted_pair_is_numbered_with_its_real_class(self):
-        rows = [placed(PLANTS[0], "lint/test_ledger.py", "LedgerTests")] + PLANTS[1:]
-        repo, base = history(self.root, plants=plant_doc(rows=rows))
+    def test_a_planted_pair_wears_its_frame_targets_group_and_marker(self):
+        repo, base = history(self.root)
         rc, text = pack_cli(repo, base, self.out)
         self.assertEqual(rc, 0, text)
-        texts = [read_text(p) for p in sorted(glob.glob(os.path.join(self.out, "pack-*.md")))]
-        self.assertEqual(len(texts), 1, "the fixture should fill one pack")
-        for marker in ("def test_plant_rep_one_a(self):", "def test_plant_rep_one_b(self):"):
-            with self.subTest(block=marker):
-                plant = group_of(texts[0], marker)
-                real = group_of(texts[0], "def test_edit_me(self):")
-                self.assertTrue(plant and real, "the planted block or its class is not in the pack: %s, %s" % (plant, real))
-                self.assertEqual(plant[0], real[0], "the planted block is in group %s, not its class's group %s"
-                                 % (plant[0], real[0]))
+        packs, _ = load_packs(self.out)
+        self.assertTrue(packs and all(p["entry"]["plants"] for p in packs), "the fixture holds no planted pair")
+        for p in packs:
+            appear, lists = pack_shape(p["text"])
+            plant_ids = set(i for x in p["entry"]["plants"] for i in x["ids"])
+            real = [t for t in lists if t not in plant_ids]
+            for x in p["entry"]["plants"]:
+                a = x["ids"][0]
+                with self.subTest(pack=p["id"], plant=x["plant"]):
+                    self.assertIn(a, lists, "planted block %s has no neighbour list" % a)
+                    self.assertTrue(lists[a], "planted block %s lists no neighbour" % a)
+                    head = min(appear[a])
+                    same = [t for t in real if min(appear[t]) == head]
+                    self.assertTrue(same, "no real block wears the group and marker %s of planted block %s" % (head, a))
+                    counted = [t for t in same if len(lists[t]) == len(lists[a])]
+                    self.assertTrue(counted, "no real block with that group and marker lists %d neighbours, as %s does"
+                                    % (len(lists[a]), a))
+                    self.assertTrue(any(lists[t][0][1:] == lists[a][0][1:] for t in counted),
+                                    "no such block has a first neighbour with the twin's group and marker %s"
+                                    % (lists[a][0][1:],))
 
     def test_an_unreadable_commit_stops_with_exit_2_and_no_pack(self):
         repo, _ = history(self.root)
