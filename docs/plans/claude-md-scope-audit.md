@@ -29,7 +29,7 @@ The note cites commit 6f94a10 for R35. It is on `origin/restart-plan`, with the 
 ## Measured
 
 - Root `CLAUDE.md`: 108 lines and 3,890 words by `wc -w`. Remove the 98 rule anchors (`<!-- rule:... -->` comments) and 3,694 prose words remain.
-- Size check: `lint/check_claude_md_size.py` counts lines, not words. Its limit is 200 lines (`MAX = 200`). It warns and never fails. Today it prints `ok` at 108 lines. Its test, `lint/test_check_claude_md_size.py`, asserts line counts at 200 and 201. Proposal: step 3 changes the check and its test to count words.
+- Size check: none. The check that warned past 200 lines is gone, because the owner banned fixed number limits (14:00 CST Dec 11 and 14:10 CST Dec 12, 2026).
 - Rule audit: `lint/rule_audit.py` reads anchors only from `RULE_FILES` (line 91): `CLAUDE.md` and `output-styles/shiv-stylisms.md`. Its docstring says a rule recorded in any other file is "ungoverned here". `lint/rule_mechanisms.json` holds 121 rows: 98 root anchors and 23 output-style anchors. The check fails when an anchor has no row (lines 451-453). It also fails when a row names no anchor left in the rule files (lines 455-459). Any problem exits 1 (lines 584-587). CI runs it at `.github/workflows/checks.yml` line 334. Run on this branch: PASS.
 - Cost of a move: an anchor moved out of those two files makes the audit fail, unless its row is removed or `RULE_FILES` is extended. Removing a row drops that rule from the audit. Extending `RULE_FILES` to the new homes is code work. Proposal: step 3 does it, once the owner signs off.
 - The check's docstring says Claude Code loads each `CLAUDE.md` whole into every session. The note says the global file "loads in every turn of every repo". Per-turn cost: unmeasured.
@@ -211,5 +211,5 @@ Recommendation: B. Start with Roles (1,081 words), which holds most of the spawn
 ## Next
 
 1. The owner signs off each section (step 2). No section moves before that.
-2. Proposal, for step 3 (a lane): move the signed sections, change `lint/check_claude_md_size.py` and its test to count words, and extend `RULE_FILES` in `lint/rule_audit.py` to each new home, or remove the rows. That is code work for a builder. It is not part of this record.
+2. Proposal, for step 3 (a lane): move the signed sections, and extend `RULE_FILES` in `lint/rule_audit.py` to each new home, or remove the rows. That is code work for a builder. It is not part of this record.
 3. After sign-off: run the child dedupe step (see Related).
