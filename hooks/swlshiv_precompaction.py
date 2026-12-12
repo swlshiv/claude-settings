@@ -891,10 +891,12 @@ def audit_brief(session_id, transcript):
     # The brief names the file and never pastes the lines: handoff text in a spawn prompt can trip the brief checks.
     state = state_path(session_id)
     dropped = ("the `dropped` list at the top of %s holds the handoff lines dropped at the handoff's last change "
-               "between compactions; read it. Skip a dropped line when the handoff still says the same thing, when the "
-               "window shows it landed, was answered or was withdrawn, when an earlier audit reply in the window listed "
-               "it DONE or STALE, or when GitHub shows its PR merged or closed. List every other dropped line under "
-               "MISSING, with its id, or 3 to 6 of its words verbatim in backticks."
+               "between compactions; read it. Skip a dropped line when the handoff still says the same thing, or "
+               "when the window shows it landed, was answered or was withdrawn. Also skip it when an earlier "
+               "audit reply in the window listed it DONE or STALE, or when `gh pr view N --json state` shows its "
+               "PR merged or closed, but only when no other open work remains on that line. List every other "
+               "dropped line under MISSING, with one backticked token: 3 to 6 words of the lost part, verbatim, "
+               "never an id the handoff still holds."
                % state) if _read_state(session_id).get("dropped") else (
                "no dropped lines are stored in %s." % state)
     return "\n".join([
