@@ -273,6 +273,7 @@ def _hooks_on_path():
 
 _hooks_on_path()
 from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG, checkin_tool  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
+import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
 from shared_names import NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check reads the task notice and the side-sessions-event frame from them
 
@@ -4278,7 +4279,7 @@ def search_claim_problem(records, text, path):
         bad.append(armed[0])
     if every_state and not search_claims.every_state_pr_search(claims, found):
         bad += [s for s in every_state if s not in bad]
-    return SEARCH_CLAIM_REASON + "".join("\n- " + line for line in bad[:SEARCH_LISTED_MAX]) if bad else ""
+    return SEARCH_CLAIM_REASON + cut_list.bulleted(bad, SEARCH_LISTED_MAX) if bad else ""
 
 
 def main():

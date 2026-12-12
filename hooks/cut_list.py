@@ -25,6 +25,13 @@ def joined(items, limit, sep=", "):
     return sep.join(kept) + "; " + last if kept else last
 
 
+def bulleted(items, limit, indent=""):
+    """The first LIMIT of ITEMS as "- " bullet lines, each led by a newline, then the count line on a line of its own,
+    for a list inside a refusal text. INDENT leads every line."""
+    *kept, last = render(items, limit)
+    return "".join("\n%s- %s" % (indent, item) for item in kept) + "\n" + indent + last
+
+
 def render(items, limit):
     """The first LIMIT of ITEMS as given, then the line that gives the count (see total_line)."""
     items = list(items)

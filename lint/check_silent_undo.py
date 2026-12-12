@@ -82,6 +82,7 @@ import subprocess
 import sys
 import tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks"))
+import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
 except ImportError:  # a hook loads this file; a missing helper never stops that hook
@@ -1096,7 +1097,7 @@ def lost_quotes(cwd, old, new, files, ok, blobs=None):
             places = shared + [Place(blobs.get(new, h), code=True) for h in home_paths(text)]
             lost = [i for i in items if not survives(i, places, readers)]
             if lost:
-                shown = "".join("\n      - " + (i[1] and '"%s"' % i[1] or i[0])[:100] for i in lost[:CAP_SHOWN])
+                shown = cut_list.bulleted([(i[1] and '"%s"' % i[1] or i[0])[:100] for i in lost], CAP_SHOWN, "      ")
                 problems.append("%s: deleted record loses %d owner quote(s) or Mistake/Harm line(s) that no kept record, CLAUDE.md, "
                                 "concept page or Home file holds. A plain Drops-lines reason does not excuse this. Move the text to one of "
                                 "those, or excuse the record with `Drops-lines: %s -- superseded by <slug>` (a later record)%s%s%s"

@@ -34,6 +34,9 @@ from collections import namedtuple
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # the layout module sits beside this file
 HOOKS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks")  # where guard_core lives; a caller puts it on sys.path
+if HOOKS_DIR not in sys.path:
+    sys.path.append(HOOKS_DIR)  # last, so no hooks module shadows a lint one; cut_list is the only one read here
+import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 import ruled_store  # noqa: E402  the one home of the ruled store's folder on the record branch
 from _transcript import result_text, tool_results, tool_uses
@@ -1361,10 +1364,8 @@ def _print_prior(words, repo, stores, covered, failed, shown, total):
         print("unreadable: %s" % path)
     for label, why in gaps:
         print("unknown: %s (%s)" % (label, why))
-    for line in hits[:PRIOR_HITS_MAX]:
-        print(line)
-    if total > min(len(hits), PRIOR_HITS_MAX):
-        print("... %d more" % (total - min(len(hits), PRIOR_HITS_MAX)))
+    kept = cut_list.render(hits, PRIOR_HITS_MAX)[:-1]
+    print(*kept, cut_list.total_line(len(kept), total), sep="\n")
     labels = [s.label for s in covered] + [o.label for o in others if not o.why]
     print(sources_line)
     print("%d hits in %s for %s" % (total, ", ".join(labels), " ".join(words)))

@@ -45,6 +45,7 @@ import os
 import re
 import sys
 
+import cut_list  # the one home of a cut list's total line
 import shared_names
 from answered_claims import TEXT_FIELDS
 from guard_core import refuse
@@ -130,7 +131,7 @@ def box_refusal(text, transcript):
         return ""
     if not lines:
         return ""
-    return BOX_REASON + "".join("\n- " + line for line in lines[:LISTED_MAX]) + "\n" + SEARCH_CLAIM_CITE
+    return BOX_REASON + cut_list.bulleted(lines, LISTED_MAX) + "\n" + SEARCH_CLAIM_CITE
 
 
 GRIPE_TOOLS = ("Edit", "MultiEdit", "Write")
@@ -238,7 +239,7 @@ def hit(call):
         return
     if lines:
         refuse(call.tool, "deny", "search-claim-matches-search",
-               SEARCH_CLAIM_REASON + "".join("\n- " + line for line in lines[:LISTED_MAX]) + "\n" + SEARCH_CLAIM_CITE,
+               SEARCH_CLAIM_REASON + cut_list.bulleted(lines, LISTED_MAX) + "\n" + SEARCH_CLAIM_CITE,
                lines[0][:120])
 
 
@@ -275,7 +276,7 @@ def case_new_hit(call):
     searched = _searched(call, lambda found: all(search_claims.covers_store(found, guard_paths.is_test_rel, b, True, root)
                                                  for b in behaviours), "case-new-searched")
     if searched is False:
-        refuse(call.tool, "deny", "case-new-searched", CASE_REASON + "".join("\n- " + b for b in behaviours[:LISTED_MAX])
+        refuse(call.tool, "deny", "case-new-searched", CASE_REASON + cut_list.bulleted(behaviours, LISTED_MAX)
                + "\n" + CASE_CITE, behaviours[0][:120])
     elif searched is None:
         print("case-new-searched check failed open: the call has no session transcript to read", file=sys.stderr)

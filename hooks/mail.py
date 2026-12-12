@@ -26,6 +26,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start
 import limits  # noqa: E402  the one home of the limit rows
+import cut_list  # noqa: E402  the one home of a cut list's total line
 
 REF = "refs/heads/mail"
 # The git bounds of one moved turn start, in seconds, read from the owner's rows mail-remote-seconds, mail-fetch-seconds,
@@ -596,11 +597,14 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
                 fresh = [m for m in open_messages(env, now_tip, addrs, run_git, grep_bound=TRANSFER_BOUND, log_bound=TRANSFER_BOUND) if m["id"] not in seen]
                 tip = now_tip
                 if fresh:
-                    for message in fresh[:WAKE_MAX_NAMED]:
+                    *named, total = cut_list.render(fresh, WAKE_MAX_NAMED)
+                    for message in named:
                         print(_wake_line(env, now_tip, message, run_git))
                     if len(fresh) > WAKE_MAX_NAMED:
                         # Plain `mail read`: the extras may sit at either of the waiter's addresses.
-                        print("mail: %d more new; read: `mail read`" % (len(fresh) - WAKE_MAX_NAMED))
+                        print("mail: new messages, %s; read: `mail read`" % total)
+                    else:
+                        print("mail: new messages, %s" % total)
                     return 0
             except MailError:
                 continue  # a transient failure: the tip stays as it was, so the next poll tries the same move again

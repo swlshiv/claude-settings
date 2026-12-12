@@ -98,6 +98,7 @@ import json
 import os
 import re
 
+import cut_list  # the one home of a cut list's total line
 import guard_core
 import reread_check
 from guard_core import (
@@ -304,7 +305,7 @@ def handoff_stamp_hit(tool, tool_input, target, cwd, transcript, result):
     unbacked = [(pid, tokens) for pid, tokens in need if pid not in backed]
     if not unbacked:
         return None
-    lines = ["  %s: %s." % (pid, "read or run " + " or ".join(tokens[:3]) if tokens else "any read")
+    lines = ["  %s: %s." % (pid, "read or run " + cut_list.joined(tokens, 3, " or ") if tokens else "any read")
              for pid, tokens in unbacked]
     return "\n".join(lines), ", ".join(pid for pid, _tokens in unbacked)
 
