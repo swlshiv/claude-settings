@@ -971,18 +971,30 @@ class StaleWorkFolders(unittest.TestCase):
         self.old = 4 * self.module.TIMEOUT + 1  # just past the cutoff
         self.young = 60
 
-    def folder_aged(self, name, age):
-        """A real folder under the parent, with one file in it, its mtime `age` seconds before NOW."""
-        path = os.path.join(self.parent, name)
+    def aged(self, path, age):
+        """A real folder at path, with one file in it, its mtime `age` seconds before NOW."""
         os.makedirs(path)
         with open(os.path.join(path, "left-over"), "w", encoding="utf-8") as handle:
             handle.write("a killed run's install\n")
         os.utime(path, (self.NOW - age, self.NOW - age))
         return path
 
+    def folder_aged(self, name, age):
+        """A real folder under the parent, its mtime `age` seconds before NOW."""
+        return self.aged(os.path.join(self.parent, name), age)
+
     def sweep(self):
         with mock.patch.object(self.module.time, "time", return_value=self.NOW):
             self.module.clear_stale_work_folders(self.cache)
+
+    def build_with_failed_install(self, cache):
+        """build_cache(cache) with the install step stubbed to fail: the sweep and the stage run, nothing is installed,
+        and the caller reads what the sweep left behind. The clock is synthetic (NOW)."""
+        failure = self.module.Unreadable("install stubbed to fail")
+        with mock.patch.object(self.module.time, "time", return_value=self.NOW), \
+                mock.patch.object(self.module, "run_step", side_effect=failure):
+            with self.assertRaises(self.module.Unreadable):
+                self.module.build_cache(cache)
 
     def test_an_old_stage_or_old_folder_of_this_cache_is_removed(self):
         for name in ("floor-cache.tmp-a1b2c3d4", "floor-cache.old-e5f6a7b8"):
@@ -1019,19 +1031,35 @@ class StaleWorkFolders(unittest.TestCase):
                             "the check removed %s, a folder that is not this cache's stage or old folder" % path)
 
     def test_with_a_named_venv_folder_the_old_folders_beside_it_are_kept(self):
-        """With FLOOR_VENV_DIR set, the user chose the parent: the sweep leaves old folders beside the named folder
-        alone, even ones whose names match a stage or an old folder of that name."""
+        """With FLOOR_VENV_DIR set, the user chose the parent: a run of the check that starts an install leaves the
+        old folders beside the named folder alone, even ones whose names match a stage or an old folder of that name."""
         venv = os.path.join(self.parent, "venv")
         beside = [self.folder_aged(name, self.old) for name in ("venv.old-20240101", "venv.tmp-abcd1234")]
         with check_env({"FLOOR_VENV_DIR": venv}):
             cache = self.module.cache_dir()
-        self.assertEqual(cache, venv, "the named folder is not the cache the check uses: %s" % cache)
-        with mock.patch.object(self.module.time, "time", return_value=self.NOW):
-            self.module.clear_stale_work_folders(cache)
+            self.assertEqual(cache, venv, "the named folder is not the cache the check uses: %s" % cache)
+            self.build_with_failed_install(cache)
         for path in beside:
             with self.subTest(folder=os.path.basename(path)):
                 self.assertTrue(os.path.isfile(os.path.join(path, "left-over")),
                                 "the check removed %s beside the folder %s the user named" % (path, venv))
+
+    def test_with_the_default_folder_an_old_folder_beside_the_cache_is_removed(self):
+        """With FLOOR_VENV_DIR unset, the cache is the check's own: a run of the check that starts an install removes the
+        stage and old folders a killed run left beside the default cache. A fake home holds it, never the real one."""
+        home = os.path.join(self.parent, "home")
+        local = os.path.join(home, "AppData", "Local")
+        temp = os.path.join(self.parent, "tmp")
+        os.makedirs(temp)
+        env = fake_home_env(home, local, temp)
+        cache = default_cache_path(env, temp)
+        olds = [self.aged(os.path.join(os.path.dirname(cache), os.path.basename(cache) + suffix), self.old)
+                for suffix in (".old-e5f6a7b8", ".tmp-a1b2c3d4")]
+        with check_env(env):
+            self.build_with_failed_install(cache)
+        for path in olds:
+            with self.subTest(folder=os.path.basename(path)):
+                self.assertFalse(os.path.exists(path), "the check kept the old folder %s beside the default cache" % path)
 
 
 class StartCount(unittest.TestCase):
