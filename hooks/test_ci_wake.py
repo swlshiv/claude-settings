@@ -3613,9 +3613,10 @@ def case_confirm_of_a_pr_not_merged_starts_no_watch():
 
 
 def case_queued_pr_red_group_run_wakes_red_with_its_failed_job():
-    """PR open on a base with a merge_queue rule, and the queue's merge_group run for PR 4399 is red: the watch wakes red,
-    once, and names that run's failed job. Decoys must neither wake nor be named: a red group run for PR 43990 (the
-    number's prefix, with no `-` after 4399), one for PR 77, and a red pull_request run on the PR head."""
+    """PR open on a base with a merge_queue rule, and the queue's merge_group run for the PR is red: the watch wakes red,
+    once, and names that run's failed job. Decoys must neither wake nor be named: a red group run for a PR whose number
+    starts with the same digits (its branch has a `-` right after the number, so it does not match), one for PR 77, and
+    a red pull_request run on the PR head."""
     own = group_run(1101, 4399, "failure", [job("queue-unit", "failure"), job("lint", "success")])
     prefix = group_run(1102, 43990, "failure", [job("prefix-unit", "failure")])
     other = group_run(1103, 77, "failure", [job("other-pr-unit", "failure")])
@@ -3680,6 +3681,37 @@ def case_queued_pr_with_no_group_run_gives_up_before_the_deadline():
     check("queued PR, no group run: returns no line", line is None, "line=%r" % (line,))
     check("queued PR, no group run: gives up before the deadline", clock.now < deadline,
           "now=%r deadline=%r" % (clock.now, deadline))
+
+
+def case_queued_pr_closed_unmerged_wakes_with_the_eject_cause():
+    """PR closed and not merged on a base with a merge_queue rule, and its merge_group run failed (the queue ejected it):
+    the watch wakes once, exit 2, on a line that says the PR was ejected and names the group run's failed job. A failed
+    group run for PR 77 is a decoy: its job is never named."""
+    own = group_run(1401, 4399, "failure", [job("queue-unit", "failure"), job("lint", "success")])
+    decoy = group_run(1402, 77, "failure", [job("other-pr-unit", "failure")])
+    closed = dict(pr(4399), state="CLOSED")
+    env = verdict_env("unused", "unused")
+    res = run_hook(bash(MERGE_CMD), fixture([closed], [decoy, own], branch_rules=MERGE_QUEUE_RULES),
+                   extra=env, launcher=VERDICT_LAUNCHER)
+    out = "\n".join(res.lines)
+    check("queued PR, closed unmerged: exit 2, one line that says the PR was ejected",
+          res.rc == 2 and not res.hung and "eject" in first_line(res).lower(), why(res))
+    check("queued PR, closed unmerged: the eject line names the group run's failed job", "queue-unit" in out, why(res))
+    check("queued PR, closed unmerged: the eject line does not name the decoy's job", "other-pr-unit" not in out, why(res))
+
+
+def case_queued_pr_merged_at_first_read_wakes_with_the_merged_line():
+    """PR already merged, at the watch's first read, on a base with a merge_queue rule (the queue merged it before the
+    watch began): the watch wakes once, exit 2, on a line that says merged as the merge commit and names
+    `run merge 4399 --confirm`. The fake merge verdict is green, so only the merged line can wake it."""
+    env = verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN")))
+    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN], branch_rules=MERGE_QUEUE_RULES),
+                   extra=env, launcher=VERDICT_LAUNCHER)
+    out = "\n".join(res.lines)
+    check("queued PR, merged at first read: exit 2, first line says merged as the merge commit",
+          res.rc == 2 and not res.hung and ("merged as " + MERGE_SHA[:7]) in first_line(res), why(res))
+    check("queued PR, merged at first read: the line names run merge 4399 --confirm",
+          "run merge 4399 --confirm" in out, why(res))
 
 
 def case_merge_watch_that_ends_green_costs_one_pr_read_and_its_status_reads():
@@ -4000,6 +4032,8 @@ def main():
     case_queued_pr_the_queue_merges_wakes_run_merge_confirm()
     case_queued_pr_still_queued_at_the_deadline_wakes_still_queued()
     case_queued_pr_with_no_group_run_gives_up_before_the_deadline()
+    case_queued_pr_closed_unmerged_wakes_with_the_eject_cause()
+    case_queued_pr_merged_at_first_read_wakes_with_the_merged_line()
     case_merge_in_a_checkout_with_no_workflows_starts_no_watch()
     case_merge_watch_waits_for_every_push_run_of_the_merge_commit()
     case_merge_watch_that_ends_green_costs_one_pr_read_and_its_status_reads()
