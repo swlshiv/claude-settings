@@ -149,8 +149,11 @@ def run_cli(args):
     return run.returncode, run.stdout + run.stderr
 
 
-def pack_cli(repo, since, out):
-    return run_cli(["--repo", repo, "--since", since, "--out", out])
+def pack_cli(repo, since, out, key=None):
+    args = ["--repo", repo, "--since", since, "--out", out]
+    if key is not None:
+        args += ["--key", key]
+    return run_cli(args)
 
 
 def score_cli(pack_dir, answers, stamp, retry=None):
@@ -171,9 +174,14 @@ def read_json(path):
         return json.load(fh)
 
 
+def key_folder(out):
+    """The key folder pack mode writes by default: the packs folder's path with -key appended."""
+    return os.path.abspath(out) + "-key"
+
+
 def load_packs(out):
-    """([{id, text, locations, entry}] in key order, the key file)."""
-    key = read_json(os.path.join(out, "key.json"))
+    """([{id, text, locations, entry}] in key order, the key file read from its own folder, never the packs)."""
+    key = read_json(os.path.join(key_folder(out), "key.json"))
     packs = []
     for pid in sorted(key["packs"]):
         with open(os.path.join(out, pid + ".md"), encoding="utf-8") as fh:
@@ -505,6 +513,10 @@ class PackModeTests(unittest.TestCase):
         repo, base = history(self.root)
         rc, text = pack_cli(repo, base, self.out)
         self.assertEqual(rc, 0, text)
+        names = sorted(os.listdir(self.out))
+        self.assertTrue(names and all(re.match(r"pack-\d+\.md$", n) for n in names),
+                        "the packs folder holds more than packs: %s" % names)
+        self.assertTrue(os.path.isfile(os.path.join(key_folder(self.out), "key.json")), "the key folder holds no key")
         packs, _ = load_packs(self.out)
         for p in packs:
             with self.subTest(pack=p["id"]):
@@ -523,7 +535,7 @@ class PackModeTests(unittest.TestCase):
         self.assertEqual(rc, 2, text)
         self.assertIn("unknown:", text)
         self.assertEqual(glob.glob(os.path.join(self.out, "pack-*.md")), [])
-        self.assertFalse(os.path.exists(os.path.join(self.out, "key.json")))
+        self.assertFalse(os.path.exists(os.path.join(key_folder(self.out), "key.json")))
 
     def test_a_missing_plants_file_stops_with_exit_2_and_no_pack(self):
         repo, base = history(self.root, plants=None)
@@ -547,13 +559,13 @@ class ScoreModeTests(unittest.TestCase):
         self.root = tempfile.mkdtemp(prefix="score-", dir=RUN)
         self.repo, self.base = history(self.root)
         self.head = git(self.repo, "rev-parse", "HEAD").strip()
-        self.out = os.path.join(self.root, "packs")
         self.answers = os.path.join(self.root, "answers")
         self.stamp = os.path.join(self.root, "stamp.json")
-        # Score mode reads the key file alone, so these cases write a two-pack key by hand: the shape pack mode writes.
+        # Score mode reads the key folder alone, so these cases write a two-pack key by hand: the shape pack mode writes.
         self.key = score_key(self.base, self.head)
-        os.makedirs(self.out)
-        with open(os.path.join(self.out, "key.json"), "w", encoding="utf-8") as fh:
+        self.keydir = key_folder(os.path.join(self.root, "packs"))
+        os.makedirs(self.keydir)
+        with open(os.path.join(self.keydir, "key.json"), "w", encoding="utf-8") as fh:
             json.dump(self.key, fh)
         self.second = "pack-02"
 
@@ -567,19 +579,19 @@ class ScoreModeTests(unittest.TestCase):
 
     def test_a_missed_repeat_distrusts_only_its_pack(self):
         self.answer_all(self.answers, lambda pid: pid != self.second)
-        rc, text = score_cli(self.out, self.answers, self.stamp)
+        rc, text = score_cli(self.keydir, self.answers, self.stamp)
         trusted = dict((pid, p["trusted"]) for pid, p in self.by_pack().items())
         self.assertEqual(trusted, dict((pid, pid != self.second) for pid in self.key["packs"]), text)
         self.assertEqual(rc, 1, text)
 
     def test_the_stamp_keeps_the_old_commit_while_a_pack_is_untrusted(self):
         self.answer_all(self.answers, lambda pid: pid != self.second)
-        rc, text = score_cli(self.out, self.answers, self.stamp)
+        rc, text = score_cli(self.keydir, self.answers, self.stamp)
         self.assertEqual(read_json(self.stamp)["commit"], self.base, text)
 
     def test_all_trusted_exits_0_and_the_stamp_takes_the_head(self):
         self.answer_all(self.answers, lambda pid: True)
-        rc, text = score_cli(self.out, self.answers, self.stamp)
+        rc, text = score_cli(self.keydir, self.answers, self.stamp)
         stamp = read_json(self.stamp)
         self.assertEqual(rc, 0, text)
         self.assertEqual(stamp["commit"], self.head, text)
@@ -592,10 +604,10 @@ class ScoreModeTests(unittest.TestCase):
         out, answers = os.path.join(root, "packs"), os.path.join(root, "answers")
         rc, text = pack_cli(repo, base, out)
         self.assertEqual(rc, 0, text)
-        for pid, entry in read_json(os.path.join(out, "key.json"))["packs"].items():
+        for pid, entry in read_json(os.path.join(key_folder(out), "key.json"))["packs"].items():
             write_answer(answers, pid, repeat_pairs(entry))
         stamp = os.path.join(root, "stamp.json")
-        rc, text = score_cli(out, answers, stamp)
+        rc, text = score_cli(key_folder(out), answers, stamp)
         self.assertEqual(rc, 0, text)
         self.assertEqual(read_json(stamp)["commit"], head, text)
 
@@ -603,7 +615,7 @@ class ScoreModeTests(unittest.TestCase):
         self.answer_all(self.answers, lambda pid: pid != self.second)
         retry = os.path.join(self.root, "retry")
         write_answer(retry, self.second, repeat_pairs(self.key["packs"][self.second]))
-        rc, text = score_cli(self.out, self.answers, self.stamp, retry=retry)
+        rc, text = score_cli(self.keydir, self.answers, self.stamp, retry=retry)
         self.assertEqual(rc, 0, text)
         got = self.by_pack()[self.second]
         self.assertTrue(got["trusted"], got["score"])
@@ -614,7 +626,7 @@ class ScoreModeTests(unittest.TestCase):
         self.answer_all(self.answers, lambda pid: pid != self.second)
         retry = os.path.join(self.root, "retry")
         write_answer(retry, self.second, [])
-        rc, text = score_cli(self.out, self.answers, self.stamp, retry=retry)
+        rc, text = score_cli(self.keydir, self.answers, self.stamp, retry=retry)
         self.assertEqual(rc, 1, text)
         self.assertIn("still not trusted after the second read: %s" % self.second, text)
         got = self.by_pack()[self.second]
@@ -625,7 +637,7 @@ class ScoreModeTests(unittest.TestCase):
     def test_a_pack_with_no_answer_reads_unknown(self):
         self.answer_all(self.answers, lambda pid: True)
         os.remove(os.path.join(self.answers, self.second + ".json"))
-        rc, text = score_cli(self.out, self.answers, self.stamp)
+        rc, text = score_cli(self.keydir, self.answers, self.stamp)
         self.assertEqual(rc, 1, text)
         got = self.by_pack()[self.second]
         self.assertFalse(got["trusted"], got["score"])
