@@ -233,13 +233,23 @@ class RetypedCopies(unittest.TestCase):
                 self.assertIn("import or read the home", out)
 
     def test_copy_of_workflow_step_names_is_refused(self):
-        root, base = make_repo("names", base={WORKFLOW_PATH: WORKFLOW},
-                               head={"lint/test_windows_split.py": py_list("STEP_NAMES", SUITE_NAMES)})
-        rc, out = check_range(root, base)
-        self.assertEqual(rc, 1, out)
-        self.assertIn("lint/test_windows_split.py:1: copied-lists:", out)
-        self.assertIn("held by %s" % WORKFLOW_PATH, out)
-        self.assertIn("import or read the home", out)
+        # A CRLF workflow reads as its LF text, so a CRLF home and a CRLF copy are refused as the LF ones are.
+        crlf = WORKFLOW.replace("\n", "\r\n").encode("utf-8")
+        copy = py_list("STEP_NAMES", SUITE_NAMES)
+        shapes = [
+            ("LF home", {WORKFLOW_PATH: WORKFLOW}, {"lint/test_windows_split.py": copy}, "lint/test_windows_split.py:1: copied-lists:"),
+            ("CRLF home", {WORKFLOW_PATH: crlf}, {"lint/test_windows_split.py": copy}, "lint/test_windows_split.py:1: copied-lists:"),
+            ("CRLF copy", {WORKFLOW_PATH: WORKFLOW}, {".github/workflows/checks_copy.yml": crlf},
+             ".github/workflows/checks_copy.yml:%d: copied-lists:" % line_of(WORKFLOW, "Suite 01")),
+        ]
+        for kind, base_files, head, expect in shapes:
+            with self.subTest(kind=kind):
+                root, base = make_repo("names-" + kind.replace(" ", "-"), base=base_files, head=head)
+                rc, out = check_range(root, base)
+                self.assertEqual(rc, 1, out)
+                self.assertIn(expect, out)
+                self.assertIn("held by %s" % WORKFLOW_PATH, out)
+                self.assertIn("import or read the home", out)
 
     def test_copy_of_workflow_run_commands_is_refused(self):
         root, base = make_repo("runs", base={WORKFLOW_PATH: WORKFLOW},
@@ -358,6 +368,18 @@ class StatedCopies(unittest.TestCase):
         self.assertIn("hooks/copy_self.py:2: copied-lists:", out)
         self.assertIn("copy-of names its own file", out)
 
+    def test_two_files_whose_markers_name_each_other_pass(self):
+        # Each list is a stated copy of the other, so neither is the home and the pair passes. The record names this as a limit:
+        # the check does not choose a home between two files that each claim to copy the other.
+        head = {
+            "hooks/marks_a.py": "# copy-of: hooks/marks_b.py: the reader keeps its own copy\n" + py_list("UV_FLAGS", TWELVE),
+            "hooks/marks_b.py": "# copy-of: hooks/marks_a.py: the reader keeps its own copy\n" + py_list("UV_FLAGS", TWELVE),
+        }
+        root, base = make_repo("mutual-markers", base={"lint/unrelated.py": "VALUE = 1\n"}, head=head)
+        rc, out = check_range(root, base)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("none copied", out)
+
 
 class TestFiles(unittest.TestCase):
     """Test files obey the same rule. An expected value that repeats a home is refused unless the test imports the home or
@@ -377,6 +399,44 @@ class TestFiles(unittest.TestCase):
         self.assertIn("lint/test_expect_literal.py:%d: copied-lists:" % line_of(literal, "cpl-flag-01"), out)
         self.assertNotIn("lint/test_expect_import.py", out)
         self.assertNotIn("lint/test_expect_marked.py", out)
+
+    def test_product_list_and_an_older_test_follow_the_test_home_rule(self):
+        # Each row is one shape: the base and head files, the path refused (None when the row passes), the text its line
+        # holds, and the paths that must not be refused. Rows 1 and 2: a new product list that an older test holds, equal or inside
+        # a bigger list, is refused with the test as its home. Row 3: a product list that grows beside an older pin test the change
+        # leaves alone passes. Row 4: a product list and its pin test both new flag the test only. Row 5: a new product list
+        # passes when the change edits its older test.
+        pin = "lint/test_pinned.py"
+        product = "hooks/copy_flags.py"
+        test_home = "move the list to one non-test file, and import it in both."
+        shapes = [
+            ("older test holds it equal", {pin: py_list("PINNED", TWELVE)}, {product: py_list("UV_FLAGS", TWELVE)},
+             product, "12 of 12 strings are held by %s:1. Fix: %s" % (pin, test_home), [pin]),
+            ("older test holds it inside a bigger list", {pin: py_list("PINNED", TWENTY)},
+             {product: py_list("UV_FLAGS", TWELVE)}, product, "12 of 12 strings are held by %s:1. Fix: %s" % (pin, test_home), [pin]),
+            ("product list grows beside an older pin test", {product: py_list("UV_FLAGS", TWELVE), pin: py_list("PINNED", TWELVE)},
+             {product: py_list("UV_FLAGS", TWELVE + ["cpl-flag-13"])}, None, None, [product, pin]),
+            ("product list and its pin test both new", {"lint/unrelated.py": "VALUE = 1\n"},
+             {product: py_list("UV_FLAGS", TWELVE), pin: py_list("PINNED", TWELVE)},
+             pin, "12 of 12 strings are held by %s:1. Fix: import or read the home." % product, [product]),
+            ("new product list beside an older test the change edits", {pin: py_list("PINNED", TWELVE)},
+             {product: py_list("UV_FLAGS", TWELVE), pin: py_list("PINNED", TWELVE) + "VALUE = 2\n"}, None, None, [product, pin]),
+        ]
+        for kind, base_files, head, flag, text, clear in shapes:
+            with self.subTest(kind=kind):
+                root, base = make_repo("table-" + kind.replace(" ", "-"), base=base_files, head=head)
+                rc, out = check_range(root, base)
+                lines = out.splitlines()
+                for path in clear:
+                    self.assertEqual([line for line in lines if line.startswith(path + ":")], [], out)
+                if flag is None:
+                    self.assertEqual(rc, 0, out)
+                    self.assertIn("none copied", out)
+                else:
+                    self.assertEqual(rc, 1, out)
+                    flagged = [line for line in lines if line.startswith(flag + ":")]
+                    self.assertEqual(len(flagged), 1, out)
+                    self.assertIn(text, flagged[0])
 
 
 class OnlyAdded(unittest.TestCase):
@@ -496,8 +556,8 @@ class JsonKeptRow(unittest.TestCase):
 
 
 class JsonKeptCaseGone(unittest.TestCase):
-    """Behaviour 2: a row whose case is gone is refused, whether its test file is still there without the case or is gone.
-    The refusal line names JSON_KEPT and the row's key."""
+    """Behaviour 2: a row whose case is gone is refused, whether its test file is still there without the case or is gone, and a
+    row whose JSON file is gone is refused even when its test keeps the case. The refusal line names JSON_KEPT and the row's key."""
 
     def test_case_gone_from_a_test_file_that_exists_is_refused(self):
         # The file has no test_equal at all; or it has only a method of that name, which a bare module-function row does not match.
@@ -517,7 +577,8 @@ class JsonKeptCaseGone(unittest.TestCase):
                 self.assertIn("does not exist", lines[0])
 
     def test_case_whose_test_file_is_gone_is_refused(self):
-        # The JSON file stays, or the range deletes it with its test file: the row is refused in both.
+        # The JSON file stays with no test file, or the range deletes the JSON file alone, or it deletes both: the row is refused
+        # in each. The JSON file gone while its test keeps the case is the row the existence check names.
         def assert_refused(root, base):
             rc, out = check_range(root, base, kept=KEPT_TABLE)
             self.assertEqual(rc, 1, out)
@@ -533,6 +594,10 @@ class JsonKeptCaseGone(unittest.TestCase):
         with self.subTest(json="deleted with its test file"):
             base_files = {HOME: py_list("UV_FLAGS", TWELVE), KEPT_FILE: json_block("uv_flags", TWELVE), KEPT_TEST: kept_test()}
             root, base = make_repo("gone-both", base=base_files, gone=(KEPT_FILE, KEPT_TEST))
+            assert_refused(root, base)
+        with self.subTest(json="deleted, its test file keeps the case"):
+            base_files = {HOME: py_list("UV_FLAGS", TWELVE), KEPT_FILE: json_block("uv_flags", TWELVE), KEPT_TEST: kept_test()}
+            root, base = make_repo("gone-json", base=base_files, gone=(KEPT_FILE,))
             assert_refused(root, base)
 
 
