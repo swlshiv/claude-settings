@@ -55,8 +55,8 @@ SONNET_FAIL = "Round 1: reviewer, sonnet, FAIL"
 SONNET_R2_PASS = "Round 2: reviewer, sonnet, PASS"
 SONNET_R2_FAIL = "Round 2: reviewer, sonnet, FAIL"
 OPUS_R3_PASS = "Round 3: reviewer, opus, PASS"
-DESIGN_R1_FAIL = "Round 1: design-reviewer, opus, FAIL"  # the design reviewer runs opus, and no reviewer line in these cases does
-DESIGN_R1_PASS = "Round 1: design-reviewer, opus, PASS"
+DESIGN_R1_FAIL = "Round 1: design-reviewer, sonnet, FAIL"  # the design reviewer runs sonnet, the model the reviewer lines of these cases name, so a counted design line lands in the same bucket
+DESIGN_R1_PASS = "Round 1: design-reviewer, sonnet, PASS"
 FIX_VERIFIER = f"Fix check: {tm.REVIEW_OLD_HEAD}, reviewer, sonnet, PASS"
 UNPARSEABLE = "Round 1: reviewer, haiku, MAYBE"  # a verdict parse_review refuses
 
@@ -194,7 +194,8 @@ class RoundCounts(TallyCase):
         out = self.tally(comments, "--split", SPLIT)
         self.assertEqual(round_one_total(out, SECTION_BEFORE), 1,
                          f"a design-reviewer round 1 line was counted as a round, beside the reviewer's one: {out}")
-        self.assertEqual(rounds(out, SECTION_BEFORE, 1, "opus"), (0, 0), f"the design reviewer's opus line is in the table: {out}")
+        self.assertEqual(rounds(out, SECTION_BEFORE, 1, "sonnet"), (0, 1),
+                         f"the design reviewer's sonnet PASS is in the sonnet round 1 row beside the reviewer's FAIL: {out}")
 
 
 class SplitAndSections(TallyCase):
