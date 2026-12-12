@@ -99,6 +99,15 @@ def sh_path(native_folders):
     return ":".join(parts)
 
 
+def native_path(sh_folder):
+    """One folder as native git reads it: the inverse of sh_path for one folder. On Windows a leading /c/ becomes C:/, since
+    git.exe cannot read the /c form that `pwd -P` prints under Git Bash. Every POSIX folder is returned unchanged."""
+    match = re.match(r"/([A-Za-z])(/|$)", sh_folder) if os.name == "nt" else None
+    if match is None:
+        return sh_folder
+    return match.group(1).upper() + ":/" + sh_folder[match.end():]
+
+
 def sh_argv(path_dirs, *sh_args):
     """The argv that runs sh with `sh_args`. With `path_dirs` (native folders joined by os.pathsep), those folders lead PATH
     inside that sh. Off Windows, or with no folders, the argv is the plain one."""
@@ -140,6 +149,14 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8", newline=newline) as handle:
             handle.write(text)
+
+    def link_to(self, target, link):
+        """A symlink at `link` to `target`, or a skip when this account cannot make one. Returns `link`."""
+        try:
+            os.symlink(target, link)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest("this account cannot create a symlink: %s" % error)
+        return link
 
     def add_agent_worktrees(self, count):
         for _ in range(count):
@@ -1513,13 +1530,6 @@ class SessionStartLivePinNoticeTests(SessionStartAgentWorktreeNoticeTests):
         """True when the line holds PATH as a whole path, not as the front of a longer one such as <clone>-live."""
         return re.search(re.escape(path) + r"(?![\w-]|\.\w)", line) is not None
 
-    def link_to(self, target, link):
-        try:
-            os.symlink(target, link)
-        except (OSError, NotImplementedError) as error:
-            self.skipTest("this account cannot create a symlink: %s" % error)
-        return link
-
     def make_link(self):
         return self.link_to(self.pin, self.link)
 
@@ -2290,6 +2300,88 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
     def ls_remote_starts(starts):
         return [start for start in starts if start.split()[0] == "ls-remote"]
 
+    # One store is one git common dir. A linked worktree and the clone it was made from share one store, so a start that
+    # refreshes both fetches that store once. WHERE_LOG is what make_store_stub writes: "<command> <folder>" for each fetch
+    # and ls-remote, the folder git ran in.
+    WHERE_LOG = "fetch-where.log"
+    # The rev-parse starts of one start on the shared-store fixture of this row's test,
+    # test_a_start_makes_two_fewer_rev_parse_calls_and_no_new_git_command_than_origin_main, counted from git's trace on the code
+    # before the store key. The key reads the common dir in the calls the start already makes, and it drops the two common-dir
+    # reads of the local-main check, so the count falls by two.
+    RP_MAIN = 7
+    # The git command names one start runs on the fixture of this row's test. They are counted from git's trace on the code
+    # before the store key (the hook of main at that point), under git 2.56.1. The names are the start's own calls and the
+    # children of its fetch (upload-pack, pack-objects, unpack-objects). A newer git may add or drop one: measure again then,
+    # do not widen the set.
+    BASE_GIT_NAMES = frozenset({"cat-file", "config", "fetch", "ls-remote", "ls-tree", "maintenance", "pack-objects", "remote",
+                                "rev-list", "rev-parse", "status", "symbolic-ref", "unpack-objects", "upload-pack", "worktree"})
+
+    def point_pin_at(self, folder):
+        """The config's CLAUDE.md names `folder` as the pinned clone, so the start refreshes it too."""
+        self.put(os.path.join(self.config, "CLAUDE.md"), "@%s/CLAUDE.md\n" % folder.replace("\\", "/"))
+
+    def add_lane_worktree(self):
+        """A linked worktree of the primary checkout, on a new branch lane-x. It shares the primary's store."""
+        path = os.path.join(self.root, "lane-wt")
+        vcs(self.primary, "worktree", "add", "-q", "-b", "lane-x", path, "HEAD")
+        return path
+
+    def make_lane_clone(self):
+        """A clone of origin, on a new branch lane-x. It has a store of its own."""
+        path = os.path.join(self.root, "lane-clone")
+        vcs(self.root, "clone", "-q", self.origin_repo, path)
+        vcs(path, "checkout", "-q", "-b", "lane-x")
+        return path
+
+    def make_live_pin(self):
+        """The live pin's shape: a detached linked worktree of the primary at its HEAD, named <clone>-live-<12 hex>, and the
+        link <clone>-live that names it. Returns the pin's path and the link's path."""
+        short = vcs(self.primary, "rev-parse", "--short=12", "HEAD").stdout.strip()
+        pin = self.primary + "-live-" + short
+        vcs(self.primary, "worktree", "add", "-q", "--detach", pin, "HEAD")
+        return pin, self.link_to(pin, self.primary + "-live")
+
+    def store_of(self, folder):
+        """The realpath of the store (the git common dir) of the checkout at `folder`, read from git outside the hook run.
+        The folder resolves first: Windows collapses `..` lexically, so a join through a link would land in the wrong place."""
+        common = vcs(folder, "rev-parse", "--git-common-dir").stdout.strip()
+        return os.path.realpath(os.path.normpath(os.path.join(os.path.realpath(folder), common)))
+
+    def make_store_stub(self, name, broken=False):
+        """A PATH stub, named `name` under the run root, that logs each fetch and ls-remote as "<command> <folder>" to WHERE_LOG,
+        with the folder git ran in. With broken=True it also answers `rev-parse --git-common-dir` with that line stripped and
+        exits 0, so the key read prints nothing while the rest of the call prints as usual."""
+        where = os.path.join(self.root, name, self.WHERE_LOG).replace("\\", "/")
+        body = 'case "$1" in fetch|ls-remote) printf "%%s %%s\\n" "$1" "$(pwd -P)" >> "%s" ;; esac' % where
+        if broken:
+            real = shutil.which("git").replace("\\", "/")
+            body += ('\ncase "$*" in *rev-parse*git-common-dir*) "%s" "$@" 2>/dev/null | sed -E \'/(^|\\/)\\.git$/d\'; exit 0 ;; esac'
+                     % real)
+        return self.make_git_stub(name, body)
+
+    def where_lines(self, folder):
+        return log_lines(os.path.join(folder, self.WHERE_LOG))
+
+    def store_counts(self, folder, command):
+        """How many git `command` calls the stub in `folder` logged, per store. The stub logs each folder as sh prints it."""
+        counts = {}
+        for entry in self.where_lines(folder):
+            name, _, path = entry.partition(" ")
+            if name == command:
+                store = self.store_of(native_path(path))
+                counts[store] = counts.get(store, 0) + 1
+        return counts
+
+    def assert_once_per_store(self, folder, checkouts, command):
+        """Each store that `checkouts` names gets exactly one git `command` from the stub in `folder`, and no other store does.
+        The stub must have run first."""
+        want = {}
+        for path in checkouts:
+            want[self.store_of(path)] = 1
+        got = self.store_counts(folder, command)
+        self.assertEqual(got, want, "git %s calls per store are %r, want one each for %r; logged: %r"
+                         % (command, got, want, self.where_lines(folder)))
+
     def assert_one_origin_main_fetch(self, starts, branch=None):
         """Exactly one git fetch: quiet and untagged, origin first among its names, and refspecs for origin/main alone,
         plus one for `branch` when origin/HEAD names another branch. It never prunes and names no wildcard. Flag order
@@ -2368,11 +2460,147 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
 
     def test_the_claude_settings_clone_refreshes_with_one_fetch_of_origin_main(self):
         # The checkout is the claude-settings clone: its own freshness check and the session's refresh are one fetch.
-        self.put(os.path.join(self.config, "CLAUDE.md"), "@%s/CLAUDE.md\n" % self.primary.replace("\\", "/"))
+        self.point_pin_at(self.primary)
         self.assertEqual(vcs(self.primary, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip(), "main",
                          "scope: the clone is not on main")
         _, starts = self.run_traced()
         self.assert_one_origin_main_fetch(starts)
+
+    def test_a_session_worktree_and_its_pin_share_one_store_and_one_fetch(self):
+        # The session is a linked worktree of the pinned clone: both name one store, so the start refreshes it once.
+        lane = self.add_lane_worktree()
+        self.point_pin_at(self.primary)
+        self.assertEqual(self.store_of(lane), self.store_of(self.primary),
+                         "scope: the worktree and the pin do not share a store")
+        folder = self.make_store_stub("store-keep")
+        self.run_checked(session_cwd=lane, path_dir=folder)
+        self.assert_stub_reached(folder, "fetch")
+        self.assert_once_per_store(folder, [self.primary], "fetch")
+        self.assert_once_per_store(folder, [self.primary], "ls-remote")
+
+    def test_a_session_reached_through_a_symlink_shares_one_fetch_with_its_pin(self):
+        # The session's cwd is a symlink to a linked worktree of the pin. The store key must match through the link.
+        lane = self.add_lane_worktree()
+        link = self.link_to(lane, os.path.join(self.root, "lane-link"))
+        self.point_pin_at(self.primary)
+        self.assertTrue(os.path.islink(link), "scope: the session path is not a symlink")
+        self.assertEqual(self.store_of(link), self.store_of(self.primary),
+                         "scope: the symlinked session does not share the pin's store")
+        folder = self.make_store_stub("store-keep-symlink")
+        self.run_checked(session_cwd=link, path_dir=folder)
+        self.assert_stub_reached(folder, "fetch")
+        self.assert_once_per_store(folder, [self.primary], "fetch")
+        self.assert_once_per_store(folder, [self.primary], "ls-remote")
+
+    def test_a_live_pin_link_and_a_worktree_share_one_fetch(self):
+        # The pin is the live link: <clone>-live names a detached worktree of the clone. The session is another worktree.
+        pin, link = self.make_live_pin()
+        lane = self.add_lane_worktree()
+        self.point_pin_at(link)
+        self.assertTrue(os.path.islink(link), "scope: the pin path is not a symlink")
+        self.assertEqual(self.store_of(pin), self.store_of(lane), "scope: the pin and the session do not share a store")
+        folder = self.make_store_stub("store-keep-live")
+        self.run_checked(session_cwd=lane, path_dir=folder)
+        self.assert_stub_reached(folder, "fetch")
+        self.assert_once_per_store(folder, [lane], "fetch")
+        self.assert_once_per_store(folder, [lane], "ls-remote")
+
+    def test_two_clones_with_two_stores_fetch_each_store_once(self):
+        # The control: a session clone with a store of its own and the pin keep one fetch each.
+        lane = self.make_lane_clone()
+        self.point_pin_at(self.primary)
+        self.assertNotEqual(self.store_of(lane), self.store_of(self.primary), "scope: the two clones share a store")
+        folder = self.make_store_stub("store-keep-clones")
+        self.run_checked(session_cwd=lane, path_dir=folder)
+        self.assert_stub_reached(folder, "fetch")
+        self.assert_once_per_store(folder, [lane, self.primary], "fetch")
+        self.assert_once_per_store(folder, [lane, self.primary], "ls-remote")
+
+    def make_deep_link(self, checkout, link):
+        """A symlink at `link` to sub/deep under `checkout`. From that folder git prints a relative common dir, so the hook's
+        lexical `..` walk from the link lands where the link sits, not where its target does."""
+        deep = os.path.join(checkout, "sub", "deep")
+        os.makedirs(deep, exist_ok=True)
+        os.makedirs(os.path.dirname(link), exist_ok=True)
+        return self.link_to(deep, link)
+
+    def test_a_session_linked_into_a_clone_fetches_both_stores_and_prints_the_pointer_behind_line(self):
+        # The session is a symlink to sub/deep of a clone of its own, and the pointer holds that link two folders deep. The
+        # walk from the link, through git's relative common dir (../../.git), lands on the pointer's store. A key read that way
+        # matches the pointer's, so the pointer's fetch is dropped and its behind line with it.
+        self.advance_origin_main()
+        clone = self.make_lane_clone()
+        link = self.make_deep_link(clone, os.path.join(self.primary, ".claude", "deep-link"))
+        self.point_pin_at(self.primary)
+        raw = vcs(os.path.join(clone, "sub", "deep"), "rev-parse", "--git-common-dir").stdout.strip()
+        self.assertFalse(os.path.isabs(raw), "scope: git prints an absolute common dir from the deep folder, so the walk "
+                         "cannot reach the bug: %r" % raw)
+        self.assertEqual(os.path.realpath(os.path.normpath(os.path.join(link, raw))), self.store_of(self.primary),
+                         "scope: the lexical walk from the link does not land on the pointer's store")
+        self.assertEqual(self.store_of(link), self.store_of(clone), "scope: the link does not reach the clone's store")
+        self.assertNotEqual(self.store_of(clone), self.store_of(self.primary), "scope: the clone shares the pointer's store")
+        folder = self.make_store_stub("store-keep-deep")
+        lines = self.run_checked(session_cwd=link, path_dir=folder)
+        self.assert_stub_reached(folder, "fetch")
+        self.assert_once_per_store(folder, [clone, self.primary], "fetch")
+        self.assert_once_per_store(folder, [clone, self.primary], "ls-remote")
+        behind = [line for line in lines if line.startswith("claude-settings: ") and "commits behind origin/main" in line]
+        self.assertEqual(len(behind), 1, "the pointer's behind line does not print: %r" % lines)
+
+    def test_a_session_linked_into_the_pointers_store_fetches_that_store_once(self):
+        # The session is a symlink to sub/deep of the pointer's own clone, from a folder outside every store. The walk from the
+        # link finds no store, so the session's key is empty and it is kept by folder, while the pointer is kept by store: the
+        # one store is fetched twice. A key that resolves the link once fetches it once.
+        link = self.make_deep_link(self.primary, os.path.join(self.root, "away", "link"))
+        self.point_pin_at(self.primary)
+        raw = vcs(os.path.join(self.primary, "sub", "deep"), "rev-parse", "--git-common-dir").stdout.strip()
+        self.assertEqual(self.store_of(link), self.store_of(self.primary), "scope: the link does not reach the pointer's store")
+        self.assertNotEqual(os.path.realpath(os.path.normpath(os.path.join(link, raw))), self.store_of(self.primary),
+                            "scope: the lexical walk from the link lands on the store, so the key is not empty")
+        folder = self.make_store_stub("store-keep-outside")
+        self.run_checked(session_cwd=link, path_dir=folder)
+        self.assert_stub_reached(folder, "fetch")
+        self.assert_once_per_store(folder, [self.primary], "fetch")
+        self.assert_once_per_store(folder, [self.primary], "ls-remote")
+
+    def test_a_start_makes_two_fewer_rev_parse_calls_and_no_new_git_command_than_origin_main(self):
+        # The session and its pin share a store, and the pin is behind origin/main, so origin/main runs the local-main check's
+        # two common-dir reads. The store key reads the common dir in the calls the start already makes. Counted from git's own
+        # trace, by command name: the rev-parse count is at most two under origin/main's, and no command name is one origin/main
+        # does not run.
+        self.advance_origin_main()
+        lane = self.add_lane_worktree()
+        self.point_pin_at(self.primary)
+        lines, starts = self.run_traced(session_cwd=lane)
+        behind = [line for line in lines if line.startswith("claude-settings: ") and "commits behind origin/main" in line]
+        self.assertEqual(len(behind), 1, "scope: the pin is not behind origin/main, so the local-main reads do not run: %r"
+                         % lines)
+        names = [start.split()[0] for start in starts]
+        self.assertEqual(sorted(set(names) - self.BASE_GIT_NAMES), [],
+                         "a start runs a git command that origin/main does not: %r" % starts)
+        self.assertLessEqual(names.count("rev-parse"), self.RP_MAIN - 2,
+                             "one start makes %d rev-parse calls, want at most %d (origin/main makes %d): %r"
+                             % (names.count("rev-parse"), self.RP_MAIN - 2, self.RP_MAIN, starts))
+        self.assertEqual([line for line in lines if LOCAL_MAIN.match(line)], [],
+                         "a local main line prints: the shared store must skip it, not the reads: %r" % lines)
+
+    def test_a_key_read_that_prints_nothing_still_fetches_each_store_once(self):
+        # The key read answers nothing and the other fields print. Each store still gets its own fetch: an empty key must
+        # not match another checkout's memo entry. The fixture brings the pin's origin/main to the new tip itself, so the pin
+        # reads as behind before the hook runs. A mutant that skips the pin's fetch then fails on the fetch count, not on the
+        # stub scope below.
+        fresh = self.advance_origin_main()
+        vcs(self.primary, "fetch", "-q", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main")
+        self.assertEqual(self.resolve("origin/main"), fresh, "scope: the pin's origin/main is not the new tip")
+        lane = self.make_lane_clone()
+        self.point_pin_at(self.primary)
+        folder = self.make_store_stub("store-keep-broken", broken=True)
+        lines = self.run_checked(session_cwd=lane, path_dir=folder)
+        self.assert_stub_reached(folder, "rev-parse", "--git-common-dir")
+        self.assertEqual([line for line in lines if "did not run" in line], [],
+                         "a refresh did not run with the key read empty: %r" % lines)
+        self.assert_once_per_store(folder, [lane, self.primary], "fetch")
+        self.assert_once_per_store(folder, [lane, self.primary], "ls-remote")
 
     def test_the_default_branch_refreshes_with_one_fetch_of_origin_main(self):
         vcs(self.primary, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
