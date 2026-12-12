@@ -100,16 +100,45 @@ def receipt(n):
     return {"read": at(n), "filed": at(n + 1)}
 
 
-def write_store(store, items=None, answers=None, receipts=None, asks=None, groups=None, meta=None):
-    """A waiting copy: the six collection folders, each with the docs given for it, written in the order given."""
+def dump_doc(data, key_order):
+    """A doc's text on disk. key_order None is the canonical text a store keeps; "written" keeps the keys in the order the
+    doc gives them, unsorted; "reversed" writes them in the reverse of that order."""
+    if key_order is None:
+        return export_page.canonical(data)
+    if key_order == "reversed":
+        data = dict(reversed(list(data.items())))
+    return json.dumps(data, indent=2) + "\n"
+
+
+def write_store(store, items=None, answers=None, receipts=None, asks=None, groups=None, meta=None, key_order=None):
+    """A waiting copy: the six collection folders, each with the docs given for it, written in the order given. key_order
+    sets the key order of each doc's text (see dump_doc)."""
     given = {"items": items, "answers": answers, "receipts": receipts, "asks": asks, "groups": groups, "meta": meta}
     for name in COLLECTIONS:
         folder = os.path.join(store, name)
         os.makedirs(folder, exist_ok=True)
         for doc_id, data in (given[name] or {}).items():
             with open(os.path.join(folder, doc_id + ".json"), "w", encoding="utf-8", newline="") as handle:
-                handle.write(export_page.canonical(data))
+                handle.write(dump_doc(data, key_order))
     return store
+
+
+def disk_keys(store, collection, doc_id):
+    """The top-level keys of a stored doc, in the order its text gives them."""
+    with open(os.path.join(store, collection, doc_id + ".json"), encoding="utf-8") as handle:
+        return [name for name, _ in json.load(handle, object_pairs_hook=lambda pairs: pairs)]
+
+
+def key_orders(text):
+    """The key list of each JSON object in `text`, in the order the text gives the keys."""
+    found = []
+
+    def take(pairs):
+        found.append([name for name, _ in pairs])
+        return dict(pairs)
+
+    json.loads(text, object_pairs_hook=take)
+    return found
 
 
 def mixed(reverse=False):
@@ -123,7 +152,7 @@ def mixed(reverse=False):
         "answers": order({key(1): answer(1), key(4): answer(4)}),
         "receipts": order({key(1): receipt(1), key(4): receipt(4)}),
         "groups": order({"grp-0001": {"name": "Group 1", "items": [key(1), key(4)]}}),
-        "asks": order({"ask-0001": {"item": key(4), "question": "Which option?"}}),
+        "asks": order({"ask-0001": {"question": "Which option?", "item": key(4)}}),
         "meta": order({"page": META}),
     }
 
@@ -246,11 +275,22 @@ class Canonical(Base):
         self.assertEqual(raw, export_page.canonical(json.loads(raw)),
                          "the view is not sorted keys, two-space indent and a final newline")
 
-    def test_the_order_the_docs_are_written_in_does_not_change_the_view(self):
-        write_store(self.store, **mixed())
+    def test_the_order_on_disk_does_not_change_the_view_and_its_keys_come_out_sorted(self):
+        write_store(self.store, key_order="written", **mixed())
         reversed_store = os.path.join(self.tmp.name, "reversed")
-        write_store(reversed_store, **mixed(reverse=True))
-        self.assertEqual(self.build(), self.build(reversed_store), "the view depends on the order the docs were written in")
+        write_store(reversed_store, key_order="reversed", **mixed(reverse=True))
+        for collection, doc_id in (("items", key(1)), ("answers", key(1)), ("asks", "ask-0001")):
+            written = disk_keys(self.store, collection, doc_id)
+            self.assertNotEqual(written, sorted(written), "scope: %s/%s has its keys sorted on disk, so the case tests nothing"
+                                % (collection, doc_id))
+            self.assertEqual(disk_keys(reversed_store, collection, doc_id), list(reversed(written)),
+                             "scope: %s/%s is not written in the reverse key order" % (collection, doc_id))
+        first, second = self.build(), self.build(reversed_store)
+        self.assertEqual(first, second, "the view depends on the order the keys are written in on disk")
+        orders = key_orders(first.decode("utf-8"))
+        self.assertIn(set(open_item(1)), [set(found) for found in orders], "scope: the view's text holds no item doc to check")
+        unsorted = [found for found in orders if found != sorted(found)]
+        self.assertEqual(unsorted, [], "an object in the view's text has its keys out of sorted order")
 
     def test_the_view_has_the_seven_keys_the_spec_names_and_the_two_meta_keys(self):
         write_store(self.store, **mixed())
