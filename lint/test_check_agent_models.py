@@ -1329,7 +1329,7 @@ class JudgeCalls(unittest.TestCase):
         # A control: the one model caller hands its own `model` argument to the subprocess; callers are judged, not it.
         text = ("def invoke_model(prompt, model=None, effort=None):\n    return None\n\n\n"
                 "def _run(prompt, model):\n    return ['claude', '-p', '--model', model]\n")
-        code, out = run_root(judge_root({"hooks/decision_watch.py": text}, (self.PROSE_ROW,)))
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/decision_watch.py": text}, (self.PROSE_ROW,)))
         self.assertEqual((code, out), (0, ""), "the model caller's own argv is flagged: %r" % out)
 
     def test_bin_script_without_an_extension_is_scanned_for_its_argv_model(self):
