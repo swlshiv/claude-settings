@@ -6208,7 +6208,7 @@ READY_DRY_FMT = "merge: the dry merge of {head} into {base} is {dry}."  # a pass
 READY_UNCHECKED_FMT = "merge: the draft step ran no checks on #{n} at {sha}. Nothing was pushed."  # a base other than the default with no ready checks: no worktree, so no other line names the head
 READY_RECORDS_CURRENT_FMT = "merge: the records page on {branch} at {sha} is current. Nothing was pushed."
 READY_RECORDS_PUSHED_FMT = "merge: the records page pushed to {branch} at {sha}."
-READY_PAGE_FIRST_FMT = ("only the rebuilt records page was pushed, to {branch} at {sha}, before the checks ran. Next: dispatch a run on that head, and cite it in the PR body as "
+READY_PAGE_FIRST_FMT = ("only the rebuilt records page was pushed, to {branch} at {sha}, before the debt retire row ran. Next: dispatch a run on that head, and cite it in the PR body as "
                         "`Retire-run: <slug> -- <run URL>` once it is green (decision debt-close-runs-retire)")
 # No step prints READY_MERGED_FMT now. It stays as a read-side form: bin/verdict, hooks/guard_merge.py and lint/test_verdict.py read it.
 READY_MERGED_FMT = "merge: {base} is merged into {branch} at {sha}, here only. Nothing is pushed yet."
@@ -6847,7 +6847,7 @@ READY_PAGE_CLEANUP_SECONDS = 10  # the worktree's removal gets its own budget: a
 def ready_page_state(root, n, host):
     """The records page on the head of pull request `n`, read before the pull request is marked ready (decision records-index-at-merge).
     -> "current": the generator changes nothing on the head. "stale": it would. "skip": the rule does not judge this head: the base is not
-    the default branch, the head holds a Record-claim, the head lacks the base tip (every lack, as draft_step reads one), or the base dropped the page after the lane was cut (untracked_on_base, the read the ready pass makes).
+    the default branch, the head holds a Record-claim, or the head lacks the base tip (every lack, as draft_step reads one). A head that holds the base tip is never behind a dropped page, so untracked_on_base is not read here.
     A read that cannot run raises Stop, an unknown ancestry too. Pushes nothing, claims nothing, takes no lock and prints nothing: a caller inside a hook reads only the return."""
     info = host.pr(n)
     base = info["base"]
@@ -6863,8 +6863,6 @@ def ready_page_state(root, n, host):
         if holds is None:  # git could not tell (a shallow clone, a timeout): unread, never off the rule
             raise Stop(f"cannot tell whether the head of #{n} holds the tip of {base}: the ancestry read failed (decision guard-hooks-fail-closed, a read that cannot run refuses)")
         if holds is False:
-            return "skip"
-        if RECORDS_PAGE in untracked_on_base(wt, base):  # the base dropped the page: none is owed, as the ready pass reads it
             return "skip"
         return "stale" if rebuild_records(wt) else "current"
     finally:
