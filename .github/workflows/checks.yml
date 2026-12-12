@@ -835,6 +835,18 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_hook_text.py
 
+      - name: Cut list helper fixture suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 hooks/test_cut_list.py
+
+      - name: Red-run refusal reason fixture suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 hooks/test_red_run_reason.py
+
+      - name: Cut list check fixture suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 lint/test_check_cut_lists.py
+
       - name: Outline helper fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_outline.py
@@ -1037,6 +1049,10 @@ jobs:
       - name: Hook stub check
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python3 lint/check_hook_stubs.py
+
+      - name: Cut list check
+        if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
+        run: python3 lint/check_cut_lists.py
 
       - name: Hook dup-name check
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
