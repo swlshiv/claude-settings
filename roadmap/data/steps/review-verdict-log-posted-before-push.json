@@ -1,0 +1,12 @@
+{
+  "id": "review-verdict-log-posted-before-push",
+  "title": "A reviewer's verdict is posted as a review log on the pull request before the next push or fix check, by a guard",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-11T21:46:33-06:00",
+  "why": "A lane held a FAIL review log back, its fixes moved the head, and the fix check then could not be recorded.",
+  "note": "21:46 CST Dec 11 (lane coordinator-role, relayed; not checked by triage). His typed words 21:44 CST in that lane's chat: \"fail or pass, either finding is extremely valuable to perhaps identify why lanes/sessions are being held awry. there's a mechanical fix to be made one way or another\". The mistake (the lane's, PR 4681): a reviewer reported round 1 FAIL, the lane did not post its review log on the PR, the builder's fixes moved the head, and the Sonnet fix check could not be recorded (the reviewed head must be the head of an earlier review log on the pull request); the lane then wrongly told him posting the old head's log was impossible, unchecked. Measured 21:43 CST by the lane: merge 4681 --review-record --head <old head> --round 1:reviewer:haiku:FAIL prints a valid record for an old head, so a late post works. Guard idea: when a reviewer agent ends with a verdict, print the exact merge --review-record command for the head it read, and refuse the next push or fix-check spawn until that log is on the PR (home: hooks, with the merge tool's record check as the reader). A second class is already in flight: claims made from an unchecked premise (lane report-claim-check, #4680). No code before his grant. No builder.",
+  "source": "coordinator-role lane message 21:45 CST Dec 11"
+}
