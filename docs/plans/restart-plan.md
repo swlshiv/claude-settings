@@ -827,9 +827,9 @@ under about 40 hours. Unmeasured: what our Stop hooks and judges add to each pin
   actual results of the review) but just marking it as an item for review is good to dos onow".
   1. A read-only audit maps each global section to the repos and session roles where it matters.
   2. The owner signs off the results before any section moves.
-  3. A lane moves the signed-off sections to path-scoped rules or skills, and the size check counts
-     words too.
-  Home: lint/check_claude_md_size.py; rule tokens-folder-rules-load-by-path.
+  3. A lane moves the signed-off sections to path-scoped rules or skills, with no size check:
+     a fixed limit on lines or words is banned (owner, 14:00 CST Dec 11 and 14:10 CST Dec 12, 2026).
+  Home: rule tokens-folder-rules-load-by-path.
 
 ## Stage 4. Make the roadmap and triage mechanical
 

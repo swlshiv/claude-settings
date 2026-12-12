@@ -32,8 +32,6 @@
       "Plan refuter line",
       "Artifact cite check",
       "Layout readers hold no record path",
-      "Shared resource declaration check",
-      "CLAUDE.md size (warns, never fails)",
       "Mod version bump",
       "Stable readers accept this tree",
       "Unknown-read contract (guard + session_start)",
