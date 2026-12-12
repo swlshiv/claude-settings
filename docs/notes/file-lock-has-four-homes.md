@@ -1,0 +1,1 @@
+- file-lock-has-four-homes: four modules each hold their own flock helper (`hooks/guard_core.py`, `hooks/compile_queue.py`, `hooks/ci_wake.py`, `janitor/agent_end_reap.py`), and the merge tool's after-merge lock calls the last one's private `_log_lock`. A shared module in `hooks/` would give them one home.
