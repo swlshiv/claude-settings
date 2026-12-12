@@ -58,6 +58,7 @@ These two picks are the lane's, not the owner's.
 - Passes unguarded: `git commit` with no `-a` and a pathspec that reaches the store without naming it, such as `.`. Git commits the working-tree state of the pathspec, so a store change in the tree goes in. Recorded as note `commit-pathspec-reaches-store`, not a debt: judged rare in normal work.
 - Passes unguarded: a `bash -c` script that runs `git add` or `git commit` on a store path. Shell writes inside a `bash -c` script are read.
 - Passes unguarded: a magic pathspec (`:(...)`), which the check does not read.
+- Passes unguarded: a `git checkout` or `git restore` of a path in the store, run as `git -C <store>` from another folder, when the store is clean. A probe allowed `git -C ../s <checkout or restore> waiting/view.json`. `cd <store> && ...` and the bare form inside the store are refused.
 - A failed `git status` passes. The sibling record `agent-tree-scratch` refuses on a failed read. Decision `guard-hooks-fail-closed` covers a guard that crashes or times out. It does not name a failed read.
 - Scope is wider than the ruling. The ruled scope is `waiting/answers/**`, per decision `page-moves-off-claude-artifacts`. The built guard covers all of `waiting/`. The incident's item file is outside `answers/**`, so the ruled scope alone would not have stopped it. This record cites no ruling for the wider scope.
 
@@ -66,7 +67,7 @@ These two picks are the lane's, not the owner's.
 - At most one substring test runs per call, on the path of a Write or Edit, or on the command of a Bash call. That count is unmeasured.
 - A stat walk runs only for a path that holds `waiting`, or for a git `add`, `rm`, `mv` or `commit` segment.
 - At most one `git status --porcelain --untracked-files=no` runs per call, and only for a `git commit -a` that names no store path, in a checkout with a `waiting/` folder. It runs over the commit's pathspec, else over `waiting/`.
-- `hooks/test_guard_waiting_raw.py` pins the bare `git commit -a` case only: refused with a changed store, allowed with a clean one. No test pins a `git commit -a` with a pathspec.
+- `hooks/test_guard_waiting_raw.py` pins the bare `git commit -a` case only: refused with a changed store, allowed with a clean one. No cost test pins a `git commit -a` with a pathspec.
 - No log, timer or process.
 
 ## Home
