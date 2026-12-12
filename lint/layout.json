@@ -110,6 +110,20 @@
     "desktop-width": {
       "name": "desktop width",
       "size": null
+    },
+    "screen-2560x1440": {
+      "name": "2560x1440 screen",
+      "size": {
+        "text": "2560x1440",
+        "source": "decision excel-on-windows, ruling 11"
+      }
+    },
+    "screen-1920x1080": {
+      "name": "1920x1080 screen",
+      "size": {
+        "text": "1920x1080",
+        "source": "decision excel-on-windows, ruling 11"
+      }
     }
   },
   "app-kinds": {
@@ -124,6 +138,12 @@
       "devices": [
         "phone-width",
         "desktop-width"
+      ]
+    },
+    "excel": {
+      "devices": [
+        "screen-2560x1440",
+        "screen-1920x1080"
       ]
     }
   },

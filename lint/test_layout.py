@@ -1699,6 +1699,18 @@ class RepoKindAndCaution(Tree):
         got = [d["id"] for d in self.layout.devices(self.tree)]
         self.assertEqual(got, ["phone-width", "desktop-width"])
         self.assertEqual(self.cmd("devices")[1].splitlines()[0].split(":")[0], "phone-width")
+        self.extras(kind="excel")
+        self.assertIn("excel", self.layout.layout()["app-kinds"], "no excel kind in the layout")  # scope: the layout
+        got = [d["id"] for d in self.layout.devices(self.tree)]
+        self.assertEqual(got, ["screen-2560x1440", "screen-1920x1080"])
+        rc, out = self.cmd("devices")
+        self.assertEqual(rc, 0, out)
+        lines = out.splitlines()
+        self.assertEqual(len(lines), 2, out)
+        for line, device, size in zip(lines, ("screen-2560x1440", "screen-1920x1080"), ("2560x1440", "1920x1080")):
+            self.assertTrue(line.startswith(device + ":"), line)
+            self.assertIn("size %s (" % size, line, line)  # the size field, not the id or name that also hold the digits
+            self.assertIn("excel-on-windows", line, line)
 
     def test_a_repo_lists_devices_only_where_it_differs(self):
         self.extras(kind="ios", devices=["iphone-regular"])

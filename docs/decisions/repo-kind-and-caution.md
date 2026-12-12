@@ -8,7 +8,7 @@ one device list.
 
 - `lint/layout.json` holds the owner's devices, the default device order for each app kind, and three
   caution levels. `ios` is iPhone Duo folded, iPhone Duo unfolded, regular iPhone. `web` is phone width,
-  then desktop width.
+  then desktop width. `excel` is the 2560x1440 screen, then the 1920x1080 screen.
 - A repo names `kind`, `caution` and `visibility` in `.claude/layout-extras.json`, and lists `devices`
   only where it differs. The visibility key is the offline source: no network read decides a level.
 - Caution defaults by visibility: `public` for a public repo, `private-solo` for a private one, and
@@ -32,8 +32,8 @@ one device list.
 Why: a session reads a repo's caution from prose it must infer. The same login is refused in one session
 and done in the next. A written level removes the guess.
 
-Limits: no device size is written in this repo, so the layout holds none, and no tool draws a size from
-it. A size enters only with a written source.
+Limits: only the two excel screens carry a size (source: decision `excel-on-windows`, ruling 11). Every other
+device holds none. A size enters only with a written source.
 
 A repo prints its true level only once its extras file names `visibility` or `caution`.
 degen, joyous and q_max do not yet.
