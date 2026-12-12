@@ -126,13 +126,13 @@ Scanned before commit: no e-mail, key, token, password, UUID or home path in the
     Group `sweep`, plus fixes inside `rows`, `chips` and `ready`. With the design review of c46c46222f:
     - One left edge: an option row stacks name, how, then gain over lose at every width, so its text starts
       where a reply's does. Gain and lose never sit in two narrow columns. Up and Down take no room until ticked.
-    - One measure: text runs to about 65ch (context, replies, option names, how, gain, lose, Details
-      facts, tier line); the title to about 60ch (was 40ch). Boxes (thread, options, Recommended, Waiting
-      on, the Send row) stop at 43rem, about 70ch, so no wide empty strip sits right of the text.
+    - One reading column: the card list is capped at 50rem, about 75ch (below 960 px the rail above it
+      too), and every box and run of text fills the card, with no cap of its own. No strip sits right of
+      anything. `text-wrap: pretty` keeps a last word from sitting alone.
     - The recommended star sits inline after the option's name; no column is kept for it.
-    - Wide: the facts row starts under the title, one left edge past the number. Phone: number and facts
-      flow in one row. "Why here:" never wraps inside itself. A closed line's title takes its own line
-      on a phone. A thread with no messages draws only the box he writes in, with no frame around it.
+    - One left edge at every width: the number and the facts share the top row, and the title runs
+      under them from the card's padding. "Why here:" never wraps inside itself. A closed line's title
+      wraps, never cut; on a phone it takes its own line. The star stays with the name's last word. A thread with no messages draws only the box he writes in, with no frame around it.
     - The age tip is at most 32ch wide and takes no room until opened, so a phone never pans sideways.
     - The ready line and Send are one unit at the row's end and never wrap inside; when they do not fit
       beside None of these and Park, those take the line above. An empty ready line keeps no room.

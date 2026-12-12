@@ -1286,9 +1286,10 @@ html.nolab [data-new]::after, html.nolab [data-today]::after { display: none; }
 .sentline:hover { border-color: var(--faint); border-left-color: var(--good); }
 .sentline .st { display: inline-flex; align-items: center; gap: 6px; color: var(--good); font-weight: 700; }
 .sentline .num { font: 600 14px var(--mono); color: var(--acc); }
-.sentline .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sentline .tt { min-width: 0; overflow-wrap: anywhere; }
+.sentline { text-align: left; }
 /* A phone: the title takes a second line of its own, up to two lines. */
-@media (max-width: 520px) { .sentline { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 2px; } .sentline .tt { grid-column: 1 / -1; grid-row: 2; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } }
+@media (max-width: 520px) { .sentline { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 2px; } .sentline .tt { grid-column: 1 / -1; grid-row: 2; } }
 .sentline .chev::before { content: "\25B8"; color: var(--muted); }
 .sentline[aria-expanded="true"] .chev::before { content: "\25BE"; }
 .sentbody { display: grid; gap: 8px; padding: 8px 0 0 18px; }
@@ -1310,7 +1311,8 @@ html.nolab [data-new]::after, html.nolab [data-today]::after { display: none; }
 .opts.rows .opt > .how, .opts.rows .opt > .tr { padding-left: 0; }
 /* The star sits inline after the name, so no column is kept for it. */
 .opts.rows .opt > .nopick { display: none; }
-.opts.rows .opt .lab > .pick.star { display: inline-flex; vertical-align: -3px; padding: 1px 6px; }
+.opts.rows .opt .lab .pick.star { display: inline-flex; vertical-align: -3px; padding: 1px 6px; }
+.opts.rows .opt .lab .nw { white-space: nowrap; }
 .opts.rows .opt > .rank { grid-area: rank; }
 .opts.rows .opt.ranked > label.head::after { border-radius: 0; }
 .opts.rows .opt .tr > .widens { grid-column: 1 / -1; }
@@ -1321,22 +1323,23 @@ html.nolab [data-new]::after, html.nolab [data-today]::after { display: none; }
 .opts.rows .opt > .rank.gone { display: none; }
 
 /* ---------- Spacing and wrapping sweep (owner, 16:05 CST Dec 12: "The spacing / wrappings are a fucking mess") ---------- */
-/* Group sweep (html.sweep). One measure for every run of text on the card, about 65 characters; the title about 60. */
-.sweep .title { max-width: 60ch; }
-:is(.sweep) :is(.ctx, .shortq, .msgtext, .departs, .whyhere, .about, .tier > header .tsub, .opts.rows .opt > .how, .opts.rows .opt > .tr, ol.steps, .dest) { max-width: 65ch; }
+/* Group sweep (html.sweep). One reading column: the list (and, above 960 px of rail, the rail with it) is capped at about 75ch,
+   and everything in a card fills the card. No box and no run of text has a cap of its own, so nothing leaves a strip on its right. */
+.sweep .list { max-width: 50rem; }
+@media (max-width: 960px) { .sweep .main { max-width: 50rem; } }
+.sweep :is(.title, .ctx, .shortq, .msgtext, .departs, .whyhere, .about, .waitline, .recline, .tier > header .tsub, .opts.rows .opt > .how, .opts.rows .opt > .tr, ol.steps, .dest, .atext, .elide, .sentbody .filed) { max-width: none; }
+.sweep :is(p, li, .lab, .tt, .tsub) { text-wrap: pretty; }
 /* The ready line and Send are one unit at the row's right end (.sendgo); the line never wraps inside itself. When the unit and the
    card's own presses do not fit on one line, the presses take the line above, so the ready line always sits beside Send. */
 .sendrow.go .sendgo { display: flex; align-items: center; gap: 12px; margin-left: auto; min-width: 0; }
 .sendrow.go .sendgo > .readybox { flex: none; text-align: right; white-space: nowrap; }
 .sendrow.go .readybox:has(> .ready:empty) > .readyfit { display: none; }
-/* A phone: the number and the facts share the top row, and the title takes the card's full width under them. */
-@media (max-width: 520px) {
-  .sweep .card.twoline { grid-template-columns: minmax(0, 1fr); }
-  .sweep .card.twoline > .top { grid-row: 1; display: flex; flex-wrap: wrap; gap: 4px 12px; }
-  .sweep .card.twoline > .top > .num { line-height: 22px; }
-  .sweep .card.twoline > .top > .hline { display: contents; }
-  .sweep .card.twoline > .title { grid-column: 1; grid-row: 2; }
-}
+/* At every width the number and the facts share the top row, and the title takes the card's full width under it: one left edge. */
+.sweep .card.twoline { grid-template-columns: minmax(0, 1fr); }
+.sweep .card.twoline > .top { grid-row: 1; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.sweep .card.twoline > .top > .num { line-height: 22px; }
+.sweep .card.twoline > .top > .hline { display: contents; }
+.sweep .card.twoline > .title { grid-column: 1; grid-row: 2; }
 /* A rail above the list (960 px and under) has no chips: one line of tier names and counts under the progress. With the real
    list, chips put 44 numbers above the first question at 954 too, not only on a phone. */
 @media (max-width: 960px) {
@@ -1356,14 +1359,6 @@ html.nolab [data-new]::after, html.nolab [data-today]::after { display: none; }
 .elide { margin: 0; font-size: 14px; color: var(--muted); max-width: 65ch; }
 .samplepress { margin: 0; height: 0; }
 html.nolab .samplepress { display: none; }
-/* Every box on the card runs the card's full width; the text in it keeps the 65ch measure. */
-.sweep .recline { max-width: none; }
-.sweep .recline > div { max-width: 65ch; }
-/* Boxes stop near their text: about 70ch of body type, so no wide empty strip sits right of 65ch text (design review of 083d2f6ff5). */
-.sweep :is(.thread.rows, .opts.rows, .recline, .waitline, .sendrow, .bg > .facts) { max-width: 43rem; }
-.sweep .opts.rows .opt > .head { max-width: 65ch; }
-/* Wide: the facts row starts under the title, so the card has one left edge past the number. */
-@media (min-width: 521px) { .sweep .card.twoline > .top > .hline { grid-area: 2 / 2 / 3 / -1; } }
 .sweep .whyhere .w { white-space: nowrap; }
 /* A thread with no messages is only the box he writes in: no frame around it. */
 .sweep .thread.rows:not(:has(> .msgrow:not(.msgbox))) { border: 0; background: none; }
@@ -1417,6 +1412,8 @@ const key = (it, k) => String.fromCharCode(97 + optsOf(it).findIndex((o) => o.ke
 const labelOf = (o) => o.label;
 const shortOf = (it) => (typeof it.short === "string" && it.short.trim() && it.short.trim().length <= 24 ? it.short.trim() : it.title);
 const recKeys = (it) => (Array.isArray(it.recommended) ? it.recommended : typeof it.recommended === "string" && it.recommended ? [it.recommended] : []);
+// The star stays on the line of the name's last word: the two never break apart.
+const glue = (t, star) => { const w = String(t).trim().split(" "), last = w.pop(); return esc(w.join(" ")) + (w.length ? " " : "") + `<span class="nw">${esc(last)} ${star}</span>`; };
 function optCard(it, o, chosen, multi) {
   const sfx = it.n + "-" + o.key, sel = multi ? false : chosen === o.key, rec = recKeys(it).includes(o.key), input = multi
     ? `<input type="checkbox" id="o-${sfx}" value="${o.key}" aria-labelledby="l-${sfx}" aria-describedby="h-${sfx} t-${sfx}">`
@@ -1425,7 +1422,7 @@ function optCard(it, o, chosen, multi) {
   const line = (cls, sign, word, text) => (text ? `<div class="${cls}"><span class="s" aria-label="${word}">${sign}</span><span>${esc(text)}</span></div>` : "");
   // As rows, the star sits in the head after the name; as cards it keeps its own cell.
   const star = rec ? `<span class="pick star" id="p-${sfx}">${STAR}</span>` : "", inHead = isNew("rows");
-  return `<label class="opt${sel ? " sel" : ""}" for="o-${sfx}">${input}<span class="head">${head}<span class="key">${key(it, o.key)}</span><span class="lab" id="l-${sfx}">${esc(labelOf(o))}${inHead ? " " + star : ""}</span></span>`
+  return `<label class="opt${sel ? " sel" : ""}" for="o-${sfx}">${input}<span class="head">${head}<span class="key">${key(it, o.key)}</span><span class="lab" id="l-${sfx}">${inHead && star ? glue(labelOf(o), star) : esc(labelOf(o))}</span></span>`
     + `<p class="how" id="h-${sfx}">${esc(o.how || "")}</p><div class="tr" id="t-${sfx}">${line("gain", "+", "You gain", o.gain)}${line("lose", "−", "You lose", o.lose)}</div>`
     + (inHead ? "" : rec ? `<div class="pick star" id="p-${sfx}">${STAR}</div>` : `<span class="nopick"></span>`) + `</label>`;
 }
