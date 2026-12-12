@@ -15,12 +15,12 @@ Shared savings covers the owner's core idea: one shared home for each job, and a
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 583a633ff9ed0c6b7c59596e54fc826fa6850703
+Built from store commit 1330a1b8bd991c4e9a502aa6864adfaec8962218
 
-Built from records commit 25310aeb62c6e7324f2590536bf2cb511780337b
+Built from records commit 7a0aa76517a73fa3ebb8e3a88bccca2b4ae84479
 
 - record, no date: Shared savings: the owner's mandate in his words, ruling text: `The owner approved recording this mandate.` — shared-savings-mandate, no step
-- record, no date: Every check surface uses the same three savings reads, ruling text: `` This is the lane's design, which the owner kept (page item 1131, 20:51 CST Dec 11, ruling `own-1131-a-keep-lane-sentence-mark-lane-design`): every check surface… `` — shared-savings-every-surface, no step
+- record, no date: Every check surface uses the same three savings reads, ruling text: `Lane's design, kept by the owner (item 1131): Every check surface calls the same three reads at its own moment: prior work by depth, a ruling with a home record…` — shared-savings-every-surface, no step
 - record, no date: Prior work: find what exists and remold it, ruling text: `The owner's words, 18:16 and 18:17 CST, Dec 5, 2026, on notes and feedback:…` — check-before-add, no step
 - record, 2026-11-15: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by `hooks/guard_brief.py` `spawn_search_check`, refuses a spawn whose brief has no… `` — spawn-searches-existing-builds, no step
 - record, 2026-11-30: A Sheet check line must rest on a search that ran, ruling text: `` A reply line that starts `Sheet check: <words searched> -> <lines found or none>` claims a search ran. `` — search-claim-matches-search, no step
