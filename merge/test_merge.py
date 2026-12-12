@@ -5305,7 +5305,7 @@ class GhHalf(Env):
         rc, out = self.go()
         self.assertEqual(rc, 0, out)
         self.assertIn("checks", out)
-        self.assertIn("GET actions/runs branch=main per_page=50", self.calls())
+        self.assertIn("GET actions/runs branch=main per_page=100", self.calls())  # one page of 100, the most a page gives (MAIN_RUNS_READ)
         self.assertIn("PUT pulls/7/merge", self.calls(), "the red main refused the merge call (ruling Q5 v)")
 
     def red_main_then_merge(self, *flags, unreadable=False):
@@ -16481,7 +16481,8 @@ class MainRunsHost(FakeHost, merge.Host):
         if self.runs_fail:
             return 1, self.runs_fail
         runs = [r for r in self.main_runs if fields.get("event") in (None, r["event"])]  # GitHub's event filter, when one is sent
-        return 0, json.dumps({"total_count": len(runs), "workflow_runs": runs})
+        page = runs[:min(int(fields.get("per_page", 30)), 100)]  # GitHub's page: per_page runs at most, 100 the most a page gives; total_count counts all
+        return 0, json.dumps({"total_count": len(runs), "workflow_runs": page})
 
     def pages(self, rel, key=None, fields=None):
         self.reads.append(rel)
@@ -18880,6 +18881,16 @@ class MainRunVerdict(Env):
         runs = [main_run(self.NOW, "failure", sha=self.NEW_SHA)]
         jobs = {self.NOW: [main_job("scope", "success"), self.red_job("checks", 9102)]}
         self.judged(self.UNKNOWN, self.NEW_SHA, runs, jobs, job_logs={9102: self.NEW_LOG})
+
+    def test_a_red_checks_run_stays_red_after_25_pushes_of_three_runs_each(self):
+        """The read holds 100 runs (MAIN_RUNS_READ). 25 pushes of three runs each (checks, pages, links) after a red checks run are 75 runs,
+        so the red run is still on the page and reads first red. A page of 50 would cut it off, and the verdict would read unknown."""
+        pushes = [main_run(3000 + 3 * i + k, "success", name=name, sha="%040x" % (7000 + i))
+                  for i in range(25) for k, name in enumerate(("checks", "pages", "links"))]  # newest first, three runs per push
+        runs = pushes + [main_run(self.NOW, "failure", sha=self.NEW_SHA), main_run(self.PREV, "success", sha=self.GREEN_SHA)]
+        jobs = {self.NOW: [main_job("scope", "success"), self.red_job("checks", 9102)],
+                self.PREV: [main_job("scope", "success"), main_job("checks", "success", 20)]}
+        self.judged(self.FIRST_RED, self.NEW_SHA, runs, jobs, job_logs={9102: self.NEW_LOG})
 
     def test_a_green_run_with_no_earlier_run_to_compare_reads_green(self):
         """A green run is green whatever came before. The earlier run only tells a red run apart (carried, first red, new break), so a green
