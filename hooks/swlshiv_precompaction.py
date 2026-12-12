@@ -121,8 +121,8 @@ DIGEST_CAP = 60_000
 DIGEST_SINCE_CAP = 200_000
 REFUSED_MAX_LINES = 50
 REFUSED_MAX_CHARS = 200
-# A .dir, .reread, .audit, .rewrite, .gone or .checkpoint record this old has no live session: Claude Code deletes a transcript after
-# cleanupPeriodDays (default 30), so no session that old can resume. The record sets no value.
+# A .dir, .reread, .audit, .rewrite, .gone, .checkpoint or .checkin record this old has no live session: Claude Code deletes a transcript after
+# cleanupPeriodDays (default 30), so no session that old can resume. The record sets no value. A paused .audit stays: the owner ends it.
 STALE_AGE = 30 * 86400
 NUDGE_FLOOR = 200_000
 NUDGE_STEP = 150_000
@@ -615,6 +615,26 @@ def audit_flag_path(session_id):
     return os.path.join(config_dir(), "state", "handoff", "%s.audit" % session_id)
 
 
+# The audit flag's text once the hold has paused (decision precompact-handoff, item 21). Only the owner's word ends it, so
+# SessionEnd, the sweep and PostCompact leave a flag with this text alone. reread_check owns the other texts.
+AUDIT_PAUSED = "paused"
+
+
+def audit_paused(session_id):
+    """True when the session's audit flag reads AUDIT_PAUSED. Never raises."""
+    try:
+        with open(audit_flag_path(session_id), "r", encoding="utf-8") as f:
+            return f.read().strip() == AUDIT_PAUSED
+    except OSError:
+        return False
+
+
+def checkin_flag_path(session_id):
+    """The mark that the audit hold passed its one check-in for the audit agent now running (reread_check.audit_checkin_hit).
+    Defined here so SessionEnd and sweep can drop it."""
+    return os.path.join(config_dir(), "state", "handoff", "%s.checkin" % session_id)
+
+
 def rewrite_flag_path(session_id):
     """The flag reread_check sets when the audit spawn passes: the rewritten handoff is still to be judged at Stop.
     Defined here so SessionEnd and sweep can drop it."""
@@ -765,8 +785,11 @@ def run_session_end(payload):
     record_dir(session_id, cwd)
     if payload.get("reason") != "clear":
         return 0
+    paused = audit_paused(session_id)
     for flag in (reread_flag_path(session_id), audit_flag_path(session_id), rewrite_flag_path(session_id),
-                 gone_path(session_id), plans_flag_path(session_id)):
+                 gone_path(session_id), plans_flag_path(session_id), checkin_flag_path(session_id)):
+        if paused and flag in (audit_flag_path(session_id), checkin_flag_path(session_id)):
+            continue   # a paused audit is the owner's to end
         try:
             os.remove(flag)
         except OSError:
@@ -894,8 +917,8 @@ def pointers():
 
 def sweep(cwd):
     """Drop records no session can use: a malformed pointer, a pointer for this dir whose
-    session has no handoff, and a .dir, .reread, .audit, .rewrite, .gone, .checkpoint, .plans or .planread record older than
-    STALE_AGE. Another dir's pointer stays: that dir can be mid-/clear. Each failed delete is logged."""
+    session has no handoff, and a .dir, .reread, .audit, .rewrite, .gone, .checkpoint, .checkin, .plans or .planread record older than
+    STALE_AGE (a paused .audit excepted). Another dir's pointer stays: that dir can be mid-/clear. Each failed delete is logged."""
     for path, (sid, pcwd) in pointers().items():
         if sid is None or (same_dir(pcwd, cwd) and not os.path.isfile(handoff_path(sid))):
             _remove(path)
@@ -904,13 +927,14 @@ def sweep(cwd):
     for name in os.listdir(sdir) if os.path.isdir(sdir) else []:
         base, ext = os.path.splitext(name)
         path = os.path.join(sdir, name)
-        flat = ext in (".dir", ".reread", ".audit", ".rewrite", ".gone", ".checkpoint", ".plans") and "." not in base
+        flat = ext in (".dir", ".reread", ".audit", ".rewrite", ".gone", ".checkpoint", ".plans", ".checkin") \
+            and "." not in base
         if (flat or ext == ".planread") and os.path.isfile(path):
             try:
                 old = now - os.path.getmtime(path) > STALE_AGE
             except OSError:
                 continue
-            if old:
+            if old and not (ext == ".audit" and audit_paused(base)):   # a paused audit is the owner's to end
                 _remove(path)
 
 
@@ -1236,6 +1260,12 @@ def size_note():
 
 def run_reorient(payload):
     try:
+        if payload.get("source") == "resume":
+            try:   # a restart loses a running audit agent: the hold pauses. Lazy, as reread_check imports this module.
+                from reread_check import audit_restart
+                audit_restart(payload)
+            except Exception as e:
+                sys.stderr.write("swlshiv_precompaction: audit restart check: %s\n" % e)
         return _run_reorient(payload)
     finally:
         try:

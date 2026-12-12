@@ -2052,8 +2052,8 @@ def inbox_stop(hook):
                 notes.append(FAIL_OPEN_FORM % homes.skip_form)
             if notes:
                 out["systemMessage"] = " ".join(notes)
-        if reasons and reread_check.audit_held(hook)[0] == "held":
-            # The hold refuses the Edits and sends that would file the items, so a block here could never clear.
+        if reasons and reread_check.audit_held(hook)[0] in ("held", "paused"):
+            # The hold, paused or not, refuses the Edits and sends that would file the items, so a block here could never clear.
             # The hold's line leads: it is the remedy. Any note the Stop already carries follows it.
             out["systemMessage"] = fit_text(HOLD_DEFER % "; ".join(r.rstrip(".") for r in reasons),
                                             [out["systemMessage"]] if out.get("systemMessage") else [], inbox)
