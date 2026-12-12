@@ -3231,8 +3231,8 @@ MUTATIONS = [
      'guard_core.set_override_context(payload.get("session_id"), None, hook="call_judge.py")',
      "calljudge", "agent: one blanket one-act override, an agent's call leaves the deny"),
     ("call judge: the question judge runs on Sonnet",
-     'QUESTION_MODEL = "claude-opus-5-5"  # at the model\'s default effort',
-     'QUESTION_MODEL = "claude-sonnet-5-5"  # at the model\'s default effort',
+     'row="question reviewer", log_as=log_as)',
+     'row="agent spawn judge", log_as=log_as)',
      "calljudge", 'question: one model call, claude-opus-5-5'),
 
     # ---- lane-repo-tag. Each mutant breaks one clause of the lane repo tag check, or of git_reads.github_repo and
@@ -5673,6 +5673,8 @@ GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "mer
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),
+                    # The judge rows: a copied judge reads its model and effort from this record, beside the copy (no pointer).
+                    os.path.join("docs", "decisions", "agent-model-cap.md"),
                     os.path.join("settings.json"))
 # The folder the suites read from the checkout and no copy holds: test_guard.py reads its section files from tests/guard.
 # lay_out copies no folder of it. The saved-verdict key digests it, so an edit to it misses the saved verdicts.
