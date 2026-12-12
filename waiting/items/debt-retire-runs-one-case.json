@@ -1,6 +1,8 @@
 {
   "added": "2026-12-11T18:22:27-06:00",
+  "closed": "2026-12-11T18:28:04-06:00",
   "context": "Goal: a debt's retire check finishes inside its time cap, so --ready is not refused for no cause.\nProblem (goal): the retire check can run only a whole test file, so a debt that names the merge test file runs about 1960 to 1980 seconds against an 1800 second cap, reads unknown, and the merge tool refuses --ready with no override; it hit one pull request twice, and you called the pair frustrating at 18:08 CST.\nBased on (notes): the session-start lane's read of the checker and the merge tool on main, relayed by the Coordinator at 18:16 CST Dec 11; I read none of that code.\nBased on (notes): a line in the pull request body with the debt's name and a green run link clears an unknown but never a red result; the lane added one and has not yet seen it accepted.\nDeparts from: main \u2014 the retire check runs a whole test file only; option a adds running one named case, option b moves retire cases to a small file, option c lifts the cap.\nWaiting on: the session-start lane's builds wait for your pick; the Coordinator starts no lane until you assign one.",
+  "earlier": [],
   "home": "step debt-retire-names-one-case",
   "kind": "decision",
   "n": 1159,
@@ -36,6 +38,8 @@
   "rankWhy": "Two open debts name the whole file, and one pull request hit the cap twice (relayed).",
   "recommended": "a",
   "ref": "step debt-retire-names-one-case (retire check names one case)",
+  "replied": "2026-12-11T18:28:04-06:00",
+  "reply": "Closed as moot at the Coordinator's word (18:27 CST Dec 11, from the session-start lane's reply; I read none of it): lane debt-retire-cases-2 already holds your own ask of 18:09 CST ('entirely fixed') and covers route a, the cap and the other routes. It asks you before lifting a cap. The step is folded into that lane. Nothing is asked of you here.",
   "repo": "swlshiv/claude-settings",
   "short": "Retire check runs one ca",
   "shown": [
@@ -55,7 +59,7 @@
       "label": "Lift the cap through the time-limits step"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How should a debt's retire check run one test case instead of a whole 33-minute test file?",
   "why": "The lane's lean: it removes the cause once for every file."
 }
