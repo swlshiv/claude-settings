@@ -1,0 +1,12 @@
+{
+  "id": "hook-catalog-check-writes-when-stale",
+  "title": "lint/hook_catalog.py --concepts writes nothing, so a renamed record title can never pass --check until the page is taken from main",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-11T19:34:59-06:00",
+  "why": "A pull request that renames a member record's title cannot pass `python3 lint/hook_catalog.py --check` until its concept page is taken from main, because `--concepts` writes nothing while `--check` and `--concepts --check` print that the page is stale.",
+  "note": "19:34 CST Dec 11 (Coordinator, relayed from lane message-guards, not checked): lane message-guards fixed PR 4625 by taking main's copy of docs/concepts/owner-questions.md (commit 84d5b2c8cb, 19:15 CST); the page differed from main only in the renamed title line of questions-go-to-owner; the records step rebuilds the page at merge. Lane agent-spawn-prompts (PR 4522) hit the same page. item-search found no record (0 hits, 19:21 CST). Ask: the generator writes the page whenever the checker says stale. No builder.",
+  "source": "Coordinator message 19:2x CST Dec 11"
+}
