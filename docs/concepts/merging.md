@@ -44,6 +44,7 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 - ruling: own-850-a-lane-lint-carries-clean-main-merge
 - ruling: own-791-2-narrow-revert-first
 - ruling: own-840-a-ready-merges-main-skip-page-commits
+- ruling: own-1072-skip-main-in-clean-merge
 - ruling: own-847-a-line-19-same-exception
 - ruling: own-846-a-clean-merge-main-no-verifier
 - ruling: own-823-b-revert-merge-lifts-red
@@ -106,10 +107,11 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 033cbd800e6401ae591f394b82fe03d46da61f7f
+Built from store commit cd95d90ca5d7abe308ed4304a61e904f9e29f7a6
 
-Built from records commit 1904070c9cfd07731890e301203f48f20b4b4dd7
+Built from records commit 9ab1a6bb3c79956b6894bbadb7812758d551ee37
 
+- owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
@@ -193,7 +195,7 @@ Built from records commit 1904070c9cfd07731890e301203f48f20b4b4dd7
 - record, 2026-10-15: A passing round or fix check ends the review, and a guard or check change whose round 3 fails gets the net-value test, ruling text: `Owner, 2026-10-15 12:00 CDT.` — hold-unsafe-after-round-3, no step
 - record, 2026-11-23: A non-draft PR that is red and idle for 2 hours returns to draft, ruling text: `Owner ruling R6, typed 2026-11-23 10:54 CST.` — idle-red-pr-returns-to-draft, no step
 - record, 2026-11-15: main branch protection, ruling text: `` `main` of swlshiv/claude-settings requires no status check. `` — main-branch-protection, no step
-- record, 2026-11-03: A cloud merge confirm acts only from a checkout that proves the session, ruling text: `Orchestrator call (lane merge-repo-dir-flag); the owner may rule otherwise.` — merge-confirm-repo, no step
+- record, 2026-11-03: A cloud merge confirm acts only in a repo its own record names, ruling text: `Orchestrator call (lane merge-repo-dir-flag); the owner may rule otherwise.` — merge-confirm-repo, no step
 - record, 2026-10-25: A merge deletes its own branch only, ruling text: `Owner pick A for R42 part 2 (per-lane merge).` — merge-deletes-batch-lanes, no step
 - record, no date: "Holder." — merge-lock, no step
 - record, no date: "Time limit." — merge-lock, no step

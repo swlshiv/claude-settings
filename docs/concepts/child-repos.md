@@ -40,9 +40,9 @@ Child repos covers what child repos inherit from claude-settings and how they sy
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 2031dfc01b85f9d56c559cb0f2b4e01dcd954807
+Built from store commit 91a0185390b33f9b4e825dd0ccb71c9a6618c963
 
-Built from records commit 960f74cbe86767786fed239fbb3d43dbf4ec69ba
+Built from records commit 0dd2630c71f65380281ce64dbec880397c2d1caf
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T19:23:00-06:00: `"ok ill do that press. and then this means things land faster yea? have the child repos batch runner implement it for them too then too"` — store own-web-merge-3564-child-repos, step merge-on-lint-pass-child-repos

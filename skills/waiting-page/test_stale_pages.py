@@ -137,11 +137,20 @@ class Stale(unittest.TestCase):
         self.fetched = os.path.join(self.tmp.name, "fetched")
         os.mkdir(self.fetched)
 
-    def repo(self, name, page_id):
+    def repo(self, name, page_id=None, links=None):
+        """A repo with one waiting page. With `page_id`, its old "waiting-page" key holds that page's URL. With `links`, a
+        list of (account, page_id), its waiting-page registry entry holds one link per account, in that order."""
+        assert (page_id is None) != (links is None), "give page_id or links, not both"
         root = os.path.join(self.tmp.name, name)
         os.makedirs(os.path.join(root, ".claude"))
+        if links is None:
+            extras = {"kinds": {}, "waiting-page": URL % page_id}
+        else:
+            extras = {"kinds": {}, "artifacts": [{
+                "id": links[0][1], "role": "waiting-page", "export": "docs/waiting-page",
+                "links": [{"account": account, "url": URL % page} for account, page in links]}]}
         with open(os.path.join(root, ".claude", "layout-extras.json"), "w") as f:
-            json.dump({"kinds": {}, "waiting-page": URL % page_id}, f)
+            json.dump(extras, f)
         return root
 
     def fetch(self, page_id, text=None, unreadable=False, notfound=False):
@@ -197,16 +206,57 @@ class Stale(unittest.TestCase):
         return os.path.join(skill, "stale_pages.py")
 
     def test_old_and_unreadable_are_named_and_current_passes(self):
-        roots = [self.repo("fresh", "AAA"), self.repo("old", "BBB"), self.repo("other-account", "CCC")]
+        # "shared" has two links. Its unread link comes first, so a first-link-only reader sees unknown. Its read link
+        # judges the repo: the unread link is other-account, with no hub re-file line and no exit 1 of its own.
+        # "a/dup" and "b/dup" share a folder name and sit side by side. Each is its own repo: a/dup's unreadable link is
+        # unknown, and b/dup's unread link beside its read one is other-account, not a/dup's.
+        roots = [self.repo("fresh", "AAA"), self.repo("old", "BBB"), self.repo("other-account", "CCC"),
+                 self.repo("shared", links=[("home", "EEE"), ("work", "GGG")]),
+                 self.repo("a/dup", "DUP1"), self.repo("b/dup", links=[("home", "DUP2"), ("work", "DUP3")])]
         self.fetch("AAA", PAGE)
         self.fetch("BBB", PAGE[: len(PAGE) // 2] + "<p>old template</p>")
         self.fetch("CCC", unreadable=True)
+        self.fetch("EEE", unreadable=True)
+        self.fetch("GGG", PAGE)
+        self.fetch("DUP1", unreadable=True)
+        self.fetch("DUP2", notfound=True)
+        self.fetch("DUP3", NULLED_PAGE)
         code, out = self.run_cmd(*roots)
         self.assertEqual(code, 1, out)
         self.assertIn("current: fresh", out)
         self.assertIn("behind: old", out)
         self.assertIn("unknown: other-account", out)
-        self.assertIn("1 current, 1 behind, 1 unknown, 0 not-found", out)
+        self.assertIn("current: shared", out, "the repo is not judged by its read link")
+        self.assertIn(URL % "EEE", self.line_starting(out, "other-account: shared"),
+                      "the unread link of the repo is not listed as other-account")
+        self.assertIn(URL % "DUP1", self.line_starting(out, "unknown: dup"),
+                      "the first folder's unreadable link is not judged on its own")
+        self.assertIn(URL % "DUP2", self.line_starting(out, "other-account: dup"),
+                      "the second folder's unread link is not other-account")
+        self.assertIn(URL % "DUP3", self.line_starting(out, "current: dup"),
+                      "the second folder is not judged by its read link")
+        self.assertNotIn("re-file", out, "a repo with a read link gets a hub re-file line")
+        self.assertEqual(self.total_line(out), "waiting pages: 3 current, 1 behind, 2 unknown, 0 not-found, 2 other-account",
+                         "the total line does not count the repos and the other-account links apart")
+
+    def test_a_not_found_link_beside_a_read_link_is_other_account_with_no_re_file_line(self):
+        # The read link judges the repo. The not-found link comes first and is another account's: listed as
+        # other-account, with no hub re-file line, and the repo exits 0. The hub is fixed so no real extras file leaks in.
+        # The read page is NULLED_PAGE: PAGE's empty roadmap block exits 1 whatever the verdict, so it would fail for a reason
+        # that is not this case's.
+        script = self.hub_checkout(URL % "HUBLIVE0123")
+        root = self.repo("multi", links=[("home", "NNN"), ("work", "PPP")])
+        self.fetch("NNN", notfound=True)
+        self.fetch("PPP", NULLED_PAGE)
+        code, out = self.run_cmd(root, script=script)
+        current = self.line_starting(out, "current: multi")
+        self.assertIn(URL % "PPP", current, "the repo is not judged by its read link")
+        other = self.line_starting(out, "other-account: multi")
+        self.assertIn(URL % "NNN", other, "the not-found link is not listed as other-account")
+        self.assertNotIn("re-file", out, "a repo with a read link gets a hub re-file line")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.total_line(out), "waiting pages: 1 current, 0 behind, 0 unknown, 0 not-found, 1 other-account",
+                         "the total line does not count the other-account link apart")
 
     def test_page_with_own_mockups_is_current(self):
         mock = NULLED_PAGE.replace('id="designData">', 'id="designData">{"a": "\\u003cp>mockup\\u003c/p>"}', 1)
@@ -341,11 +391,20 @@ class Stale(unittest.TestCase):
         self.assertNotIn("current: unfetched", out)
 
     def test_empty_file_is_unknown(self):
+        # An empty file is a failed read: unknown alone, and still unknown beside a read link. Its file was read, so it is
+        # not another account's, and the run exits 1.
         root = self.repo("blank", "FFF")
         self.fetch("FFF", "")
         code, out = self.run_cmd(root)
         self.assertEqual(code, 1, out)
         self.assertIn("unknown: blank", out)
+        beside = self.repo("blank-beside", links=[("home", "EEE"), ("work", "CCC")])
+        self.fetch("EEE", "")
+        self.fetch("CCC", NULLED_PAGE)
+        code, out = self.run_cmd(beside)
+        self.assertIn(URL % "EEE", self.line_starting(out, "unknown: blank-beside"), "the empty link is not listed as unknown")
+        self.assertNotIn("other-account", out, "an empty link beside a read link is listed as other-account")
+        self.assertEqual(code, 1, out)
 
     def test_a_notfound_marker_reads_not_found_not_unknown(self):
         # Not found from this account proves nothing: the page may belong to another account.

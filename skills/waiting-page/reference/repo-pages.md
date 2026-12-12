@@ -22,15 +22,25 @@ key. It never reuses main's.
    `waiting-page-colour` (#rrggbb) and `waiting-page-icon` (an .svg or .png path in the repo) first,
    then `docs/design/repo-colours.json`. Exit 2 means the colour is unknown: leave `brand` out. Never
    invent a colour. The page still checks each text colour for 4.5:1 contrast.
-4. Set the URL: `python3 ~/.claude/lint/layout.py set-waiting-page <repo root> <url> <label>`. `label` is a
-   required, plain name for your Claude account, such as `current`, never an email. When the repo's extras file,
+4. Set the URL: `python3 ~/.claude/lint/layout.py set-waiting-page <repo root> <url> [<label>]`. `label` is a
+   plain name for your Claude account, such as `work`, never an email. With no `label`, it uses this session's
+   account label (see "This session's account" below) and exits 2 when there is none. When the repo's extras file,
    `.claude/layout-extras.json`, has a `waiting-page` role entry in `artifacts`, it sets that account's link in the
-   entry's `links`: it replaces the account's link, in place, or adds a new account's link first (a read with no account returns the account added last, not the one re-set last). With no such entry, it writes the
+   entry's `links`: it replaces the account's link, in place, or adds a new account's link first (a read with no account returns this session's account link when the session map names one, else the first link, which is the account added last). With no such entry, it writes the
    old `waiting-page` key once. Exit 0 wrote it. Exit 1 means nothing changed: the account's link names the same
    artifact, or the old key is already set. It prints the URL and writes nothing. Exit 2 means the URL is not an
    artifact link, the account is not a plain label, or the extras file cannot be read or written. The file alone
    does not mark the repo as rolled out; that is its own key, `"rolled-out": true`, added only in the repo's roll-out.
 5. Check with `python3 ~/.claude/lint/layout.py waiting-page <repo root>`.
+
+This session's account. A session reads the link of its own account, not the first link. Its account UUID is
+the environment value `CLAUDE_CODE_ACCOUNT_UUID`. The map `account-labels.json` (`{"<uuid>": "<label>"}`) sits in
+`${CLAUDE_CONFIG_DIR:-~/.claude}`, never in a repo, and maps that UUID to the account label used in `links`.
+Record it once per account with `python3 ~/.claude/lint/layout.py account-label <label>`: exit 0 wrote the entry
+(other entries stay, and a changed label for the same UUID replaces the old one); exit 2 means the session has no
+UUID, the label is not a plain label (never an email), or the map cannot be read or written. `layout.waiting_page(root)`
+with no account, and so the `waiting-page` verb, the session-start line and the feedback guard, uses that label. With no UUID, no map, a map
+that cannot be read, or no entry for the UUID, it reads the first link as before. It never reads `~/.claude.json`.
 
 A local session can write to the database (measured on the Mac, Oct 26). A Windows session is
 unmeasured.
@@ -71,8 +81,10 @@ Page URL keys and the retired roadmap URL: skill `roadmap`, first paragraph.
 ## Update a repo's pages
 
 A batch that changes `page.html` republishes each waiting page this account can reach, before the
-batch report. The pages are the first links of the waiting-page entries in the repos' extras files,
-else their old `waiting-page` keys, read by `live_pages()` in `~/.claude/lint/layout.py`.
+batch report. The pages are every link of the waiting-page entries in the repos' extras files,
+else their old `waiting-page` keys, read by `live_pages()` in `~/.claude/lint/layout.py`. Fetch each link:
+`stale_pages.py` judges a repo by the links it could read, and lists an unread link of a read repo as
+`other-account` (a page this account could not read: no re-file line, no exit 1).
 
 1. Fetch each page with `Artifact` action `read` into one folder, as `<artifact id>.html`. A page
    that cannot be read gets an empty `<artifact id>.unreadable`. A read that gives a summary, not
