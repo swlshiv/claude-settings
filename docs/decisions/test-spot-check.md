@@ -25,7 +25,7 @@ Triage, from the upkeep row "test spot check" in the roadmap build (`skills/road
 
 ## Cost
 
-Measured Dec 12, 2026 over 0ec9ecb7dd..7fb12714f9 (the last 7 days of main): 1,377 tests added, 404 edited, 35 packs, about 809,000 tokens of pack text (estimate), and 21 raw files. The refuter measured about 600,000 tokens for the tests alone; the nearest 5 and the plants add the rest. Each pack is one agent read; a missed plant adds one more read of that pack. The agents' own total spend is unmeasured; the first run's usage replaces this line. The owner, 15:22 CST Dec 12, 2026, on "about 809,000 tokens a week": "that's ok". The script is git reads and file reads, once per run (about 40 s). It adds no timer, log or long-lived process.
+Measured Dec 12, 2026 over 0ec9ecb7dd..7fb12714f9 (the last 7 days of main): 1,377 tests added, 404 edited, 35 packs, about 809,000 tokens of pack text (estimate), and 21 raw files. The refuter measured about 600,000 tokens for the tests alone; the nearest 5 and the plants add the rest. Each pack is one agent read; a missed plant adds one more read of that pack. The agents' own total spend is unmeasured; the first run's usage replaces this line. The owner, 15:28 CST Dec 12, 2026: "no i just meant that's fine idc what the number was". He accepts the weekly cost whatever it comes to; there is no cost cap, and the figure above is a measure only, dated Dec 12, 2026. The script is git reads and file reads, once per run (about 40 s). It adds no timer, log or long-lived process.
 
 ## What it gives up
 
