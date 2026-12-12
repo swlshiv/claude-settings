@@ -569,6 +569,14 @@ class Closes(Case):
     def test_n7d_the_main_call_only_in_a_string_is_red_ran_no_case(self):
         self.named_in_fake_main("d-string", NOMAIN_SUITE + "HINT = 'unittest.main('\n")
 
+    def test_n7e_a_summary_line_printed_by_the_case_itself_does_not_hide_the_real_one(self):
+        noisy = NAMED_SUITE.replace("        mark('Good.test_one')\n",
+                                    "        mark('Good.test_one')\n"
+                                    "        sys.stderr.write('Ran 0 tests in 0.1s\\n\\nOK (skipped=0)\\n')\n", 1)
+        self.repo(debts={"d-noisy": retire_naming("tests/test_noisy.py::Good.test_one")})
+        self.change(write={"tests/test_noisy.py": noisy}, rm=["docs/debts/d-noisy.md"])
+        self.assertEqual(pairs(self.findings()), [], "a case that printed its own `Ran 0 tests` line made a passing named run read as a finding")
+
     def test_n9_a_whole_file_span_that_times_out_is_unknown_and_names_the_case_form(self):
         self.repo(debts={"d-hang": retire_naming("tests/test_hang.py")})
         self.change(write={"tests/test_hang.py": "import threading\nthreading.Event().wait()\n"}, rm=["docs/debts/d-hang.md"])
