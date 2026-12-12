@@ -228,20 +228,25 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   its target sends a later message. The page writer may instead answer the item on the page, so an answer after the
   owner's message clears the queued send too. The page shows item n answered when a row with that `n` has status
   `closed` or a non-empty `reply`, and a `replied` or `closed` time at or after the owner's message (Z or an offset
-  such as -06:00, both read as instants). Three sources: a read-back of the waiting page's `items` after the
+  such as -06:00, both read as instants; a time with no zone reads as UTC). A row with a `waits` key counts only when
+  closed, by its `closed` time, since the writer moves `replied` on a change of `waits` too
+  (`skills/waiting-page/stale_pages.py` distrusts it there). Three sources: a read-back of the page's `items` after the
   message; the waiting copy on `origin/<record branch>` (the same parse that proves the filing, read as of the last
   fetch); and, when the copy's tip holds no item n, the commits after the message that touched its file, since an
   export deletes a closed item and its answer sits in the deleted file's parent (the history read that proves the
   filing). A chat answer to a page item takes the same clearing. It fails closed: no copy, an unreadable copy or
   history, an unparseable time, an answer with no time or an unknown owner time leave the item refused, where the
-  filing check passes on an unreadable copy. An answer with no send clears nothing. The page refusal's queued
-  sentence names the route; a repo item's does not, since a repo item has no page. Cost: no read beyond what the
-  filing path can already make. A held-send refusal in a repo with a waiting page now starts the one `git grep` of the
-  copy's items (cached for the Stop) and, when the tip holds no item n, the history read (cached, shared with the
-  filing check): up to 3 git starts, grep, log and cat-file, and none when a read-back answers first. Each waits at
-  most 10 s (`ruling_home.GIT_TIMEOUT`), so the 54 s that the repeat check's 90 s margin counts
-  (`judge-margin-repeat-check`) plus these stay under 90 s. The transcript is already loaded. No process, file, log
-  or timer. Risk kind: named incident: items 1040, 1112, 1077, 1078, 1086 and 1030 blocked the coordinator's Stop
+  filing check passes on an unreadable copy. An answer with no send clears nothing. The queued sentence of a page
+  item's refusal names the route, in a repo that has a page; a repo item's does not, since it has no page. Cost: a
+  held-send refusal in a repo with a page starts the one `git grep` of the copy's items (cached for the Stop) and, for
+  each distinct owner time whose tip lacks item n, the history read: two starts, cached by time and shared with the
+  filing check. Measured on the cases: the tip holds item n, 1 start; a deleted answer, 3; a read-back that answers
+  first, 0. The bound is one grep plus two starts per distinct owner time. Each waits at most 10 s
+  (`ruling_home.GIT_TIMEOUT`). The repeat check's 90 s margin (`judge-margin-repeat-check`) counts 54 s of reads; with
+  two distinct owner times and every start timing out, these reads reach 5 starts, 50 s, on top, so the margin does
+  not hold in that worst case. Accepted: it needs two owner times, every start at its limit and the repeat call at its
+  full wait, and the margin row is itself unmeasured. The transcript is already loaded. No process, file, log or timer.
+  Risk kind: named incident: items 1040, 1112, 1077, 1078, 1086 and 1030 blocked the coordinator's Stop
   from about 14:20 CST on Dec 11, 2026 after the page writer had answered them. Ask: owner, 16:20 CST Dec 11, 2026,
   "approved to land this right now" (typed in the coordinator chat). Cases: `hooks/test_feedback_inbox.py`, the
   `queued_page_send` and `queued_send` cases. Known gap: an unreadable copy sets the "page filing not checked"

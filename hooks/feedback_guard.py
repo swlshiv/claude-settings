@@ -70,8 +70,9 @@ a turn end in these cases:
   - page-answer-clears-queued-send. A page item whose only send to the page writer was queued (the target holds the
     message and has not run it; Pages._walk state "held") is cleared when the page shows item n answered after the
     owner's message. Answered: status closed or a non-empty reply, with a replied or closed time at or after the
-    owner record's time (Z or an offset, both read to epoch seconds by _transcript.parse_utc_timestamp). Three sources:
-    a read-back of the waiting page's items after the message (Pages.read_back_items); the waiting copy at
+    owner record's time (Z or an offset, both read to epoch seconds by _transcript.parse_utc_timestamp; a time with no zone reads as UTC).
+    An item with a `waits` key counts only when closed, by its `closed` time. Three sources:
+    a read-back of the page's items after the message (Pages.read_back_items); the waiting copy at
     origin/<record branch> (Homes.answered_after reads the item data that Homes.filed_numbers already parsed); and,
     when the tip holds no item n, the commits after the message that touched its file (Homes.history_items), where
     an export that deleted the closed item left its answer in the parent. A chat answer (answer_problem) takes the
@@ -80,12 +81,15 @@ a turn end in these cases:
     copy. An answer with no send clears nothing. The page refusal's queued sentence names this route; a repo item's
     does not. Risk kind: named incident. Items 1040, 1112, 1077, 1078, 1086 and 1030 blocked the coordinator's Stop
     from about 14:20 CST Dec 11, 2026 after the page writer had answered them; the owner asked for the fix at
-    16:20 CST. Cost: no read beyond what the filing path can already make. A held-send refusal in a repo with a
-    waiting page now starts the one `git grep` of the copy's items (cached in Homes._filed), and, when the tip holds no
-    item n, the history read (cached by time in Homes._history, shared with the filing check): up to 3 git starts in
-    all, grep, log and cat-file, and none when a read-back answers first. The transcript is already loaded. Each
-    start waits at most ruling_home.GIT_TIMEOUT (10 s), so the 54 s that the repeat check's 90 s margin row
-    (judge-margin-repeat-check) counts, plus these, stay under 90 s. No new process, file, log or timer;
+    16:20 CST. Cost: a held-send refusal in a repo with a page now starts the one `git grep` of the copy's items
+    (cached in Homes._filed), and, for each distinct owner time whose tip lacks item n, the history read (two starts,
+    log and cat-file, cached by time in Homes._history, shared with the filing check). Measured on the cases: the tip
+    holds item n, 1 start; a deleted answer, 3; a read-back that answers first, 0. The bound is one grep plus two starts
+    per distinct owner time. The transcript is already loaded. Each start waits at most ruling_home.GIT_TIMEOUT (10 s).
+    The repeat check's 90 s margin row (judge-margin-repeat-check) counts 54 s of reads; with two distinct owner times
+    every start timing out, these reads reach 1 + 2 x 2 = 5 starts, 50 s, on top of that, so the margin does not hold in
+    that worst case. Accepted: it needs two owner times, every start at its limit and the repeat call at its full wait,
+    and the margin row is itself unmeasured (its row in hooks/limits.json). No new process, file, log or timer;
   - page-chat-answer-lands. An owner block whose whole text is a chat answer to a page item
     (ANSWER: `<n> <letter>` with letters a to h, as `143 b`, `143b`, `143: b` or `143 b.`, an optional
     parenthetical, answers separated by commas or lines), in a repo whose extras name a waiting page
@@ -1054,9 +1058,10 @@ class Pages:
         """True when a queued send that `proof` accepts stands uncleared after the anchor."""
         return any(state == "held" for _, state in self._queued_walk(text, k, proof, stamp, label))
 
-    def queued_note(self, text, k, proof, stamp, label="page"):
+    def queued_note(self, text, k, proof, stamp, label="page", page_answer=False):
         """The sentence that tells a session what to do next, for a block refused while a queued send that `proof`
-        accepts stands uncleared after the owner's message; "" when none does. A resend of that send's text to its target
+        accepts stands uncleared after the owner's message; "" when none does. `page_answer` adds the route that the
+        page writer's answer on the page clears it: only for a page item in a repo that has a page. A resend of that send's text to its target
         gets the "queued once already" sentence too."""
         walked = self._queued_walk(text, k, proof, stamp, label)
         held = [use for use, state in walked if state == "held"]
@@ -1065,7 +1070,7 @@ class Pages:
         targets = ", ".join(sorted(set().union(*(_transcript.send_targets(u) for u in held))))
         answer = (" when the page writer answers the item on the page after the owner's message (the waiting copy on its"
                   " record branch, as of the last fetch, or a read-back of the item from the page, shows it closed or"
-                  " replied)," if label == "page" else "")
+                  " replied)," if page_answer else "")
         note = ("The send to %s was only queued: its session holds the message and has not run it, so it proves nothing by"
                 " itself. Send once, do not resend. Set one one-time check-in (%s) for its reply. The item clears when the"
                 " target sends a later message,%s or when the check-in has fired with no reply and you send once to your"
@@ -1169,12 +1174,18 @@ def _item_docs(result, n):
 
 def _answer_after(data, since):
     """True when an item's data shows an answer at or after `since` (epoch seconds): status closed or a non-empty reply,
-    and a replied or closed time. A time is ISO-8601 with Z or an offset (_transcript.parse_utc_timestamp). The answer
-    needs a time and every time it holds must parse: a time that is no time, or none, leaves the item unanswered."""
+    and a replied or closed time. A time is ISO-8601 with Z or an offset; a time with no zone reads as UTC
+    (_transcript.parse_utc_timestamp). The answer needs a time and every time it holds must parse: a time that is no
+    time, or none, leaves the item unanswered. An item with a `waits` key counts only when closed, by its `closed`
+    time: the writer moves `replied` on a change of `waits` too (skills/waiting-page/stale_pages.py distrusts it
+    there), so a `replied` time alone is no answer."""
     reply = data.get("reply")
     if data.get("status") != "closed" and not (isinstance(reply, str) and reply.strip()):
         return False
-    stamps = [data[key] for key in ("replied", "closed") if data.get(key) not in (None, "")]
+    keys = ("closed",) if data.get("waits") is not None else ("replied", "closed")
+    if keys == ("closed",) and data.get("status") != "closed":
+        return False
+    stamps = [data[key] for key in keys if data.get(key) not in (None, "")]
     times = [_transcript.parse_utc_timestamp(v) if isinstance(v, str) else None for v in stamps]
     return bool(times) and None not in times and max(times) >= since
 
@@ -1229,12 +1240,13 @@ def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
     return ("%s [page] page:%s: the transcript shows no send of the owner's ruling to the page writer after"
             " the owner's message; send the ruling to the page writer, naming %s in the message, or write"
             " it with ArtifactData with n %s. %s%s" % (item_id, m.group(1), m.group(1), m.group(1), _transcript.send_remedy(),
-                                                      _queued_tail(pages, text, k, lambda use: _proves(use, n), stamp)))
+                                                      _queued_tail(pages, text, k, lambda use: _proves(use, n), stamp,
+                                                                  page_answer=homes is not None and homes.has_waiting_page()[0])))
 
 
-def _queued_tail(pages, text, k, proof, stamp, label="page"):
+def _queued_tail(pages, text, k, proof, stamp, label="page", page_answer=False):
     """The queued-send sentence for the end of a refusal, with its leading space, or "" when no queued send stands."""
-    note = pages.queued_note(text, k, proof, stamp, label)
+    note = pages.queued_note(text, k, proof, stamp, label, page_answer)
     return " " + note if note else ""
 
 
@@ -1328,7 +1340,8 @@ def answer_problem(b, text, k, homes, pages):
             " page writer after the owner's message; send each answer to the page writer, naming"
             " the item number in the message, or write it with ArtifactData with n set to it. %s"
             % (b["stamp"], ", ".join(unsent), _transcript.send_remedy())
-            + _queued_tail(pages, text, k, lambda use: any(_proves(use, n) for n in unsent), b["stamp"]))
+            + _queued_tail(pages, text, k, lambda use: any(_proves(use, n) for n in unsent), b["stamp"],
+                            page_answer=True))
 
 
 def unfenced(text):
