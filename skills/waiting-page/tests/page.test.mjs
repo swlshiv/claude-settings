@@ -5067,6 +5067,29 @@ for (const [w, h] of [[640, 300], [667, 280]]) {
     });
   }
 }
+// One older receipt and a tall newest one, scrolled to the newest's bottom: the row reads one earlier, the older receipt, and does not count the newest.
+// The newest is taller than the list, so at its bottom stop its top lies above the list's top: the row reads what it reads by the count's geometry.
+for (const [w, h] of [[390, 844], [740, 340]]) {
+  test(`strip polish: earlier line: light: ${w} by ${h}, one older comment receipt and a tall newest one, scrolled to the newest's bottom: the row reads 1 earlier, and does not count the newest receipt`, async (t) => {
+    const items = [EAR_ONE[0], itemFor("a comment", 2)];
+    const page = await open(t, { items, viewport: { width: w, height: h }, hasTouch: true }); if (!page) return;
+    await stackComments(page, items);
+    // The tall shape: the newest receipt's minimum height is the screen's, as the screen-tall cases set it.
+    await page.evaluate((v) => { const rows = document.querySelectorAll("#sentIn > .sent-one"); rows[rows.length - 1].style.minHeight = v + "px"; }, h);
+    await ensureScroller(page);
+    await scrollReceipts(page, "bottom");
+    await waitFrames(page);
+    const tall = await page.evaluate(() => {
+      const sc = window.__scroller(), rows = [...document.querySelectorAll("#sentIn > .sent-one")], newest = rows[rows.length - 1];
+      return { recH: newest.getBoundingClientRect().height, list: sc.clientHeight, rows: rows.length };
+    });
+    assert.equal(tall.rows, 2, `the box holds ${tall.rows} receipts after two comment Sends, not 2 at ${w} by ${h}`);
+    assert.ok(tall.recH > tall.list, `the newest receipt is ${Math.round(tall.recH)} px high, not taller than the ${tall.list} px list at ${w} by ${h}, so the case cannot show the newest counted`);
+    const r = await rowState(page);
+    assert.equal(r.text, "1 earlier", `at ${w} by ${h} the row reads "${r.text}", not "1 earlier": the newest receipt is counted as earlier`);
+    await checkEarlier(page, `one older and a tall newest at ${w} by ${h}, at the bottom`);
+  });
+}
 // A Send that lands at the newest receipt's top edge leaves its headline in the list's visible area, and a pick's stamp too. The stamp hangs from the top of the head.
 // Three comments at the side-by-side sizes are the case above; this adds 5 and 14 there, and all three counts at 390 wide.
 const LAND_SIZES = [[640, 300], [667, 280], [740, 340], [390, 844], [390, 700], [390, 600]];
