@@ -15,16 +15,16 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        call; file reads, and at most one git start per spawn that names a pointed plan.
                        (precompact-handoff, item 20)
   compaction-audit     deny. After compaction, once the handoff is read, a call from the main session
-                       until it spawns one agent (Agent or Task) whose brief's first non-blank line
-                       starts with `Audit:`. That spawn marks the audit flag `sent` only once it has passed every
+                       until it spawns two agents (Agent or Task), each with a brief whose first non-blank line
+                       starts with `Audit:`, the second's with `Audit: owner words`. A spawn marks the audit flag `sent` only once it has passed every
                        later rule (main() marks it after judge() returns, or fails open on a crash); a refused, asked or
                        override-lifted spawn marks nothing. The reason names the remedy. While the flag reads `sent` the
                        session is held (`audit_hold_judge`): every call but Read, Grep, an `Audit:` spawn, the helper command
                        and a disk cleanup is refused with COMPACTION_AUDIT_HELD_REASON, which says to end the turn and names
                        the Central time the hold opens by itself. The hold opens, and the rewrite flag is set, on the
-                       audit's report, the agent's own end notice, a spawn older than reread_check.AUDIT_HOLD_CAP_SECONDS,
-                       an unreadable transcript, or no spawn after the last compact_boundary; a denied spawn owes the
-                       audit again. A payload with `agent_id` passes and marks nothing. An override lifts it and keeps the
+                       reports (or end notices) of both audits, a spawn older than reread_check.AUDIT_HOLD_CAP_SECONDS,
+                       an unreadable transcript, or no spawn after the last compact_boundary; a denied spawn, or one kind
+                       never sent, owes the audit again. A payload with `agent_id` passes and marks nothing. An override lifts it and keeps the
                        flag. A failed import allows.
                        While the handoff is unread, handoff-unread speaks first. Cost: two flag-file
                        reads on a call with no flag; one transcript read per call while the flag reads `sent`;
@@ -884,11 +884,11 @@ def audit_flag_clear_after_allow(payload) -> None:
 # The refusal for a call while the audit agent runs: `%s` is the Central time the hold opens by itself. It ends with the
 # cite as a literal, as COMPACTION_AUDIT_REASON does.
 COMPACTION_AUDIT_HELD_REASON = (
-    "Rule (compaction audit): the handoff audit agent you sent is still running. "
-    "Remedy: end your turn now. No other call runs until the audit reports, and the agent's end wakes you. Then rewrite "
-    "the handoff whole from its report (step 3 and 4 of the handoff prompt). Reading the handoff, the audit-brief command, a "
-    "disk cleanup and a second Audit: spawn still pass. The audit-brief command should run alone, in its own call: "
-    "not chained, and not beside another call. If the agent never reports, this hold opens by itself at %s. "
+    "Rule (compaction audit): a handoff audit agent you sent is still running. "
+    "Remedy: end your turn now. No other call runs until both audits report, and each agent's end wakes you. Then rewrite "
+    "the handoff whole from both reports (step 3 and 4 of the handoff prompt). Reading the handoff, the audit-brief command, a "
+    "disk cleanup and a further Audit: spawn still pass: send the second brief now if you have not. The audit-brief command should run alone, in its own call: "
+    "not chained, and not beside another call. If an agent never reports, this hold opens by itself at %s. "
     "(decision precompact-handoff, item 16)"
 )
 

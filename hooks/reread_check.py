@@ -32,7 +32,8 @@ Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per 
       handoff path while the audit flag is set, the re-read flag is already cleared and the call is
       the main session's, else "".
   audit_spawn(payload, spawn_tools) (import)  true for a spawn from the main session whose brief's
-      first non-blank line carries the audit marker (shared_names.EXPLORE_AUDIT_MARKER, `Audit:`) and that names
+      first non-blank line carries the audit marker (shared_names.EXPLORE_AUDIT_MARKER, `Audit:`; the second audit's brief
+      starts `Audit: owner words`, shared_names.AUDIT_WORDS_MARKER) and that names
       the session's transcript path (the payload's transcript_path, compared as a string; the brief that
       `swlshiv_precompaction.py --audit-brief` prints does). A payload with no transcript_path is judged by the marker
       alone. audit_mark_sent(payload) writes `sent` into the audit flag (no transcript_path: it clears at once, as
@@ -98,11 +99,11 @@ if ph is not None and any(not hasattr(ph, name) for name in PH_NAMES):
 try:
     # The audit marker's one home is shared_names.py: its first-line audit row of BRIEF_MARKERS, which the guard's
     # marker_hits reads too. This reader compiles that row, so the two cannot drift.
-    from shared_names import BRIEF_MARKERS, EXPLORE_AUDIT_MARKER
+    from shared_names import AUDIT_WORDS_MARKER, BRIEF_MARKERS, EXPLORE_AUDIT_MARKER
     AUDIT_ROW = re.compile(next(rx for kind, rx, position in BRIEF_MARKERS
                                 if kind == "audit" and position == "first-line"))
 except Exception as e:
-    AUDIT_ROW = EXPLORE_AUDIT_MARKER = None
+    AUDIT_ROW = EXPLORE_AUDIT_MARKER = AUDIT_WORDS_MARKER = None
     sys.stderr.write("reread_check: cannot read the audit marker from shared_names: %s\n" % e)
 
 
@@ -454,10 +455,10 @@ def audit_helper_allows(command, handoff):
 
 AUDIT_REMEDY = (
     "Remedy: print the brief with `" + _esc(AUDIT_HELPER_HEAD) + "%s\"`. That command should run alone, in its own call: not chained, "
-    "and not beside another call. Then spawn one Explore agent on Sonnet with "
-    "exactly that brief, whose first line is `" + _esc(EXPLORE_AUDIT_MARKER or "Audit:") + "` (step 3 of the handoff "
-    "prompt). The brief names this session's transcript path, and a spawn whose brief does not name it clears nothing. "
-    "That spawn clears this check. Then repeat the call.")
+    "and not beside another call. It prints brief 1, a divider line and brief 2. Then spawn two Explore agents on Sonnet in one "
+    "message, one with each brief exactly as printed (the second spawn sets effort `high`). Each brief's first line is `" + _esc(EXPLORE_AUDIT_MARKER or "Audit:") + "` (step 3 of the handoff "
+    "prompt). Each brief names this session's transcript path, and a spawn whose brief does not name it clears nothing. "
+    "Both spawns are needed: the hold ends when both agents have reported. Then repeat the call.")
 # The cite closes each message that prints the remedy. The guard's refusal spells it as a literal, because the
 # refusal-cite scan reads literals only.
 AUDIT_CITE = " (decision precompact-handoff, item 16)"
@@ -517,6 +518,17 @@ def _new_scan(tu=None, spawned=None):
             "noticed": False}
 
 
+# The two audits of a compaction (decision precompact-handoff, item 16): the handoff audit, and the owner-words audit whose
+# brief's first line carries AUDIT_WORDS_MARKER. The hold and the rewrite check need a spawn of each.
+AUDIT_KINDS = ("handoff", "words")
+
+
+def audit_kind(prompt):
+    """`words` for a brief whose first non-blank line carries AUDIT_WORDS_MARKER, else `handoff`."""
+    first = next((line for line in prompt.split("\n") if line.strip()), "") if isinstance(prompt, str) else ""
+    return "words" if AUDIT_WORDS_MARKER and AUDIT_WORDS_MARKER in first else "handoff"
+
+
 def _parse_time(value):
     """A transcript record's timestamp as a timezone-aware datetime, None when it is missing or does not parse."""
     try:
@@ -526,22 +538,22 @@ def _parse_time(value):
         return None
 
 
-def _scan_audit(transcript, by_path):
-    """One pass over `transcript`: the facts about the session's newest audit spawn after the last compact_boundary.
-    {tu, agent, texts, spawned, error, answered, noticed}: the spawn's tool_use id, the background agent's id (None
-    for a foreground spawn), the reply texts, the spawn record's time, whether its own result is an error, whether a
-    result arrived, and whether the agent's own terminal notice arrived (stall_watch.closed_by_notice, loaded by name
-    only once a line names the agent). `by_path` keeps audit_spawn's path test; off, the marker alone finds the spawn.
-    None when the transcript cannot be read. Never raises."""
-    seen = _new_scan()
+def _scan_audits(transcript, by_path):
+    """One pass over `transcript`: {kind: scan} for the newest audit spawn of each kind (audit_kind) after the last
+    compact_boundary. A scan is {tu, agent, texts, spawned, error, answered, noticed}: the spawn's tool_use id, the
+    background agent's id (None for a foreground spawn), the reply texts, the spawn record's time, whether its own result
+    is an error, whether a result arrived, and whether the agent's own terminal notice arrived (stall_watch.closed_by_notice,
+    loaded by name only once a line names the agent). `by_path` keeps audit_spawn's path test; off, the marker alone finds
+    the spawn. None when the transcript cannot be read. Never raises."""
+    scans = {}
     stall = None
     try:
         with open(transcript, "rb") as f:
             for line in f:
-                tu, agent = seen["tu"], seen["agent"]
                 call = b"tool_use" in line and any(b'"%s"' % name.encode() in line for name in SPAWN_NAMES)
-                if not call and b"compact_boundary" not in line \
-                        and not (tu and (tu.encode() in line or (agent and agent.encode() in line))):
+                if not call and b"compact_boundary" not in line and not any(
+                        (s["tu"] and s["tu"].encode() in line) or (s["agent"] and s["agent"].encode() in line)
+                        for s in scans.values()):
                     continue
                 try:
                     rec = json.loads(line)
@@ -551,38 +563,42 @@ def _scan_audit(transcript, by_path):
                 if BLOB_TYPE and rec.get("type") == BLOB_TYPE:   # a request blob copies the spawn and the reply text
                     continue
                 if rec.get("type") == "system" and rec.get("subtype") == "compact_boundary":
-                    seen = _new_scan()   # an older compaction's spawn and report do not count
+                    scans = {}   # an older compaction's spawns and reports do not count
                     continue
                 blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
-                answered = False
+                answered = set()
                 for b in blocks:
                     if b.get("type") == "tool_use" and audit_spawn(
                             {"tool_name": b.get("name"), "tool_input": b.get("input"),
                              "transcript_path": transcript if by_path else None}, SPAWN_NAMES):
-                        seen = _new_scan(b.get("id"), _parse_time(rec.get("timestamp")))
-                    elif seen["tu"] and b.get("type") == "tool_result" and b.get("tool_use_id") == seen["tu"]:
-                        answered = True
-                        seen["answered"] = True
-                        seen["error"] = seen["error"] or b.get("is_error") is True
-                        seen["texts"].append(_text(b.get("content")))
-                        result = rec.get("toolUseResult")
-                        if isinstance(result, dict) and result.get("isAsync") is True \
-                                and isinstance(result.get("agentId"), str):
-                            seen["agent"] = result["agentId"]
-                agent = seen["agent"]
-                if agent and not answered and agent.encode() in line:   # the background agent's own report
-                    note = rec.get("attachment")
-                    text = _text(content) or (note.get("prompt") if isinstance(note, dict) else "")
-                    seen["texts"].append(text)
-                    if isinstance(text, str) and text and not seen["noticed"]:
-                        try:
-                            # By name, not an import statement (see rewrite_check): the guard that imports this file
-                            # never runs stall_watch.
-                            stall = stall or importlib.import_module("stall_watch")
-                            seen["noticed"] = agent in stall.closed_by_notice(text)
-                        except Exception:
-                            pass
-        return seen
+                        prompt = b["input"].get("prompt") if isinstance(b.get("input"), dict) else None
+                        scans[audit_kind(prompt)] = _new_scan(b.get("id"), _parse_time(rec.get("timestamp")))
+                    elif b.get("type") == "tool_result":
+                        for scan in scans.values():
+                            if scan["tu"] and b.get("tool_use_id") == scan["tu"]:
+                                answered.add(id(scan))
+                                scan["answered"] = True
+                                scan["error"] = scan["error"] or b.get("is_error") is True
+                                scan["texts"].append(_text(b.get("content")))
+                                result = rec.get("toolUseResult")
+                                if isinstance(result, dict) and result.get("isAsync") is True \
+                                        and isinstance(result.get("agentId"), str):
+                                    scan["agent"] = result["agentId"]
+                for scan in scans.values():
+                    agent = scan["agent"]
+                    if agent and id(scan) not in answered and agent.encode() in line:   # the background agent's own report
+                        note = rec.get("attachment")
+                        text = _text(content) or (note.get("prompt") if isinstance(note, dict) else "")
+                        scan["texts"].append(text)
+                        if isinstance(text, str) and text and not scan["noticed"]:
+                            try:
+                                # By name, not an import statement (see rewrite_check): the guard that imports this file
+                                # never runs stall_watch.
+                                stall = stall or importlib.import_module("stall_watch")
+                                scan["noticed"] = agent in stall.closed_by_notice(text)
+                            except Exception:
+                                pass
+        return scans
     except Exception:
         return None
 
@@ -592,35 +608,48 @@ def _parsed_reply(texts):
 
 
 def audit_reply(transcript):
-    """(agent id, parsed lists) for the session's newest audit spawn in `transcript` after its last compact_boundary:
-    the agent id when that spawn launched a background agent (else None), and parse_audit of its reply, taken from the
-    spawn's own tool result or, for a background agent, from a later record that names the agent id. (None, None) when
-    the transcript holds no such spawn or its reply cannot be read. Never raises."""
-    seen = _scan_audit(transcript, True)
-    if not seen:
+    """(agent id, parsed lists) for the session's audit spawns in `transcript` after its last compact_boundary. The lists
+    are parse_audit of each spawn's reply (its own tool result or, for a background agent, a later record that names the
+    agent id), joined: a token that either audit lists MISSING, STALE or DONE counts. The agent id is that of an audit that
+    has not reported, else that of the newest background agent (None for a foreground spawn). (None, None) when the
+    transcript holds no such spawn or no reply can be read. Never raises."""
+    scans = _scan_audits(transcript, True)
+    if not scans:
         return None, None
-    return seen["agent"], _parsed_reply(seen["texts"])
+    lists, agent = {}, None
+    for scan in scans.values():
+        parsed = _parsed_reply(scan["texts"])
+        for heading, tokens in (parsed or {}).items():
+            lists.setdefault(heading, []).extend(tokens)
+        if scan["agent"] and (agent is None or not parsed):
+            agent = scan["agent"]
+    return agent, lists or None
 
 
 def audit_state(transcript):
-    """(outcome, spawn time) for the hold, from one read of `transcript`: its newest `Audit:` spawn after the last
-    compact_boundary, found by the marker alone. Outcomes:
-      denied   the spawn's own result is an error;
-      reported the reply parses;
-      gone     the agent's own end notice arrived, a foreground spawn ended with no report, the transcript cannot be
-               read, or no spawn follows the boundary;
-      running  none of those. A background agent's launch result (`isAsync`) is not an end: only its own notice is.
-    The spawn time is a timezone-aware datetime, None when the record has no usable timestamp. Never raises."""
-    seen = _scan_audit(transcript, False)
-    if not seen or not seen["tu"]:
+    """(outcome, spawn time) for the hold, from one read of `transcript`: its newest `Audit:` spawn of each kind after the
+    last compact_boundary, found by the marker alone. Outcomes:
+      denied   a spawn's own result is an error, or no audit is running and a kind (AUDIT_KINDS) was never sent;
+      running  an audit is not over: a background agent's launch result (`isAsync`) is not an end, only its own notice is;
+      reported every kind was sent, none still runs, and a reply parses;
+      gone     every kind was sent and none still runs, with no reply that parses: the agent's own end notice arrived, a
+               foreground spawn ended with no report; or the transcript cannot be read, or no spawn follows the boundary.
+    The spawn time is a timezone-aware datetime, None when no record has a usable timestamp: the earliest running spawn's
+    for running, so the cap counts from it. Never raises."""
+    scans = _scan_audits(transcript, False)
+    if not scans:
         return "gone", None
-    if seen["error"]:
-        return "denied", seen["spawned"]
-    if _parsed_reply(seen["texts"]):
-        return "reported", seen["spawned"]
-    if seen["noticed"] or (seen["answered"] and not seen["agent"]):
-        return "gone", seen["spawned"]
-    return "running", seen["spawned"]
+    times = [s["spawned"] for s in scans.values() if s["spawned"] is not None]
+    for scan in scans.values():
+        if scan["error"]:
+            return "denied", scan["spawned"]
+    running = [s for s in scans.values() if not (_parsed_reply(s["texts"]) or s["noticed"] or (s["answered"] and not s["agent"]))]
+    if running:
+        starts = [s["spawned"] for s in running if s["spawned"] is not None]
+        return "running", min(starts) if starts else None
+    if any(kind not in scans for kind in AUDIT_KINDS):
+        return "denied", max(times) if times else None
+    return ("reported" if any(_parsed_reply(s["texts"]) for s in scans.values()) else "gone"), min(times) if times else None
 
 
 def _held(text, token):
