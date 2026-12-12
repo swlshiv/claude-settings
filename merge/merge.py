@@ -6886,7 +6886,8 @@ def take_merge_lock(lock, base, patient=False):
     said = False
     while True:
         try:
-            return lock.acquire(base, LOCK_TTL_SECONDS)
+            token = lock.acquire(base, LOCK_TTL_SECONDS)
+            return token
         except Held as e:
             if tries <= 0:
                 raise
