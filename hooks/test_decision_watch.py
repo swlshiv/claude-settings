@@ -906,7 +906,21 @@ def _invoke_model_argv_body():
 # The fake reads stdin as raw bytes with no newline folding. It returns the bytes hex-encoded,
 # so a case compares what the child received with what was sent.
 FAKE_CLAUDE_SRC = '''\
-import json, sys
+import json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+if os.path.isfile(os.path.join(here, "gate.json")):
+    # A login gate, for the end-to-end cases. It answers only a call that holds the key, with no OAuth token and no
+    # credentials file in its config dir. Any other call fails the way a login-less CLI does.
+    with open(os.path.join(here, "gate.json")) as f:
+        key = json.load(f)["key"]
+    sys.stdin.buffer.read()
+    cfg = os.environ.get("CLAUDE_CONFIG_DIR", "")
+    if (os.environ.get("ANTHROPIC_API_KEY") != key or "CLAUDE_CODE_OAUTH_TOKEN" in os.environ
+            or os.path.exists(os.path.join(cfg, ".credentials.json"))):
+        sys.stderr.write("Not logged in, please run /login\\n")
+        sys.exit(1)
+    print(json.dumps({"result": json.dumps({"ok": False, "reason": "E2E-KEY-REACHED"})}))
+    sys.exit(0)
 raw = sys.stdin.buffer.read()
 text = raw.decode("utf-8")
 verdict = {"verdict": "ALLOW", "stdin_len": len(text), "stdin_tail": text[-40:],
@@ -1168,35 +1182,38 @@ def case_main_stop_hook_active_stays_quiet():
 
 
 # --------------------------------------------------------------------------- case 12
-# The one-year token file (decisions/reply-judge-samples-never-refuses.md).
-# invoke_model reads `${CLAUDE_CONFIG_DIR:-~/.claude}/state/hook-token` and passes its
-# stripped content to the child as CLAUDE_CODE_OAUTH_TOKEN. Every case uses the fake
-# FAKE_TOKEN and a scratch CLAUDE_CONFIG_DIR, so no case reads a real token or this
-# machine's own config. No case prints a token value.
+# The stored credentials (decisions/reply-judge-samples-never-refuses.md): the key file `state/hook-api-key` and the
+# token file `state/hook-token`, both under `${CLAUDE_CONFIG_DIR:-~/.claude}`. Every case uses a fake key or token and a
+# scratch CLAUDE_CONFIG_DIR, so no case reads a real secret or this machine's own config. No case prints a secret value.
 
 FAKE_TOKEN = "tok-test-123"
 PARENT_TOKEN = "tok-parent-456"
 TOKEN_KEY = "CLAUDE_CODE_OAUTH_TOKEN"
+FAKE_KEY = "fk-test-01"  # a fake API key: under 12 characters, not shaped like a real `sk-ant-` key
+PARENT_KEY = "fk-par-02"  # the parent process's own key: the child must never get it
+KEY_KEY = "ANTHROPIC_API_KEY"
+HOOK_KEY_ENV = "HOOK_API_KEY"
 ALLOW = {"verdict": "ALLOW"}
 
 
 @contextlib.contextmanager
-def scratch_config(name, parent_token=None):
-    """Point CLAUDE_CONFIG_DIR at a scratch dir, and set or clear this process's own
-    CLAUDE_CODE_OAUTH_TOKEN, for one case. Both are restored afterwards."""
+def scratch_config(name, parent_token=None, parent_api_key=None, hook_key_env=None):
+    """Point CLAUDE_CONFIG_DIR at a scratch dir, and set or clear this process's own CLAUDE_CODE_OAUTH_TOKEN,
+    ANTHROPIC_API_KEY and HOOK_API_KEY, for one case. Each one is cleared unless the case names a value.
+    All are restored afterwards."""
     cfg = os.path.join(ROOT, "config-" + name)
     os.makedirs(cfg, exist_ok=True)
-    keys = ("CLAUDE_CONFIG_DIR", TOKEN_KEY)
-    prior = {k: os.environ.get(k) for k in keys}
-    os.environ["CLAUDE_CONFIG_DIR"] = cfg
-    if parent_token is None:
-        os.environ.pop(TOKEN_KEY, None)
-    else:
-        os.environ[TOKEN_KEY] = parent_token
+    values = {"CLAUDE_CONFIG_DIR": cfg, TOKEN_KEY: parent_token, KEY_KEY: parent_api_key, HOOK_KEY_ENV: hook_key_env}
+    prior = {k: os.environ.get(k) for k in values}
+    for k, v in values.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
     try:
         yield cfg
     finally:
-        for k in keys:
+        for k in values:
             if prior[k] is None:
                 os.environ.pop(k, None)
             else:
@@ -1207,11 +1224,22 @@ def _token_file(cfg, text):
     write(os.path.join(cfg, "state", "hook-token"), text)
 
 
+def _key_file(cfg, text):
+    write(os.path.join(cfg, "state", "hook-api-key"), text)
+
+
+def _creds_file(cfg):
+    write(os.path.join(cfg, dw.CREDENTIALS_FILENAME), '{"fake": "login-credential"}')
+
+
 def _run_invoke(captured, returncode=0, stderr="", raises=None):
-    """invoke_model with a fake subprocess.run that records the child's argv and env."""
+    """invoke_model with a fake subprocess.run that records the child's argv and env, and whether the child's
+    config dir holds a copied credentials file (captured["creds"]) while the child runs."""
     def fake_run(argv, **kwargs):
         captured["argv"] = argv
         captured["env"] = kwargs.get("env") or {}
+        cfg_dir = captured["env"].get("CLAUDE_CONFIG_DIR")
+        captured["creds"] = bool(cfg_dir) and os.path.isfile(os.path.join(cfg_dir, dw.CREDENTIALS_FILENAME))
         if raises is not None:
             raise raises
         # The real subprocess.run refuses an env value that holds a NUL character.
@@ -1222,25 +1250,39 @@ def _run_invoke(captured, returncode=0, stderr="", raises=None):
     return _capture_invoke(fake_run)
 
 
-def _presence(env):
-    return "present" if TOKEN_KEY in env else "absent"
+def _presence(env, name=TOKEN_KEY):
+    return "present" if name in env else "absent"
 
 
-# T1. A token file present: the child's env carries its stripped content as the token.
+# T1. Each stored credential reaches the child's env as the variable the child reads, one row per source. The token
+# row is the token route. A key row gives the child its key and no OAuth token: the child gets exactly one auth variable.
 def case_token_t1_file_reaches_child_env():
-    captured = {}
-    with scratch_config("t1") as cfg:
-        _token_file(cfg, FAKE_TOKEN + "\n")
-        verdict, error = _run_invoke(captured)
-    env = captured.get("env") or {}
-    check("token_t1: call returns ALLOW with a token file", verdict == ALLOW and error is None, error)
-    check("token_t1: child env holds CLAUDE_CODE_OAUTH_TOKEN", TOKEN_KEY in env, sorted(env))
-    check("token_t1: child token is the file's stripped content",
-          env.get(TOKEN_KEY) == FAKE_TOKEN, "token is " + _presence(env))
+    rows = (
+        # Catches: the token file stops reaching the child as CLAUDE_CODE_OAUTH_TOKEN.
+        ("token file", lambda cfg: _token_file(cfg, FAKE_TOKEN + "\n"), {}, {TOKEN_KEY: FAKE_TOKEN}, ()),
+        # Catches: a stored key is not read, or not given to the child as ANTHROPIC_API_KEY.
+        ("key file", lambda cfg: _key_file(cfg, FAKE_KEY + "\n"), {}, {KEY_KEY: FAKE_KEY}, (TOKEN_KEY,)),
+        # Catches: HOOK_API_KEY in the environment (the cloud route) is not read, or not given to the child.
+        ("key env", lambda cfg: None, {"hook_key_env": FAKE_KEY}, {KEY_KEY: FAKE_KEY}, (TOKEN_KEY,)),
+    )
+    for label, setup, kwargs, present, absent in rows:
+        captured = {}
+        with scratch_config("t1-" + label.replace(" ", "-"), **kwargs) as cfg:
+            setup(cfg)
+            verdict, error = _run_invoke(captured)
+        env = captured.get("env") or {}
+        check("token_t1(%s): call returns ALLOW" % label, verdict == ALLOW and error is None, error)
+        for name, value in present.items():
+            check("token_t1(%s): child env %s is the stored value" % (label, name), env.get(name) == value,
+                  "%s is %s" % (name, _presence(env, name)))
+        for name in absent:
+            check("token_t1(%s): child env has no %s" % (label, name), name not in env,
+                  "%s is %s" % (name, _presence(env, name)))
 
 
-# T3. The parent's own CLAUDE_CODE_OAUTH_TOKEN is never passed through: the file is the
-# only source. The allowlist stays closed.
+# T3. The parent's own auth variables are never passed through: a stored file is the only source. The allowlist
+# stays closed. The key-plus-token row is the precedence rule: the key wins, the child gets no OAuth token, and no
+# credentials file is copied in.
 def case_token_t3_parent_env_not_passed_through():
     captured = {}
     with scratch_config("t3-file", parent_token=PARENT_TOKEN) as cfg:
@@ -1256,6 +1298,29 @@ def case_token_t3_parent_env_not_passed_through():
     env = captured.get("env") or {}
     check("token_t3: with no file, parent token is not passed through", TOKEN_KEY not in env,
           "token is " + _presence(env))
+
+    # Control: the parent's ANTHROPIC_API_KEY, with nothing stored, never reaches the child.
+    captured = {}
+    with scratch_config("t3-parent-key", parent_api_key=PARENT_KEY):
+        _run_invoke(captured)
+    env = captured.get("env") or {}
+    check("token_t3(parent key): the parent's ANTHROPIC_API_KEY is not passed to the child",
+          KEY_KEY not in env and PARENT_KEY not in env.values(), "ANTHROPIC_API_KEY is " + _presence(env, KEY_KEY))
+
+    # Key plus token: the stored key is the child's auth, the stored token is not passed, and no credentials file is copied.
+    captured = {}
+    with scratch_config("t3-key-token") as cfg:
+        _key_file(cfg, FAKE_KEY + "\n")
+        _token_file(cfg, FAKE_TOKEN + "\n")
+        _creds_file(cfg)
+        _run_invoke(captured)
+    env = captured.get("env") or {}
+    check("token_t3(key plus token): child ANTHROPIC_API_KEY is the stored key", env.get(KEY_KEY) == FAKE_KEY,
+          "ANTHROPIC_API_KEY is " + _presence(env, KEY_KEY))
+    check("token_t3(key plus token): child has no OAuth token", TOKEN_KEY not in env,
+          "token is " + _presence(env))
+    check("token_t3(key plus token): no credentials file is copied into the child config dir",
+          captured.get("creds") is False, "credentials file was copied into the child config dir")
 
 
 # T4. No usable token file means no token key in the child env, and the call still returns
@@ -1287,25 +1352,36 @@ def case_token_t4_no_usable_token_file_is_no_token():
         check("token_t4(%s): call still returns ALLOW" % label, verdict == ALLOW and error is None, error)
 
 
-# T5. A model failure never puts the token in the error string. The fake child echoes
-# the token it was given on stderr, as a failing CLI can. Both failure paths are checked.
+# T5. A model failure never puts a stored secret in the error string. The fake child echoes the secret it was given on
+# stderr, as a failing CLI can, and a start that fails names it. One row per secret and failure path. The token rows
+# are the token route. A key row also checks the scrub's marker, [key], which replaces the key in the error text.
 def case_token_t5_failure_error_omits_token():
-    captured = {}
-    with scratch_config("t5") as cfg:
-        _token_file(cfg, FAKE_TOKEN + "\n")
-        verdict, error = _run_invoke(captured, returncode=1, stderr="auth failed for " + FAKE_TOKEN)
-    check("token_t5: nonzero exit is an error, not a verdict", verdict is None and bool(error),
-          "verdict=%s" % (verdict,))
-    check("token_t5: error string omits the token", FAKE_TOKEN not in (error or ""),
-          "token found in error string")
-
-    with scratch_config("t5-spawn") as cfg:
-        _token_file(cfg, FAKE_TOKEN + "\n")
-        verdict, error = _run_invoke({}, raises=OSError("could not start with " + FAKE_TOKEN))
-    check("token_t5(spawn): failure to start is an error, not a verdict", verdict is None and bool(error),
-          "verdict=%s" % (verdict,))
-    check("token_t5(spawn): error string omits the token", FAKE_TOKEN not in (error or ""),
-          "token found in error string")
+    rows = (
+        # Catches: a nonzero exit puts the stored token into the error string.
+        ("t5", "token_t5", _token_file, FAKE_TOKEN,
+         {"returncode": 1, "stderr": "auth failed for " + FAKE_TOKEN}, None, None),
+        # Catches: a failure to start puts the stored token into the error string.
+        ("t5-spawn", "token_t5(spawn)", _token_file, FAKE_TOKEN,
+         {}, OSError("could not start with " + FAKE_TOKEN), None),
+        # Catches: a nonzero exit puts the stored key into the error text, unscrubbed.
+        ("t5-key", "key_t5", _key_file, FAKE_KEY,
+         {"returncode": 1, "stderr": "auth failed for " + FAKE_KEY}, None, "[key]"),
+        # Catches: a failure to start puts the stored key into the error text, unscrubbed.
+        ("t5-key-spawn", "key_t5(spawn)", _key_file, FAKE_KEY,
+         {}, OSError("could not start with " + FAKE_KEY), "[key]"),
+    )
+    for folder, label, store, secret, kwargs, raises, marker in rows:
+        captured = {}
+        with scratch_config(folder) as cfg:
+            store(cfg, secret + "\n")
+            verdict, error = _run_invoke(captured, raises=raises, **kwargs)
+        check("%s: failure is an error, not a verdict" % label, verdict is None and bool(error),
+              "verdict=%s" % (verdict,))
+        if marker is not None:
+            check("%s: error text carries the %s marker" % (label, marker), marker in (error or ""),
+                  "no %s marker in the error text" % marker)
+        check("%s: error string omits the secret" % label, secret not in (error or ""),
+              "secret found in error string")
 
 
 # T5, prose. A reply with no JSON gives the code-written REPLY_UNREADABLE_ERROR as its whole error. The token sits at character
@@ -1394,6 +1470,54 @@ def _decode_as_subprocess_run_would(raw, kwargs):
     if kwargs.get("text") or kwargs.get("universal_newlines"):
         return raw.decode("cp1252")
     return raw
+
+
+# End to end. hooks/prose_judge.py runs as its own process, as a hook runs it, with the gated fake of FAKE_CLAUDE_SRC as
+# `claude` first on its PATH. prose_judge fails open on any error, so a refusal is the only sign the key arrived: the
+# fake gives a refusal with E2E_REASON only to a key-authenticated call.
+E2E_REASON = "E2E-KEY-REACHED"
+PROSE_JUDGE = os.path.join(HERE, "prose_judge.py")
+PROSE_EDIT = {"tool_name": "Write", "tool_input": {"file_path": "docs/decisions/e2e-key.md", "content": "# A decision\n"}}
+
+
+def _run_prose_judge(name, hook_key=None):
+    """Run prose_judge.py once as its own process, with the gated stand-in `claude` on its PATH, and the HOOK_API_KEY
+    `hook_key` (None for none). Return (stdout, stderr). Its temp folders sit in this case's folder, under the run folder."""
+    base = os.path.join(ROOT, "e2e-" + name)
+    bindir = os.path.join(base, "bin")
+    cfg = os.path.join(base, "config")
+    tmp = os.path.join(base, "tmp")
+    os.makedirs(cfg, exist_ok=True)
+    os.makedirs(tmp, exist_ok=True)
+    write(os.path.join(bindir, "gate.json"), json.dumps({"key": FAKE_KEY}))
+    _test_standin.write_standin(bindir, "claude", "#!/usr/bin/env python3\n" + FAKE_CLAUDE_SRC)
+    env = dict(os.environ)
+    for k in (KEY_KEY, TOKEN_KEY, HOOK_KEY_ENV):
+        env.pop(k, None)
+    env["PATH"] = bindir + os.pathsep + env.get("PATH", "")
+    env["CLAUDE_CONFIG_DIR"] = cfg
+    env["TMPDIR"] = env["TEMP"] = env["TMP"] = tmp
+    if hook_key is not None:
+        env[HOOK_KEY_ENV] = hook_key
+    proc = subprocess.run([sys.executable, PROSE_JUDGE], input=json.dumps(PROSE_EDIT).encode("utf-8"),
+                          capture_output=True, env=env, timeout=60)
+    return proc.stdout.decode("utf-8", "replace"), proc.stderr.decode("utf-8", "replace")
+
+
+def case_e2e_key_route_reaches_a_real_caller():
+    # Catches: a stored HOOK_API_KEY never reaches the child as ANTHROPIC_API_KEY, so the gated stand-in refuses the call
+    # and prose_judge fails open with no refusal.
+    out, err = _run_prose_judge("e2e-key", hook_key=FAKE_KEY)
+    check("e2e(key): a key-authenticated call reaches the child, and prose_judge refuses on its reply",
+          E2E_REASON in (out + err), "no refusal; stderr: " + " ".join(err.split())[:160])
+
+
+def case_e2e_no_key_control_fails_open():
+    # Control: with no key stored, the gated stand-in refuses the call, and prose_judge fails open. This shows the gate
+    # does its job, so the key case's refusal can only come from the key.
+    out, err = _run_prose_judge("e2e-nokey", hook_key=None)
+    check("e2e control(no key): the gated stand-in refuses, and prose_judge fails open with no refusal",
+          E2E_REASON not in (out + err) and "failed open" in err, "stderr: " + " ".join(err.split())[:160])
 
 
 def case_e1_model_output_is_read_as_utf8():
@@ -2341,6 +2465,8 @@ def main():
     case_invoke_model_timeout_is_error()
     case_judge_call_line_per_call_after_the_verdict()
     case_e1_model_output_is_read_as_utf8()
+    case_e2e_key_route_reaches_a_real_caller()
+    case_e2e_no_key_control_fails_open()
     case_token_t1_file_reaches_child_env()
     case_token_t3_parent_env_not_passed_through()
     case_token_t4_no_usable_token_file_is_no_token()
