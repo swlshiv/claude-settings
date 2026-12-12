@@ -33,6 +33,9 @@ on the line above the list's opener, in a Python comment:
 
 It is refused when the reason is empty, and when no list of the named file holds every string of the copy: a marked copy is
 equal to its home or a subset of it, so a string it has that the home lacks is drift.
+With --base, a marker is judged when the range touches the marked list and also when it touches the named home, though the range
+leaves the copy alone (marked_copies: one `git grep` for `copy-of:`, no parse), since a copy drifts when its home changes. A stated
+copy is never the home of the file it names.
 A workflow has no marker: fix a copy there by reading the home. A JSON list that must stay has a row in JSON_KEPT, keyed
 `<file>#<json path>`, naming the test (`<file>::<case>`) that keeps it equal to its home. A row whose case is gone is refused,
 with --base when the range touches the JSON file or the test file, and always with --all.
@@ -50,7 +53,7 @@ not UTF-8 text, does not parse, or that git shows only as binary or untracked. A
 SHARE and FLOOR are the two fixed numbers. The comment on each says what the next value up and down does on this tree. No path is
 skipped: docs, mods, fixtures and lock files change no copy of the 330 on this tree.
 
-Cost: no hook, no log, no timer, no process left running. With --base: one `git diff`, one `git merge-base`, one `git ls-files`, a
+Cost: no hook, no log, no timer, no process left running. With --base: one `git diff`, one `git merge-base`, one `git ls-files`, one `git grep` for the markers, a
 read of the text of each tracked .py, .json and workflow file, a parse of the files that spell enough of the judged strings to hold
 a home (may_hold; a file that spells a string another way, such as an escape, counts as spelling it), and one `git log` over the
 files of the lists that hold each other. With --all: a parse of every tracked file, and the same `git log`.
@@ -78,6 +81,7 @@ from collections import defaultdict
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
 sys.path.insert(0, HERE)
+import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import guard_paths  # noqa: E402  the one home of what a test path is (hooks/guard_paths.py)
 import check_comment_narration as narration  # noqa: E402  the one home of the git reader and the added-line reader
 import workflow_steps  # noqa: E402  the one home of the workflow step reader
@@ -377,7 +381,8 @@ def judge(root, lists, candidates, in_range, comments_of, unchanged=()):
         if id(lst) in unchanged:
             continue
         homes = [(k, other) for other, k, mutual in pairs[id(lst)]
-                 if (rank_key(other.path) < rank_key(lst.path) if mutual
+                 if not states_copy_of(other, lst.path, comments_of)
+                 and (rank_key(other.path) < rank_key(lst.path) if mutual
                      else is_test(lst.path) or not is_test(other.path))]
         if homes:
             k, home = min(homes, key=lambda h: (is_test(h[1].path), -h[0], rank_key(h[1].path), h[1].line))
@@ -385,6 +390,12 @@ def judge(root, lists, candidates, in_range, comments_of, unchanged=()):
             out.append((lst.path, lst.line, "%s:%d: copied-lists: %d of %d strings are held by %s:%d. Fix: %s"
                         % (lst.path, lst.line, k, len(lst.strings), home.path, home.line, fix)))
     return [text for _, _, text in sorted(out)]
+
+
+def states_copy_of(lst, home_path, comments_of):
+    """True when `lst` carries a `# copy-of:` marker that names `home_path`: a stated copy is never the home of the file it names."""
+    marker = MARKER.match(comments_of(lst.path).get(lst.line - 1, "").strip())
+    return bool(marker) and marker.group(1) == home_path
 
 
 def stated_copy(lst, marker, usable):
@@ -445,6 +456,24 @@ def kept_rows(root, touched_paths=None):
     return out, unknown
 
 
+def marked_copies(root, touched_paths):
+    """[(path, line)] of each `# copy-of:` marker in a tracked .py file whose named home the range touches. One `git grep` over
+    the tree finds the markers; no file is parsed here. A line that only looks like a marker (a docstring that shows the form) is
+    read again by `judge` with the file's comments, and ignored there."""
+    done = _nowindow.run(["git", "-c", "core.quotepath=off", "grep", "-n", "-F", "-e", "copy-of:", "--", "*.py"], cwd=root,
+                         capture_output=True, encoding="utf-8", errors="replace")
+    if done.returncode not in (0, 1):
+        raise Unread("git grep failed: %s" % (done.stderr.strip() or done.returncode))
+    out = []
+    for row in done.stdout.splitlines():
+        path, _, rest = row.partition(":")
+        number, _, text = rest.partition(":")
+        marker = MARKER.match(text.strip())
+        if marker and marker.group(1) in touched_paths and number.isdigit():
+            out.append((path, int(number)))
+    return out
+
+
 def touched(lists, added):
     """The lists with a line in `added`: from the line above the opener (the marker) to the last line."""
     return [l for l in lists if any(n in added for n in range(l.line - 1, l.end + 1))]
@@ -495,6 +524,23 @@ def run_range(root, base):
             comments[path] = python_comments(texts[path]) if kind_of(path) == "python" and path in texts else {}
         return comments[path]
 
+    # A copy drifts when its home changes, so a marker whose home the range touches is judged although the range left the copy alone.
+    try:
+        moved = set(narration.git("diff", "--name-only", "--no-renames", fork, cwd=root).split("\n"))
+        homed = marked_copies(root, moved)
+    except Unread as e:
+        print("unknown: %s (base %s)" % (" ".join(str(e).split()), base))
+        return 2
+    for path, line in homed:
+        if path not in texts:
+            try:
+                texts[path] = read_text(root, path)
+                mine[path] = read_lists(path, texts[path])
+            except Unread as e:
+                unknown.append("unknown: %s" % e)
+                continue
+        candidates += [l for l in mine.get(path, []) if l.line - 1 == line and l not in candidates]
+
     named = {m.group(1) for l in candidates for m in [MARKER.match(comments_of(l.path).get(l.line - 1, "").strip())] if m}
     seen, maybe = may_hold(root, [p for p in paths if p not in texts], [l for l in candidates if id(l) not in unchanged], named)
     lists, bad = read_tree(root, maybe, seen)
@@ -502,7 +548,7 @@ def run_range(root, base):
     lists += [l for found in mine.values() for l in found]
 
     failures = judge(root, lists, candidates, set(changed), comments_of, unchanged)
-    kept, bad_rows = kept_rows(root, set(narration.git("diff", "--name-only", "--no-renames", fork, cwd=root).split("\n")))
+    kept, bad_rows = kept_rows(root, moved)
     failures = sorted(failures + kept, key=by_place)
     unknown += bad_rows
     for row in failures + unknown:
