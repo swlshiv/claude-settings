@@ -558,13 +558,23 @@ class CutLineTests(ScratchCase):
     def test_a_line_that_cuts_its_changes_ends_with_showing_k_of_n_before_the_tail(self):
         cc_line = self.need("_cc_line")
         tail = precompact_handoff.CC_TAIL
-        changes = ["fact%02d 0.%d -> 0.%d" % (i, i, i + 1) for i in range(12)]
-        line = cc_line("Claude Code 2.1.316 -> 2.1.317 changed compaction facts: ", changes)
-        self.assertLessEqual(len(line), precompact_handoff.CC_MAX_LINE, "over the line cap: %r" % line)
-        self.assertTrue(line.endswith(tail), "the tail is cut or missing: %r" % line[-160:])
-        cut = re.search(r"; showing (\d+) of 12%s$" % re.escape(tail), line)
-        self.assertIsNotNone(cut, "the cut line does not end with `showing K of 12` before the tail: %r" % line)
-        self.assertLess(int(cut.group(1)), 12, "the cut line shows all 12 changes: %r" % line)
+        head = "Claude Code 2.1.316 -> 2.1.317 changed compaction facts: "
+        twelve = ["fact%02d 0.%d -> 0.%d" % (i, i, i + 1) for i in range(12)]
+        # (label, changes, what the line ends with before the tail). "showing 12 of 12" is not a cut, so K is 0 to 11.
+        rows = [
+            ("twelve changes cut", twelve, r".*; showing (?:\d|1[01]) of 12"),
+            ("first change cut beside the total", ["a" * 180, "b 1 -> 2"], r"a*\.\.\.; showing 1 of 2"),
+            ("first change 170 long, cut beside the total", ["a" * 170, "b 1 -> 2"], r"a*\.\.\.; showing 1 of 2"),
+            ("one change longer than the cap", ["a" * 400], r"a*\.\.\.; total: 1"),
+            ("a list that fits whole carries no total", ["x 1 -> 2", "y 1 -> 2"], re.escape("x 1 -> 2; y 1 -> 2")),
+        ]
+        for label, changes, ending in rows:
+            with self.subTest(label):
+                line = cc_line(head, changes)
+                self.assertLessEqual(len(line), precompact_handoff.CC_MAX_LINE, "over the line cap: %r" % line)
+                self.assertTrue(line.endswith(tail), "the tail is cut or missing: %r" % line[-160:])
+                self.assertRegex(line, "^" + re.escape(head) + ending + re.escape(tail) + "$",
+                                 "the line does not end as the row expects before the tail: %r" % line[-160:])
 
 
 def tearDownModule():
