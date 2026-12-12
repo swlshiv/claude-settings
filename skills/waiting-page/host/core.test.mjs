@@ -10,6 +10,14 @@
    - The device key rides in `Authorization: Bearer <key>`, as mailaudit's does.
    - The POST /send body is JSON {addr, id, re, body}. The Worker writes the message kind as answer.
    - The re-read after a 409 is any GET to api.github.com. The test pins the call order, not the re-read's URL.
+   - GET /state?addr= and GET /status?addr= take the device key as POST /send does, and a refused address is 400 as
+     POST /send's is. The view and status files come through deps as readView(addr) and readStatus(addr): each resolves
+     to the file's text, and rejects when the read fails.
+   - The mail read is one GraphQL call. Its reply the route reads is data.repository.object, the tree at mail/<addr>
+     with `oid` and `entries`, and data.repository.ref.target.history.nodes: the first node's `author.name` is the
+     folder's last-commit author. A blob's `object` holds `text`. The request names `mail:mail/<addr>` in the mailbox repo.
+   - GET /state replies {"v":1,"view":<view bytes>,"mail":[{id,text,author}...]}, the view spliced in verbatim. GET
+     /status replies the status file's bytes. Both carry a quoted ETag, and If-None-Match on it gets 304 with no body.
 
    Run one file per call, from the repo root:
      node --test --test-reporter=./skills/waiting-page/tests/fail-line-reporter.mjs skills/waiting-page/host/core.test.mjs */
@@ -46,6 +54,42 @@ const { privateKey: pkcs1Key } = generateKeyPairSync("rsa", {
 const json = (body, status) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
+const GRAPHQL = "https://api.github.com/graphql";
+/* The view and status files are valid JSON with odd whitespace, on purpose: a route that parses and re-serialises
+   either one changes its bytes, and the reply must carry them as they are. */
+const VIEW = '{ "v" :1,\r\n\t"items": [ {"id": "q-1", "kind": "answer"} ]  }\n';
+const STATUS = '{\n\t"open": 3,  "state" : "waiting" }\n';
+const ODD_VIEWS = {
+  "CRLF and tabs": '{\r\n\t"v"\t:1,\r\n\t"items":[\r\n\t]\r\n}\r\n',
+  "one line, no spaces": '{"v":1,"items":[{"id":"q-1","kind":"answer"}]}',
+};
+/* Open mail files as the route reads them: id and text. */
+const mailOf = (n) =>
+  Array.from({ length: n }, (_, i) => ({
+    id: `q-${i + 1}`,
+    text: `Msg q-${i + 1} from repo/swlshiv-claude-settings kind question\n\nQuestion ${i + 1}?\n`,
+  }));
+/* The GraphQL reply the route reads: the tree at mail/<addr>/, one blob per open file, then the done/ folder, which the
+   route must leave out; and the history of that path on the branch, whose first node carries the folder's last-commit
+   author. `noHistory` leaves the node list empty. */
+function treeReply(state) {
+  const files = state.mail.map((m) => ({
+    name: `${m.id}.md`,
+    type: "blob",
+    object: { oid: `blob-${m.id}`, text: m.text },
+  }));
+  const done = { name: "done", type: "tree", object: { oid: "tree-done" } };
+  const nodes = state.noHistory ? [] : [{ author: { name: state.folderAuthor } }];
+  return {
+    data: {
+      repository: {
+        object: { oid: state.treeOid, entries: [...files, done] },
+        ref: { target: { history: { nodes } } },
+      },
+    },
+  };
+}
+
 /* A fresh world per case: an injected clock, a recording fake of GitHub, and the env the core reads.
    `puts` queues the answer to each PUT in order: a status, or "throw" for a PUT whose fetch rejects after the file was
    written (the write committed, the reply was lost). A PUT past the queue is 201, or 422 when its path already holds a
@@ -64,6 +108,10 @@ function world({ puts = [], files = {}, gets = [] } = {}) {
   const putQueue = [...puts];
   const getQueue = [...gets];
   const store = new Map(Object.entries(files));
+  // The read side: `state` is what GitHub and the files hold now, and a case changes it between requests. `reads`
+  // counts the view and status reads the route makes through deps.
+  const state = { view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, folderAuthor: "page-host[bot]", noHistory: false };
+  const reads = { view: [], status: [] };
   const fetch = async (url, init = {}) => {
     const u = String(url);
     const method = (init.method || "GET").toUpperCase();
@@ -72,6 +120,10 @@ function world({ puts = [], files = {}, gets = [] } = {}) {
       const token = `ghs_test_${tokens.length + 1}`;
       tokens.push(token);
       return json({ token, expires_at: new Date(clock.t + 3600e3).toISOString() }, 201);
+    }
+    if (method === "POST" && u === GRAPHQL) {
+      if (state.mailStatus !== 200) return json({ message: "API rate limit exceeded" }, state.mailStatus);
+      return json(treeReply(state), 200);
     }
     if (method === "PUT" && u.includes("/contents/mail/")) {
       const text = Buffer.from(JSON.parse(init.body).content, "base64").toString("utf8");
@@ -108,13 +160,25 @@ function world({ puts = [], files = {}, gets = [] } = {}) {
     INSTALLATION_ID: String(100 + worldNo),
     APP_PRIVATE_KEY: privateKey,
   };
-  return { env, deps: { fetch, now: () => clock.t }, calls, tokens, clock, installId: env.INSTALLATION_ID };
+  const readFile = (kind, addr) => {
+    reads[kind].push(addr);
+    if (state[`${kind}Fails`]) throw new TypeError("fetch failed");
+    return state[kind];
+  };
+  const deps = {
+    fetch,
+    now: () => clock.t,
+    readView: async (addr) => readFile("view", addr),
+    readStatus: async (addr) => readFile("status", addr),
+  };
+  return { env, deps, calls, tokens, clock, installId: env.INSTALLATION_ID, reads, state };
 }
 
-/* A request. `key: null` sends no Authorization header; `body: null` sends none. */
-function req({ key = KEY, body = GOOD, method = "POST", path = "/send" } = {}) {
+/* A request. `key: null` sends no Authorization header; `body: null` sends none; `ifNoneMatch` sends that header. */
+function req({ key = KEY, body = GOOD, method = "POST", path = "/send", ifNoneMatch = null } = {}) {
   const headers = { "content-type": "application/json" };
   if (key !== null) headers.authorization = `Bearer ${key}`;
+  if (ifNoneMatch !== null) headers["if-none-match"] = ifNoneMatch;
   return new Request(`https://worker.example${path}`, {
     method,
     headers,
@@ -591,4 +655,307 @@ test("a submit after a 200 carries a new id (control)", async () => {
   await form.submit();
   assert.equal(form.sent.length, 2, "submits posted");
   assert.notEqual(form.sent[1].id, form.sent[0].id, "id of the send after a 200");
+});
+
+/* ---------- GET /state and GET /status: the device key first, then the reads ---------- */
+
+/* Each case first asserts that the request reached the route (its status), then asserts the claim. */
+const READ_ROUTES = ["/state", "/status"];
+const subrequests = (w) => w.calls.length + w.reads.view.length + w.reads.status.length;
+const graphQL = (w) => w.calls.filter((c) => c.url === GRAPHQL && c.method === "POST");
+const etagOf = (res) => res.headers.get("etag") || "";
+/* The body each route serves, and a changed copy of it: the ETag must move when that body does. */
+const BODY_OF = { "/state": "view", "/status": "status" };
+const CHANGED = { "/state": VIEW.replace("answer", "question"), "/status": STATUS.replace("waiting", "ready") };
+/* A GET of a read route for one address, as the page sends it: the address in the query, percent-encoded. */
+function readReq({ route = "/state", addr = ADDR, key = KEY, ifNoneMatch = null } = {}) {
+  return req({ key, body: null, method: "GET", path: `${route}?addr=${encodeURIComponent(addr)}`, ifNoneMatch });
+}
+
+for (const route of READ_ROUTES) {
+  for (const [label, key] of [
+    ["no key", null],
+    ["a wrong key", BAD_KEY],
+  ]) {
+    test(`GET ${route} with ${label} gets 401`, async () => {
+      const w = world();
+      const res = await run(w, readReq({ route, key }));
+      assert.equal(res.status, 401, `GET ${route}, ${label}: status`);
+    });
+
+    test(`GET ${route} with ${label} makes no upstream call or read`, async () => {
+      const w = world();
+      const res = await run(w, readReq({ route, key }));
+      assert.equal(res.status, 401, `GET ${route}, ${label}: status`);
+      assert.equal(subrequests(w), 0, `GET ${route}, ${label}: subrequest count`);
+    });
+  }
+
+  test(`GET ${route} for an address outside ALLOWED_ADDRS gets 400`, async () => {
+    const w = world();
+    const res = await run(w, readReq({ route, addr: "repo/other-repo" }));
+    assert.equal(res.status, 400, `GET ${route}, unlisted address: status`);
+  });
+
+  test(`GET ${route} for an address outside ALLOWED_ADDRS makes no upstream call or read`, async () => {
+    const w = world();
+    const res = await run(w, readReq({ route, addr: "repo/other-repo" }));
+    assert.equal(res.status, 400, `GET ${route}, unlisted address: status`);
+    assert.equal(subrequests(w), 0, `GET ${route}, unlisted address: subrequest count`);
+  });
+
+  test(`GET ${route} for an unsafe address the config lists gets 400 and makes no upstream call or read`, async () => {
+    const w = world();
+    const addr = "repo/../x";
+    const res = await run(w, readReq({ route, addr }), { ...w.env, ALLOWED_ADDRS: addr });
+    assert.equal(res.status, 400, `GET ${route}, unsafe address: status`);
+    assert.equal(subrequests(w), 0, `GET ${route}, unsafe address: subrequest count`);
+  });
+
+  test(`GET ${route} echoes no device key or App token`, async () => {
+    const w = world();
+    const res = await run(w, readReq({ route }));
+    assert.equal(res.status, 200, `GET ${route}, good key: status`);
+    const seen = `${await res.text()}\n${JSON.stringify([...res.headers])}`;
+    for (const secret of [KEY, OTHER_KEY, BAD_KEY, "ghs_test_1"]) {
+      assert.ok(!seen.includes(secret), `GET ${route}: a response echoes a key`);
+    }
+  });
+
+  test(`GET ${route} sends Cache-Control no-store, X-Content-Type-Options nosniff, and no CORS header`, async () => {
+    const w = world();
+    const res = await run(w, readReq({ route }));
+    assert.equal(res.status, 200, `GET ${route}: status`);
+    assert.equal(res.headers.get("cache-control"), "no-store", `GET ${route}: cache-control`);
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff", `GET ${route}: x-content-type-options`);
+    const cors = [...res.headers.keys()].filter((k) => k.startsWith("access-control-"));
+    assert.deepEqual(cors, [], `GET ${route}: CORS headers`);
+  });
+
+  test(`GET ${route} gives a quoted ETag`, async () => {
+    const w = world();
+    const res = await run(w, readReq({ route }));
+    assert.equal(res.status, 200, `GET ${route}: status`);
+    assert.match(etagOf(res), /^"[^"]+"$/, `GET ${route}: ETag`);
+  });
+
+  test(`GET ${route} gives the same ETag on a repeat read with nothing changed`, async () => {
+    const w = world();
+    const first = await run(w, readReq({ route }));
+    assert.equal(first.status, 200, `GET ${route}, first read: status`);
+    const second = await run(w, readReq({ route }));
+    assert.equal(second.status, 200, `GET ${route}, repeat read: status`);
+    assert.equal(etagOf(second), etagOf(first), `GET ${route}: ETag of a repeat read`);
+  });
+
+  test(`GET ${route} with If-None-Match equal to its ETag gets 304 with an empty body`, async () => {
+    const w = world();
+    const first = await run(w, readReq({ route }));
+    assert.equal(first.status, 200, `GET ${route}, first read: status`);
+    const etag = etagOf(first);
+    assert.ok(etag, `GET ${route}, first read: no ETag to send back`);
+    const again = await run(w, readReq({ route, ifNoneMatch: etag }));
+    assert.equal(again.status, 304, `GET ${route}, repeat with If-None-Match: status`);
+    assert.equal(await again.text(), "", `GET ${route}, repeat with If-None-Match: body`);
+  });
+
+  test(`GET ${route}'s ETag changes when its body changes`, async () => {
+    const w = world();
+    const first = await run(w, readReq({ route }));
+    assert.equal(first.status, 200, `GET ${route}, first read: status`);
+    w.state[BODY_OF[route]] = CHANGED[route];
+    const second = await run(w, readReq({ route }));
+    assert.equal(second.status, 200, `GET ${route}, after a change: status`);
+    assert.notEqual(etagOf(second), etagOf(first), `GET ${route}: ETag after its body changed`);
+  });
+
+  test(`GET ${route} with an ETag from before its body changed gets 200 with the new body`, async () => {
+    const w = world();
+    const first = await run(w, readReq({ route }));
+    assert.equal(first.status, 200, `GET ${route}, first read: status`);
+    const stale = etagOf(first);
+    w.state[BODY_OF[route]] = CHANGED[route];
+    const second = await run(w, readReq({ route, ifNoneMatch: stale }));
+    assert.equal(second.status, 200, `GET ${route}, stale ETag: status`);
+    assert.ok((await second.text()).includes(CHANGED[route]), `GET ${route}, stale ETag: body does not carry the new bytes`);
+  });
+}
+
+/* ---------- GET /state: the view bytes, the mail list, one GraphQL call, and its failures ---------- */
+
+test("GET /state with a good key gets 200", async () => {
+  const w = world();
+  const res = await run(w, readReq());
+  assert.equal(res.status, 200, "GET /state: status");
+});
+
+test('GET /state opens with {"v":1,"view":, then the view bytes spliced in verbatim', async () => {
+  const w = world();
+  const res = await run(w, readReq());
+  assert.equal(res.status, 200, "GET /state: status");
+  assert.ok(
+    (await res.text()).startsWith(`{"v":1,"view":${VIEW},"mail":[`),
+    "GET /state: reply does not open with the page layout and the view's bytes",
+  );
+});
+
+for (const [label, view] of Object.entries(ODD_VIEWS)) {
+  test(`GET /state splices a view of ${label} byte for byte`, async () => {
+    const w = world();
+    w.state.view = view;
+    const res = await run(w, readReq());
+    assert.equal(res.status, 200, `GET /state, ${label} view: status`);
+    assert.ok((await res.text()).includes(`"view":${view},"mail":[`), `GET /state, ${label} view: bytes changed`);
+  });
+}
+
+test("GET /state's reply parses as v 1, the view as its JSON value, and mail entries of id, text and author", async () => {
+  const w = world();
+  w.state.mail = mailOf(2);
+  const res = await run(w, readReq());
+  assert.equal(res.status, 200, "GET /state: status");
+  const body = JSON.parse(await res.text());
+  assert.equal(body.v, 1, "GET /state: v");
+  assert.deepEqual(body.view, JSON.parse(VIEW), "GET /state: view");
+  assert.ok(Array.isArray(body.mail), "GET /state: mail is not a list");
+  const entries = body.mail.map(({ id, text, author }) => ({ id, text, author }));
+  assert.deepEqual(
+    entries.map(({ id, text }) => ({ id, text })),
+    w.state.mail,
+    "GET /state: mail entries of id and text",
+  );
+  assert.deepEqual(
+    entries.map(({ author }) => author),
+    w.state.mail.map(() => w.state.folderAuthor),
+    "GET /state: mail entries' author is not the folder's last-commit author",
+  );
+});
+
+test("GET /state with no history node in the GraphQL reply still gets 200, with each mail entry's author null", async () => {
+  const w = world();
+  w.state.noHistory = true;
+  const res = await run(w, readReq());
+  assert.equal(res.status, 200, "GET /state, no history node: status");
+  const body = JSON.parse(await res.text());
+  assert.deepEqual(body.mail.map((m) => m.author), [null], "GET /state, no history node: mail authors");
+});
+
+test("GET /state's mail holds only files directly under the address folder, never done/", async () => {
+  const w = world();
+  const res = await run(w, readReq());
+  assert.equal(res.status, 200, "GET /state: status");
+  const body = JSON.parse(await res.text());
+  assert.ok(Array.isArray(body.mail), "GET /state: mail is not a list");
+  assert.deepEqual(
+    body.mail.map((m) => m.id),
+    ["q-1"],
+    "GET /state: mail ids, with the done/ folder left out",
+  );
+});
+
+test("GET /state returns all ten open mail files, with no cap on their count", async () => {
+  const w = world();
+  w.state.mail = mailOf(10);
+  const res = await run(w, readReq());
+  assert.equal(res.status, 200, "GET /state: status");
+  const body = JSON.parse(await res.text());
+  assert.ok(Array.isArray(body.mail), "GET /state: mail is not a list");
+  assert.deepEqual(
+    body.mail.map((m) => m.id).sort(),
+    mailOf(10).map((m) => m.id).sort(),
+    "GET /state: ids of the ten open files",
+  );
+});
+
+test('GET /state with no open mail ends its reply with an empty "mail" list', async () => {
+  const w = world();
+  w.state.mail = [];
+  const res = await run(w, readReq());
+  assert.equal(res.status, 200, "GET /state: status");
+  assert.ok((await res.text()).endsWith(',"mail":[]}'), "GET /state: reply does not end with an empty mail list");
+});
+
+test("GET /state reads mail/<addr>/ with one GraphQL call, authorized with the App's installation token", async () => {
+  const w = world();
+  const res = await run(w, readReq());
+  assert.equal(res.status, 200, "GET /state: status");
+  assert.equal(graphQL(w).length, 1, "GET /state: GraphQL call count");
+  assert.equal(graphQL(w)[0].headers.get("authorization"), `Bearer ${w.tokens[0]}`, "GET /state: GraphQL authorization");
+});
+
+test("GET /state's GraphQL request names mail:mail/<addr> in the mailbox repo and never done/", async () => {
+  const w = world();
+  const res = await run(w, readReq());
+  assert.equal(res.status, 200, "GET /state: status");
+  assert.equal(graphQL(w).length, 1, "GET /state: GraphQL call count");
+  const sent = graphQL(w)[0].body;
+  assert.ok(sent.includes(`mail:mail/${ADDR}`), "GET /state: GraphQL request does not name mail:mail/<addr>");
+  assert.ok(sent.includes(MAILBOX.split("/")[1]), "GET /state: GraphQL request does not name the mailbox repo");
+  assert.ok(!sent.includes("/done"), "GET /state: GraphQL request names done/");
+});
+
+test("GET /state makes at most three subrequests: the token, the view and the mail", async () => {
+  const w = world();
+  const res = await run(w, readReq());
+  assert.equal(res.status, 200, "GET /state: status");
+  assert.ok(subrequests(w) <= 3, `GET /state: subrequest count is ${subrequests(w)}`);
+  assert.deepEqual(w.reads.view, [ADDR], "GET /state: view reads, one for the address");
+  assert.deepEqual(w.reads.status, [], "GET /state: status reads");
+});
+
+test("GET /state's ETag changes when the mail tree changes, with the view unchanged", async () => {
+  const w = world();
+  const first = await run(w, readReq());
+  assert.equal(first.status, 200, "GET /state, first read: status");
+  w.state.treeOid = "tree-2";
+  const second = await run(w, readReq());
+  assert.equal(second.status, 200, "GET /state, after a tree change: status");
+  assert.notEqual(etagOf(second), etagOf(first), "GET /state: ETag after the mail tree changed");
+});
+
+test("GET /state answers 502 that names the view when the view read fails, with no partial reply", async () => {
+  const w = world();
+  w.state.viewFails = true;
+  const res = await run(w, readReq());
+  const text = await res.text();
+  assert.equal(res.status, 502, "GET /state, view read fails: status");
+  assert.match(text, /view/i, "GET /state, view read fails: text does not name the view");
+  assert.ok(!text.includes('"view":') && !text.includes('"mail":['), "GET /state, view read fails: partial reply");
+});
+
+for (const code of [403, 502]) {
+  test(`GET /state answers 502 that names the mail when GitHub answers ${code}, with no partial list`, async () => {
+    const w = world();
+    w.state.mailStatus = code;
+    const res = await run(w, readReq());
+    const text = await res.text();
+    assert.equal(res.status, 502, `GET /state, GitHub ${code}: status`);
+    assert.match(text, /mail/i, `GET /state, GitHub ${code}: text does not name the mail`);
+    assert.ok(!text.includes('"mail":['), `GET /state, GitHub ${code}: partial list`);
+  });
+}
+
+/* ---------- GET /status: the status file's bytes ---------- */
+
+test("GET /status with a good key gets 200 with the status file's bytes verbatim", async () => {
+  const w = world();
+  const res = await run(w, readReq({ route: "/status" }));
+  assert.equal(res.status, 200, "GET /status: status");
+  assert.equal(await res.text(), STATUS, "GET /status: body is not the status file's bytes");
+});
+
+test("GET /status reads the status file once, for the address", async () => {
+  const w = world();
+  const res = await run(w, readReq({ route: "/status" }));
+  assert.equal(res.status, 200, "GET /status: status");
+  assert.deepEqual(w.reads.status, [ADDR], "GET /status: status reads");
+});
+
+test("GET /status answers 502 that names the status when its read fails", async () => {
+  const w = world();
+  w.state.statusFails = true;
+  const res = await run(w, readReq({ route: "/status" }));
+  const text = await res.text();
+  assert.equal(res.status, 502, "GET /status, read fails: status");
+  assert.match(text, /status/i, "GET /status, read fails: text does not name the status");
 });
