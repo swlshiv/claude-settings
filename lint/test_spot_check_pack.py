@@ -247,6 +247,17 @@ def nearest_of(packs, name):
     return None
 
 
+def alone_targets(packs):
+    """The labels of every target block whose neighbour list is empty, over all packs."""
+    out = []
+    for pack in packs:
+        for line in pack["text"].splitlines():
+            m = HEADER.match(line)
+            if m and nearest_labels(pack, m.group(1)) == []:
+                out.append(pack["locations"][m.group(1)])
+    return out
+
+
 # ---- ranking fixture: six real pairs from the pairs file, copied with `git show` at their parent commits ---------------
 # Each row: old name, old text, new name, new text. The pairs file names the old side first. A docstring's triple double
 # quotes are single in the literal; the words the ranking reads do not change.
@@ -453,14 +464,26 @@ class PackModeTests(unittest.TestCase):
         blocks = sum(p["text"].count("BROKEN_MARKER = 1") for p in packs)
         self.assertEqual(blocks, 1, "the unparseable file's added lines are in %d blocks, not one" % blocks)
 
-    def test_a_target_with_no_shared_word_still_gets_five_neighbours(self):
+    def test_a_target_with_no_shared_word_is_packed_alone(self):
         repo, base = history(self.root, extra={"lint/test_lonely.py": LONELY})
         rc, text = pack_cli(repo, base, self.out)
         self.assertEqual(rc, 0, text)
         packs, _ = load_packs(self.out)
         near = nearest_of(packs, "test_lonely_quokka")
         self.assertIsNotNone(near, "test_lonely_quokka is not a target in any pack")
-        self.assertEqual(len(near), 5, "test_lonely_quokka has %d nearest tests, not 5" % len(near))
+        self.assertEqual(near, [], "test_lonely_quokka has %d neighbours, not none" % len(near))
+
+    def test_the_printed_alone_count_matches_the_targets_with_no_neighbour(self):
+        repo, base = history(self.root, extra={"lint/test_lonely.py": LONELY})
+        rc, text = pack_cli(repo, base, self.out)
+        self.assertEqual(rc, 0, text)
+        packs, _ = load_packs(self.out)
+        alone = alone_targets(packs)
+        self.assertTrue(any(is_named(label, "test_lonely_quokka") for label in alone),
+                        "test_lonely_quokka is not among the targets packed alone")
+        m = re.search(r"alone, with none: (\d+)", text)
+        self.assertIsNotNone(m, "the printed totals do not count the tests packed alone:\n" + text)
+        self.assertEqual(int(m.group(1)), len(alone), "the printed alone count, against the packs")
 
     def test_printed_totals_match_the_packs(self):
         repo, base = history(self.root)
@@ -634,6 +657,33 @@ class RankingTests(unittest.TestCase):
                 self.assertIsNotNone(near, "%s is not a target in any pack" % new)
                 self.assertTrue(any(is_named(label, old) for label in near),
                                 "twin %s is not within the 5 nearest of %s" % (old, new))
+
+
+class NeighbourTests(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="neighbour-", dir=RUN)
+        self.repo = new_repo(self.root)
+
+    def test_a_test_with_three_telling_matches_gets_those_three_and_no_filler(self):
+        matches = ["test_narwhal_alpha", "test_narwhal_bravo", "test_narwhal_charlie"]
+        base = commit(self.repo, {"lint/test_telling.py": ranking_file(
+                          DISTRACTORS + [(n, method_text(n, "narwhal")) for n in matches]),
+                                  PLANTS_PATH: json.dumps(PLANT_DOC, indent=1)},
+                      "Base: distractors and three tests with a telling word")
+        commit(self.repo, {"lint/test_telling.py": ranking_file(
+                   DISTRACTORS + [(n, method_text(n, "narwhal")) for n in matches + ["test_narwhal_delta"]])},
+               "Add the target that shares the telling word")
+        out = os.path.join(self.root, "packs")
+        rc, text = pack_cli(self.repo, base, out)
+        self.assertEqual(rc, 0, text)
+        packs, _ = load_packs(out)
+        near = nearest_of(packs, "test_narwhal_delta")
+        self.assertIsNotNone(near, "test_narwhal_delta is not a target in any pack")
+        for name in matches:
+            self.assertTrue(any(is_named(label, name) for label in near),
+                            "%s is not among the neighbours of test_narwhal_delta" % name)
+        self.assertEqual(len(near), 3, "test_narwhal_delta has %d neighbours, not the three telling matches: %s"
+                         % (len(near), near))
 
 
 if __name__ == "__main__":
