@@ -2103,16 +2103,20 @@ class UnstartedItemsTests(unittest.TestCase):
         ])
 
     def test_un_red_backticked_path_with_a_slash_stays_refused(self):
-        # Control: a backticked path with a slash is a file, so the need names no symbol and is refused today.
+        # A backticked path names a command only with no source suffix (test_un_green_backticked_symbols_pass). With one,
+        # it names a file, so the need names no symbol and stays refused.
         self.assert_refused_for_shared_file([
+            # Catches: a source file named by a path with a slash is read as a symbol, so the wait passes the turn.
             (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `lint/sweep.py`",
              "control: a path with a slash"),
-            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `bin/merge`",
-             "control: an extensionless path with a slash"),
+            # Catches: a command path with a source suffix is read as a symbol, so the wait passes the turn.
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `bin/hook-cap-test.py`",
+             "a command path with a source suffix"),
         ])
 
     def test_un_green_backticked_symbols_pass(self):
-        # Control: symbols with an underscore, a dot or parentheses pass today; a four-letter word passes as a symbol.
+        # Control: symbols with an underscore, a dot or parentheses pass, and so does a four-letter word, as a symbol.
+        # A command named by its path, with no source suffix, is a code need too.
         self.assert_passes_unstarted([
             (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `reap_nested_clone`",
              "control: a symbol with an underscore"),
@@ -2122,6 +2126,12 @@ class UnstartedItemsTests(unittest.TestCase):
              "control: a call with parentheses"),
             (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `reap`",
              "a four-letter word that is no stop word is a symbol"),
+            # Catches: a command named by its path is read as a file, so a wait on the PR that names it is refused.
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `bin/merge`",
+             "a command named by its path, an extensionless one"),
+            # Catches: a command named by a dashed path is read as a file, so a wait on the PR that names it is refused.
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `bin/hook-cap-test`",
+             "a command named by a dashed path"),
         ])
 
     def test_un_red_backticked_common_word_is_not_a_symbol(self):
