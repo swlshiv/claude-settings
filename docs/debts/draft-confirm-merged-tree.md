@@ -1,9 +1,9 @@
-# A draft's --confirm checks the head, not the merged tree
+# A draft's --confirm and --ready check the head, not the merged tree
 
-**What.** `merge <pr> --confirm` on a draft runs the ready checks on the head alone when the head lacks main's tip but merges cleanly. Only `merge <pr> --ready` builds the merge with main first and checks that tree. So a lint that fails only on the merged tree passes `--confirm` and is caught only on `--ready`. The ruff errors of pull request 3856 (Nov 24 2026, a function defined twice after a merge of main) are that kind of failure.
+**What.** `merge <pr> --confirm` on a draft, and `merge <pr> --ready`, keep the head when it lacks main's tip but merges cleanly, and run the ready checks on the head alone. Neither builds the merge with main and checks that tree. So a lint that fails only on the merged tree passes both and is caught only by main's run after the merge. The ruff errors of pull request 3856 (Nov 24 2026, a function defined twice after a merge of main) are that kind of failure. `merge --lane-lint` is the step the decision names as linting the merged tree.
 
-**Where.** `merge/merge.py`, `draft_step()` at :5571 (the merge with main runs only under `merge_main`, passed by `--ready` at :8550), and the confirm path at :5604-5616, where the ready checks run on `wt` with no merged tree. The clean-merge proof is `holds_base()` at :2585-2588 (rule M3).
+**Where.** `merge/merge.py`, `draft_step()` (the confirm path and the ready path, which passes `merge_main`; both keep the head when `holds_base` reads a clean merge), and `holds_base()`, the clean-merge proof (rule M3).
 
-**Decision.** `merge-needs-current-base` (rule M3: a clean merge proves the tip adds no clash; it does not run the ready checks on the merged tree).
+**Decision.** `merge-needs-current-base` (rule M3: a clean merge proves the tip adds no clash; it does not run the ready checks on the merged tree). That decision's "Accepted gap" paragraph records this gap as accepted (owner ruling 18:23 CST Nov 25, 2026, "approved").
 
-**Retire.** `merge/test_merge.py` gets a red case: a draft's `--confirm` whose head merges cleanly with main, and fails a lint only on the merged tree, is refused before the mark.
+**Retire.** Not closed. The retire test would be a red case in merge/test_merge.py (not named as a runnable check, since a whole-file run would pass without the case): a draft's `--confirm` whose head merges cleanly with main, and fails a lint only on the merged tree, is refused before the mark. That refusal reverses the accepted gap, so the case cannot be added without the owner's word. Owner's call: retire this debt as an accepted gap (the decision holds it), or reverse the ruling and add the case.
