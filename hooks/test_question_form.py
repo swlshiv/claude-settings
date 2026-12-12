@@ -2126,7 +2126,7 @@ def case_past_rulings_finds_a_note_and_a_todo_item():
 
 CLAUDE_MD_TEXT = ("# Rules\n\nA quartzrule sentence stays as written.<!-- rule:quartz-rule -->\n\n## Standing grants\n\n"
                   "- **Zephyr grant** (owner, 2026-12-01 09:00 CST). Any session may do the zephyrgrant act.\n"
-                  "- **Other grant** (owner). Something else.\n\n## Next\n\n- not a grant bullet\n")
+                  "- **Other grant** (owner). Something else.\n\n## Next\n\n- **Not a grant** bullet outside Standing grants.\n")
 
 
 def case_past_rulings_reads_claude_md_rules_and_standing_grants():
@@ -2140,7 +2140,7 @@ def case_past_rulings_reads_claude_md_rules_and_standing_grants():
     ids = question_form.candidate_ids(candidates)
     check("past rulings claude-md: a rule sentence is a candidate under its rule id", "claude-md/quartz-rule" in ids, str(ids))
     check("past rulings claude-md: a Standing grants bullet is a candidate", "claude-md/grant-zephyr-grant" in ids, str(ids))
-    check("past rulings claude-md: a bullet outside Standing grants is not", not [i for i in ids if "not-a-grant" in i], str(ids))
+    check("past rulings claude-md: a bullet outside Standing grants is not", not [i for i in ids if "not-a-grant" in i or "notagrant" in i], str(ids))
     check("past rulings claude-md: no CLAUDE.md read failure", not question_form.unreadable_sources(unknown), str(unknown))
 
 
