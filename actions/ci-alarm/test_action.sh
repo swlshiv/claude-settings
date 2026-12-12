@@ -695,9 +695,9 @@ PUNCT = {"==", "!=", "(", ")", "''"}
 
 def ctx(event="schedule", branch="main", conclusion="failure", attempt=1, rerun=None):
     """One run's facts. rerun is the outcome of the rerun step (not its conclusion: continue-on-error turns a failed rerun's
-    conclusion into success). The step runs only for a failure at attempt 1, where it succeeds unless the rerun failed; else it is skipped."""
+    conclusion into success). The step runs only for a failure or a timeout at attempt 1, where it succeeds unless the rerun failed; else it is skipped."""
     if rerun is None:
-        rerun = "success" if conclusion == "failure" and attempt == 1 else "skipped"
+        rerun = "success" if conclusion in ("failure", "timed_out") and attempt == 1 else "skipped"
     return {"event": event, "branch": branch, "conclusion": conclusion, "attempt": attempt, "rerun": rerun}
 
 
@@ -760,6 +760,8 @@ def uses(step):
 
 
 PINS = ("full-run-alarm-workflow-reruns-then-alarms-after-the-rerun",
+        "full-run-alarm-rerun-runs-once-for-a-failure-or-a-timeout-at-attempt-one",
+        "full-run-alarm-job-has-one-fixed-concurrency-group-that-never-cancels",
         "full-run-alarm-rerun-step-has-id-rerun-and-continues-on-error",
         "full-run-alarm-workflow-passes-the-reader")
 
@@ -812,10 +814,6 @@ def locate(text):
     rerun = ws.run_body(steps[r]) or ""
     if not (re.search(r"gh run rerun[^\n]*--failed", rerun) and "github.event.workflow_run.id" in rerun):
         return steps, r, None, "the rerun step does not rerun the triggering run with --failed"
-    rif = field(steps[r], "if")
-    if rif is None or [condition(rif, ctx()), condition(rif, ctx(attempt=2)),
-                       condition(rif, ctx(conclusion="success"))] != [True, False, False]:
-        return steps, r, None, "the rerun step is not guarded to a failure at attempt 1"
     alarms = [i for i, s in enumerate(steps) if uses(s).endswith("actions/ci-alarm")]
     if len(alarms) != 1:
         return steps, r, None, "no single step uses actions/ci-alarm"
@@ -827,17 +825,50 @@ def locate(text):
     return steps, r, a, None
 
 
-def alarm_if_cause(steps, a):
-    """The alarm step skips a failure at attempt 1 whose rerun ok, and runs for a success, a failure at attempt 2, and a
-    failure at attempt 1 whose rerun failed (the rerun's own outcome, not its conclusion)."""
-    aif = field(steps[a], "if")
-    if aif is None:
-        return "the alarm step has no if:"
-    got = [condition(aif, c) for c in (ctx(), ctx(conclusion="success"), ctx(attempt=2), ctx(rerun="failure"))]
-    if got != [False, True, True, True]:
-        return ("the alarm step's if: reads %s for (failure, attempt 1, rerun ok), success, (failure, attempt 2) and "
-                "(failure, attempt 1, rerun failed), want [False, True, True, True]" % (got,))
+def first_wrong(step, expr, cases):
+    """The first case whose if: reads other than expected, as a cause; None when every case reads as expected."""
+    if expr is None:
+        return "%s has no if:" % step
+    for label, c, want in cases:
+        got = condition(expr, c)
+        if got is None:
+            return ("%s's if: is not a form this check reads (==, !=, &&, ||, !, parentheses over github.event.workflow_run)"
+                    % step)
+        if got != want:
+            return "%s's if: reads %s for %s, want %s" % (step, got, label, want)
     return None
+
+
+RERUN_CASES = (
+    ("a failure at attempt 1", ctx(), True),
+    ("a timeout at attempt 1", ctx(conclusion="timed_out"), True),
+    ("a failure at attempt 2", ctx(attempt=2), False),
+    ("a startup failure at attempt 1", ctx(conclusion="startup_failure"), False),
+    ("a cancelled run at attempt 1", ctx(conclusion="cancelled"), False),
+    ("a success at attempt 1", ctx(conclusion="success"), False),
+)
+ALARM_CASES = (
+    ("a failure at attempt 1 whose rerun ran ok", ctx(), False),
+    ("a timeout at attempt 1 whose rerun ran ok", ctx(conclusion="timed_out"), False),
+    ("a startup failure at attempt 1, with no job to rerun", ctx(conclusion="startup_failure"), True),
+    ("a cancelled run at attempt 1", ctx(conclusion="cancelled"), True),
+    ("a success at attempt 1", ctx(conclusion="success"), True),
+    ("a failure at attempt 2", ctx(attempt=2), True),
+    ("a timeout at attempt 2", ctx(conclusion="timed_out", attempt=2), True),
+    ("a failure at attempt 1 whose rerun failed", ctx(rerun="failure"), True),
+    ("a timeout at attempt 1 whose rerun failed", ctx(conclusion="timed_out", rerun="failure"), True),
+)
+
+
+def rerun_if_cause(steps, r):
+    """The rerun step runs once, for a failure or a timeout at attempt 1, and for no other run."""
+    return first_wrong("the rerun step", field(steps[r], "if"), RERUN_CASES)
+
+
+def alarm_if_cause(steps, a):
+    """The alarm step skips only a failure or a timeout at attempt 1 whose rerun ran ok. It runs for every other run; the
+    action judges the conclusion, and its red set leaves cancelled and success quiet."""
+    return first_wrong("the alarm step", field(steps[a], "if"), ALARM_CASES)
 
 
 def rerun_id_cause(steps, r):
@@ -859,6 +890,21 @@ def reader_cause(steps, a):
     return None
 
 
+def concurrency_cause(text):
+    """The alarm job holds one fixed concurrency group and never cancels a run in it, so two overlapping runs cannot open two issues."""
+    job = ws.job_block(text, "alarm") or ""
+    if not re.search(r"^    concurrency:[ \t]*(#.*)?$", job, re.M):
+        return "the alarm job has no concurrency: block"
+    block = "\n".join(lines_under(job, "concurrency", 4))
+    m = re.search(r"^      group:[ \t]*(.*?)[ \t]*$", block, re.M)
+    group = ws.drop_comment(m.group(1)).strip("'\"") if m else ""
+    if not group or re.search(r"\$\{\{", group):
+        return "the alarm job's concurrency: group is not one fixed name"
+    if not re.search(r"^      cancel-in-progress:[ \t]*false[ \t]*(#.*)?$", block, re.M):
+        return "the alarm job's concurrency: does not set cancel-in-progress: false"
+    return None
+
+
 def pins(path):
     """One line per pin of the full-run alarm's workflow: `ok   <pin>`, or `FAIL <pin>: <cause>` with the first thing it lacks."""
     try:
@@ -867,6 +913,8 @@ def pins(path):
         return ["FAIL %s: no .github/workflows/full-run-alarm.yml" % p for p in PINS]
     steps, r, a, cause = locate(text)
     causes = [trigger_cause(text) or cause or alarm_if_cause(steps, a),
+              rerun_if_cause(steps, r) if r is not None else cause,
+              concurrency_cause(text),
               rerun_id_cause(steps, r) if r is not None else cause,
               reader_cause(steps, a) if a is not None else cause]
     return ["ok   %s" % p if c is None else "FAIL %s: %s" % (p, c) for p, c in zip(PINS, causes)]
