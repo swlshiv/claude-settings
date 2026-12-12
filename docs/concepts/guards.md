@@ -131,6 +131,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - ruling: own-788-b-interim-review-later
 - ruling: own-819-b-slug-or-role
 - record: agent-tree-scratch
+- record: waiting-raw-commit
 - record: dispatch-not-on-pr-head
 - record: inline-code-guard
 - record: pr-create-session-link
