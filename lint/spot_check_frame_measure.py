@@ -68,7 +68,12 @@ def parse_pack(text):
                 near.append(dict(id=e[1], status=e[2], group=e[3], shown=e[4]))
         head = events[head_at[at]]
         blocks.append({"id": head[1], "status": head[2], "group": head[3], "shown": head[4], "near": near})
+    seen = {}  # a real id wears one marker and one group wherever it shows
+    for e in events:
+        if e[0] == "hdr" and e[2] != "raw":
+            seen.setdefault(e[1], set()).add((e[2], e[3]))
     for b in blocks:
+        b["split"] = sum(1 for i in [b["id"]] + [n["id"] for n in b["near"]] if len(seen[i]) > 1)
         b["chars"] = chars.get(b["id"], 0)
     for k, b in enumerate(blocks):
         b["pos"] = k / float(max(1, len(blocks) - 1))
@@ -113,6 +118,7 @@ def fields(b):
         "group old count": mix["old"],
         "group is one new and one old": mix["new"] == 1 and mix["old"] == 1 and mix["edited"] == 0,
         "group holds no other block than this one's neighbours": all(n["group"] != b["group"] for n in near),
+        "ids with two different headers": b["split"],
         "neighbours listed": len(near),
         "target marker": b["status"],
         "target shown above": b["shown"],
@@ -132,7 +138,7 @@ def fields(b):
     return f
 
 
-NUMERIC = ("group size", "group new count", "group edited count", "group old count", "neighbours listed",
+NUMERIC = ("ids with two different headers", "group size", "group new count", "group edited count", "group old count", "neighbours listed",
            "neighbours marked new or edited", "neighbours shown above", "neighbours in the target's group",
            "distinct neighbour groups", "place in the pack", "length")
 

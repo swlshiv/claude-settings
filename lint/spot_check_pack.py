@@ -432,52 +432,95 @@ def status_of(u, new_keys):
     return new_keys.get(key_of(u), "old")
 
 
-def frame_plan(blocks, count, pack_no):
-    """[(index, a_above, b_above, after)] for `count` plants in pack order: the real block each plant takes its frame from,
-    spread through the pack by a fixed step; whether that block's own header and first neighbour were already shown above it;
-    and whether the plant stands after the block (when the block's class ends there) or before it. A frame is a target with a
-    neighbour for the plant's twin to stand in, else, in a pack of raw items only, a raw item. The list is empty when the
-    pack holds neither. The first plant has nothing above it to stand on, so it takes a frame where nothing is shown above;
-    each later plant takes one whose header is shown above, which real targets mostly are (an earlier plant carries its text)."""
+def frame_rows(blocks, new_keys):
+    """One row for each block a plant may take its frame from: a target with a neighbour for the plant's twin to stand in, else,
+    in a pack of raw items only, a raw item. A row holds `i` (the block's place), `a_above` and `b_above` (whether the target's
+    header and its first neighbour were shown above it), `ends` (the target is the last of its class), `a` and `b` (the
+    (marker, group) header of the target and of its first neighbour) and `fill` (the headers of the other neighbours)."""
+    def head(u):
+        return (status_of(u, new_keys), (u["path"], u["group"]))
+
     seen, rows = set(), []
-    for i, b in enumerate(blocks):
-        if "target" in b:
-            if b["near"]:
-                nxt = blocks[i + 1] if i + 1 < len(blocks) else {}
-                ends = not ("target" in nxt and (nxt["target"]["path"], nxt["target"]["group"]) == (b["target"]["path"], b["target"]["group"]))
-                rows.append((i, key_of(b["target"]) in seen, key_of(b["near"][0]) in seen, ends))
-            seen.add(key_of(b["target"]))
-            seen.update(key_of(u) for u in b["near"])
-    rows = rows or [(i, False, False, False) for i, b in enumerate(blocks) if "raw" in b]
+    for i, blk in enumerate(blocks):
+        if "target" not in blk:
+            continue
+        t, near = blk["target"], blk["near"]
+        if near:
+            nxt = blocks[i + 1] if i + 1 < len(blocks) else {}
+            rows.append({"i": i, "a_above": key_of(t) in seen, "b_above": key_of(near[0]) in seen,
+                         "ends": not ("target" in nxt and (nxt["target"]["path"], nxt["target"]["group"]) == (t["path"], t["group"])),
+                         "a": (t["status"], (t["path"], t["group"])), "b": head(near[0]), "fill": [head(u) for u in near[1:]]})
+        seen.add(key_of(t))
+        seen.update(key_of(u) for u in near)
+    return rows or [{"i": i, "a_above": False, "b_above": False, "ends": False, "a": None, "b": None, "fill": []}
+                    for i, blk in enumerate(blocks) if "raw" in blk]
+
+
+def host_plan(rows):
+    """(hosted, short, odd) for plants framed on `rows`, in pack order. A plant whose frame has its header or first neighbour
+    shown above needs an earlier plant to list its text first, in the place of a filler neighbour with the header the later
+    plant wears (else one of its class, else any), so that the earlier plant's list keeps its classes. `hosted` is {earlier
+    plant number: {neighbour place: (later plant number, side)}}; `short` counts texts no earlier plant had a place for,
+    `odd` those that took a place of another class."""
+    free, hosted, short, odd = [list(enumerate(r["fill"], 1)) for r in rows], {}, 0, 0
+    for j, r in enumerate(rows):
+        for side in ("a", "b"):
+            if not r[side + "_above"]:
+                continue
+            place = next(((h, f) for h in range(j) for f in free[h] if f[1] == r[side]), None)
+            if place is None:  # the same class with another marker keeps the earlier plant's classes as they are
+                place = next(((h, f) for h in range(j) for f in free[h] if f[1][1] == r[side][1]), None)
+            if place is None:
+                place = next(((h, f) for h in range(j) for f in free[h]), None)
+                odd += place is not None
+            if place is None:
+                short += 1
+                continue
+            free[place[0]].remove(place[1])
+            hosted.setdefault(place[0], {})[place[1][0]] = (j, side)
+    return hosted, short, odd
+
+
+def frame_plan(blocks, count, pack_no, new_keys):
+    """The `count` rows (see frame_rows) the plants of a pack take their frame from, in pack order, spread through the pack by
+    a fixed step. The first plant has nothing above it to stand on, so it takes a frame where nothing is shown above. Each
+    later plant takes one whose header is shown above, which real targets mostly are, and whose classes fit the places of
+    the earlier plants' neighbour lists (host_plan's `odd` is 0), when some set of frames does; failing that, one that fits
+    with another class; failing that, the nearest to the anchor. The first plant stands near an anchor that moves with the
+    pack number, the next ones a fixed gap after it. Empty when the pack holds no block to take a
+    frame from."""
+    rows = frame_rows(blocks, new_keys)
     if not rows:
         return []
-    step = max(1, len(rows) // (count + 1))
-    want = sorted((pack_no * 7 + 3 + k * step) % len(rows) for k in range(count))
-    picks = []
-    for k, at in enumerate(want):
-        low = picks[-1] if picks else 0
-        high = want[k + 1] if k + 1 < len(want) else len(rows)
-        fits = [r for r in range(low, max(high, low + 1)) if r < len(rows) and (
-            (not rows[r][1] and not rows[r][2]) if k == 0 else rows[r][1])]
-        picks.append(min(fits, key=lambda r: abs(r - at)) if fits else min(max(at, low), len(rows) - 1))
-    return sorted((rows[k] for k in picks), key=lambda r: (r[0], r[3]))
+    anchor, gap = (pack_no * 7 + 3) % len(rows), max(2, len(rows) // 10)
 
+    def search(k, picks, allowed_odd):
+        if k == count:
+            return picks
+        low = picks[-1] + 1 if picks else 0
+        fits = []
+        for r in range(low, len(rows)):
+            if k == 0 and (rows[r]["a_above"] or rows[r]["b_above"]):
+                continue
+            if k > 0 and not rows[r]["a_above"]:
+                continue
+            _, short, odd = host_plan([rows[x] for x in picks + [r]])
+            if short == 0 and odd <= allowed_odd:
+                fits.append(r)
+        near = anchor if k == 0 else picks[-1] + gap
+        for r in sorted(fits, key=lambda r: abs(r - near))[:12]:
+            found = search(k + 1, picks + [r], allowed_odd)
+            if found:
+                return found
+        return None
 
-def host_plan(plan, slots):
-    """{plant number: [(later plant number, side)]}: for each plant whose frame has its header or first neighbour shown above,
-    an earlier plant whose neighbour list carries its text first, in a place that earlier plant's frame holds a filler
-    neighbour. `slots[h]` is how many filler places plant h has. Also the number of earlier appearances no plant could carry."""
-    room, hosted, short = list(slots), {}, 0
-    for j, (_, a_above, b_above, _) in enumerate(plan):
-        for side, above in (("a", a_above), ("b", b_above)):
-            if above:
-                at = next((h for h in range(j) if room[h] > 0), None)
-                if at is None:
-                    short += 1
-                else:
-                    room[at] -= 1
-                    hosted.setdefault(at, []).append((j, side))
-    return hosted, short
+    for allowed_odd in (0, count * 2):
+        found = search(0, [], allowed_odd)
+        if found:
+            break
+    else:
+        found = sorted(min(anchor + k * gap, len(rows) - 1) for k in range(count))
+    return sorted((rows[k] for k in found), key=lambda r: (r["i"], r["ends"]))
 
 
 def render_pack(pack_id, blocks, chosen, pack_no, new_keys):
@@ -488,23 +531,22 @@ def render_pack(pack_id, blocks, chosen, pack_no, new_keys):
     is the last of its class, and takes the target's group and marker. Its twin stands where the target's first neighbour
     stands, with that neighbour's group and marker. Its other neighbours are the target's own, so it lists as many as the
     target does. Where the target's header or first neighbour was shown above, the plant's text is shown above too: an
-    earlier plant lists it in place of one of its filler neighbours. In a pack of raw items only, the two sides are two raw
+    earlier plant lists it in place of one of its filler neighbours, one of the same class. In a pack of raw items only, the two sides are two raw
     items with the header of a real one. A pack with no frame to take gives each plant a frame of its own (a group per
     side, one [new] and one [old] block, one neighbour) at a fixed step through the blocks, and the key says `framed: false`."""
-    plan = frame_plan(blocks, len(chosen), pack_no) if blocks else []
+    plan = frame_plan(blocks, len(chosen), pack_no, new_keys)
     plan = plan + [None] * (len(chosen) - len(plan))
     framed = [(p, row) for p, row in zip(chosen, plan) if row is not None]
     loose = [(k, p) for k, (p, row) in enumerate(zip(chosen, plan)) if row is None]
-    nears = [len(blocks[row[0]].get("near", ())) for _, row in framed]
-    hosted, short = host_plan([row for _, row in framed], [max(0, n - 1) for n in nears])
+    hosted, short, odd = host_plan([row for _, row in framed])
     items = []
     at_block = {}
     for j, (p, row) in enumerate(framed):
-        at_block.setdefault(row[0], []).append((j, p))
+        at_block.setdefault(row["i"], []).append((j, p))
     for i, b in enumerate(blocks):
-        items.extend(("plant", p, (b, j)) for j, p in at_block.get(i, []) if not framed[j][1][3])
+        items.extend(("plant", p, (b, j)) for j, p in at_block.get(i, []) if not framed[j][1]["ends"])
         items.append(("real", b, None))
-        items.extend(("plant", p, (b, j)) for j, p in at_block.get(i, []) if framed[j][1][3])
+        items.extend(("plant", p, (b, j)) for j, p in at_block.get(i, []) if framed[j][1]["ends"])
     for k, p in loose:
         items.insert(((pack_no + 1) * 7 + k * 13) % (len(items) + 1), ("plant", p, None))
     ids, locations, plant_keys, groups = {}, {}, [], {}
@@ -531,10 +573,14 @@ def render_pack(pack_id, blocks, chosen, pack_no, new_keys):
     def real_code(i, u, status, shown):
         return code(i, status, (u["path"], u["group"]), u["text"], shown)
 
+    def plant_header(j, side):
+        """(marker, group key) of plant number j's side, the same wherever its text shows."""
+        return framed[j][1][side]
+
     shown_ids = set()
     above = {}  # plant number -> sides whose text an earlier plant has shown
-    for _, plants_hosted in hosted.items():
-        for j, side in plants_hosted:
+    for places in hosted.values():
+        for j, side in places.values():
             above.setdefault(j, set()).add(side)
     for kind, item, frame in items:
         if kind == "real" and "raw" in item:
@@ -563,19 +609,15 @@ def render_pack(pack_id, blocks, chosen, pack_no, new_keys):
         elif frame is not None:
             tb, j = frame
             target, near = tb["target"], tb["near"]
-            out += code(a, target["status"], (target["path"], target["group"]), item["a"]["text"], "a" in above.get(j, ()))
+            out += code(a, *plant_header(j, "a"), item["a"]["text"], "a" in above.get(j, ()))
             out += ["Nearest to %s, most alike first:" % a, ""]
-            out += code(b, status_of(near[0], new_keys), (near[0]["path"], near[0]["group"]), item["b"]["text"],
-                        "b" in above.get(j, ()))
-            carried = list(hosted.get(j, []))  # later plants whose text this plant lists in a filler's place
-            fresh = [k for k in range(1, len(near)) if ids.get(key_of(near[k])) not in shown_ids]
-            place = dict(zip(fresh + [k for k in range(1, len(near)) if k not in fresh], carried))
+            out += code(b, *plant_header(j, "b"), item["b"]["text"], "b" in above.get(j, ()))
+            place = hosted.get(j, {})  # later plants whose text this plant lists, by neighbour place
             for k in range(1, len(near)):
                 u = near[k]
                 if k in place:
                     later, side = place[k]
-                    out += code(plant_id(framed[later][0], side), status_of(u, new_keys), (u["path"], u["group"]),
-                                framed[later][0][side]["text"], False)
+                    out += code(plant_id(framed[later][0], side), *plant_header(later, side), framed[later][0][side]["text"], False)
                     continue
                 i = ident(key_of(u), label(u))
                 out += real_code(i, u, status_of(u, new_keys), i in shown_ids)
@@ -587,7 +629,7 @@ def render_pack(pack_id, blocks, chosen, pack_no, new_keys):
             out += code(b, "old", pg_b, item["b"]["text"], False)
         plant_keys.append({"plant": item["id"], "kind": item["kind"], "ids": [a, b], "framed": frame is not None})
     text = "\n".join(out) + "\n"
-    return text, {"tokens": tokens(text), "plants": plant_keys, "locations": locations, "unhosted": short}
+    return text, {"tokens": tokens(text), "plants": plant_keys, "locations": locations, "unhosted": short, "oddhosted": odd}
 
 
 # ---- pack mode ------------------------------------------------------------------------------------------------------
@@ -640,8 +682,9 @@ def run_pack(args):
           "is packed with what it has, never padded" % (NEAREST, sum(1 for b in blocks if "target" in b and len(b["near"]) < NEAREST),
                                                        sum(1 for b in blocks if "target" in b and not b["near"])))
     plants_out = [x for e in key["packs"].values() for x in e["plants"]]
-    print("planted pairs: %d, of them in the frame of a real block: %d; earlier appearances no plant could carry: %d" % (
-        len(plants_out), sum(1 for x in plants_out if x["framed"]), sum(e["unhosted"] for e in key["packs"].values())))
+    print("planted pairs: %d, of them in the frame of a real block: %d; earlier appearances no plant could carry: %d, carried in a place of another class: %d" % (
+        len(plants_out), sum(1 for x in plants_out if x["framed"]), sum(e["unhosted"] for e in key["packs"].values()),
+        sum(e["oddhosted"] for e in key["packs"].values())))
     print("raw files (no case splitter, added lines only, no old twins): %d" % len(raw))
     for r in raw:
         print("  %s: %d lines (%s)" % (r["path"], len(r["lines"]), r["why"]))
