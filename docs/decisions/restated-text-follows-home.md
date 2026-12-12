@@ -1,14 +1,107 @@
 # Restated text follows its home
 
-## The ruling
+## The rulings
 
 Owner, 2026-11-25 10:02 CST: "how have you built a way to ensure that if rulings change, they're automatically updating in the briefs and/or utilizing a pointer system so that way staleness never occurs".
 
 Owner, 2026-11-25 10:25 CST: "this might be huge so ensure you send an opus plan agent too and a refuter onthis", and "i assume it will largely be haiku workflow work".
 
+Owner, 2026-12-11 21:26 CST: "it needs to be a shared space that stylism ask is an ask to be implemented everywhere front end".
+
+Owner, 2026-12-12 14:25 CST: "there should just be one shared space with the rest just deleted and a lot more pointering, dont you think? to the best extent that it can be of course".
+
+Owner, 2026-12-12 14:31 CST: the one standard stays "write plainly only". The words "roughly ASD-STE100 at 80% intensity" go in as a nudge. No check refuses on them. The five habits (answer first, one idea per sentence, everyday words, one name per thing, nothing nobody asked for) go in the one home, "read by every check". Code checks cannot read prose; see Judges and checks.
+
 The goal had no home until this record. The answer is a pointer, not a copy: text that restates a rule names the rule's id, and a check or a judge reads the live rule. Nothing here is built yet. The record cites filed with this record are text only.
 
 Premise checked: decision `agent-model-cap` gives haiku to the test-author, the record-writer and the round-1 reviewer, and sonnet to the builder. So "largely haiku" holds for test and record work. Each `.py` edit is a builder's, and runs sonnet.
+
+## The one home
+
+The one home is the `**Output.**` paragraph of CLAUDE.md. Its first sentence is rule `output-write-in-ste` (the one-line writing standard). Who reads it:
+
+- Main session: loads CLAUDE.md at start.
+- Subagents: load CLAUDE.md. Seen by the planner on 2026-12-12: a local Plan agent and a refuter, with no output style. Other agent types and cloud: unknown until the probe.
+- Output style `shiv-stylisms`: the main session only. It keeps the chat-only rules as real text: the question form, hand-offs, times, costs and the report blockquote. Its front-matter `description` stays, because the interface shows it.
+- Judges: load nothing. `decision_watch.invoke_model` runs with an empty config dir, `--safe-mode` and no tools (hooks/reply_judge.py:8-10). Code must put the text into the judge prompt.
+
+What a pointer costs a reader that does not follow it:
+
+- Session or subagent: about 5 tokens, and nothing is lost, because the text is already loaded.
+- Judge: an unresolved pointer is an empty word, so code must resolve it.
+- Person: an id with a short gloss (rule `speak-cite-id-plus-gloss`).
+
+## The five habits and their anchors
+
+Each habit names its anchor, the rule id that a check or a judge reads. Moved anchors keep their words. None is deleted.
+
+| Habit | Anchor | Now | Action |
+|---|---|---|---|
+| answer first | `output-start-with-point` | shiv-stylisms.md:13 | move to CLAUDE.md |
+| one idea per sentence, plus the STE nudge | `output-write-in-ste` | CLAUDE.md:92 | reword (owner 14:31) |
+| everyday words | `style-plain-words` | shiv-stylisms.md:34 | move |
+| one name per thing | `speak-one-name-per-thing` | CLAUDE.md:88 | already there |
+| nothing nobody asked for | `style-cut-narration` | shiv-stylisms.md:14 | move |
+
+Anchor `style-simple-answer-short` (answer a simple question in 1 to 3 sentences) stays in the style. Owner question: it moves with the habits, or it stays (not blocking).
+
+## Judges and checks
+
+The owner's "read by every check" cannot hold for code checks. Code checks hold their own constants: `lint/ste_lint.py` RULES, `hooks/question_form.py`, `lint/report_guard.py` and `lint/check_glossary.py`. This is the session's pick, not the owner's. The owner may reverse it:
+
+- Model judges read the anchor sentence at run time, through `rule_audit.rule_text()` and the `anchor_sentences` reader in `lint/stale_cites.py`.
+- Code checks keep their constants and cite the anchor.
+- A missing anchor fails CI (`check_prompt_rule_ids`) before a judge ships.
+
+Owner question: option a (the pick above), or option b: a new model judge also reads subagent reports and records, at one model call each. Recommendation: a.
+
+## Agents
+
+- Deleted now, in 12 agent files: "Keep the report succinct and to the big rocks; the brief may name a size for it." Hooks `agent_brief` `COMMON` gives it at start, whether or not CLAUDE.md loads. So the open premise below does not bind this delete.
+- Not deleted yet: "Write plainly (rule output-write-in-ste). Start with the point. No preamble." Delete it only after the probe shows each agent type loads CLAUDE.md.
+- Probe (Act 0, owner standing grant of 2026-12-04 23:12 CST): run `claude -p` with a scratch CLAUDE.md that holds a marker word, and a `--plugin-dir` mod that defines the agent type. Check: the type echoes the marker. Run only the types not yet seen: builder, reviewer, explore, test-author, designer, design-reviewer, record-writer, general-purpose, claude-code-guide, claude. Cloud stays unknown.
+- After the move, answer first and nothing unasked bind agents too. Everyday words bind them too, because their anchor moves with them.
+
+Departs from: CLAUDE.md's sentence "Rules for replies to me, and not to agents, live in the `shiv-stylisms` output style." After the move, agents follow answer first, everyday words and nothing unasked. This follows the owner's 2026-12-11 "everywhere" ruling. Not blocking.
+
+## Order of the pull requests
+
+1. First step (this change): this record, and the big-rocks sentence removed from 12 agent files. Checks: `hooks/test_agent_brief.py`, `rule_audit`, `check_record_slugs`, `stale_cites`, `cheap-lints --diff origin/main`, `check_glossary`, `ste_lint`. This record files owner rulings, so one fresh reviewer reads it before merge (rule `roles-solo-reviews-logic-diffs-only`).
+2. Act 0: the Haiku probe above. Not a pull request. Its result goes into the open premise.
+3. PR 2, the home:
+   - CLAUDE.md `**Output.**` paragraph, as one list (rule `speak-never-explain-in-paragraph`). Moved anchors keep their words.
+   - `output-styles/shiv-stylisms.md`: one pointer line per moved anchor. Chat-only text stays.
+   - `docs/decisions/plain-prose-lint.md` line 8: rewritten in place (owner 14:31 ruling).
+   - `lint/test_rule_audit.py:2448`: re-point the `style-cut-narration` assertion to an anchor that stays in the style (decision `test-practices` P12, remold before add).
+   - The page-reply judge needs no change for the move. The plan's one-line `reply_rule()` change is dropped.
+   - CLAUDE.md's "Rules for replies to me" sentence ends before the `output-never-paste-passing-output` anchor. Compare each anchor's `anchor_sentences` text before and after (`stale_cites` `anchor_report`).
+   - Keep the three pins in `lint/rule_audit.py`: `RULE_FLOOR` 98, `UNMECHANIZED_EXPECTED` 60, `JUDGMENT_EXPECTED` 29.
+   - Review: one fresh reviewer, since it files an owner ruling.
+4. PR 3, judges read anchors. Replace each hand copy with the anchor sentence, read at run time. Keep judge-only text beside it:
+   - `hooks/reply_judge.py` `INSTRUCTIONS_OLDER` (hand copies of 11 style rules). Keep "narration means lines like I will now...".
+   - `hooks/call_judge.py` `JUDGE_ITEMS` items 3-5.
+   - `hooks/prose_judge.py` line 52.
+   - A builder (sonnet) and a test-author. The test-author remolds the prompt-text cases in `hooks/test_reply_judge.py` and `hooks/test_call_judge.py` (P12). Each case is red on main and green on the head (`bin/red-run`).
+   - Review rounds apply. Risk: a missing anchor makes a judge go dark. `check_prompt_rule_ids` fails CI first.
+5. PR 4, after Act 0 proves each type: delete "Write plainly (rule output-write-in-ste). Start with the point. No preamble." from the agent files.
+
+PR 2 and PR 3 wait for the branches under Collisions.
+
+## Collisions
+
+- `build/reply-judge` and `build/question-form-shorten` edit `output-styles/shiv-stylisms.md`. PR 2 waits for both, and for the unpushed wording change. `build/reply-judge` also edits `hooks/call_judge.py`.
+- `claude/report-claim-check-e3abf0` edits `hooks/reply_judge.py` (PR 3).
+- `claude/question-to-writer-4270a3` edits `hooks/call_judge.py` (PR 3).
+- Agent files: many remote branches edit `agents/*.md`, for example the `lane/agent-output-terse-line` set, the `lane/resumed-agent-stale-tree` set, and `one-home-*`. Their draft state is unknown: no gh call was made, and a squash merge leaves no ancestor.
+
+## What cannot be pointered
+
+- Judge prompts: code must resolve the text into the prompt.
+- Code checks: they hold constants, so they keep their code and cite the anchor.
+- The STE lint's name, codes and action path: pinned by SHA (`plain-prose-lint`, line 30).
+- Vendored `skills/impeccable` guidance: a third-party copy with its own LICENSE and SOURCE.txt. Kept as it is.
+- Field contracts in the `waiting-page` SKILL.md: they define the shape of the data.
+- Cloud sessions and agents not yet probed: unknown.
 
 ## The mistake and the harm
 
@@ -37,7 +130,7 @@ What the cite-and-confirm check leaves open, so a reader knows the limit:
 - a restatement under the wrong id;
 - text built at run time from non-constant parts.
 
-Open premise: whether every agent type, local and cloud, loads root `CLAUDE.md`. Until that is proven per type, no brief line is shortened. Lines keep their full text and gain the id.
+Open premise: whether every agent type, local and cloud, loads root `CLAUDE.md`. Seen by the planner: local Plan and refuter agents load it, with no output style. Until that is proven per type, no brief line is shortened. Lines keep their full text and gain the id.
 
 ## Cost
 
@@ -47,6 +140,7 @@ Nothing runs on a tool call. No long-lived process starts. The planned checks ru
 
 Practice, not ruled; the owner may reverse them:
 
+- Model judges read the anchor sentence at run time, and code checks cite it (see Judges and checks).
 - The brief lines show the cite in the text, not hidden.
 - The standing-rules record (decision `agents-get-standing-rules`) drops its line list for a cite of the constants.
 - The planned check (`lint/compliance_probes.py` `probe_aligned`) reads ids in `.py` files in every repo, not only this one.
