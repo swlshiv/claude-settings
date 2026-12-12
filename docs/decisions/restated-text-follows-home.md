@@ -92,6 +92,10 @@ PR 2 and PR 3 wait for the branches under Collisions.
 - `build/reply-judge` and `build/question-form-shorten` edit `output-styles/shiv-stylisms.md`. PR 2 waits for both, and for the unpushed wording change. `build/reply-judge` also edits `hooks/call_judge.py`.
 - `claude/report-claim-check-e3abf0` edits `hooks/reply_judge.py` (PR 3).
 - `claude/question-to-writer-4270a3` edits `hooks/call_judge.py` (PR 3).
+- `origin/uniform-review` edits CLAUDE.md and `agents/reviewer.md`.
+- `origin/start-lane-guards` edits `agents/claude.md`, `agents/design-reviewer.md`, `agents/designer.md` and `agents/general-purpose.md`. These are files this change also edits.
+- `origin/rule-rename-guard-incident` and `origin/rule-rename-guard-incident-2` edit CLAUDE.md and this record.
+- `origin/prior-work-at-answer-s4` edits `hooks/call_judge.py` (PR 3).
 - Agent files: many remote branches edit `agents/*.md`, for example the `lane/agent-output-terse-line` set, the `lane/resumed-agent-stale-tree` set, and `one-home-*`. Their draft state is unknown: no gh call was made, and a squash merge leaves no ancestor.
 
 ## What cannot be pointered
