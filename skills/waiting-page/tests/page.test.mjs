@@ -8891,6 +8891,19 @@ const railBox = (page) => page.evaluate(() => {
   const rail = document.querySelector(".rail"), cs = getComputedStyle(rail);
   return { position: cs.position, overflowY: cs.overflowY, top: parseFloat(cs.top), height: rail.getBoundingClientRect().height, content: rail.scrollHeight, vh: innerHeight };
 });
+// The rail's rect and its sticky top, and the send bar's top, read as they stand. Shared by the rail cases that clear the bar.
+const railEdges = (page) => page.evaluate(() => {
+  const rail = document.getElementById("rail"), r = rail.getBoundingClientRect();
+  return { top: r.top, stuck: parseFloat(getComputedStyle(rail).top), bottom: r.bottom, bar: document.getElementById("bar").getBoundingClientRect().top };
+});
+// Two frames, so a page that re-sizes the rail on a scroll or a fold has done so before the read. No timer.
+const twoFrames = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+// Scrolls to the page's end and reads the rail's top against the sticky header's bottom. Shared by the rail cases that clear the header.
+const railAtPageEnd = async (page) => {
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await twoFrames(page);
+  return page.evaluate(() => ({ y: scrollY, max: document.documentElement.scrollHeight - innerHeight, doc: document.documentElement.scrollHeight, vh: innerHeight, top: document.getElementById("rail").getBoundingClientRect().top, hdr: document.querySelector(".hdr").getBoundingClientRect().bottom }));
+};
 // A rail taller than the window scrolls on its own: its max-height is the window less its top offset, with overflow-y auto. The narrow layout stacks it above the list, so it stays static and unclipped.
 test("the overview rail scrolls on its own when it is taller than the window on the wide layout, and stays static and unclipped on the narrow layout", async (t) => {
   const narrow = await open(t, { items: tallRailRows, viewport: { width: 390, height: 844 } }); if (!narrow) return;
@@ -8905,10 +8918,7 @@ test("the overview rail scrolls on its own when it is taller than the window on 
   assert.ok(w.height <= w.vh - w.top + 0.5, `on the wide layout the rail is ${Math.round(w.height)} px tall, more than the ${w.vh - w.top} px under its ${w.top} px top offset`);
   // The send bar covers the window's bottom edge. Scrolled down the list, the rail is stuck at its top offset, and its bottom must clear the bar.
   await wide.evaluate(() => window.scrollTo(0, 300));
-  const s = await wide.evaluate(() => {
-    const rail = document.getElementById("rail"), r = rail.getBoundingClientRect();
-    return { top: r.top, stuck: parseFloat(getComputedStyle(rail).top), bottom: r.bottom, bar: document.getElementById("bar").getBoundingClientRect().top };
-  });
+  const s = await railEdges(wide);
   assert.ok(Math.abs(s.top - s.stuck) <= 1, `scrolled to 300 px the rail's top is ${Math.round(s.top)} px, not its ${s.stuck} px sticky top: the rail is not stuck, so the bar is not measured against it`);
   assert.ok(s.bottom <= s.bar + 0.5, `on the wide layout the rail's bottom is ${Math.round(s.bottom)} px, under the send bar's top at ${Math.round(s.bar)} px`);
 });
@@ -8948,10 +8958,31 @@ test("at the page's end the overview rail stays below the sticky header on the w
   const long = await page.evaluate(() => ({ doc: document.documentElement.scrollHeight, vh: innerHeight, rail: document.getElementById("rail").scrollHeight }));
   assert.ok(long.doc > long.vh, `the page is ${long.doc} px tall, not taller than the ${long.vh} px window, so it has no end to scroll to`);
   assert.ok(long.rail > long.vh, `the rail's content is ${long.rail} px, not taller than the ${long.vh} px window, so the rail is not as tall as the window`);
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  // Two frames, so a page that re-sizes the rail on scroll has done so before the read. No timer.
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  const end = await page.evaluate(() => ({ y: scrollY, max: document.documentElement.scrollHeight - innerHeight, top: document.getElementById("rail").getBoundingClientRect().top, hdr: document.querySelector(".hdr").getBoundingClientRect().bottom }));
+  const end = await railAtPageEnd(page);
+  assert.ok(end.y >= end.max - 1, `the page scrolled to ${Math.round(end.y)} px, not to its end at ${Math.round(end.max)} px`);
+  assert.ok(end.top >= end.hdr - 0.5, `at the page's end the rail's top is ${Math.round(end.top)} px, under the sticky header's bottom at ${Math.round(end.hdr)} px`);
+});
+
+// A short list: one open card and 20 answered items under a folded Answered section. The rail is then about the window's height, and its bottom reaches
+// the send bar at rest, where the rail's scroll cue sits. No case covered a short list: the rail cases above all use the 30-row list.
+const SHORT_RAIL_ANSWERED = Array.from({ length: 20 }, (_, i) => mk("short-rail-ans-" + (i + 1), 100 + i, { added: at(5) }));
+test("overview rail: with one open card, 20 answered items and Answered folded, the rail clears the send bar at rest and stays under the sticky header at the page's end, on the wide layout", async (t) => {
+  const page = await open(t, { items: [TASK, ...SHORT_RAIL_ANSWERED], answers: Object.assign({}, ...SHORT_RAIL_ANSWERED.map((it) => answerOf(it))), viewport: { width: 1280, height: 900 } }); if (!page) return;
+  // Scope first: the wide layout, the Answered section folded, and the list's one open card.
+  assert.equal(await page.evaluate(() => matchMedia("(min-width: 961px)").matches), true, "the page is not on the wide layout at 1280 wide");
+  const head = page.locator("#b-answered");
+  await need(head, "the Answered section has no head to fold");
+  // A script click folds the section without the scroll a real click brings, so the rail is read where the page starts.
+  if ((await head.getAttribute("aria-expanded")) === "true") await page.evaluate(() => document.getElementById("b-answered").click());
+  assert.equal(await head.getAttribute("aria-expanded"), "false", "the Answered section did not fold");
+  assert.equal(await page.locator("#tier-calm article.card").count(), 1, "the list does not hold the one open card");
+  assert.equal(await page.evaluate(() => scrollY), 0, "the page is not at its top when the rail is read at rest");
+  // The rail refits a frame after the fold, so two frames pass before its rect is read at the top of the page. No timer.
+  await twoFrames(page);
+  const rest = await railEdges(page);
+  assert.ok(rest.bottom <= rest.bar + 0.5, `at rest the rail's bottom is ${Math.round(rest.bottom)} px, under the send bar's top at ${Math.round(rest.bar)} px, so its scroll cue is hidden`);
+  const end = await railAtPageEnd(page);
+  assert.ok(end.doc > end.vh, `the page is ${end.doc} px tall, not taller than the ${end.vh} px window, so it has no end to scroll to`);
   assert.ok(end.y >= end.max - 1, `the page scrolled to ${Math.round(end.y)} px, not to its end at ${Math.round(end.max)} px`);
   assert.ok(end.top >= end.hdr - 0.5, `at the page's end the rail's top is ${Math.round(end.top)} px, under the sticky header's bottom at ${Math.round(end.hdr)} px`);
 });
