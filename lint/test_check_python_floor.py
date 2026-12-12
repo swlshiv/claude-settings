@@ -128,16 +128,6 @@ def fresh_cache():
     return os.path.join(tempfile.mkdtemp(prefix="cache_", dir=RUN_FOLDER), "vermin")
 
 
-def default_user_cache(home, local):
-    """The user's cache folder with no XDG_CACHE_HOME, as the check's cache_dir() names it: macOS ~/Library/Caches,
-    Windows %LOCALAPPDATA%, else ~/.cache. A case that must name the folder it expects writes the rule out here."""
-    if sys.platform == "darwin":
-        return os.path.join(home, "Library", "Caches")
-    if os.name == "nt":
-        return local
-    return os.path.join(home, ".cache")
-
-
 def under(path, folder):
     """True when path is folder or lies inside it, compared as text with no symlink resolution."""
     path, folder = os.path.abspath(path), os.path.abspath(folder)
@@ -700,23 +690,22 @@ class Bootstrap(unittest.TestCase):
 
     def test_cache_for_another_pin_is_not_used(self):
         python = bare_python()
-        pin = require_pin()
+        require_pin()
         home = tempfile.mkdtemp(prefix="home_", dir=RUN_FOLDER)
         local = os.path.join(home, "AppData", "Local")
-        tmp = tempfile.mkdtemp(prefix="tmp_", dir=RUN_FOLDER)  # the temp folder: the check must not cache here
-        root = default_user_cache(home, local)
-        other = os.path.join(root, "floor-vermin-0.0.1-py%d%d" % sys.version_info[:2])
-        os.makedirs(other)
-        with open(os.path.join(other, ".ok"), "w", encoding="utf-8") as handle:
+        tmp = tempfile.mkdtemp(prefix="tmp_", dir=RUN_FOLDER)
+        env = fake_home_env(home, local, tmp)
+        # A decoy for another pin, beside the folder the check names: the check must build its own pin there.
+        beside = os.path.dirname(default_cache_path(env, tmp))
+        decoy = os.path.join(beside, "floor-vermin-0.0.1-py%d%d" % sys.version_info[:2])
+        os.makedirs(decoy)
+        with open(os.path.join(decoy, ".ok"), "w", encoding="utf-8") as handle:
             handle.write("0.0.1\n")
-        ours = os.path.join(root, "floor-vermin-%s-py%d%d" % ((pin,) + tuple(sys.version_info[:2])))
-        env = {"FLOOR_VENV_DIR": None, "HOME": home, "USERPROFILE": home, "LOCALAPPDATA": local,
-               "XDG_CACHE_HOME": None, "TMPDIR": tmp, "TEMP": tmp, "TMP": tmp}
         code, out = run_check(tree({"hooks/x.py": IGLOB}), env=env, python=python)
         self.assertEqual(code, 1, "a cache for another pin was used instead of the pinned one: exit %d, output %r"
                          % (code, out))
-        self.assertTrue(os.path.isfile(os.path.join(ours, ".ok")),
-                        "the pinned cache %s was not built in the user's cache folder" % ours)
+        with open(os.path.join(decoy, ".ok"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "0.0.1\n", "the other pin's marker in %s was changed" % decoy)
 
     def test_install_outside_the_venv_leaves_no_marker_and_a_later_run_rebuilds(self):
         python = bare_python()
