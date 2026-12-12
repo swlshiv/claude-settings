@@ -752,27 +752,59 @@ def js_literal_hits(text):
     return found
 
 
+QUOTE_OPENS = ":=,[{(-\"'"  # what may sit before the quote that opens a string, besides whitespace
+JSON_STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"')
+
+
+def json_value_hits(text):
+    """[(line, family, None)] of each JSON string value (a key is no value) whose whole value is a model name, at the line the string opens on.
+    `text` is valid JSON, so every quote that opens a token here opens a string."""
+    found = []
+    for hit in JSON_STRING.finditer(text):
+        if text[hit.end():].lstrip()[:1] == ":":
+            continue
+        family = whole_family(json.loads(hit.group()))
+        if family:
+            found.append((text.count("\n", 0, hit.start()) + 1, family, None))
+    return found
+
+
+def hash_comments_blanked(text):
+    """`text` with each `#` comment of a shell, YAML, PowerShell or TOML source blanked to spaces, the newlines and every offset kept. A `#`
+    opens a comment at a line start or after whitespace and outside a quoted string, so `$#`, `a#b` and a `#` inside a string open none. A
+    quote opens a string only at a value start (QUOTE_OPENS), so the apostrophe of `don't` opens none, and it closes at its line end, so a
+    lone quote spoils only its own line (rule building-scanner-respects-strings)."""
+    out = []
+    for row in text.split("\n"):
+        quote, cut, i = "", None, 0
+        while i < len(row):
+            ch = row[i]
+            if quote:
+                if ch == "\\" and quote == '"':
+                    i += 1
+                elif ch == quote:
+                    quote = ""
+            elif ch in "'\"" and (i == 0 or row[i - 1].isspace() or row[i - 1] in QUOTE_OPENS):
+                quote = ch
+            elif ch == "#" and (i == 0 or row[i - 1].isspace()):
+                cut = i
+                break
+            i += 1
+        out.append(row if cut is None else row[:cut] + " " * (len(row) - cut))
+    return "\n".join(out)
+
+
 def config_literal_hits(rel, text):
-    """[(line, family, None)] of each quoted model name in a config file: a JSON value, or a quoted word of a shell, YAML, PowerShell or TOML text."""
+    """[(line, family, None)] of each quoted model name in a config file: a JSON value, or a quoted word of a shell, YAML, PowerShell or TOML text
+    outside its `#` comments. None when a JSON file does not parse."""
     if rel.endswith(".json"):
         try:
-            data = json.loads(text)
+            json.loads(text)
         except ValueError:
             return None
-        found = []
-
-        def walk(node):
-            if isinstance(node, dict):
-                for value in node.values():
-                    walk(value)
-            elif isinstance(node, list):
-                for value in node:
-                    walk(value)
-            elif whole_family(node):
-                found.append((0, whole_family(node), None))
-        walk(data)
-        return found
-    return [(text.count("\n", 0, hit.start()) + 1, (hit.group(2) or hit.group(3)).lower(), None) for hit in QUOTED_NAME.finditer(text)]
+        return json_value_hits(text)
+    masked = hash_comments_blanked(text)
+    return [(masked.count("\n", 0, hit.start()) + 1, (hit.group(2) or hit.group(3)).lower(), None) for hit in QUOTED_NAME.finditer(masked)]
 
 
 def name_files():
@@ -829,25 +861,26 @@ def model_name_problems(rows, entries=NO_POINTER_EXCEPTIONS):
 
 
 def settings_name_problems(rows, text, entries):
-    """One line per model name of settings.json that no "call scan" entry names by its key, and per name that differs from its row. The env keys
-    that are rows of their own are compared by judge_call_problems already."""
+    """One line per model name of settings.json that no "call scan" entry names by its key, and per name that differs from its row. An env key
+    that is a row of its own is left to judge_call_problems, which compares every env value with its row; a top-level key is compared here,
+    since nothing else reads it."""
     try:
         data = json.loads(text)
     except ValueError:
         return []
     named = {name: key for rel, name, _w, key, field in entries if rel == "settings.json" and field == "call scan"}
-    pairs = [(name, value) for name, value in (data.get("env") or {}).items()] if isinstance(data.get("env"), dict) else []
+    pairs = [(name, value, True) for name, value in (data.get("env") or {}).items()] if isinstance(data.get("env"), dict) else []
     for name, value in data.items():
-        pairs += [(name, item) for item in (value if isinstance(value, list) else [value])]
+        pairs += [(name, item, False) for item in (value if isinstance(value, list) else [value])]
     problems = []
-    for name, value in pairs:
+    for name, value, in_env in pairs:
         if not whole_family(value):
             continue
         key = named.get(name)
         row = row_model(rows, key) if key else None
         if key is None:
             problems.append("settings.json: %s names the model %r outside the table. %s" % (name, value, CODE_FIX))
-        elif row is not None and name.lower() not in rows and value.strip().lower() != str(row[0]).lower():
+        elif row is not None and (not in_env or name.lower() not in rows) and value.strip().lower() != str(row[0]).lower():
             problems.append("settings.json: %s is %r, and its row %r says %s." % (name, value, key, row[0]))
     return problems
 
@@ -859,12 +892,16 @@ def settings_name_problems(rows, text, entries):
 PROSE_ROLES = (r"(?:builders?|reviewers?|explore[rs]?|plan|designers?|design[- ]reviewers?|refuters?|test-authors?|record-writers?|general-purpose|"
                r"coordinators?|triage|consultants?|arbiters?|batch runners?|lanes?|judges?|advisor|fix verifiers?|fix checks?|agents?|sessions?|calls?)")
 PROSE_MODEL = r"(?:claude-(?:%s)-[\w.-]+|(?<![\w-])(?:%s)(?![\w-]))" % (FAMILY_ALT, FAMILY_ALT)
+# A verb that grants a role a model without the word "runs" ("the designer, the refuter lift Opus only"). Measured over the trees of the last 100
+# merges of main (595 distinct Markdown files, 71342 sentences): the pattern added no hit that the other patterns missed, so it has no false hit there.
+PROSE_GRANT_VERBS = r"(?:lifts?|takes?|uses?|gets?|keeps?|needs?|stays?|defaults?|pins?)"
 PROSE_STATES = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
     r"\bruns?(?:\s+itself)?(?:\s+on)?\s+%s" % PROSE_MODEL,
     r"\b(?:on|at)\s+%s" % PROSE_MODEL,
     r"\b(?:with|set|sets|setting)\s+(?:the\s+)?model\s+%s" % PROSE_MODEL,
     r"%s\s+`?%s\b" % (PROSE_MODEL, PROSE_ROLES),
     r"\b%s[`)]*\s*[,:(]?\s*%s" % (PROSE_ROLES, PROSE_MODEL),
+    r"\b%s[`)]*\s+%s\s+(?:(?:on|to|at)\s+)?%s" % (PROSE_ROLES, PROSE_GRANT_VERBS, PROSE_MODEL),
 ))
 PROSE_MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*"
 HISTORY_SIGNAL = re.compile(r"\b20\d\d-\d\d-\d\d\b|\b%s \d{1,2}\b|\b\d{1,2}:\d\d\b|\bruling\b|\bR\d+\b|\bitem \d+" % PROSE_MONTH)
