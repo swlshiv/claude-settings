@@ -8173,7 +8173,7 @@ def pr_waits_item(notes):
     return None
 
 def pr_next_round(rec, earlier=()):
-    """-> the round an open record owes next: one past the top recorded round, never past the final round. A failed fix check owes the next full round too, never round 1 again. `earlier` is the pull request's earlier parsed records: a record with only a fix check line stands on their rounds."""
+    """-> the round an open record owes next: one past the top recorded round, never past the final round. A failed fix check owes the next full round too. `earlier` is the pull request's earlier parsed records: a record with only a fix check line stands on their rounds."""
     top = max((i for i, *_ in rec["rounds"]), default=0)
     if not rec["rounds"]:
         top = max([top, *(i for e in earlier if e for i, *_ in e["rounds"])])
