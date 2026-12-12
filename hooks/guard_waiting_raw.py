@@ -116,11 +116,13 @@ def status_path(line: str) -> str:
     return name[1:-1] if len(name) > 1 and name[0] == name[-1] == '"' else name
 
 
-def commit_all_changes_store(where: str, specs) -> bool:
+def commit_all_changes_store(where: str, top: str, specs) -> bool:
     """True when the one `git status` over the commit's pathspec (else over the store) lists a tracked change under the
-    store, which `git commit -a` would take. A failed read is False, so the commit passes."""
+    store, which `git commit -a` would take. A named pathspec is read from `where`, the folder git resolves it from; the
+    default store read runs from the checkout top `top`, since `waiting` read from a folder inside the store is not the store.
+    A failed read is False, so the commit passes."""
     try:
-        done = _git(where, "status", "--porcelain", "--untracked-files=no", "--", *(specs or [STORE]))
+        done = _git(where if specs else top, "status", "--porcelain", "--untracked-files=no", "--", *(specs or [STORE]))
     except Exception:
         return False
     if done is None or done.returncode != 0:
@@ -144,7 +146,7 @@ def segment_hit(segment: str, here: str) -> str:
         specs = _add_shape(args)[1]
     elif verb == "commit":
         all_flag, specs = _commit_shape(args)
-        if all_flag and not names_store(specs, where, top) and commit_all_changes_store(where, specs):
+        if all_flag and not names_store(specs, where, top) and commit_all_changes_store(where, top, specs):
             return "git commit -a with a change in the store"
     else:
         specs = plain_specs(args)
