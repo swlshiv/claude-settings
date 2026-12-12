@@ -517,9 +517,9 @@ class RoundRowDrift(unittest.TestCase):
     (test_main_with_no_args_passes_on_the_real_repo)."""
     ROLE_ROWS = "| Point | Model | Effort |\n|---|---|---|\n| reviewer | haiku | xhigh |\n| builder | sonnet | high |\n"
     ROUND_HEAD = "| Role | Round | Model | Effort |\n|---|---|---|---|\n"
-    POLICY_HEAD = ("| Kind | Guard or check | Rounds owed after a pass | Last round | Net value owed after a failed last round |\n"
-                   "|---|---|---|---|---|\n")
-    POLICY_ROW_OK = "| normal | no | 1 | 3 | no |"  # one well-formed review row; the merge suite's fixture states all six
+    POLICY_HEAD = ("| Rounds owed after a pass | Last round | Net value owed after a failed last round |\n"
+                   "|---|---|---|\n")
+    POLICY_ROW_OK = "| 1 | 3 | yes |"  # the one well-formed review row, the shipped one
 
     def write_fixture(self, round_row, round_table=True, policy_row=POLICY_ROW_OK, policy_head=None):
         """A pointer folder whose record holds the role rows, the round table with `round_row` (or no round table when
@@ -578,9 +578,12 @@ class RoundRowDrift(unittest.TestCase):
         self.assertEqual(code, 1, "a round table with no rows passes the check: %r" % out)
         self.assertIn("agent-model-cap.md", out, "the check does not name the record it flags: %r" % out)
 
-    def test_the_real_record_round_table_holds_the_round_one_other_row(self):
-        # Control: the guard reads the real record's round table, with the reviewer's first-round other row, so the real repo's pass is a read.
-        self.assertIn(("reviewer", "1", "other"), C._guard.role_round_table(C.ROOT) or {})
+    def test_the_real_record_round_table_holds_the_round_one_row(self):
+        # Control: the guard reads the real record's round table, and its one reviewer row for the first round is the shipped one.
+        self.assertIsNotNone(C._guard.role_round_table(C.ROOT), "the real record holds no round table, so this case proves nothing")
+        with open(os.path.join(C.ROOT, RECORD_RELPATH), encoding="utf-8") as handle:
+            lines = handle.read().split("\n")
+        self.assertIn("| reviewer | 1 | haiku | xhigh |", lines, "the real record holds no reviewer row for round 1 at haiku, xhigh")
 
     def assert_policy_row_fails(self, policy_row, cause):
         """The check fails the record whose review rows table holds `policy_row`, and names that row."""
@@ -588,17 +591,11 @@ class RoundRowDrift(unittest.TestCase):
         self.assertEqual(code, 1, "a review row with %s passes the check: %r" % (cause, out))
         self.assertTrue(names(out, "agent-model-cap.md", policy_row), "the check does not name the review row it flags: %r" % out)
 
-    def test_a_review_row_with_a_kind_outside_the_review_kinds_fails_the_check(self):
-        self.assert_policy_row_fails("| normal-change | no | 1 | 3 | no |", "a kind outside the review kinds")
-
-    def test_a_review_row_with_a_guard_word_other_than_yes_or_no_fails_the_check(self):
-        self.assert_policy_row_fails("| normal | maybe | 1 | 3 | no |", "a Guard or check word other than yes or no")
-
     def test_a_review_row_with_a_round_cell_that_is_not_a_number_fails_the_check(self):
-        self.assert_policy_row_fails("| normal | no | two | 3 | no |", "a round cell that is not a number")
+        self.assert_policy_row_fails("| two | 3 | yes |", "a round cell that is not a number")
 
     def test_a_review_row_with_a_last_round_above_the_cap_fails_the_check(self):
-        self.assert_policy_row_fails("| normal | no | 1 | 4 | no |", "a last round above three")
+        self.assert_policy_row_fails("| 1 | 4 | yes |", "a last round above three")
 
     def test_a_well_formed_review_row_passes_and_the_round_and_role_readers_read_the_record_as_before(self):
         # Control: the review rows table changes neither reader, so the readers agree with and without it.
@@ -609,7 +606,7 @@ class RoundRowDrift(unittest.TestCase):
         self.assertEqual(self.check_fixture("| reviewer | 2 | sonnet | high |"), (0, ""), "a well-formed review row fails the check")
 
     def test_a_renamed_review_rows_header_fails_the_check(self):
-        # The header names the five columns the guard reads. With it renamed, the guard reads no review row, so the check must fail the record.
+        # The header names the three columns the guard reads. With it renamed, the guard reads no review row, so the check must fail the record.
         renamed = self.POLICY_HEAD.replace("Rounds owed after a pass", "Rounds owed")
         self.assertIn("| Rounds owed |", renamed, "fixture: the header was not renamed")
         self.assertEqual(self.check_fixture("| reviewer | 2 | sonnet | high |"), (0, ""), "control: the shipped header fails the check")
@@ -624,20 +621,6 @@ class RoundRowDrift(unittest.TestCase):
         self.assertEqual(code, 1, "a record with no review rows table passes the check: %r" % out)
         self.assertIn("agent-model-cap.md", out, "the check does not name the record it flags: %r" % out)
 
-    def test_two_review_rows_with_the_same_kind_and_guard_fail_the_check(self):
-        # Control: one row for normal, Guard or check no passes the check. A second row for the same kind and Guard or check is a duplicate key.
-        self.assertEqual(self.check_fixture("| reviewer | 2 | sonnet | high |", policy_row="| normal | no | 1 | 3 | no |"), (0, ""),
-                         "control: one row for normal, Guard or check no fails the check")
-        rows = "| normal | no | 1 | 3 | no |\n| normal | no | 0 | 3 | no |"
-        code, out = self.check_fixture("| reviewer | 2 | sonnet | high |", policy_row=rows)
-        self.assertEqual(code, 1, "two review rows for one kind and Guard or check pass the check: %r" % out)
-        self.assertTrue(names(out, "agent-model-cap.md", "normal", "no"), "the check does not name the duplicate key: %r" % out)
-
-    def test_a_docs_only_review_row_with_guard_or_check_yes_fails_the_check(self):
-        # Control: a docs-only row with Guard or check no passes the check, so the refusal below comes from the yes on the row alone.
-        self.assertEqual(self.check_fixture("| reviewer | 2 | sonnet | high |", policy_row="| docs-only | no | 0 | 3 | no |"), (0, ""),
-                         "control: a docs-only row with Guard or check no fails the check")
-        self.assert_policy_row_fails("| docs-only | yes | 0 | 3 | no |", "a docs-only row with Guard or check yes")
 
 
 class RunFolder(unittest.TestCase):

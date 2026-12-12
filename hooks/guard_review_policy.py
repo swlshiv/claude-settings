@@ -42,21 +42,18 @@ def role_effort_table(pointer_root):
     return table or None
 
 
-# THE REVIEW ROWS (decision agent-model-cap, "The round rows", second table). A table under the header `Kind | Guard or check |
-# Rounds owed after a pass | Last round | Net value owed after a failed last round` gives each change's review policy: the key is
-# (kind, guard), the value (owed, last, net): the round a pass must reach to end the review, the final round, and whether a failed
-# final round still owes its net value. review_policy_table is the one reader; the merge tool and lint read it through the guard.
-# A row the record lacks or cannot read falls back to REVIEW_POLICY_FALLBACK, which equals the shipped rows.
-REVIEW_POLICY_HEADER = ["kind", "guard or check", "rounds owed after a pass", "last round", "net value owed after a failed last round"]
-REVIEW_POLICY_KINDS = ("normal", "delete-only", "docs-only")
+# THE REVIEW ROW (decision agent-model-cap, "The round rows", second table). A table under the header `Rounds owed after a pass |
+# Last round | Net value owed after a failed last round` gives the one review policy, the same for every change: (owed, last, net),
+# the round a pass must reach to end the review, the final round, and whether a failed final round still owes its net value.
+# review_policy_table is the one reader; the merge tool and lint read it through the guard.
+# A row the record lacks or cannot read falls back to REVIEW_POLICY_FALLBACK, which equals the shipped row.
+REVIEW_POLICY_HEADER = ["rounds owed after a pass", "last round", "net value owed after a failed last round"]
 REVIEW_POLICY_CAP = 3  # rule roles-review-cap-three: no row names a last round above this
-REVIEW_POLICY_FALLBACK = {("normal", "no"): (1, 3, False), ("normal", "yes"): (1, 3, True),
-                          ("delete-only", "no"): (1, 1, False), ("delete-only", "yes"): (1, 3, True),
-                          ("docs-only", "no"): (0, 3, False)}  # docs-only has no yes row: it touches no guard or check
+REVIEW_POLICY_FALLBACK = (1, 3, True)
 
 
 def review_policy_rows(pointer_root):
-    """[(cells, row text)] for each row of the record's review rows table, the cells as written (lowercase, backticks dropped), or
+    """[(cells, row text)] for each row of the record's review row table, the cells as written (lowercase, backticks dropped), or
     None when the record cannot be read. Only the table under the review header is read; its separator line is left out."""
     text = _role_record_text(pointer_root)
     if text is None:
@@ -75,44 +72,39 @@ def review_policy_rows(pointer_root):
 
 
 def review_policy_row(cells):
-    """((kind, guard), (owed, last, net)) of one review row's cells, or None when the row is malformed: not five cells, a kind outside
-    REVIEW_POLICY_KINDS, a guard word other than yes or no, a round cell that is not a number, a last round outside 1..REVIEW_POLICY_CAP,
-    owed above last, or a net word other than yes or no, or a docs-only row with Guard or check yes (a docs-only change has none)."""
+    """(owed, last, net) of one review row's cells, or None when the row is malformed: not three cells, a round cell that is not a
+    number, a last round outside 1..REVIEW_POLICY_CAP, owed above last, or a net word other than yes or no."""
     if len(cells) != len(REVIEW_POLICY_HEADER):
         return None
-    kind, guard, owed, last, net = cells
-    if kind not in REVIEW_POLICY_KINDS or guard not in ("yes", "no") or net not in ("yes", "no"):
-        return None
-    if kind == "docs-only" and guard == "yes":
+    owed, last, net = cells
+    if net not in ("yes", "no"):
         return None
     if not (re.fullmatch(r"\d+", owed, re.ASCII) and re.fullmatch(r"\d+", last, re.ASCII)):
         return None
     if not 1 <= int(last) <= REVIEW_POLICY_CAP or int(owed) > int(last):
         return None
-    return (kind, guard), (int(owed), int(last), net == "yes")
+    return int(owed), int(last), net == "yes"
 
 
 def review_policy_table(pointer_root):
-    """{(kind, guard): (owed, last, net)} of the record's well-formed review rows, the first row for a key winning, or None when the
-    record cannot be read or holds no well-formed row. The one reader of the review rows."""
-    table = {}
+    """(owed, last, net) of the record's first well-formed review row, or None when the record cannot be read or holds no
+    well-formed row. The one reader of the review row."""
     for cells, _ in review_policy_rows(pointer_root) or ():
         row = review_policy_row(cells)
         if row:
-            table.setdefault(*row)
-    return table or None
+            return row
+    return None
 
 
-def review_policy(rows, kind, guard):
-    """(owed, last, net) for a change of this kind and Guard or check: its row in `rows` (review_policy_table's read, or None), else
-    REVIEW_POLICY_FALLBACK."""
-    return (rows or {}).get((kind, guard)) or REVIEW_POLICY_FALLBACK[(kind, guard)]
+def review_policy(row):
+    """(owed, last, net) for any change: `row` (review_policy_table's read, or None), else REVIEW_POLICY_FALLBACK."""
+    return row or REVIEW_POLICY_FALLBACK
 
 
 def review_policy_drift(pointer_root):
     """One line per problem in the review rows, [] when none or when the record cannot be read (the lint check reports that as unknown):
-    a malformed row, a (kind, guard) key that two well-formed rows hold (the first wins, so the second is dead), and a record that holds no
-    review row at all (a missing table, a renamed header or a header with no row), where the guard runs on REVIEW_POLICY_FALLBACK.
+    a malformed row, a second well-formed row (the first wins, so the second is dead), and a record that holds no review row at all
+    (a missing table, a renamed header or a header with no row), where the guard runs on REVIEW_POLICY_FALLBACK.
     Lint-time only, like role_round_drift."""
     rows = review_policy_rows(pointer_root)
     if rows is None:
@@ -120,17 +112,15 @@ def review_policy_drift(pointer_root):
     if not rows:
         return ["the record holds no review row (a missing table, a header other than `%s`, or a header with no row), so the guard runs on "
                 "its built-in fallback" % " | ".join(REVIEW_POLICY_HEADER)]
-    lines, seen = [], set()
+    lines, seen = [], False
     for cells, text in rows:
-        row = review_policy_row(cells)
-        if row is None:
-            lines.append("review row is malformed (a kind of %s, a Guard or check of yes or no, docs-only with Guard or check no, whole-number "
-                         "round cells with a last round of 1 to %d and no more owed than last, and a net value of yes or no): %s"
-                         % (", ".join(REVIEW_POLICY_KINDS), REVIEW_POLICY_CAP, text))
-        elif row[0] in seen:
-            lines.append("review row repeats the key %s, Guard or check %s, which an earlier row holds: %s" % (row[0] + (text,)))
+        if review_policy_row(cells) is None:
+            lines.append("review row is malformed (whole-number round cells with a last round of 1 to %d and no more owed than last, "
+                         "and a net value of yes or no): %s" % (REVIEW_POLICY_CAP, text))
+        elif seen:
+            lines.append("review row repeats the one review row, which an earlier row holds: %s" % text)
         else:
-            seen.add(row[0])
+            seen = True
     return lines
 
 
@@ -138,7 +128,7 @@ def role_round_drift(pointer_root):
     """One line per round row whose model the guard cannot rank, [] when none or when the record cannot be read (the lint check
     reports that as unknown). Lint-time only, like role_list_drift."""
     return ["round row names a model the guard cannot rank (%r): %s" % (word, text)
-            for _, _, _, word, text in role_round_rows(pointer_root) or () if word not in ROLE_MODEL_RANK]
+            for _, _, word, text in role_round_rows(pointer_root) or () if word not in ROLE_MODEL_RANK]
 
 
 # General-purpose and claude have no agents/ file, so they are listed here to count as real roles. Plan and Explore

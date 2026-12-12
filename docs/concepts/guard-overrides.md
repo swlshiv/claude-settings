@@ -41,9 +41,9 @@ Guard overrides covers the overrides that lift a refusal or an ask, the false al
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
+Built from store commit 835c7f4ab5163a32d4cf50b2d486b3c484328f8d
 
-Built from records commit 8ac69e586a9bc032a81c34e3f7edc335aea9059e
+Built from records commit 35b09576babafea3414ab3acc81211dae0cc368b
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-15T11:52:54-06:00: `"a"` — store own-879-a-record-print-override, step merge-role-raw-paths
@@ -71,7 +71,7 @@ Built from records commit 8ac69e586a9bc032a81c34e3f7edc335aea9059e
 - record, 2026-11-07: A Stop refusal's steps live in this record, not in chat, ruling text: `Question: where does a Stop refusal's remedy live when the owner sees the refusal in chat?` — guard-remedy-not-to-owner, no step
 - record, 2026-11-01: A guard that cries wolf is spent, ruling text: `` Rule `verification-trust-guard-after-red`: a guard is proven only after it goes red on the defect it guards. `` — guard-that-cries-wolf-is-spent, no step
 - record, 2026-11-23: Hook guards never ask, ruling text: `Question: what does a hook guard do with an act it would have asked the owner about?` — guards-never-ask, no step
-- record, 2026-10-15: A passing round or fix check ends the review, and a guard or check change whose round 3 fails gets the net-value test, ruling text: `Owner, 2026-10-15 12:00 CDT.` — hold-unsafe-after-round-3, no step
+- record, 2026-12-06: A passing round or fix check ends the review, and a change whose round 3 fails gets the net-value test, ruling text: `Owner, 2026-12-06 21:08 CST, typed in the Coordinator's chat.` — hold-unsafe-after-round-3, no step
 - record, 2026-10-18: An owner override lets a refused or asked act through, ruling text: `` The owner starts a prompt with the word `override`, or puts it alone on a line of a prose prompt. `` — owner-override, no step
 - record, 2026-11-23: A plain push is refused for main, an agent branch or an every-branch push that would update main or send an agent branch, and allowed for a stray branch, ruling text: `No plain push asks.` — plain-push-asks, no step
 - record, 2026-10-30: One question form, one guard, for the chat box and the waiting page, ruling text: `` Owner steer, 2026-10-30 12:50 CDT: a question to the owner has one form and one guard, for the chat question box (`AskUserQuestion`) and for a waiting-page item… `` — question-form, no step

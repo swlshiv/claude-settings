@@ -78,9 +78,9 @@ Review covers review rounds, fix verifiers, refuters, and review records. A ruli
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 3a5e010e4bb1f4b61e61112400938cb86ecb5897
+Built from store commit 835c7f4ab5163a32d4cf50b2d486b3c484328f8d
 
-Built from records commit 38f08b1c2254c3e8d15efdb06fe86977f80e0a09
+Built from records commit 35b09576babafea3414ab3acc81211dae0cc368b
 
 - owner, 2026-11-16T15:37:00-06:00: `"ya you shouldn't have mentioned osnnet there  -- A is correct."` — store own-review-any-model, step review-gate-any-reviewer-model
 - owner, 2026-11-16T00:04:00-06:00: `"B"` — store own-round3-builder-sonnet, step roles-third-round-builder-sonnet
@@ -145,10 +145,10 @@ Built from records commit 38f08b1c2254c3e8d15efdb06fe86977f80e0a09
 - owner, 2026-11-06T12:43:00-06:00: `"a, b, d"` — store reviewer-brief-blind-279, step reviewer-brief-blind
 - waiting/answers/pick-3020-unposted-fail-fix.json (2026-11-15T17:34:32Z, choice a), read by triage (answers record); owner typed on the page., 2026-11-15T11:34:32-06:00, store text: Owner, page item 866 (pick-3020-unposted-fail-fix), option a, "The posted fix-check PASS stands (recommended by the lane)", saved on the page at 11:34 CST Nov 15 (2026-11-15T17:34:32Z), no note. ACT COVERED: PR 3020 (step merge-mail-refreshes-sessions) is handed in on the PASS fix check at head 9f8d1ead. The earlier FAIL is named in the PR and its note and was never posted as a record. The owner did not take option b (the coordinator's recommendation: one fresh full review at head 9f8d1ead). Covers that act only: no other PR, no other unposted result (rule outcomes-grant-covers-named-act). Decision pr-review-record holds the record form. Item owner: lane cloud-hooks-stale-copy (session_013NEJKzpBdiBYXja9cj5CoP) via the coordinator. — store own-3020-fix-pass-stands-a, step merge-mail-refreshes-sessions
 - record, 2026-11-01: A pull request carries its review record on the PR, ruling text: `Owner, 2026-11-01 04:26 CST, waiting-page item 113 a.` — pr-review-record, no step
-- record, 2026-10-15: A passing round or fix check ends the review, and a guard or check change whose round 3 fails gets the net-value test, ruling text: `Owner, 2026-10-15 12:00 CDT.` — hold-unsafe-after-round-3, no step
+- record, 2026-12-06: A passing round or fix check ends the review, and a change whose round 3 fails gets the net-value test, ruling text: `Owner, 2026-12-06 21:08 CST, typed in the Coordinator's chat.` — hold-unsafe-after-round-3, no step
 - record, 2026-11-06: A plan gets a refuter, ruling text: `Owner, 2026-11-06 12:43 CST, waiting-page item 279, pick d.` — plan-refuter, no step
 - record, 2026-11-06: Records in the plans home need a refuter line, ruling text: `Ruling: coordinator, 2026-11-06 12:37 CST, pick a.` — plan-needs-refuter, no step
-- record, 2026-09-26: Docs-only pull requests skip the full review, ruling text: `A pull request that changes only prose or docs, and touches no rule, guard, check or product code, gets no full review.` — docs-only-prs-skip-review, no step
+- record, 2026-12-11: Docs-only pull requests skip the full review, ruling text: `A pull request that changes only prose or docs, and touches no rule, guard, check or product code, gets no full review.` — docs-only-prs-skip-review, no step
 - record, 2026-11-18: A review log comment must be one the merge tool reads, and name a commit that exists, ruling text: `Coordinator brief for the lane that builds PR #3634, 2026-11-18.` — review-log-hand-form, no step
 - record, 2026-11-02: "Child repos." — session-tiers, no step
 - record, 2026-11-10: "Session roles" — session-tiers, no step
