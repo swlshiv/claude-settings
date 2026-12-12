@@ -323,6 +323,18 @@ FORM_VARIANTS = [
     ("an e.g. and a No. 5 in a line pass",
      parts(goal="Goal: ship the change today, e.g. for the runner.",
            problem="Problem (rule): this is No. 5 in the queue, so it needs your word."), None),
+    # The etc. mask holds only before a lower-case word: a capital word after it starts a new sentence.
+    ("an etc. before a capital word starts a second sentence, so it is refused",
+     parts(goal="Goal: run the tests, etc. Then ship."), (FORM_RULE, "Goal")),
+    ("an etc. before a lower-case word is one sentence and passes",
+     parts(goal="Goal: run the tests, etc. and ship."), None),
+    # Company and country abbreviations are not sentence breaks.
+    ("an Inc. before a lower-case word in a line passes",
+     parts(goal="Goal: the change ships to Acme Inc. by Friday."), None),
+    ("a Co. before a lower-case word in a line passes",
+     parts(goal="Goal: the change ships with Acme Co. by Friday."), None),
+    ("a U.S. before a lower-case word in a line passes",
+     parts(goal="Goal: the change ships to the U.S. office by Friday."), None),
     ("a dotted version in a line passes",
      parts(problem="Problem (risk): the pin moves to 4.149.0, so it needs your word."), None),
     ("a code span with a full stop and a space passes",
@@ -388,6 +400,20 @@ CHAT_QUESTION_VARIANTS = [
     ("an unlabelled line in the question text is refused", "The lane merge-role-allow would do it.", (FORM_RULE, None)),
     ("Meanwhile and Page item lines beside the labelled lines pass",
      "Meanwhile: the runner keeps merging batch two.\nPage item: 928 holds the decision.", None),
+    # Each line is one plain sentence, the Meanwhile and Page item lines too (the owner's "each line").
+    ("a Meanwhile line with two sentences is refused",
+     "Meanwhile: the runner keeps merging batch two. It waits for nobody.", (FORM_RULE, "Meanwhile")),
+    ("a Page item line with two sentences is refused",
+     "Page item: 928 holds the decision. It is open.", (FORM_RULE, "Page item")),
+]
+# The same lines in a page item's context, after the form lines.
+PAGE_TAIL_VARIANTS = [
+    ("Meanwhile and Page item lines beside the form pass",
+     "\nMeanwhile: the runner keeps merging batch two.\nPage item: 928 holds the decision.", None),
+    ("a Meanwhile line with two sentences is refused",
+     "\nMeanwhile: the runner keeps merging batch two. It waits for nobody.", (FORM_RULE, "Meanwhile")),
+    ("a Page item line with two sentences is refused",
+     "\nPage item: 928 holds the decision. It is open.", (FORM_RULE, "Page item")),
 ]
 
 
@@ -419,6 +445,8 @@ def case_form_lines():
         box = chat_box()
         box["questions"][0]["question"] += "\n" + extra
         chat(name, box, want)
+    for name, tail, want in PAGE_TAIL_VARIANTS:
+        sentence_page(name, sentence_item(tail=tail), want)
     context_replace("that swaps the Problem line for two sentences is refused", PROBLEM,
                     "Problem (money): the lane costs runner time. It needs your word.", (FORM_RULE, "Problem"))
     # item-placed and item-home-step judge a set added after the placement cutoff, so these rows carry rank, rankWhy and
@@ -533,6 +561,12 @@ def case_closed_stood_and_updates():
          entry_of(tcj.with_frozen_fields({"kind": "decision", "options": lacking})), (FORM_RULE, "lose"))
     page("an update that carries options with a gain and a loss each passes, its context not carried", "update",
          entry_of(tcj.with_frozen_fields({"kind": "decision", "options": copy.deepcopy(ITEM92["options"])})), None)
+    # An update with no kind and no Goal line is a task's, so its context is not judged. Its why is judged on every
+    # update that carries it: one plain sentence, whatever the kind.
+    page("an update with no kind and no Goal line that carries a two-sentence why is refused", "update",
+         entry_of({"why": "Ship it. Test it."}), (FORM_RULE, "why"))
+    page("an update with no kind and no Goal line that carries a one-sentence why passes", "update",
+         entry_of({"why": "Ship it."}), None)
 
 
 def case_str_replace():
@@ -563,6 +597,14 @@ def case_str_replace():
     replace("that swaps a read cite for a premise that names path:line is allowed",
             "Based on (read): hooks/guard.py:120",
             "Based on (read): the cloud allow rules cover only the merge form, at hooks/guard.py:121", None)
+    # One plain sentence per labelled line (decision question-form). The edit's new text carries no label, but it lands
+    # inside the Goal line, so the line is judged by its new text: a second sentence in it is refused. The control keeps
+    # the line one sentence.
+    replace("that adds a second sentence inside the Goal line is refused",
+            "with no help from the coordinator or you.", "with no help. The coordinator never waits for you.",
+            (FORM_RULE, "Goal"))
+    replace("that adds a clause inside the Goal line and keeps one sentence is allowed",
+            "with no help from the coordinator or you.", "alone, with no help from the coordinator or you.", None)
 
 
 # ------------------------------------------------------------------ a stands:true item is an ordinary item
