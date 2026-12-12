@@ -5261,7 +5261,7 @@ def prose_judge_row_block(row, body, memo, tight=False):
         shown = stale_cites.cited_excerpt(cite, got, row_chars=stale_cites.NAMED_ROW_CHARS if tight else None) if got is not None else None
         if shown is None:
             shown = "(the cited file cannot be read)"
-            if backing:
+            if backing and body.present(backing):  # a cite of a file that is not at the head (missing, or this change deletes it) is a dead cite, no source the prompt left out
                 left_out.append(f"the cited file {backing} cannot be read")
         parts.append(f"  cite: ({cite})\n  cited text of {backing}:\n" + "\n".join("    " + r for r in shown.split("\n")))
     cited = {stale_cites.backing_path(*stale_cites.cite_kind(c)) for c in cites}
@@ -5320,13 +5320,16 @@ def prose_judge_prompt_of(rows, body, memo):
     return "\n".join(parts)
 
 def prose_judge_body(wt, read=None):
-    """-> `body(path)`: the text of a file at `wt` through `read` (read_backing by default), each file read once per body."""
+    """-> `body(path)`: the text of a file at `wt` through `read` (read_backing by default), each file read once per body. `body.present(path)` is True when the
+    path exists at `wt` (a symlink counts), so a read that gave None for a file that exists is told from a file that is not there. It costs one lstat, asked only
+    for a cited file that read None."""
     fetch, seen = read or read_backing, {}
 
     def body(path):
         if path not in seen:
             seen[path] = fetch(wt, path)
         return seen[path]
+    body.present = lambda path: os.path.lexists(os.path.join(wt, path))
     return body
 
 def prose_judge_prompt(wt, path, by_line, read=None):
@@ -5350,7 +5353,7 @@ def prose_judge_alone(row, body, memo, room):
     kept = "\n".join(pieces).encode("utf-8")[:max(room - 1 - len((marker % 10 ** 9).encode("utf-8")), 0)].decode("utf-8", "ignore")
     import stale_cites
     for backing in dict.fromkeys(stale_cites.backing_path(*stale_cites.cite_kind(c)) for c in row[3]):
-        if backing and f"cited text of {backing}:" not in kept and not any(f"cited file {backing} cannot" in x for x in left_out):
+        if backing and body(backing) is not None and f"cited text of {backing}:" not in kept and not any(f"cited file {backing} cannot" in x for x in left_out):
             left_out.append(f"the cited file {backing} is over the call budget")
     for (named, _), entry in block[1]:
         if f"  named path: {named}" not in kept and not any(f"named file {named} skipped" in x for x in left_out):
