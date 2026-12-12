@@ -79,6 +79,7 @@ LINUX_SUITE_JOBS = (*LINT_FAMILY, "checks-hooks", "checks-rest", "checks-guard",
 FALLBACK = "github.event_name != 'pull_request'"
 
 # The audit's NO-MD steps: each reads no .md file at run time, so each takes the scope condition.
+# copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps equal to the workflow
 NO_MD = [
     'Config watch fixture suite',
     'Config watch fast-exit suite',
@@ -345,16 +346,19 @@ def runs_on(expr, flags):
 
 
 # The steps that run only on a pull request, each with its own `if:`. The scope condition does not touch them.
+# copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps equal to the workflow
 PR_ONLY = [
     'Red-run trailer',
     'Plan refuter line',
     'Ruling kind check',
     'Silent undo check',
     'Comment narration check',
+    'Copied lists check',
     'Time-pinned new-finding check',
 ]
 
 # The checks job's step names. An unnamed step is its `uses:` reference.
+# copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps equal to the workflow
 MAIN_STEPS = [
     'uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8',
     'uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c',
@@ -540,6 +544,7 @@ MAIN_STEPS = [
     'Silent undo check',
     'Comment narration fixture suite',
     'Comment narration check',
+    'Copied lists check',
     'Unknown-read contract fixture suite',
     'Unknown-read contract (guard + session_start)',
     'Guard-set lists (guardset4, guardset7, guardset8)',
