@@ -142,9 +142,9 @@ NO_MD = [
     'Fixture copy helper suite',
     'Test-run signing opt-out fixture suite',
     'Debt notes union merge fixture suite',
-    'all-jobs-passed needs every pull-request job',
+    'all-jobs-passed job list check',
     'Scope detector fixture suite',
-    'install.sh shard pins',
+    'install.sh shard pins suite',
     'Touched-test selector fixture suite',
     'Mutation names check fixture suite',
     'Mutation report-mode fixture suite',
@@ -360,9 +360,9 @@ MAIN_STEPS = [
     'Workflow supply-chain audit (zizmor)',
     'Code-check tools',
     'Code check',
-    'Action metadata loads',
-    'Code-check action',
-    'Ruling-kind records-dir input',
+    'Action metadata suite',
+    'Code-check action suite',
+    'Ruling-kind records-dir suite',
     'Janitor sweep fixture suite',
     'Janitor sweep mutation test',
     'Reap proof Git Bash one-home suite',
@@ -458,9 +458,9 @@ MAIN_STEPS = [
     'Job runner fixture suite (bin/ci-job)',
     'Rule mechanization audit',
     'Windows split guard',
-    'all-jobs-passed needs every pull-request job',
+    'all-jobs-passed job list check',
     'Scope detector fixture suite',
-    'install.sh shard pins',
+    'install.sh shard pins suite',
     'Touched-test selector fixture suite',
     'Mutation names check fixture suite',
     'Nightly skip fixture suite',
@@ -1447,7 +1447,7 @@ class KeepRunningAfterFailure(unittest.TestCase):
 
 
 class CodeCheckToolsKeepRunning(unittest.TestCase):
-    """F1, on checks.yml. The code-check tools step has no `if:`, so a failed step before it skips it, and the Code-check action after
+    """F1, on checks.yml. The code-check tools step has no `if:`, so a failed step before it skips it, and the Code-check action suite after
     it reds for the missing tool. The exemption list holds only the checkout and setup steps."""
 
     steps = KeepRunningAfterFailure.steps
@@ -1873,8 +1873,8 @@ class MutateVerdictCache(unittest.TestCase):
 # suite only when its name says so: a whole-tree check can live in a test file (lint/test_no_window_spawn.py), and its name says check.
 # A test-file step whose name says neither is reported, so no step is skipped in silence.
 READY_LIST_SKIPS = {
-    "Python 3.9 floor check": "exits 2 on this Mac: lint/check_python_floor.py refuses the cache folder floor-vermin-<pin>-py<ver> under the "
-                              "temp root, because it holds other files, and prints 'cannot check' (its exit 2).",
+    "Python 3.9 floor check": "macOS deletes old files from its cache in the temp folder, and the check then exits 2 on every ready run "
+                              "(debt floor-cache-purged-on-mac)",
 }
 SETUP_USES = ("actions/checkout", "actions/setup-")
 INSTALL_LINE = re.compile(r"\b(?:npm|pnpm|yarn)\s+(?:ci|install)\b|\b(?:pip3?|pipx)\s+install\b")
