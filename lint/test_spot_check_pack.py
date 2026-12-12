@@ -732,6 +732,34 @@ class ScoreModeTests(unittest.TestCase):
         self.assertIn("UTF-8", text)
         self.assertFalse(os.path.exists(self.stamp), "an unknown read wrote a stamp")
 
+    def test_each_reads_claims_are_printed_with_its_read_and_its_packs_trust(self):
+        # pack-01: the first read finds one planted repeat and names a pair of its own; the second read finds both
+        # repeats and names one more pair. pack-02: its first read finds no planted repeat, and no second read comes.
+        self.key["packs"]["pack-01"]["locations"] = {
+            "T101": "lint/test_a.py::ATests.test_one (line 1)", "T102": "lint/test_a.py::ATests.test_two (line 4)",
+            "T103": "lint/test_b.py::BTests.test_three (line 2)", "T104": "lint/test_b.py::BTests.test_four (line 5)"}
+        self.key["packs"]["pack-02"]["locations"] = {
+            "T105": "lint/test_c.py::CTests.test_five (line 3)", "T106": "lint/test_c.py::CTests.test_six (line 6)"}
+        with open(os.path.join(self.keydir, "key.json"), "w", encoding="utf-8") as fh:
+            json.dump(self.key, fh)
+        locs = self.key["packs"]["pack-01"]["locations"]
+        one, two = repeat_pairs(self.key["packs"]["pack-01"])
+        write_answer(self.answers, "pack-01", [one, ["T101", "T102"]])
+        write_answer(self.answers, "pack-02", [["T105", "T106"]])
+        retry = os.path.join(self.root, "retry")
+        write_answer(retry, "pack-01", [one, two, ["T103", "T104"]])
+        rc, text = score_cli(self.keydir, self.answers, self.stamp, retry=retry)
+        self.assertEqual(rc, 1, text)
+        for want in (
+                "claimed repeat (pack-01, named by the first read, pack trusted): %s"
+                % "  <->  ".join([locs["T101"], locs["T102"]]),
+                "claimed repeat (pack-01, named by the second read, pack trusted): %s"
+                % "  <->  ".join([locs["T103"], locs["T104"]]),
+                "claimed repeat (pack-02, named by the first read, pack NOT TRUSTED): %s"
+                % "  <->  ".join([self.key["packs"]["pack-02"]["locations"][i] for i in ("T105", "T106")])):
+            with self.subTest(line=want.split(":")[0]):
+                self.assertIn(want, text.splitlines(), "the printed claims do not carry the read and the trust")
+
 
 # ---- ranking --------------------------------------------------------------------------------------------------------
 
