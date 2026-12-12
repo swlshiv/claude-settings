@@ -35,6 +35,7 @@ from collections import namedtuple
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # the layout module sits beside this file
 HOOKS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks")  # where guard_core lives; a caller puts it on sys.path
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
+import ruled_store  # noqa: E402  the one home of the ruled store's folder on the record branch
 from _transcript import result_text, tool_results, tool_uses
 
 # One search: `words` is the set of word stems its pattern holds (None for a whole Read, which holds every word), `sheet`
@@ -1234,8 +1235,9 @@ def _prior_commits(words, repo, patterns):
 
 
 def _prior_roadmap(ref, words, repo, patterns):
-    """The lines of the roadmap steps, as the checkout holds the record branch `ref`, that hold a form of every word."""
-    done = _child(["git", "grep", "-n", "-i", "-e", _git_base(words[0]), ref, "--", ROADMAP_STEPS], repo)
+    """The lines of the roadmap steps and the ruled store's files, as the checkout holds the record branch `ref`, that hold a
+    form of every word. A ruling that no step repeats is found only by reading its folder."""
+    done = _child(["git", "grep", "-n", "-i", "-e", _git_base(words[0]), ref, "--", ROADMAP_STEPS, ruled_store.STORE_DIR], repo)
     if isinstance(done, str):
         # git grep exits 1 when nothing matched: that is a read with no hit, not a gap
         return PriorSource(SRC_ROADMAP, [], 0, None if done.endswith("exited 1") else done)

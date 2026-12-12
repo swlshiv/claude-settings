@@ -127,10 +127,13 @@ def suite_jobs(env):
 
 @functools.lru_cache(maxsize=None)
 def _scope_skips(file):
-    """The jobs the calling workflow's all-jobs-passed scope-skips input names. Unknown when the file or the reader cannot be read."""
+    """The jobs the calling workflow's all-jobs-passed scope-skips input names, less those named for the fast-PR flag: a pull request run
+    that skipped a suite job because its base has a merge queue never ran that suite, so it proves nothing for a push (the queue's own
+    run is the proof). Unknown when the file or the reader cannot be read."""
     try:
+        rules = _rules()
         with open(file, encoding="utf-8") as handle:
-            return frozenset(_rules().scope_skips_map(handle.read()))
+            return frozenset(name for name, flags in rules.scope_skips_map(handle.read()).items() if rules.PR_FULL_FLAG not in flags)
     except Exception as ex:
         raise Unknown("the scope-skips map could not be read from %s (%s: %s)" % (file, type(ex).__name__, ex))
 

@@ -66,7 +66,7 @@ The probes match the `Case: new` prefix. That is wider than the guard's form, `C
 
 The owner's words, typed 17:59 CST, Dec 6, 2026, in the Mac test-authoring lane's chat (session local_82922da2), quoted word for word: "this is a stale rule that was enforced far too literally when in reality it started superceding my own requests". Relayed to Windows by the Mac lane, mail 57afeeb38447.
 
-Basis under rule `building-guard-needs-incident`. That rule says a guard the owner asks for needs no incident, and his words count whether typed or relayed (decision `session-tiers`, owner 10:41 CST Nov 25). It says a paraphrase, or a guard a session proposes itself, still needs an incident. His 17:59 CST ask above is quoted word for word, so it counts.
+Basis under rule `building-guard-needs-incident`. That rule says a guard the owner asks for needs no incident, and his words count whether typed or relayed (decision `session-tiers`, owner 10:41 CST Nov 25). It says a paraphrase, or a guard a session proposes that he has not granted, still needs a mistake Claude has made or is likely to make. His 17:59 CST ask above is quoted word for word, so it counts.
 
 Mistake and harm, named here so the record meets the rule either way: a test-author writes `Case: new` for a behaviour that an existing case covers, without the search P12 asks for. The harm is two cases that pin one behaviour. Guards stop mistakes, not an attacker (decision `guard-guards-mistakes-only`).
 

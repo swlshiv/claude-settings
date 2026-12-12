@@ -33,6 +33,7 @@ the whole old read-only page. Nothing publishes it.
   nothing. Offline, a GitHub-origin checkout with no local record exits 1 and writes no block (fail closed); with a
   local record it reads that copy and warns on stderr. The block is as old as that read.
 - `--block` needs `--out`, on either path.
+- `--status-json FILE` writes the `ROADMAP_DATA` data as canonical JSON to FILE alone, with no `--out`: it feeds the record branch's `waiting/status.json`.
 
 The record homes (decisions, debts, debt notes, notes, plans, specs) come from the checkout, at the paths
 `lint/layout.py` gives. A home that is not there reads "unknown", never "none". The notes folder is optional in the

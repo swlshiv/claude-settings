@@ -32,8 +32,9 @@ Decision ci-wait-reads-run-status, section "The CI wake-up":
 - `merge N --confirm` on a merged PR watches the push run of the merge commit, not the PR head. The
   merge tool's verdict on that commit (merge/merge.py main_run_verdict, faked by VERDICT_LAUNCHER here)
   decides the wake: exit 2 with the line `main run <sha9>: <outcome>` for the five outcomes that need a
-  person, exit 0 with no output for the other four. An unmerged PR, or a merge that is not `--confirm`,
-  reads one PR at most and starts no run watch.
+  person, exit 0 with no output for the other four. An unmerged PR on a base with no merge_queue rule reads
+  the PR once and the base's rules once, and starts no run watch. A merge that is not `--confirm` reads
+  nothing. An open PR on a base with a merge_queue rule is watched on its merge_group run (the queue cases).
 
 Decision ci-wait-reads-run-status ("CI waits read the run status"): the hook never runs
 `gh run watch` (one watch made 131 API calls in 60 s). `watch_run` reads `gh run view <id> --json
@@ -317,6 +318,8 @@ def view(r, listed, n=1):
            "headSha": r["headSha"], "event": r["event"],
            "status": "in_progress" if hidden else r["status"],
            "conclusion": None if hidden else r["conclusion"]}
+    if "headBranch" in r:   # a merge_group run names its queue branch, gh-readonly-queue/main/pr-<n>-<sha>
+        out["headBranch"] = r["headBranch"]
     if not listed:
         out["jobs"] = r["jobs"]
     return out
@@ -340,7 +343,7 @@ def rest_pr(p):
     set in the fixture) reads closed, with merged true and its merge commit's sha."""
     merged = bool(p.get("merge_commit_sha"))
     return {"number": p["number"], "draft": p["isDraft"], "state": "closed" if merged else p["state"].lower(),
-            "html_url": p["url"], "head": {"ref": p["headRefName"], "sha": p["headRefOid"]},
+            "html_url": p["url"], "head": {"ref": p["headRefName"], "sha": p["headRefOid"]}, "base": {"ref": "main"},
             "merged": merged, "merged_at": "2026-12-05T23:00:00Z" if merged else None,
             "merge_commit_sha": p.get("merge_commit_sha")}
 
@@ -359,6 +362,12 @@ def rest(path, full, args, fx):
     parts = path.split("/")
     if len(parts) == 7 and parts[0] == "repos" and parts[3:5] == ["actions", "jobs"] and parts[6] == "logs":
         return job_log(parts[5], fx)
+    if len(parts) == 6 and parts[0] == "repos" and parts[3:5] == ["rules", "branches"]:
+        if fx.get("rules_error"):   # the rules read is refused: a 502, as the proxy answers it
+            sys.stderr.write("HTTP 502: Bad Gateway\n")
+            return 1
+        sys.stdout.write(json.dumps(fx.get("branch_rules", [])) + "\n")   # the base's rules: none unless the case names some
+        return 0
     if len(parts) < 4 or parts[0] != "repos" or parts[3] != "pulls":
         sys.stderr.write("stub gh: unsupported api path: %s\n" % full)
         return 1
@@ -369,7 +378,11 @@ def rest(path, full, args, fx):
             sys.stdout.write('{"message":"Not Found","status":"404"}\n')
             sys.stderr.write("gh: Not Found (HTTP 404)\n")
             return 1
-        sys.stdout.write(json.dumps(rest_pr(hits[0])) + "\n")
+        hit = hits[0]
+        reads = sum(1 for a in read_log(os.environ["GH_STUB_LOG"]) if strip_repo(a)[:2] == ["api", path])
+        if hit.get("merged_at_read") and reads >= hit["merged_at_read"]:   # the queue merged it at that read
+            hit = dict(hit, merge_commit_sha=hit["merged_commit"])
+        sys.stdout.write(json.dumps(rest_pr(hit)) + "\n")
         return 0
     if len(parts) == 6 and parts[5] == "files":
         hits = [p for p in mine if str(p["number"]) == parts[4]]
@@ -434,8 +447,9 @@ def main(args):
         if fx.get("list_error_from") and n >= fx["list_error_from"]:   # the lists from that call on are refused
             sys.stderr.write("HTTP 403: Forbidden\n")
             return 1
+        event = flag(args, "--event")
         hits = [r for r in fx["runs"] if here(r, args, fx) and (commit is None or r["headSha"].startswith(commit))
-                and r.get("appears_at_list", 1) <= n]
+                and (event is None or r["event"] == event) and r.get("appears_at_list", 1) <= n]
         sys.stdout.write(json.dumps([view(r, True, n) for r in hits]) + "\n")
         return 0
     if obj == "workflow" and verb == "list":
@@ -662,6 +676,25 @@ def run(run_id, name, conclusion, jobs, in_progress_at_list=False, sha=SHA,
 def fixture(prs=(), runs=(), mode="ok", **extra):
     """extra: cwd_repo (the folder's repo, for a call with no -R), workflows, workflow_list (the failure switch)."""
     return dict({"mode": mode, "prs": list(prs), "runs": list(runs)}, **extra)
+
+
+# The merge queue. A base with a merge_queue rule queues a merge; the queue runs a merge_group run for each queued PR, on
+# a branch named gh-readonly-queue/main/pr-<n>-<head sha>. The watch of a queued PR reads those runs, not the PR head's.
+MERGE_QUEUE_RULES = [{"type": "merge_queue", "parameters": {"merge_method": "MERGE"}}]
+OTHER_RULES = [{"type": "required_status_checks", "parameters": {"required_status_checks": []}}]   # no queue in it
+GROUP_SHA = "7c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f809"   # the commit the queue built for the group
+
+
+def group_run(run_id, number, conclusion, jobs, status="completed"):
+    """The merge_group run the queue made for PR `number`, on that PR's queue branch."""
+    out = run(run_id, "checks", conclusion, jobs, sha=GROUP_SHA, status=status, event="merge_group")
+    out["headBranch"] = "gh-readonly-queue/main/pr-%d-%s" % (number, SHA)
+    return out
+
+
+def flip_pr(number, merged_at):
+    """A PR that reads open until its `merged_at`-th REST read of it, then reads merged at MERGE_SHA (the queue merged it)."""
+    return dict(pr(number), merged_at_read=merged_at, merged_commit=MERGE_SHA)
 
 
 def bash(command):
@@ -2079,6 +2112,71 @@ def ci_wake_module():
     return mod
 
 
+def runs_gh(runs, clock, calls, ends_at=None, routes=None):
+    """The fake `gh` of the run reads, on the fake clock: `run list` (filtered by `--event` when it is given) and `run view`,
+    each answered from `runs` as the stub answers them. calls: the list each call is appended to, as (time, args).
+    ends_at: {run id: seconds from the clock's start}, as wait_for_on_fakes reads it. routes: answers any other call first
+    with a (rc, stdout, stderr), or None to fall through to the run reads."""
+    def as_of_clock(r, out):
+        end = (ends_at or {}).get(r["databaseId"])
+        if end is not None and clock.now - T0 < end:
+            return dict(out, status="in_progress", conclusion=None)
+        return out
+
+    def fake_gh(args, cwd, timeout=None):
+        calls.append((clock.now, list(args)))
+        if len(calls) > 400:
+            raise AssertionError("runaway reads: 400 gh calls")
+        if routes is not None:
+            got = routes(args)
+            if got is not None:
+                return got
+        if args[:2] == ["run", "list"]:
+            n = sum(1 for _, a in calls if a[:2] == ["run", "list"])
+            event = args[args.index("--event") + 1] if "--event" in args else None
+            shown = [as_of_clock(r, GH.view(r, True, n)) for r in runs
+                     if r.get("appears_at_list", 1) <= n and (event is None or r["event"] == event)]
+            return 0, json.dumps(shown) + "\n", ""
+        if args[:2] == ["run", "view"]:
+            hits = [r for r in runs if str(r["databaseId"]) == args[2]]
+            if hits:
+                if hits[0].get("refuse_jobs_read") and "databaseId" in " ".join(args):
+                    return 1, "", "HTTP 403: Resource not accessible by integration"
+                out = as_of_clock(hits[0], GH.view(hits[0], False))
+                fields = args[args.index("--json") + 1].split(",") if "--json" in args else None
+                return 0, json.dumps({k: v for k, v in out.items() if not fields or k in fields}) + "\n", ""
+        return 1, "", "stub gh: unsupported: %s" % " ".join(args)
+    return fake_gh
+
+
+def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399", ends_at=None):
+    """Run watch_merge(number) in process on the fake clock and the fake gh. states: the PR as each REST read of it finds
+    it (the last state repeats). runs: the fixture runs, read as runs_gh reads them. rules: the base's rules, read at
+    repos/O/R/rules/branches/main. budget: seconds from the clock's start to the deadline. The folder is a checkout with
+    its workflows. -> (module, the line watch_merge returned or None, clock, gh calls [(time, args)], deadline)."""
+    mod = ci_wake_module()
+    clock, calls = FakeTime(), []
+    deadline = clock.now + budget
+
+    def pr_and_rules(args):
+        if args[:1] != ["api"] or len(args) < 2:
+            return None
+        if args[1].endswith("/rules/branches/main"):
+            return 0, json.dumps(rules) + "\n", ""
+        if args[1].endswith("/pulls/" + number):
+            reads = sum(1 for _, a in calls if len(a) > 1 and a[0] == "api" and a[1].endswith("/pulls/" + number))
+            return 0, json.dumps(GH.rest_pr(states[min(reads, len(states)) - 1])) + "\n", ""
+        return None
+
+    fake_gh = runs_gh(runs, clock, calls, ends_at, routes=pr_and_rules)
+    fake_shutil = types.SimpleNamespace(which=lambda name, *a, **kw: None)
+    folder = checkout_folder(CHECKOUT_DEFINES)
+    with mock.patch.object(mod, "time", clock), mock.patch.object(mod, "gh", fake_gh), \
+            mock.patch.object(mod, "shutil", fake_shutil):
+        line = mod.watch_merge(number, "", folder, deadline, lock_dir)
+    return mod, line, clock, calls, deadline
+
+
 def wait_for_on_fakes(runs, budget, ends_at=None, line=False, checkout=CHECKOUT_DEFINES, cwd=None, sha=SHA, push=False):
     """Run wait_for(SHA, cwd, deadline) in process, with cwd a folder holding `checkout` (see CHECKOUT_DEFINES), or the
     `cwd` given (a subfolder of a checkout, for the checkout-root cases).
@@ -2090,31 +2188,7 @@ def wait_for_on_fakes(runs, budget, ends_at=None, line=False, checkout=CHECKOUT_
     `run view ... jobs` read exits 1 with HTTP 403. Its status read does not."""
     mod = ci_wake_module()
     clock, calls = FakeTime(), []
-
-    def as_of_clock(r, out):
-        end = (ends_at or {}).get(r["databaseId"])
-        if end is not None and clock.now - T0 < end:
-            return dict(out, status="in_progress", conclusion=None)
-        return out
-
-    def fake_gh(args, cwd, timeout=None):
-        calls.append((clock.now, list(args)))
-        if len(calls) > 400:
-            raise AssertionError("runaway reads: 400 gh calls")
-        if args[:2] == ["run", "list"]:
-            n = sum(1 for _, a in calls if a[:2] == ["run", "list"])
-            shown = [as_of_clock(r, GH.view(r, True, n)) for r in runs if r.get("appears_at_list", 1) <= n]
-            return 0, json.dumps(shown) + "\n", ""
-        if args[:2] == ["run", "view"]:
-            hits = [r for r in runs if str(r["databaseId"]) == args[2]]
-            if hits:
-                if hits[0].get("refuse_jobs_read") and "databaseId" in " ".join(args):
-                    return 1, "", "HTTP 403: Resource not accessible by integration"
-                out = as_of_clock(hits[0], GH.view(hits[0], False))
-                fields = args[args.index("--json") + 1].split(",") if "--json" in args else None
-                return 0, json.dumps({k: v for k, v in out.items() if not fields or k in fields}) + "\n", ""
-        return 1, "", "stub gh: unsupported: %s" % " ".join(args)
-
+    fake_gh = runs_gh(runs, clock, calls, ends_at)
     fake_shutil = types.SimpleNamespace(which=lambda name, *a, **kw: None)
     deadline = clock.now + budget
     clock.result, clock.line = None, None
@@ -3523,15 +3597,170 @@ def case_merge_watch_waits_for_every_push_run_of_the_merge_commit():
 
 
 def case_confirm_of_a_pr_not_merged_starts_no_watch():
-    """`merge N --confirm` whose PR is still open (the merge did not land: "Nothing was merged"): one REST read of the
-    PR, no run read, no run watch, no merge-tool verdict, and exit 0 with no output."""
+    """`merge N --confirm` whose PR is still open (the merge did not land: "Nothing was merged") and whose base has no
+    merge_queue rule, with no rules at all and with other rules: one REST read of the PR, one read of the base's rules,
+    no run read, no run watch, no merge-tool verdict, and exit 0 with no output."""
+    for label, rules in (("no rules", []), ("other rules, no merge_queue", OTHER_RULES)):
+        env = verdict_env("unused", "unused")
+        res = run_hook(bash(MERGE_CMD), fixture([pr(4399)], [PUSH_GREEN], branch_rules=rules),
+                       extra=env, launcher=VERDICT_LAUNCHER)
+        expect_silent("merge 4399 --confirm, PR still open, %s" % label, res)
+        check("merge 4399 --confirm, PR still open, %s: one REST read of the PR" % label,
+              len(pr_reads(res, 4399)) == 1, why(res))
+        check("merge 4399 --confirm, PR still open, %s: one read of the base's rules" % label,
+              len([c for c in api_reads(res) if "rules/branches" in c]) == 1, why(res))
+        check("merge 4399 --confirm, PR still open, %s: no run read, no run watch" % label,
+              count(res, "run") == 0 and run_watches(res) == [], why(res))
+        check("merge 4399 --confirm, PR still open, %s: the merge tool is not asked" % label,
+              verdict_calls(env) == [], why(res))
+
+
+def case_queued_pr_red_group_run_wakes_red_with_its_failed_job():
+    """PR open on a base with a merge_queue rule, and the queue's merge_group run for the PR is red: the watch wakes red,
+    once, and names that run's failed job. Decoys must neither wake nor be named: a red group run for a PR whose number
+    starts with the same digits (its branch has a `-` right after the number, so it does not match), one for PR 77, and
+    a red pull_request run on the PR head."""
+    own = group_run(1101, 4399, "failure", [job("queue-unit", "failure"), job("lint", "success")])
+    prefix = group_run(1102, 43990, "failure", [job("prefix-unit", "failure")])
+    other = group_run(1103, 77, "failure", [job("other-pr-unit", "failure")])
+    head = run(1104, "checks", "failure", [job("head-unit", "failure")])
+    res = run_hook(bash(MERGE_CMD), fixture([pr(4399)], [prefix, other, head, own], branch_rules=MERGE_QUEUE_RULES))
+    out = "\n".join(res.lines)
+    check("queued PR, red group run: one read of the base's rules",
+          len([c for c in api_reads(res) if "rules/branches" in c]) == 1, why(res))
+    check("queued PR, red group run: exit 2, first line is a red CI line",
+          res.rc == 2 and not res.hung and first_line(res).startswith("CI red"), why(res))
+    check("queued PR, red group run: the wake names the group run's failed job", "queue-unit" in out, why(res))
+    for name in ("prefix-unit", "other-pr-unit", "head-unit"):
+        check("queued PR, red group run: the wake does not name decoy job %s" % name, name not in out, why(res))
+
+
+def case_queued_pr_the_queue_merges_wakes_run_merge_confirm():
+    """PR open on a base with a merge_queue rule, its group run still going. The PR reads merged at its second REST read,
+    as the queue merges it: the watch wakes once, exit 2, on a line that says merged, names the merge commit, and names
+    `run merge 4399 --confirm`, which finishes the merge. FAST_SLEEP_LAUNCHER caps the 30 s pauses."""
+    group = group_run(1301, 4399, None, [], status="in_progress")
+    res = run_hook(bash(MERGE_CMD), fixture([flip_pr(4399, 2)], [group], branch_rules=MERGE_QUEUE_RULES),
+                   launcher=FAST_SLEEP_LAUNCHER)
+    out = "\n".join(res.lines)
+    check("queued PR, merged by the queue: one read of the base's rules, and the PR read again after its first read",
+          len([c for c in api_reads(res) if "rules/branches" in c]) == 1 and len(pr_reads(res, 4399)) >= 2, why(res))
+    check("queued PR, merged by the queue: exit 2, first line says merged",
+          res.rc == 2 and not res.hung and "merged" in first_line(res), why(res))
+    check("queued PR, merged by the queue: the line names the merge commit and run merge 4399 --confirm",
+          MERGE_SHA[:7] in out and "run merge 4399 --confirm" in out, why(res))
+
+
+def case_queued_pr_still_queued_at_the_deadline_wakes_still_queued():
+    """PR open on a base with a merge_queue rule, its group run still going at the deadline. On the fake clock the watch
+    wakes `still queued` once the budget is spent. Its waits follow the pauses schedule (the first gap is STATUS_PAUSE),
+    it starts no child process, and it writes at most one file, its lock."""
+    group = group_run(1201, 4399, None, [], status="in_progress")
+    lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
+    before = cost_probe.snapshot(lock_dir)
+    with cost_probe.children() as log:
+        mod, line, clock, calls, deadline = watch_merge_on_fakes(
+            [pr(4399)], [group], MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir)
+    wrote = cost_probe.written(before, cost_probe.snapshot(lock_dir))
+    check("queued PR, still queued at the deadline: one wake that says still queued",
+          line is not None and "still queued" in line, "line=%r" % (line,))
+    check("queued PR, still queued at the deadline: the watch waited to the deadline on the fake clock",
+          clock.now >= deadline, "now=%r deadline=%r" % (clock.now, deadline))
+    check("queued PR, still queued at the deadline: the first wait is the pauses schedule's first gap",
+          clock.sleeps[:1] == [mod.STATUS_PAUSE], "sleeps=%r" % (clock.sleeps[:3],))
+    check("queued PR, still queued at the deadline: no child process started", log.argvs == [], "argvs=%r" % (log.argvs,))
+    check("queued PR, still queued at the deadline: writes at most its one lock file", len(wrote) <= 1,
+          "wrote=%r" % (wrote,))
+
+
+def case_queued_pr_with_no_group_run_gives_up_before_the_deadline():
+    """PR open on a base with a merge_queue rule, and no merge_group run for it: the watch lists the runs, then returns no
+    line before the deadline. The window's length is the builder's choice; this asserts only that it ends early."""
+    lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
+    _, line, clock, calls, deadline = watch_merge_on_fakes([pr(4399)], [], MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir)
+    lists = [a for _, a in calls if a[:2] == ["run", "list"]]
+    check("queued PR, no group run: the watch lists the runs before it gives up", len(lists) >= 1,
+          "calls=%r" % ([a[:2] for _, a in calls],))
+    check("queued PR, no group run: returns no line", line is None, "line=%r" % (line,))
+    check("queued PR, no group run: gives up before the deadline", clock.now < deadline,
+          "now=%r deadline=%r" % (clock.now, deadline))
+
+
+def case_queued_pr_closed_unmerged_wakes_with_the_eject_cause():
+    """PR closed and not merged on a base with a merge_queue rule, and its merge_group run failed (the queue ejected it):
+    the watch wakes once, exit 2, on a line that says the PR was ejected and names the group run's failed job. A failed
+    group run for PR 77 is a decoy: its job is never named."""
+    own = group_run(1401, 4399, "failure", [job("queue-unit", "failure"), job("lint", "success")])
+    decoy = group_run(1402, 77, "failure", [job("other-pr-unit", "failure")])
+    closed = dict(pr(4399), state="CLOSED")
     env = verdict_env("unused", "unused")
-    res = run_hook(bash(MERGE_CMD), fixture([pr(4399)], [PUSH_GREEN]), extra=env, launcher=VERDICT_LAUNCHER)
-    expect_silent("merge 4399 --confirm, PR still open", res)
-    check("merge 4399 --confirm, PR still open: one REST read of the PR", len(pr_reads(res, 4399)) == 1, why(res))
-    check("merge 4399 --confirm, PR still open: no run read, no run watch",
-          count(res, "run") == 0 and run_watches(res) == [], why(res))
-    check("merge 4399 --confirm, PR still open: the merge tool is not asked", verdict_calls(env) == [], why(res))
+    res = run_hook(bash(MERGE_CMD), fixture([closed], [decoy, own], branch_rules=MERGE_QUEUE_RULES),
+                   extra=env, launcher=VERDICT_LAUNCHER)
+    out = "\n".join(res.lines)
+    check("queued PR, closed unmerged: exit 2, one line that says the PR was ejected",
+          res.rc == 2 and not res.hung and "eject" in first_line(res).lower(), why(res))
+    check("queued PR, closed unmerged: the eject line names the group run's failed job", "queue-unit" in out, why(res))
+    check("queued PR, closed unmerged: the eject line does not name the decoy's job", "other-pr-unit" not in out, why(res))
+
+
+def case_queued_pr_merged_at_first_read_wakes_with_the_merged_line():
+    """PR already merged, at the watch's first read, on a base with a merge_queue rule (the queue merged it before the
+    watch began): the watch wakes once, exit 2, on a line that says merged as the merge commit and names
+    `run merge 4399 --confirm`. The fake merge verdict is green, so only the merged line can wake it."""
+    env = verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN")))
+    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN], branch_rules=MERGE_QUEUE_RULES),
+                   extra=env, launcher=VERDICT_LAUNCHER)
+    out = "\n".join(res.lines)
+    check("queued PR, merged at first read: exit 2, first line says merged as the merge commit",
+          res.rc == 2 and not res.hung and ("merged as " + MERGE_SHA[:7]) in first_line(res), why(res))
+    check("queued PR, merged at first read: the line names run merge 4399 --confirm",
+          "run merge 4399 --confirm" in out, why(res))
+
+
+def case_queued_pr_watch_judges_the_newest_group_run_only():
+    """A PR re-queued after an ejection: its older merge_group run is completed red, and its newer run is still going.
+    `run list` lists newest first, and the newer run is listed first here. The watch judges the newest run only, so it
+    wakes on nothing before the deadline and wakes `still queued` there: the older run's red line and its failed job
+    never appear."""
+    newer = group_run(1602, 4399, None, [], status="in_progress")
+    older = group_run(1601, 4399, "failure", [job("queue-unit", "failure")])
+    lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
+    _, line, clock, calls, deadline = watch_merge_on_fakes(
+        [pr(4399)], [newer, older], MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir)
+    check("queued PR, older red and newer running group run: the wake is still queued at the deadline",
+          line is not None and "still queued" in line, "line=%r" % (line,))
+    check("queued PR, older red and newer running group run: the older run's failed job is never named",
+          "queue-unit" not in (line or ""), "line=%r" % (line,))
+
+
+def case_queued_pr_group_run_red_before_the_deadline_wakes_red_not_still_queued():
+    """A PR queued, its group run going at the watch's last read before the deadline (elapsed 3270 s) and completed red at
+    3290 s, before the deadline. The read at the deadline (3300 s) sees the completed red run: the wake is red with its
+    failed job, and never `still queued`. The watch must read the run before it gives up."""
+    group = group_run(1701, 4399, "failure", [job("queue-unit", "failure")])
+    lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
+    _, line, clock, calls, deadline = watch_merge_on_fakes(
+        [pr(4399)], [group], MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir, ends_at={1701: 3290})
+    check("queued PR, group run red 10 s before the deadline: the wake is red",
+          line is not None and line.startswith("CI red"), "line=%r" % (line,))
+    check("queued PR, group run red 10 s before the deadline: the red wake names the run's failed job",
+          "queue-unit" in (line or ""), "line=%r" % (line,))
+    check("queued PR, group run red 10 s before the deadline: the wake is not still queued",
+          "still queued" not in (line or ""), "line=%r" % (line,))
+
+
+def case_failed_rules_read_stays_silent_for_an_open_pr_and_a_merged_pr_keeps_today_s_watch():
+    """The base's rules read is refused with HTTP 502. An OPEN PR stays silent, as on main: no `unknown` wake. A MERGED PR
+    keeps today's watch: the merge tool judges its push run, and a green verdict stays silent."""
+    env = verdict_env("unused", "unused")
+    res = run_hook(bash(MERGE_CMD), fixture([pr(4399)], [], rules_error=True), extra=env, launcher=VERDICT_LAUNCHER)
+    expect_silent("queued PR, failed rules read, PR open", res)
+    env = verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN")))
+    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN], rules_error=True),
+                   extra=env, launcher=VERDICT_LAUNCHER)
+    expect_silent("merged PR, failed rules read, green push run", res)
+    check("merged PR, failed rules read: the merge tool judges the push run, as today",
+          len(verdict_calls(env)) == 1, why(res))
 
 
 def case_merge_watch_that_ends_green_costs_one_pr_read_and_its_status_reads():
@@ -3848,6 +4077,15 @@ def main():
     case_carried_merges_stay_silent_and_a_new_break_wakes_once()
     case_push_run_still_going_at_the_deadline_wakes_unknown()
     case_confirm_of_a_pr_not_merged_starts_no_watch()
+    case_queued_pr_red_group_run_wakes_red_with_its_failed_job()
+    case_queued_pr_the_queue_merges_wakes_run_merge_confirm()
+    case_queued_pr_still_queued_at_the_deadline_wakes_still_queued()
+    case_queued_pr_with_no_group_run_gives_up_before_the_deadline()
+    case_queued_pr_closed_unmerged_wakes_with_the_eject_cause()
+    case_queued_pr_merged_at_first_read_wakes_with_the_merged_line()
+    case_queued_pr_watch_judges_the_newest_group_run_only()
+    case_queued_pr_group_run_red_before_the_deadline_wakes_red_not_still_queued()
+    case_failed_rules_read_stays_silent_for_an_open_pr_and_a_merged_pr_keeps_today_s_watch()
     case_merge_in_a_checkout_with_no_workflows_starts_no_watch()
     case_merge_watch_waits_for_every_push_run_of_the_merge_commit()
     case_merge_watch_that_ends_green_costs_one_pr_read_and_its_status_reads()

@@ -82,6 +82,7 @@ a hook that does nothing. The Read spelling cases and the twin use the same live
 import ast
 import collections
 import importlib.util
+import itertools
 import json
 import os
 import re
@@ -91,6 +92,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -4322,18 +4324,99 @@ def case_no_drop_costs_no_gh_call():
         c.cleanup()
 
 
+class StepClock(object):
+    """The synthetic clock of read_pr_states's budget: monotonic() moves 10 seconds a call, from 0, so a case sees the same
+    budget each run and waits for no clock. time() is a fixed moment. Every other attribute is the real time module's."""
+
+    def __init__(self):
+        self.ticks = itertools.count(0, 10)  # next() is atomic under the GIL, so the read threads share one count
+
+    def monotonic(self):
+        return next(self.ticks)
+
+    def time(self):
+        return 1800000000.0
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+def read_pr_states_in_process(c, numbers, max_ids, budget):
+    """hooks/reread_check.py read_pr_states, from the file under test (READ_CHECK), called in this process under case c's
+    stand-in gh. The synthetic clock is set on both modules that read it. -> (states, reads, why): states is the call's
+    result, reads the PR numbers the stand-in got, in call order. why names a failed load, and is "" after a load."""
+    try:
+        spec = importlib.util.spec_from_file_location("reread_check_under_test", READ_CHECK)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except Exception as e:
+        return None, [], "cannot load %s: %s" % (READ_CHECK, e)
+    if not hasattr(module, "read_pr_states") or getattr(module, "ph", None) is None:
+        return None, [], "%s has no read_pr_states, or no swlshiv_precompaction import" % READ_CHECK
+    clock = StepClock()
+    with mock.patch.dict(os.environ, c.env(), clear=True), mock.patch.object(module, "time", clock), \
+            mock.patch.object(module.ph, "time", clock):
+        states = module.read_pr_states(numbers, c.proj, max_ids=max_ids, budget=budget)
+    reads = [int(GH_STUB.key_of(argv)[1]) for argv in gh_calls(c) if pr_read(argv)]
+    return states, reads, ""
+
+
+def pr_read_cap_row():
+    """The cap row. 30 merged PRs, passed in descending order, with max_ids 5. The call reads the first 5 numbers passed and no
+    more, and each number past the cap stays None. The budget is far off, so only the cap binds. An empty list reads nothing."""
+    c = Case("pr-read-cap")
+    try:
+        numbers = list(reversed(range(5000, 5030)))
+        gh_answers(c, {"#%d" % n: GH_MERGED for n in numbers})
+        empty, empty_reads, why = read_pr_states_in_process(c, [], 5, 1000)
+        if not step("reread_check.read_pr_states is called from the file under test", why):
+            return
+        step("an empty list reads no PR and returns {}", "" if empty == {} and not empty_reads else
+             "result %r, reads %r" % (empty, empty_reads))
+        states, reads, why = read_pr_states_in_process(c, numbers, 5, 1000)
+        step("the cap reads the first 5 numbers passed, and no more (%d read)" % len(reads),
+             "" if sorted(reads) == sorted(numbers[:5]) else "reads: %r" % sorted(reads))
+        expect = {n: ("MERGED" if i < 5 else None) for i, n in enumerate(numbers)}
+        wrong = {n: states.get(n) for n in numbers if states.get(n) != expect[n]}
+        step("a number the cap reads is MERGED, and one past it is None", "" if not wrong else "states: %r" % wrong)
+    finally:
+        c.cleanup()
+
+
+def pr_read_budget_row():
+    """The budget row. The same 30 merged PRs, max_ids 30, and a 25-second budget on the synthetic clock, which moves 10 a
+    call. The budget starts two reads, so exactly the two numbers read have a state. The rest are None, and no read starts
+    past the budget."""
+    c = Case("pr-read-budget")
+    try:
+        numbers = list(reversed(range(5000, 5030)))
+        gh_answers(c, {"#%d" % n: GH_MERGED for n in numbers})
+        states, reads, why = read_pr_states_in_process(c, numbers, 30, 25)
+        if not step("reread_check.read_pr_states is called from the file under test", why):
+            return
+        step("the 25-second budget starts 2 reads (%d made)" % len(reads), "" if len(reads) == 2 else "reads: %r" % reads)
+        stated = sorted(n for n in numbers if states.get(n) is not None)
+        step("only the numbers read have a state, and the rest are None",
+             "" if stated == sorted(reads) else "states on %r, reads %r" % (stated, sorted(reads)))
+    finally:
+        c.cleanup()
+
+
 def case_drop_asks_once_per_distinct_id():
     """A cost pin, green on the old code and on the fix. A rewrite that drops two distinct PRs asks REST once for each, and
-    no id twice. The repo-names read is not counted here: case_stand_and_names_reads_are_the_only_calls pins it."""
+    no id twice. The repo-names read is not counted here: case_stand_and_names_reads_are_the_only_calls pins it. The PR read
+    behind it, read_pr_states in hooks/reread_check.py, has two limits, each on its own row: past max_ids a number is not
+    read, and past the budget the rest are not read. A number not read stays None, never a state."""
     c = Case("cost-two")
     try:
         f = drop_flow(c, ("#3840", "#3841"))
-        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
-            return
-        reads = [argv for argv in gh_calls(c) if pr_read(argv)]
-        step("two dropped PRs make two PR reads at the write (%d made)" % len(reads),
-             "" if len(reads) == 2 else "PR reads: %r" % reads)
-        step("no id is asked twice", "" if len({json.dumps(a) for a in reads}) == len(reads) else "a repeated read: %r" % reads)
+        if step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            reads = [argv for argv in gh_calls(c) if pr_read(argv)]
+            step("two dropped PRs make two PR reads at the write (%d made)" % len(reads),
+                 "" if len(reads) == 2 else "PR reads: %r" % reads)
+            step("no id is asked twice", "" if len({json.dumps(a) for a in reads}) == len(reads) else "a repeated read: %r" % reads)
+        pr_read_cap_row()
+        pr_read_budget_row()
     finally:
         c.cleanup()
 

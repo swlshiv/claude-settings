@@ -87,9 +87,9 @@ Records and prose covers how written records and prose are shaped, placed, cited
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aba128a0168e03196caf16a719c4db973f3facaf
+Built from store commit 91a0185390b33f9b4e825dd0ccb71c9a6618c963
 
-Built from records commit 351430f7388bf5a8307a9cc8dde016ad90d401ba
+Built from records commit d2afad2b333b5e1bc2ba6071b28ff4db49b47ebe
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
@@ -160,7 +160,7 @@ Built from records commit 351430f7388bf5a8307a9cc8dde016ad90d401ba
 - record, 2026-11-07: A brief's claim about main carries the probe that showed it, ruling text: `` Rule `brief-claim-has-probe` in `hooks/guard_brief.py` refuses an Agent or Task brief to a builder or a test-author that claims what main passes or refuses for … `` — brief-claim-has-probe, no step
 - record, 2026-10-16: Audit findings are reworked in a fixed order, ruling text: `Owner, 2026-10-16 10:50 CDT.` — audit-rework-order, no step
 - record, 2026-10-17: How a cull runs, ruling text: `Owner ruling, 2026-10-17 11:56 CDT.` — cull-rules, no step
-- record, 2026-12-11: One layout for every repo, ruling text: `Every repo keeps each kind of file in the same place.` — one-layout-every-repo, no step
+- record, 2026-10-22: One layout for every repo, ruling text: `Every repo keeps each kind of file in the same place.` — one-layout-every-repo, no step
 - record, 2026-09-26: Docs-only pull requests skip the full review, ruling text: `A pull request that changes only prose or docs, and touches no rule, guard, check or product code, gets no full review.` — docs-only-prs-skip-review, no step
 - record, 2026-11-08: Checks share the clause parser, ruling text: `` The checks that read prose by sentence and clause use one module, `lint/_clause.py`. `` — checks-share-the-clause-parser, no step
 - record, 2026-10-12: "One flat module per rule family; guard.py stays the entry point." — guard-split-by-family, no step

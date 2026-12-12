@@ -383,9 +383,8 @@ def _run_git(cwd, args, input_text=None, timeout=None):
         raise _GitFailure(str(exc)) from exc
 
 
-# The sheet branch the Sim Manager's ledger lives on, `ledger/sim-manager`, is under this prefix. bin/push-ledger builds its
-# branch name from this constant, so the name has one home. A ref that starts with it, or with its archive copy, is no home
-# (see _is_ledger_ref).
+# The sheet branch the Sim Manager's ledger lives on, `ledger/sim-manager`, is under this prefix. A ref that starts with it,
+# or with its archive copy, is no home (see _is_ledger_ref).
 LEDGER_REF_PREFIX = "ledger/"
 # The same text as ARCHIVE_PREFIX in hooks/guard_push_delete.py, which is not imported: that module pulls in guard_core,
 # a cost every hook that reads a home would pay.

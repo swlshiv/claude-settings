@@ -9,6 +9,10 @@ check reads that debt's Retire paragraph from the base and runs what it names, o
   runnable  a backticked span that is a test file the head tracks (test_*.py, *_test.py, *.test.mjs, test_*.mjs,
             test_*.sh) runs as one argv, with no shell, from the head folder, under a timeout. Non-zero is red, except exit 77.
             A missing interpreter, a failed start, a timeout, or exit 77 (the test says it could not run here) is unknown.
+            `<file>::<Name>` (a .py file only; Name = `Class` or `Class.test_method`) runs one case as `python3 <file> <Name>`:
+            the run's output must hold unittest's `Ran N tests` line with N >= 1, else red ("ran no case"); a missing case is
+            red; a run that only skipped is unknown. A file with no unittest.main( call is red at once ("cannot run one case").
+            Name cases, so a Retire runs only what it needs: a whole-file span can run past the timeout.
   prose     a Retire that names no runnable check holds the close, unless the PR body cites a run:
             `Retire-run: <slug> -- <run URL>`, read as the Drops-lines line of check_silent_undo is. The run must be
             green and on the PR head or a commit above it. A cite also clears a check that could not run here (unknown);
@@ -42,6 +46,8 @@ TIMEOUT = 1800  # per suite; interim stopgap (owner 12:11 CST Nov 10, decision c
 INTERPRETERS = {".py": ["python3"], ".mjs": ["node"], ".sh": ["bash"]}
 TEST_NAME = re.compile(r"^(?:test_[^/]+\.(?:py|mjs|sh)|[^/]+_test\.py|[^/]+\.test\.mjs)$")
 SPAN = re.compile(r"`([^`\s]+)`")  # no space inside: a lone backtick in prose never swallows the real span after it
+CASE_NAME = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?$")  # a named span's Name: `Class` or `Class.test_method`, nothing else
+CASE_SEP = "::"
 CITE_LINE = re.compile(r"\s*(\S+)\s+--\s+(\S+)\s*$")
 PROVEN_ENV = "DEBT_RETIRE_SHARD_PROVEN"  # checks.yml sets it to a Retire span's path when the guard shards already ran that suite on this tree
 CHILD_SECRETS = ("GH_TOKEN", "GITHUB_TOKEN")  # the CLI reads a cited run with them; a check child gets neither
@@ -68,12 +74,21 @@ def retire_text(lines):
     return " ".join(" ".join(out).split())
 
 
+def split_span(span):
+    """(file, case name or None) of a span: `path` or `path::Name`."""
+    path, sep, name = span.partition(CASE_SEP)
+    return path, (name if sep else None)
+
+
 def spans(text, tracked):
-    """The backticked test files of `text` that the head tracks, in order, each once."""
+    """The backticked test spans of `text` that the head tracks, in order, each once: a test file, or `<file>::<Name>` for one case of it."""
     found = []
     for s in SPAN.findall(text):
         s = s[2:] if s.startswith("./") else s
-        if s in tracked and TEST_NAME.match(os.path.basename(s)) and os.path.splitext(s)[1] in INTERPRETERS and s not in found:
+        path, name = split_span(s)
+        if name is not None and (not CASE_NAME.match(name) or not path.endswith(".py")):  # only unittest reads a case name from argv
+            continue
+        if path in tracked and TEST_NAME.match(os.path.basename(path)) and os.path.splitext(path)[1] in INTERPRETERS and s not in found:
             found.append(s)
     return found
 
@@ -130,18 +145,23 @@ def installed_checkout(wt):
 
 
 def run_span(wt, span, timeout):
-    """(kind, text) for one test: red on a non-zero exit, unknown when it could not run (exit 77 too), else None."""
-    argv = list(INTERPRETERS[os.path.splitext(span)[1]])
+    """(kind, text) for one test: red on a non-zero exit, unknown when it could not run (exit 77 too), else None.
+    A named span (`<file>::<Name>`) runs as `python3 <file> <Name>`: unittest.main() picks the case from argv."""
+    path, name = split_span(span)
+    argv = list(INTERPRETERS[os.path.splitext(path)[1]])
     exe = (find_git_bash() if argv[0] == "bash" else shutil.which(argv[0]))
     if not exe:
         return "unknown", "%s is not on PATH, so %s did not run" % (argv[0], span)
+    if name is not None and not runs_one_case(wt, path):
+        return "red", "%s cannot run one case: the file has no unittest.main( call to read the name from argv" % span
     env = {k: v for k, v in os.environ.items() if k not in CHILD_SECRETS}  # the PR head's test code never reads the CLI's token
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     try:
-        r = _nowindow.run([exe, *argv[1:], span], cwd=wt, capture_output=True, encoding="utf-8", errors="replace",
+        r = _nowindow.run([exe, *argv[1:], path] + ([name] if name else []), cwd=wt, capture_output=True, encoding="utf-8", errors="replace",
                                   timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
-        return "unknown", "%s ran past %d s" % (span, timeout)
+        hint = "" if name or not path.endswith(".py") else "; name cases as `%s::<Class.test>` so the Retire runs only what it needs" % path
+        return "unknown", "%s ran past %d s%s" % (span, timeout, hint)
     except OSError as e:
         return "unknown", "%s did not start: %s" % (span, e)
     if r.returncode == CANNOT_RUN:
@@ -149,7 +169,36 @@ def run_span(wt, span, timeout):
     if r.returncode:
         tail = " | ".join((r.stdout + r.stderr).strip().splitlines()[-5:])
         return "red", "%s exited %d%s" % (span, r.returncode, ": " + tail[:400] if tail else "")
+    if name is not None:
+        ran, skipped = unittest_counts(r.stdout + r.stderr)
+        if not ran:  # exit 0 proves nothing here: a file that never reaches unittest.main, or Python < 3.12 on a class with no tests, also exits 0
+            return "red", "%s ran no case: the output has no unittest `Ran N tests` line with N >= 1" % span
+        if skipped >= ran:
+            return "unknown", "%s only skipped: no case ran" % span
     return None
+
+
+def runs_one_case(wt, path):
+    """True when the test file's text holds `unittest.main(`: the early, clearer message. A comment or a string passes it; the `Ran N tests` line in run_span is the proof."""
+    try:
+        with open(os.path.join(wt, path), encoding="utf-8", errors="replace") as f:
+            return "unittest.main(" in f.read()
+    except OSError:
+        return False
+
+
+UNITTEST_RAN = re.compile(r"^Ran (\d+) tests? ", re.M)
+UNITTEST_SKIPPED = re.compile(r"skipped=(\d+)")
+
+
+def unittest_counts(output):
+    """(cases run, cases skipped) from unittest's own summary: its last `Ran N tests` line, and the `skipped=N` after it. (0, 0) when there is no summary.
+    The last match counts: a case that prints a summary of its own (a nested run) comes before the real one."""
+    ran = list(UNITTEST_RAN.finditer(output))
+    if not ran:
+        return 0, 0
+    skipped = UNITTEST_SKIPPED.findall(output[ran[-1].end():])
+    return int(ran[-1].group(1)), int(skipped[-1]) if skipped else 0
 
 
 def cites(pr_body):

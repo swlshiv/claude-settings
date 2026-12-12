@@ -485,6 +485,8 @@ PRIOR_FILES = {
 }
 ROADMAP_FILE = "roadmap/data/steps/feed-step.json"
 ROADMAP_TEXT = '{"why": "Prune the feed, roadmap-marker-r1."}\n'
+RULING_FILE = "roadmap/rulings/own-feed-ruling.json"  # the ruled store's folder, which holds rulings no step repeats
+RULING_TEXT = '{"words": "Prune the feed, ruling-marker-r2."}\n'
 # The gh stand-in: logs its argv, fails when PRIOR_STUB_GH_FAIL is set, and prints the rows of PRIOR_STUB_GH_OUT whose title
 # holds each word of the --search value, as gh's search does.
 GH_SHIM = '''#!/usr/bin/env python3
@@ -578,6 +580,8 @@ def prior_repo():
     index = os.path.join(repo, ".git", "roadmap-index")  # a temporary index, so the checkout is left as it is
     blob = git_run(repo, "hash-object", "-w", "--stdin", stdin=ROADMAP_TEXT).strip()
     git_run(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, ROADMAP_FILE), index=index)
+    ruling = git_run(repo, "hash-object", "-w", "--stdin", stdin=RULING_TEXT).strip()
+    git_run(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (ruling, RULING_FILE), index=index)
     tree = git_run(repo, "write-tree", index=index).strip()
     roadmap = git_run(repo, "commit-tree", tree, "-m", "roadmap fixture").strip()
     git_run(repo, "update-ref", "refs/remotes/origin/roadmap", roadmap)
@@ -656,6 +660,16 @@ class PriorWorkTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertTrue(any(marker in line for line in lines),
                                 "the --prior-work run printed no %s hit (marker %s): %s" % (source, marker, lines))
+
+    def test_prior_work_prints_a_ruling_the_roadmap_ref_holds_when_no_step_repeats_it(self):
+        # Catches: a roadmap source that reads the step files only, so a prior-work check misses a ruling in the ruled store
+        # (roadmap/rulings/) whose words no step repeats. The step hit stays the control: both print, each from its own file.
+        self.assert_tool()
+        code, lines, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertTrue(any("ruling-marker-r2" in line and RULING_FILE in line for line in lines),
+                        "the --prior-work run printed no hit from %s: %s" % (RULING_FILE, lines))
+        self.assertTrue(any("roadmap-marker-r1" in line and ROADMAP_FILE in line for line in lines),
+                        "the step-file hit is gone from the --prior-work run: %s" % lines)
 
     def test_prior_work_prints_the_sources_line_first_then_the_hits_then_the_last_line(self):
         # Catches: a run that prints the sources line after its hits, or no `sources searched: N/N` line first, a line that reads
