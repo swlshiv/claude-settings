@@ -26,6 +26,10 @@ The contract these cases pin. A change to any of it changes these cases first.
   earlier attempt completed. A completed red or cancelled run gives empty (consultant's pick, 11:17 CST Nov 24 2026, under decision
   push-skip-on-proven-tree; the owner may reverse it). The output is a full 40-hex
   sha or empty. A read error, a malformed reply or a full page with no usable run gives empty and says "unknown" (class ProvenBase).
+- skip=true when the push commit is the head of a merge queue group run of the same workflow that passed in full: its run concluded
+  success and the suite jobs it has passed, judged as a pull request run is. The reason line names that run by id. Any other
+  merge_group run proves nothing: another commit, another workflow, a run that failed, was cancelled or is still running, or a
+  suite job it did not pass. A failed read of those runs says "unknown" and never skips (class MergeGroupRunProof).
 - Any read error, unknown state or unreadable record writes skip=false and says "unknown".
 - Every other skip=false path prints its reason on one line that names what refused it: the pull request number or the head branch,
   and the trees (short) for a tree mismatch. A push that no pull request covers names the push tree (short).
@@ -57,6 +61,7 @@ from test_windows_split import ALL_JOBS_PASSED_JOB, CHECKS, MACOS_JOBS, NIGHTLY_
 from all_jobs_passed_rules import FAN_IN, needs_of, split_jobs  # noqa: E402  the one home of the needs reader
 from workflow_steps import job_block, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the job parser
 import test_all_jobs_passed as all_jobs_home  # noqa: E402  the one home of the child workflow fixtures (CHILD_GOOD)
+from test_no_nightly_schedule import read_on  # noqa: E402  the one home of the reader of a workflow's on: block
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ACTION_SCRIPT = os.path.join(ROOT, "actions", "push-skip", "push-skip.py")
@@ -210,13 +215,16 @@ class FakeGitHub:
     `workflow_runs` are the runs of the repo (filtered by head_sha, event and branch when the read names them, as the API does, and
     never by status: a case's in-progress run reaches the script) and `jobs` maps a run id to its jobs. check_name filters the check
     runs; per_page (default 30) and page cut every list. `fail` is raised by every check-runs read, `runs_fail` by the runs read and
-    `jobs_fail` by the jobs read. `runs_reply` is returned in place of the list by a runs read that names no head_sha (the base
-    search), so a case can give a malformed reply. `ignore_query` names the runs-read filters (event, branch) this fake does not
-    apply, so a case whose run the API would have filtered out reaches the script, and the script's own filter is what drops it.
-    A URL no case expects goes to `unexpected`, which the case asserts empty; `reads` keeps every path asked, in order."""
+    `jobs_fail` by the jobs read. `runs_fail_spares_base` lets the base search's runs read (the one that names a branch) through, so
+    a case that fails another runs read is not judged on the base search's own unknown. `runs_reply` is returned in place of the
+    list by a runs read that names no head_sha (the base search), so a case can give a malformed reply. `ignore_query` names the
+    runs-read filters (event, branch) this fake does not apply, so a case whose run the API would have filtered out reaches the
+    script, and the script's own filter is what drops it.
+    A URL no case expects goes to `unexpected`, which the case asserts empty; `reads` keeps every path asked, in order, and
+    `run_queries` keeps the query of each runs read, so a case can tell the push's own runs read from the base search's."""
 
     def __init__(self, runs=(), fail=None, pulls=None, trees=None, workflow_runs=None, jobs=None, runs_fail=None, jobs_fail=None,
-                 runs_reply=None, ignore_query=()):
+                 runs_reply=None, ignore_query=(), runs_fail_spares_base=False):
         self.runs = list(runs or [])
         self.fail = fail
         self.pulls = [{"head": {"ref": BATCH, "sha": HEAD}}] if pulls is None else pulls
@@ -224,9 +232,10 @@ class FakeGitHub:
         self.workflow_runs = [] if workflow_runs is None else workflow_runs
         self.jobs = {} if jobs is None else jobs
         self.runs_fail, self.jobs_fail = runs_fail, jobs_fail
+        self.runs_fail_spares_base = runs_fail_spares_base
         self.runs_reply = runs_reply
         self.ignore_query = tuple(ignore_query)
-        self.unexpected, self.reads = [], []
+        self.unexpected, self.reads, self.run_queries = [], [], []
 
     @staticmethod
     def page(items, query):
@@ -252,7 +261,8 @@ class FakeGitHub:
                 runs = [run for run in runs if run["name"] == query["check_name"][0]]
             return {"check_runs": self.page(runs, query)}
         if path == "actions/runs":
-            if self.runs_fail is not None:
+            self.run_queries.append(query)
+            if self.runs_fail is not None and not (self.runs_fail_spares_base and "branch" in query):
                 raise self.runs_fail
             if self.runs_reply is not None and "head_sha" not in query:
                 return self.runs_reply
@@ -710,6 +720,87 @@ class MergedPullRequest(LiveHead):
                           trees={HEAD: TREE, LANE_HEAD: TREE}, workflow_runs=[pull_request_run(1)], jobs={1: jobs})
         value, _ = self.skip_on(fake=fake)
         self.assertEqual(value, "true", "a green batch head with the push's tree still skips, whatever a narrowed merged pull request says")
+
+
+QUEUE_RUN = 987654321  # a merge group run's id, far from the small ids of the other fixtures, so a reason line that names it is unambiguous
+QUEUE_BRANCH = "gh-readonly-queue/main/pr-1-ccccccc"  # a merge group run's head branch, as the merge queue names it
+SUITE_NAME = "checks"  # a suite job of checks.yml that the scope-skips map does not name, so a push always runs it and a skip of it is a gap
+
+
+def merge_group_run(id_=QUEUE_RUN, conclusion="success", status="completed", head=SHA, path=RUN_PATH, created_at=EARLY):
+    """One checks.yml run of a merge queue group on `head`, in the shape the runs read returns. The queue runs the pushed commit as
+    its group, so the group's head is the commit that main then moves to."""
+    return {"id": id_, "name": "checks", "path": path, "event": "merge_group", "head_sha": head, "head_branch": QUEUE_BRANCH,
+            "status": status, "conclusion": conclusion, "created_at": created_at, "run_attempt": 1}
+
+
+def queue_fake(runs, jobs, **options):
+    """The reads of a push that no pull request covers: its pull request list is empty, its commit has the push's tree, and its
+    merge_group runs and their jobs are the only proof there is."""
+    return FakeGitHub(pulls=[], trees={SHA: TREE}, workflow_runs=runs, jobs=jobs, **options)
+
+
+class MergeGroupRunProof(LiveHead):
+    """A push to main whose commit a merge queue group of checks.yml ran in full. The queue runs the commit before GitHub moves main
+    to it, so the push repeats that work. No pull request covers such a push, so only the group's own run can prove it. The run is
+    judged as a pull request run is: its own conclusion succeeded, and the suite jobs it has passed. Each case answers its reads
+    through FakeGitHub, as the other live cases do."""
+
+    def test_a_push_whose_commit_passed_in_full_in_a_merge_group_run_skips_and_the_reason_names_that_run(self):
+        fake = queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs()})
+        value, text = self.skip_on(fake=fake)
+        self.assertTrue(any(q.get("event") == ["merge_group"] or q.get("head_sha") == [SHA] for q in fake.run_queries),
+                        "push-skip never asked for the merge group runs of the push commit (its runs reads: %s)" % fake.run_queries)
+        self.assertEqual(value, "true", "a merge group run that passed in full on the push commit proves the push: skip=true (%s)"
+                         % text.strip()[-200:])
+        self.assertTrue(reason_lines(text, str(QUEUE_RUN)), "the skip must name the merge group run that proved it, by id %s (%s)"
+                        % (QUEUE_RUN, text.strip()[-200:]))
+
+    def test_a_merge_group_run_that_failed_was_cancelled_or_is_still_running_proves_nothing(self):
+        # Every job of the run reads green, so the run's own state is what refuses it, as it is for a pull request run.
+        for conclusion, status in (("failure", "completed"), ("cancelled", "completed"), (None, "in_progress")):
+            with self.subTest(status=status, conclusion=conclusion):
+                fake = queue_fake([merge_group_run(conclusion=conclusion, status=status)], {QUEUE_RUN: full_run_jobs()})
+                self.assertEqual((fake.workflow_runs[0]["status"], fake.workflow_runs[0]["conclusion"]), (status, conclusion),
+                                 "the fixture's run must be %s/%s, or it proves nothing" % (status, conclusion))
+                value, _ = self.skip_on(fake=fake)
+                self.assertEqual(value, "false", "a merge group run that is %s/%s proves nothing: skip=false" % (status, conclusion))
+
+    def test_a_merge_group_run_of_another_commit_proves_nothing(self):
+        fake = queue_fake([merge_group_run(head=OTHER_HEAD)], {QUEUE_RUN: full_run_jobs()})
+        self.assertNotEqual(fake.workflow_runs[0]["head_sha"], SHA, "the fixture's run must be on another commit, or it proves nothing")
+        value, _ = self.skip_on(fake=fake)
+        self.assertEqual(value, "false", "a green merge group run of another commit does not prove the push commit: skip=false")
+
+    def test_a_merge_group_run_of_another_workflow_proves_nothing(self):
+        fake = queue_fake([merge_group_run(path=OTHER_PATH)], {QUEUE_RUN: full_run_jobs()})
+        self.assertNotEqual(fake.workflow_runs[0]["path"].split("@")[0], RUN_PATH,
+                            "the fixture's run must be another workflow, or it proves nothing")
+        value, _ = self.skip_on(fake=fake)
+        self.assertEqual(value, "false", "a green merge group run of another workflow is not the checks run: skip=false")
+
+    def test_a_suite_job_the_merge_group_run_did_not_pass_leaves_the_push_unproven(self):
+        self.assertIn(SUITE_NAME, SUITE_JOBS, "%s is not a suite job of checks.yml, so this case probes the wrong job" % SUITE_NAME)
+        self.assertNotIn(SUITE_NAME, load_script().scope_skips({}), "%s is named by the scope-skips map, so a skip of it is no gap" % SUITE_NAME)
+        changes = {"skipped": {"conclusion": "skipped", "steps": []}, "failed": {"conclusion": "failure"}, "absent": None}
+        for state, change in changes.items():
+            with self.subTest(state=state):
+                fake = queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs({SUITE_NAME: change})})
+                value, _ = self.skip_on(fake=fake)
+                self.assertEqual(value, "false", "%s is %s on the merge group run, so the push is unproven: skip=false" % (SUITE_NAME, state))
+
+    def test_a_failed_read_of_the_merge_group_runs_never_skips(self):
+        fake = queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs()}, runs_fail=http.client.IncompleteRead(b"partial"),
+                          runs_fail_spares_base=True)
+        value, _ = self.skip_on(fake=fake)
+        self.assertEqual(value, "false", "a failed read of the merge group runs is unknown, so the push never skips: skip=false")
+
+    def test_a_failed_read_of_the_merge_group_runs_says_unknown(self):
+        fake = queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs()}, runs_fail=http.client.IncompleteRead(b"partial"),
+                          runs_fail_spares_base=True)
+        _, text = self.skip_on(fake=fake)
+        self.assertTrue(reason_lines(text, "unknown"), "a failed read of the merge group runs must print that the state is unknown (%s)"
+                        % text.strip()[-200:])
 
 
 class MacosJobsOffBatchHead(LiveHead):
@@ -1542,6 +1633,34 @@ class ProvenBaseWiring(unittest.TestCase):
         self.assertEqual(len(checkouts), 1, f"the scope job has {len(checkouts)} checkout steps, want 1")
         self.assertEqual(step_with(checkouts[0]).get("fetch-depth"), "0",
                          "the scope checkout is not fetch-depth 0, so the proven base is not in the clone and the range does not read")
+
+
+PROOF_CONSTANT = "PROOF_EVENTS"  # the one list, in push-skip.py, of the events whose full run proves a push; its run reads use it too
+PROVES_NOTHING = {  # each event checks.yml can run on a commit that push-skip never takes as proof, with the reason
+    "push": "the event push-skip decides, so its own run is what is judged and proves nothing about itself",
+    "schedule": "the daily run is the net for main, never a proof for a push: a schedule run never skips",
+    "workflow_dispatch": "a manual run never skips, so it proves nothing for a push",
+}
+
+
+class TriggerCoverage(unittest.TestCase):
+    """Every trigger checks.yml runs on a commit is named once: an event push-skip accepts as proof (PROOF_EVENTS) or an event that
+    proves nothing (PROVES_NOTHING, each with its reason). A trigger added to checks.yml that is in neither fails here, by name, so a
+    new trigger cannot run the suite on a commit that push-skip never learned of."""
+
+    def test_every_trigger_of_checks_yml_is_accepted_as_proof_or_listed_as_proving_nothing(self):
+        found = read_on(CHECKS_TEXT)
+        self.assertIsNotNone(found, "checks.yml has no top-level on: block, so no trigger can be checked")
+        names = [name for name, _line in found[0]]
+        self.assertTrue(names, "the on: block of checks.yml names no trigger, so the check would prove nothing")
+        script = load_script()
+        accepted = frozenset(getattr(script, PROOF_CONSTANT, ()))
+        named = "push-skip.py names no %s constant" % PROOF_CONSTANT if not hasattr(script, PROOF_CONSTANT) else "push-skip.py's %s lacks it" % PROOF_CONSTANT
+        for name in names:
+            with self.subTest(trigger=name):
+                self.assertTrue(name in accepted or name in PROVES_NOTHING,
+                                "trigger %s of checks.yml can run the suite on a commit, but it is not accepted as proof and not listed "
+                                "as proving nothing (%s)" % (name, named))
 
 
 def tearDownModule():
