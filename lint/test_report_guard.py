@@ -1879,6 +1879,12 @@ class UnstartedItemsTests(unittest.TestCase):
             # Catches: the word "file" alone names no file, so the turn passes.
             (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679, which touches the report file",
              "the word file names no file"),
+            # Catches: a wait with no parenthesis around the PR after it reaches that PR, so a paren-free wait is refused.
+            (self.DONE + "> **Next** Unstarted: lint-stub undo after stop saving and PR #3679 held for weekly usage",
+             "a wait with no parenthesis reaches the PR after it"),
+            # Catches: a "waits" verb reaches a PR inside the parenthesis after it, so the wait is refused.
+            (self.DONE + "> **Next** Unstarted: lint-stub, flaky-test waits (a debt in PR #3679)",
+             "a wait verb reaches the PR in a parenthesis after it"),
         ], turns=ALL_TURNS)
 
     def test_un_red_shared_file_only_wait_blocks(self):
@@ -2435,16 +2441,21 @@ class UnstartedItemsTests(unittest.TestCase):
         ])
 
     def test_un_control_pr_waits_worded_on_or_blocked_by_stay_refused(self):
-        # Control: a wait on a PR, worded "waits on" or "blocked by", names no file, so it stays refused.
+        # Control: a wait on a PR, worded "waits on", "waiting on" or "blocked by", names no file, so it stays refused.
         self.assert_refused_for_shared_file([
             (self.DONE + "> **Next** Unstarted: lint-stub, waits on PR #3916 to merge",
              "control: waits on PR #3916 to merge"),
             (self.DONE + "> **Next** Unstarted: lint-stub, blocked by PR #3916", "control: blocked by PR #3916"),
+            # Catches: "waiting on" is a waiting word, so a PR it names after a sentence end is refused.
+            (self.DONE + "> **Next** Unstarted: lint-stub held for that grant line. Recovered: waiting on PR #3916's merge",
+             "waiting on PR #3916's merge, after a sentence end"),
         ])
 
     def test_un_control_pr_context_owner_brake_and_file_waits_stay_green(self):
         # Control: a PR named for context, a wait on the owner or the load brake, or a wait that names a file, stays
-        # green. A "before" with no negation waits on nothing, so the PR or merge after it is context too.
+        # green. A "before" with no negation waits on nothing, so the PR or merge after it is context too. So does a
+        # PR after a parenthesis that closes the wait, a PR in parentheses after a noun "wait", and a PR in the next
+        # sentence.
         self.assert_passes_unstarted([
             (self.DONE + "> **Next** Unstarted: lint-stub, not briefed yet", "control: not briefed yet"),
             (self.DONE + "> **Next** Unstarted: lint-stub, waits for the owner's answer",
@@ -2460,6 +2471,15 @@ class UnstartedItemsTests(unittest.TestCase):
             # Catches: "before" with no negation orders nothing, so the merge after it is named for context, not waited on.
             (self.DONE + "> **Next** Unstarted: lint-stub must exist before merge",
              "a merge after before, with no negation"),
+            # Catches: a wait does not reach a PR after the parenthesis that closes it, so the PR is named for context.
+            (self.DONE + "> **Next** Unstarted: lint-stub (undo after stop saving) and PR #3679 held for weekly usage",
+             "a PR after a parenthesised wait"),
+            # Catches: a "wait" after a hyphenated word is a noun and waits on nothing, so the PR in parentheses is context.
+            (self.DONE + "> **Next** Unstarted: lint-stub, flaky-test wait works (a debt in PR #3679)",
+             "a noun wait after a hyphenated word, with a PR in parentheses"),
+            # Catches: a clause ends at a sentence end, so a PR and its merge in the next sentence are no part of the wait.
+            (self.DONE + "> **Next** Unstarted: lint-stub held for that grant line. Recovered: PR #3916's merge",
+             "a PR and its merge in the sentence after a wait"),
         ])
 
     def test_un_false_alarm_wait_on_merge_tool_or_owner_ruling_passes(self):
