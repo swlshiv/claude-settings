@@ -1977,6 +1977,22 @@ def question_problem(records, turn, text, hook):
     has no meta/page read, then for the page (`layout.waiting_page`); a send to the key writer returns after the first read."""
     if not (offers_a_pick(text) or asks_a_question(text)):
         return "", ""
+    return _question_route(records, turn, hook)
+
+
+def box_problem(records, hook):
+    """The refusal for an AskUserQuestion box about to run, or "" to pass: the box is the question, so it takes
+    question_problem's route with no text gate (step question-reaches-writer). `records` hold the transcript before the
+    box. The page writer's own box passes. Cost: nothing beyond question_problem's reads, once per box."""
+    if _is_page_writer(hook.get("transcript_path")):
+        return ""
+    incoming = last_incoming_index(records)
+    turn = records if incoming is None else records[incoming + 1:]
+    return _question_route(records, turn, hook)[0]
+
+
+def _question_route(records, turn, hook):
+    """(refusal, note) of question_problem once the text is known to be a question: its docstring holds the rules."""
     writer = page_writer_id(records)
     acks = {writer: {writer}} if writer else {}
     uses, sends = _turn_acts(records, turn, acks)
