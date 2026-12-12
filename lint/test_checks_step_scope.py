@@ -1903,6 +1903,8 @@ READY_LIST_SKIPS = {
                                            "machine; CI runs it on its own runner",
     ("checks-rest", "Mod and map-skill tests"): "a test suite with an install step, about 62 s here; CI runs it on the ready pull request",
     ("checks-windows", "Mod and map-skill tests"): "a test suite with an install step, about 62 s here; CI runs it on the ready pull request",
+    ("checks-windows-rest-2", "Unknown-read contract (guard + session_start)"): "its command is bare python, written for the Windows runner, "
+                                                                                 "which this Mac lacks; the checks job runs the same script as python3",
 }
 SETUP_USES = ("actions/checkout", "actions/setup-", "actions/cache/")  # setup, and the CI cache steps that keep state between runs
 INSTALL_PART = re.compile(r"(?:npm|pnpm|yarn)\s+(?:ci|install)\b|(?:pip3?|pipx)\s+install\b")  # matched at the start of one command
@@ -2074,6 +2076,41 @@ def problem_message(job, name, cause):
             % (name, job, ready_string(job, name)))
 
 
+# Words that run a command only a Windows runner has. A readyChecks step that runs one cannot pass on a lane's machine, so the ready
+# pass reads it unknown and refuses.
+WINDOWS_ONLY_COMMANDS = ("python", "py", "pwsh", "powershell", "powershell.exe", "pwsh.exe", "cmd", "cmd.exe")
+COMMAND_WRAPPERS = ("bin/verdict", "verdict", "env", "time", "exec")
+ENV_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
+def command_word(cmd):
+    """The word that runs a command: its first word once env assignments and the verdict wrapper are dropped, or None."""
+    words = cmd.split()
+    while words and (ENV_ASSIGNMENT.match(words[0]) or words[0] in COMMAND_WRAPPERS):
+        words = words[1:]
+    return words[0] if words else None
+
+
+def windows_only_word(cmd):
+    """The word of a command that only a Windows runner has (a WINDOWS_ONLY_COMMANDS word, or a .ps1 script), or None."""
+    word = command_word(cmd)
+    if word is not None and (word in WINDOWS_ONLY_COMMANDS or word.lower().endswith(".ps1")):
+        return word
+    return None
+
+
+def ready_command_problems(text, names):
+    """(job, step name, word) for each step that `names` (merge.readyChecks) names, for each command it runs that only a Windows
+    runner has. The steps are read from each job's steps: key, as ready_problems reads them."""
+    problems = []
+    for entry in names:
+        job, name = ready_pairs([entry])[0]
+        for _, st in pr_job_steps(text, [job]):
+            if step_name(st) == name:
+                problems += [(job, name, word) for word in (windows_only_word(cmd) for cmd in commands(st)) if word]
+    return problems
+
+
 class ReadyListMatchesCi(unittest.TestCase):
     """The ready pass's list (merge.readyChecks, .github/stamp.json) against the steps of every job a pull request run starts, in
     checks.yml. Each case reads the real files."""
@@ -2082,6 +2119,13 @@ class ReadyListMatchesCi(unittest.TestCase):
         for job, name, cause in ready_problems(read_repo(WORKFLOW), ready_entries(), READY_LIST_SKIPS):
             with self.subTest(job=job, step=name, cause=cause):
                 self.fail(problem_message(job, name, cause))
+
+    def test_each_ready_check_runs_a_command_a_lane_has(self):
+        for job, name, word in ready_command_problems(read_repo(WORKFLOW), ready_entries()):
+            with self.subTest(job=job, step=name, word=word):
+                self.fail("merge.readyChecks names %r, and its step runs %r, which only a Windows runner has: a lane's machine cannot "
+                          "run it, so the ready pass reads it unknown. Run a command a lane has (python3, bash, node), or drop the name"
+                          % (name, word))
 
     def test_each_ready_check_names_a_step_of_its_job(self):
         text = read_repo(WORKFLOW)
@@ -2193,6 +2237,15 @@ class ReadyListRulesOnAMadeUpWorkflow(unittest.TestCase):
         powershell = "jobs:\n  checks:\n    steps:\n      - name: Made-up PowerShell test\n        run: pwsh -File lint/test_made_up.ps1\n"
         self.assertEqual(ready_problems(powershell, [], {("checks", "Made-up PowerShell test"): "pwsh is not on this Mac"}, MADE_UP_JOBS), [])
         self.assertIn(("checks", "Made-up PowerShell test", "unclear"), ready_problems(powershell, [], {}, MADE_UP_JOBS))
+
+    def test_a_listed_step_that_runs_a_windows_only_command_is_a_problem(self):
+        windows = ("jobs:\n  checks:\n    steps:\n      - name: Made-up bare python check\n        run: python lint/check_made_up.py\n"
+                   "      - name: Made-up python3 check\n        run: python3 lint/check_made_up.py\n"
+                   "      - name: Made-up ps1 check\n        run: ./lint/check_made_up.ps1\n")
+        names = ["Made-up bare python check", "Made-up python3 check", "Made-up ps1 check"]
+        self.assertEqual(ready_command_problems(windows, names),
+                         [("checks", "Made-up bare python check", "python"), ("checks", "Made-up ps1 check", "./lint/check_made_up.ps1")],
+                         "a bare python or a .ps1 script is a Windows-only command, and python3 is not")
 
     def test_a_version_print_beside_a_suite_is_no_check(self):
         page = ("jobs:\n  checks:\n    steps:\n      - name: Made-up page suite\n        run: |\n"
