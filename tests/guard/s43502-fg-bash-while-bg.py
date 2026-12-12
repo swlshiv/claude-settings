@@ -108,10 +108,10 @@ FG_NAMES_GIT = ("This agent is isolated in the worktree /work/agent-tree, but th
                 "git operations must target its own worktree.")
 
 
-def fg_refusal(call_id, command, text):
-    """A background Bash call the harness refused before it ran: its result is an error that holds the refusal, and no
-    job starts. The toolUseResult is the error string, as the transcript holds it."""
-    return [fg_bash(call_id, command, background=True),
+def fg_refusal(call_id, command, text, background=True):
+    """A Bash call the harness refused before it ran: its result is an error that holds the refusal, and no job starts.
+    background sets run_in_background on the call. The toolUseResult is the error string, as the transcript holds it."""
+    return [fg_bash(call_id, command, background=background),
             {"type": "user", "timestamp": FG_LATER, "message": {"role": "user", "content": [
                 {"type": "tool_result", "tool_use_id": call_id, "content": text, "is_error": True}]},
              "toolUseResult": "Error: " + text}]
@@ -178,6 +178,8 @@ FG_LINES = {
     # The text was refused, then a later background call of the same text ran: the refusal is no longer the latest.
     "bg-refused-then-ran": fg_launched("bgrt1") + fg_refusal("refuse-then", "npm test", FG_TOO_COMPLEX)
                            + [fg_bash("then-ran", "npm test", background=True), fg_launch("then-ran", "thenjob1")],
+    # A foreground call of the same text was refused as too complex: the exemption covers only a background refusal.
+    "fg-refused": fg_launched("fgrq1") + fg_refusal("refuse-fg", "npm test", FG_TOO_COMPLEX, background=False),
 }
 
 
@@ -462,6 +464,9 @@ fg_refuse("fg-bash-while-bg: a foreground npm test is refused after a later back
           "npm test", fg_path("bg-refused-then-ran"))
 fg_allow("fg-bash-while-bg: a foreground git log and npm test chain is allowed after the same chain was refused as naming git in a form too complex",
          "git log --oneline -1 && npm test", fg_path("bg-refused-git"))
+# A foreground refusal of the same text is not a background refusal, so the exemption does not reach it: refused stays refused.
+fg_refuse("fg-bash-while-bg: a foreground npm test is refused after a foreground npm test was refused as too complex",
+          "npm test", fg_path("fg-refused"))
 
 # POWERSHELL PINS. The PowerShell tool is judged the same as Bash: a long form with no background flag is refused
 # while background work runs, and the same form with run_in_background is allowed.
