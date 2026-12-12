@@ -2,7 +2,7 @@
 FAMILY = "records-page"
 #
 # `records-page`. Owner ruling 2026-10-16 10:28 CDT ("Also add a guard"), decision records-index-at-merge.
-# The page docs/records.md is rebuilt only at merge, by the merge tool. A lane never commits a change
+# Where the repo tracks the page docs/records.md, the merge tool rebuilds it at merge. A lane never commits a change
 # to it. Incident 2026-10-16: each lane rebuilt the page, and three batches conflicted on it. The guard
 # refuses a lane commit whose page differs from the page on the lane's base. A merge of the base into
 # the lane brings the base's page, so that commit is allowed.
@@ -259,6 +259,11 @@ REC_NOORIGIN_LANE = os.path.join(RECMORE, "noorigin-lane")
 # The base's .gitignore lists the page; the lane's own commit has no such line. The line lives in another commit.
 REC_IGN = os.path.join(RECMORE, "ignore-elsewhere")
 REC_IGN_LANE = os.path.join(RECMORE, "ignore-elsewhere-lane")
+# A base that lists the page in its .gitignore and holds none: origin/main after the page left the tree. The lanes cut from
+# origin/main hold no page at HEAD; the lanes cut from main, which still tracks it, are the lanes cut before the removal.
+REC_GONE = os.path.join(RECMORE, "gone")
+REC_GONE_LANES = {name: os.path.join(RECMORE, "gone-" + name) for name in (
+    "add-f", "add-fA", "add-f-dot", "staged-force", "before-edit", "rm", "merge", "ignored-add", "ignored-src")}
 
 
 def _build_records_more():
@@ -268,7 +273,10 @@ def _build_records_more():
         # origin/main moves on after the lane's cut; local main stays at the cut
         run(where, "checkout", "-q", "-b", "advance", start)
         for rel, text in files.items():
-            write(os.path.join(where, rel), text)
+            if text is None:   # a None value removes the file from the moved branch
+                run(where, "rm", "-q", "--", rel)
+            else:
+                write(os.path.join(where, rel), text)
         run(where, "add", "-A")
         if when is None:
             run(where, "commit", "-q", "-m", "main moves the page")
@@ -599,12 +607,46 @@ def _build_records_more():
          and run(REC_IGN_LANE, "diff", "--cached", "--name-only") == "docs/records.md",
          "the ignore-elsewhere fixture is not 'base lists the page in .gitignore, the lane has no .gitignore and stages the removal'")
 
+    # A base that lists the page and holds none. Each lane's state is set here, so a case runs only its command.
+    make_repo(REC_GONE, {"docs/records.md": REC_V0, "src/app.py": "x = 1\n"})
+    advance(REC_GONE, {"docs/records.md": None, ".gitignore": "docs/records.md\n"}, "refs/remotes/origin/main")
+    need(run(REC_GONE, "show", "origin/main:.gitignore") == "docs/records.md"
+         and run_vcs(REC_GONE, "cat-file", "-e", "origin/main:docs/records.md").returncode != 0,
+         "the gone fixture is not 'origin/main lists the page in .gitignore and holds no page'")
+    for name in ("add-f", "add-fA", "add-f-dot", "staged-force", "ignored-add", "ignored-src"):
+        run(REC_GONE, "worktree", "add", "-q", "-b", "lane-gone-" + name, REC_GONE_LANES[name], "origin/main")
+    for name in ("before-edit", "rm", "merge"):
+        run(REC_GONE, "worktree", "add", "-q", "-b", "lane-gone-" + name, REC_GONE_LANES[name], "main")
+    for name in ("add-f", "add-fA", "add-f-dot", "staged-force", "ignored-add", "ignored-src", "before-edit"):
+        write(page(REC_GONE_LANES[name]), REC_LANE)   # the generator wrote the page: on disk, ignored
+    write(os.path.join(REC_GONE_LANES["ignored-src"], "src", "app.py"), "x = 2\n")
+    run(REC_GONE_LANES["staged-force"], "add", "-f", "docs/records.md")
+    run(REC_GONE_LANES["rm"], "rm", "-q", "--", "docs/records.md")
+    run(REC_GONE_LANES["merge"], "merge", "-q", "--no-commit", "--no-ff", "origin/main")
+    for name in ("add-f", "add-fA", "add-f-dot", "ignored-add", "ignored-src"):
+        need(run(REC_GONE_LANES[name], "ls-tree", "HEAD", "--", "docs/records.md") == ""
+             and run(REC_GONE_LANES[name], "ls-files", "--others", "--ignored", "--exclude-standard") == "docs/records.md",
+             "the gone lane %r is not 'no page at HEAD, an ignored page on disk'" % name)
+    need(run(REC_GONE_LANES["staged-force"], "ls-files", "--", "docs/records.md") == "docs/records.md"
+         and run(REC_GONE_LANES["staged-force"], "diff", "--cached", "--name-only") == "docs/records.md",
+         "the gone staged-force lane does not stage the page by force")
+    need(run(REC_GONE_LANES["before-edit"], "ls-files", "--", "docs/records.md") == "docs/records.md"
+         and run(REC_GONE_LANES["before-edit"], "diff", "--name-only") == "docs/records.md",
+         "the gone before-edit lane is not 'tracks the page, the page changed on disk'")
+    need(run(REC_GONE_LANES["rm"], "diff", "--cached", "--name-only") == "docs/records.md"
+         and run(REC_GONE_LANES["rm"], "ls-files", "--", "docs/records.md") == "",
+         "the gone rm lane does not stage the page's removal")
+    need(run(REC_GONE_LANES["merge"], "rev-parse", "--verify", "-q", "MERGE_HEAD")
+         and run(REC_GONE_LANES["merge"], "ls-files", "--", "docs/records.md") == "",
+         "the gone merge lane is not 'a merge of origin/main is in progress and the page is gone'")
+
 
 lazy_fixture([REC_DANGLE, REC_NEW, REC_ADOPT, REC_PLAIN, *REC_DANGLE_LANES.values(), REC_NEW_LANE,
               REC_ADOPT_LANE, *REC_PLAIN_LANES.values(), REC_MOVED, *REC_MOVED_LANES.values(),
               REC_ANC, REC_ANC_LANE, REC_STACK, *REC_STACK_LANES.values(),
               REC_CRISS, *REC_CRISS_LANES.values(), REC_UNREL, REC_UNREL_LANE,
-              REC_NOORIGIN, REC_NOORIGIN_LANE, REC_IGN, REC_IGN_LANE], _build_records_more)
+              REC_NOORIGIN, REC_NOORIGIN_LANE, REC_IGN, REC_IGN_LANE,
+              REC_GONE, *REC_GONE_LANES.values()], _build_records_more)
 
 
 def records_refuse(name, command, lane, **kw):
@@ -731,7 +773,7 @@ else:
 
 # 5. Text that only names the page is no commit of it.
 for _name, _command in (
-    ("a message that names the page", VCS + ' commit -m "docs/records.md is rebuilt only at merge"'),
+    ("a message that names the page", VCS + ' commit -m "docs/records.md is rebuilt at merge, or by CI where .gitignore lists it"'),
     ("a message that names the page, in a -F heredoc",
      VCS + " commit -F - <<'EOF'\nthe page docs/records.md is not mine to rebuild\nEOF"),
     ("an echo of a commit of the page", "echo '" + VCS + " commit -m x docs/records.md'"),
@@ -840,7 +882,7 @@ records_allow("a commit of a staged page edit where the base page is hand-writte
 records_allow("a chain that runs the generator, then add -A and commit, where the base page is hand-written",
               GEN + " --records-only && " + ADD_A + " && " + COMMIT_X, REC_PLAIN_LANES["product"])
 
-# ---- a merge commit's own page (decision records-index-at-merge: the page is rebuilt only at merge)
+# ---- a merge commit's own page (decision records-index-at-merge: where the page is tracked, it is rebuilt only at merge)
 #
 # A merge of origin/main brings the page of the base tip it merged, MERGE_HEAD's page. When origin/main
 # holds a newer page, that page is neither HEAD's, the base tip's nor origin/<base>'s, and the merge commit
@@ -925,6 +967,28 @@ records_refuse("a lane's merge of an unrelated unmerged branch, whose merge base
 # read that answered.
 records_refuse("a lane's merge of a feature page, with no origin/main, so the is-ancestor read fails",
                VCS + " commit -m x", REC_NOORIGIN_LANE)
+
+# A base that lists the page in its .gitignore and holds none. A commit is refused when it would hold a page git stages:
+# one `add -f` reaches (by `-f docs/records.md`, `-fA`, or `-f .`), a page forced in an earlier call, or `commit -a` over a
+# tracked page. A commit that holds no page, or an ignored page that `add -A` skips, is allowed.
+REC_GONE_SAYS = "a base that lists the page and holds none: "
+records_refuse(REC_GONE_SAYS + "add -f of the page, then commit", VCS + " add -f docs/records.md && " + COMMIT_X,
+               REC_GONE_LANES["add-f"])
+records_refuse(REC_GONE_SAYS + "add -fA, then commit", VCS + " add -fA && " + COMMIT_X, REC_GONE_LANES["add-fA"])
+records_refuse(REC_GONE_SAYS + "add -f ., then commit", VCS + " add -f . && " + COMMIT_X, REC_GONE_LANES["add-f-dot"])
+records_refuse(REC_GONE_SAYS + "a page staged by force in an earlier call, then a plain commit", COMMIT_X,
+               REC_GONE_LANES["staged-force"])
+records_refuse(REC_GONE_SAYS + "a page staged by force in an earlier call, then commit -a", VCS + " commit -a -m x",
+               REC_GONE_LANES["staged-force"])
+records_refuse(REC_GONE_SAYS + "commit -a on a lane cut before the removal, whose HEAD tracks the page, with the page changed",
+               VCS + " commit -a -m x", REC_GONE_LANES["before-edit"])
+records_allow(REC_GONE_SAYS + "add -A with an ignored page on disk", ADD_A + " && " + COMMIT_X,
+              REC_GONE_LANES["ignored-add"])
+records_allow(REC_GONE_SAYS + "add -f src, with an ignored page on disk", VCS + " add -f src && " + COMMIT_X,
+              REC_GONE_LANES["ignored-src"])
+records_allow(REC_GONE_SAYS + "git rm of the page", COMMIT_X, REC_GONE_LANES["rm"])
+records_allow(REC_GONE_SAYS + "a lane that tracks the page and merges the base that drops it", COMMIT_X,
+              REC_GONE_LANES["merge"])
 
 # =========================================================================== 5d. conflict markers
 #

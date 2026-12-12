@@ -14711,7 +14711,7 @@ class RecordsHeal(RecordsEnv):
 
 class ReadyPageState(RecordsEnv):
     """ready_page_state(root, n, host): the state of the records page on a pull request's head, read before the pull request
-    is marked ready (decision records-index-at-merge: only the merge tool rebuilds the page, before the branch goes ready).
+    is marked ready (decision records-index-at-merge: where the page is tracked, the merge tool rebuilds it before the branch goes ready).
     -> "current", "stale" or "skip". A read that cannot run raises Stop. Nothing is pushed, claimed or locked.
     The real generator runs here, not the fake of RecordsRebuild, so each page is what lint/hook_catalog.py writes.
     Skip: the base is not the default branch, the head holds a Record-claim, or the head lacks the base tip (a False answer).
