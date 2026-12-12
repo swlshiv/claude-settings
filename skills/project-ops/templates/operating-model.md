@@ -70,7 +70,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   and `--confirm --express` are in the merge tool's usage.
   It runs `merge <pr> --confirm --head <sha>` on the integration PR while it is a draft, with the head
   its CI ran on. That step rebuilds the
-  records page and pushes it. When the draft run of the pushed head shows, the batch runner marks
+  records page and pushes it. A repo that lists the page in `.gitignore` has none to push (claude-settings does: CI writes its page to the `pages` branch). When the draft run of the pushed head shows, the batch runner marks
   the PR ready, so the branch is final at ready (claude-settings
   record `records-index-at-merge`). Then it runs `--confirm --head <sha>` again to merge, with the head
   the ready run ran on. Until the cutover, batches overlap
