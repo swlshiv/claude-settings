@@ -1782,11 +1782,12 @@ class CautionCap(Tree):
         self.assertTrue(kept, "layout.py caution prints no fact at all")
         self.assertEqual(kept, facts[:len(kept)], "the kept facts are not the first facts, in order")
         self.assertLess(len(kept), len(facts), "the cap left out no fact")
-        found = re.search(r"\[(\d+) more not shown", lines[-1])
-        self.assertIsNotNone(found, "the text does not end with the more-not-shown line: %r" % lines[-1])
+        # The cut list ends with its total: "showing K of N" says how many facts and acts show, and of how many.
+        found = re.search(r"^showing (\d+) of (\d+)", lines[-1])
+        self.assertIsNotNone(found, "the text does not end with the showing line: %r" % lines[-1])
         kept_items = sum(1 for line in lines if line.startswith(("fact: ", "act: ")))
-        self.assertEqual(kept_items + int(found.group(1)), total,
-                         "the more-not-shown line does not count the facts and acts left out")
+        self.assertEqual(kept_items, int(found.group(1)), "the showing line does not count the facts and acts kept")
+        self.assertEqual(int(found.group(2)), total, "the showing line does not give the total of facts and acts")
 
     def test_three_facts_print_whole_under_the_same_cap(self):
         facts = ["short fact %d" % number for number in range(3)]
