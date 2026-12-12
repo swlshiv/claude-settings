@@ -1,17 +1,13 @@
 #!/usr/bin/env python3
-"""No tracked file keeps a name that plan o13 retired (one word per meaning). Standard library only.
+"""Cases for lint/check_retired_names.py: the retired-names table of GLOSSARY.md and the check's patterns, read
+through the check's own scan (its helpers are not copied here). Standard library only.
 
-    python3 lint/test_retired_names.py [--repo DIR]     # DIR defaults to this script's repo
+    python3 lint/test_retired_names.py
 
-Each name below is an exact old file name, record slug, rule anchor, identifier, log value or
-message of groups 1 and 5 to 9 of the plan: guard and check, grant and override, record, finding and
-safety hole, refuse, round.
-Each is distinctive, so a whole-word match in a tracked file is the old name coming back. This
-file, GLOSSARY.md, whose "Not" cells list them, and the generated docs/records.md are the exceptions. A HISTORY
-file may keep its name only on a line whose comment holds the opt-out marker. A retired word in plain
-prose ("the test will pass") is a reviewer's call, not this test's. The widened glossary check will replace this list.
-RepoRetiredNamesTests scans each tracked text file for the names in RETIRED_PATTERN, so a retired name cannot return
-in any file. RepoGlossaryTests checks the real GLOSSARY.md. The ready check runs both, from this file.
+Each case builds its own repo in this run's folder. The contract cases run the check's CLI on it: exit 0 pass,
+1 a name found, 2 could not read (no table, an empty table, a broken row, or no git listing), never a pass.
+The scope cases read the check's pattern block and the concept page rules through check.scan. The real tree is
+checked by the check's own CI step, `python3 lint/check_retired_names.py`, which runs before these cases.
 """
 import hashlib
 import json
@@ -22,127 +18,18 @@ import stat
 import subprocess
 import sys
 import tempfile
-import tokenize
 import unittest
 
 import _test_git  # noqa: F401  test-run signing opt-out (lint/_test_git.py), for the fixture commits below
 import _test_temp  # test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 import check_glossary  # the check module: the real GLOSSARY.md cases read its rows() and words()
-import layout  # the one home of where records live (lint/layout.json)
+import check_retired_names as check  # the check under test: its scan, table reader and pattern block
 import ruled_store  # the one home of the ruled store's reader (lint/ruled_store.py)
-from check_glossary import OPT_OUT  # the one home of the opt-out marker, a line that holds it is skipped
-from hook_catalog import (CONCEPT_BEGIN, CONCEPT_END, CONCEPT_MEMBER, CONCEPTS_DIR, ConceptError,  # the one home of a concept page
-                          is_concept_page, lines_outside_fences, recorded_commit)  # its markers, folder, members and commit
+from hook_catalog import CONCEPT_BEGIN, CONCEPT_END, CONCEPTS_DIR  # the one home of a concept page's markers and folder
 
 RUN_FOLDER = _test_temp.run_folder()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SELF = "lint/test_retired_names.py"
 GLOSSARY = "GLOSSARY.md"  # its "Not" cells name retired words on purpose
-RECORDS_PAGE = "docs/records.md"  # generated; the merge tool rebuilds it from the renamed sources (records-index-at-merge)
-DECISIONS = layout.layout()["kinds"]["decisions"]["path"] + "/"  # the decision records' folder, as the layout names it
-
-# old name -> the name that replaced it
-RETIRED = {
-    "outcomes-word-covers-named-act": "outcomes-grant-covers-named-act",
-    "git-one-entry-per-question": "git-one-record-per-question",
-    "verification-never-dry-run-blocklist": "verification-never-dry-run-refusal-list",
-    "roles-holes-are-debts": "roles-findings-are-debts-or-notes",
-    "owner-override-pass": "owner-override",
-    "cite-by-id-blocks-unread-file": "cite-by-id-refuses-unread-file",
-    "reply-judge-samples-never-blocks": "reply-judge-samples-never-refuses",
-    "git-env-set-denied": "git-env-set-refused",
-    "settled-question-check-gap": "settled-question-unchecked",
-    "override_pass": "override",
-    "set_pass_context": "set_override_context",
-    "set_pass_veto": "set_override_veto",
-    "_pass_who": "_override_who",
-    "never_passed": "never_lifted",
-    "OPUS_PASSED": "OPUS_LIFTED",
-    '"opus-pass"': '"opus-override"',
-    "Override pass:": "Override:",
-    "override pass": "override",
-    "owner's word": "owner's grant",
-    "recovery-must-not-gate-on-its-own-state": "recovery-independent-of-state",
-    "gates-job-near-timeout": "checks-job-near-timeout",
-    "verification-recovery-not-gated-on-own-state": "verification-recovery-independent-of-state",
-    "roles-third-try-steps-up": "roles-third-round-steps-up",
-    "merge_gate": "merge_check",
-    "outcomes-tests-are-claims": "outcomes-tests-are-statements",
-    "ux-claims-are-true": "ux-statements-are-true",
-    "measured-claims-no-home": "measured-statements-no-home",
-    "roles-sonnet-is-the-default": "roles-model-per-role-table",
-    "running_lane_hit": "running_agent_hit",
-    "RUNNING_LANE_TOOLS": "RUNNING_AGENT_TOOLS",
-    "LANE_TOOLS": "START_TOOLS",
-    "Lane kind:": "Designer kind:",
-}
-
-# old name -> the tracked file that may keep it, on each line whose comment holds the opt-out marker. The one home of
-# the marker is lint/check_glossary.py, which skips the same line. The fixtures quote the old header to refuse it.
-# Any other file, or an unmarked line, that holds a retired name is a hit.
-HISTORY = {
-    "Lane kind:": ("hooks/test_blind_brief.py",),
-}
-
-
-def marked_lines(path):
-    """Line numbers of the comments in a Python file that hold OPT_OUT, read by the tokenizer, so a marker inside a
-    string marks nothing. A file the tokenizer cannot read has none."""
-    try:
-        with open(path, "rb") as handle:
-            return {tok.start[0] for tok in tokenize.tokenize(handle.readline)
-                    if tok.type == tokenize.COMMENT and OPT_OUT in tok.string}
-    except (OSError, tokenize.TokenError, SyntaxError):
-        return set()
-
-
-def hits(repo, name):
-    """Tracked files that hold name as a whole word, any case, less the exceptions. None when git
-    cannot run. A HISTORY file's line is not a hit when its comment holds OPT_OUT."""
-    run = subprocess.run(["git", "-C", repo, "grep", "-n", "-i", "-w", "-F", "-e", name, "--", ".", ":!" + SELF,
-                          ":!" + GLOSSARY, ":!" + RECORDS_PAGE],
-                         capture_output=True, encoding="utf-8", errors="replace")
-    if run.returncode not in (0, 1):  # 1 means no match; anything else is no reading
-        return None
-    marks, blocks, found = {}, {}, []
-    for line in run.stdout.split("\n"):  # path:number:text; numbers count "\n" alone, as git grep does
-        if not line:
-            continue
-        path, _, rest = line.partition(":")
-        number = rest.partition(":")[0]
-        if path in HISTORY.get(name, ()):
-            if path not in marks:
-                marks[path] = marked_lines(os.path.join(repo, path))
-            if number.isdigit() and int(number) in marks[path]:
-                continue
-        if is_concept_page(path) and number.isdigit():
-            if path not in blocks:
-                lines = read_lines(os.path.join(repo, path))
-                blocks[path] = None if lines is None else block_of(path, lines)
-            if blocks[path] is not None and int(number) in blocks[path]:
-                continue
-        if path not in found:
-            found.append(path)
-    return found
-
-
-class RetiredNames(unittest.TestCase):
-    repo = ROOT
-
-    def test_no_retired_name(self):
-        found = {}
-        for name in RETIRED:
-            paths = hits(self.repo, name)
-            self.assertIsNotNone(paths, "git grep could not read %s" % self.repo)
-            if paths:
-                found[name] = paths
-        self.assertEqual(found, {}, "retired names still in use (old -> new: %s)" %
-                         "; ".join("%s -> %s in %s" % (n, RETIRED[n], ", ".join(p)) for n, p in found.items()))
-
-    def test_no_retired_file_path(self):
-        files = subprocess.run(["git", "-C", self.repo, "ls-files"], capture_output=True, encoding="utf-8").stdout
-        old = [p for p in files.splitlines() if any(n.strip('"') in p for n in RETIRED if "-" in n or "_" in n)]
-        self.assertEqual(old, [], "files still under a retired name")
 
 
 def tracked(repo):
@@ -155,6 +42,8 @@ def make_repo(files):
     """A git repo in this run's folder that tracks `files` (path -> text). Each case makes its own."""
     repo = tempfile.mkdtemp(prefix="repo-", dir=RUN_FOLDER)
     subprocess.run(["git", "-C", repo, "init", "-q"], check=True)
+    if GLOSSARY not in files:  # the check reads its table first, so a fixture without one is unknown, not clean
+        files = dict(files, **{GLOSSARY: retired_table([("old-row-name", "new-row-name", "—")])})
     for path, text in files.items():
         full = os.path.join(repo, path)
         os.makedirs(os.path.dirname(full), exist_ok=True)
@@ -164,50 +53,42 @@ def make_repo(files):
     return repo
 
 
-class History(unittest.TestCase):
-    def test_every_history_path_is_a_tracked_file(self):
-        files = tracked(ROOT)
-        for name, paths in HISTORY.items():
-            for path in paths:
-                self.assertTrue(path in files, "HISTORY exempts %s for %r, and no such file is tracked" % (path, name))
-
-
 class LineScope(unittest.TestCase):
     OLD = "Lane kind:"
     FILE = "hooks/test_blind_brief.py"
 
     def test_unmarked_old_header_line_in_its_file_is_a_hit(self):
-        repo = make_repo({self.FILE: 'old = brief(header="Lane kind: blind")\n'})
+        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), self.FILE: 'old = brief(header="Lane kind: blind")\n'})
         self.assertTrue(self.FILE in tracked(repo), "the fixture does not track %s" % self.FILE)
-        self.assertEqual(hits(repo, self.OLD), [self.FILE])
+        self.assertEqual(named_paths(repo, self.OLD), [self.FILE])
 
     def test_marked_old_header_line_in_its_file_is_not_a_hit(self):
-        repo = make_repo({self.FILE: 'old = brief(header="Lane kind: blind")  # glossary-ok: quoted to be refused\n'})
+        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), self.FILE: 'old = brief(header="Lane kind: blind")  # glossary-ok: quoted to be refused\n'})
         self.assertTrue(self.FILE in tracked(repo), "the fixture does not track %s" % self.FILE)
-        self.assertEqual(hits(repo, self.OLD), [])
+        self.assertEqual(named_paths(repo, self.OLD), [])
 
     def test_marker_inside_a_string_on_one_line_is_not_a_marker(self):
         # A comment opener inside a string opens no comment, so the marker there marks nothing.
-        repo = make_repo({self.FILE: 'old = brief(header="Lane kind: blind  # glossary-ok: quoted")\n'})
+        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), self.FILE: 'old = brief(header="Lane kind: blind  # glossary-ok: quoted")\n'})
         self.assertTrue(self.FILE in tracked(repo), "the fixture does not track %s" % self.FILE)
-        self.assertEqual(hits(repo, self.OLD), [self.FILE])
+        self.assertEqual(named_paths(repo, self.OLD), [self.FILE])
 
     def test_marker_inside_a_multi_line_string_is_not_a_marker(self):
-        repo = make_repo({self.FILE: 'doc = """\nold = brief(header="Lane kind: blind")  # glossary-ok: quoted\n"""\n'})
+        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), self.FILE: 'doc = """\nold = brief(header="Lane kind: blind")  # glossary-ok: quoted\n"""\n'})
         self.assertTrue(self.FILE in tracked(repo), "the fixture does not track %s" % self.FILE)
-        self.assertEqual(hits(repo, self.OLD), [self.FILE])
+        self.assertEqual(named_paths(repo, self.OLD), [self.FILE])
 
     def test_lone_quote_in_a_comment_keeps_its_marker(self):
         # Green control: the apostrophe sits in the comment, so the comment still holds the marker.
-        repo = make_repo({self.FILE: 'old = "Lane kind: blind"  # don\'t drop this glossary-ok: quoted\n'})
+        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), self.FILE: 'old = "Lane kind: blind"  # don\'t drop this glossary-ok: quoted\n'})
         self.assertTrue(self.FILE in tracked(repo), "the fixture does not track %s" % self.FILE)
-        self.assertEqual(hits(repo, self.OLD), [])
+        self.assertEqual(named_paths(repo, self.OLD), [])
 
     def test_marker_does_not_exempt_another_file(self):
         other = "hooks/other.py"
-        repo = make_repo({other: 'old = "Lane kind: blind"  # glossary-ok: quoted to be refused\n'})
+        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), other: 'old = "Lane kind: blind"  # glossary-ok: quoted to be refused\n'})
         self.assertTrue(other in tracked(repo), "the fixture does not track %s" % other)
-        self.assertEqual(hits(repo, self.OLD), [other])
+        self.assertEqual(named_paths(repo, self.OLD), [other])
 
 
 def plural_forms(word):
@@ -245,186 +126,27 @@ class RepoGlossaryTests(unittest.TestCase):
         self.assertEqual(problems, [], "\n".join(problems))
 
 
-# retired-names: pattern block begins
-# o13 lane B retired these names (GLOSSARY.md rows agent, mutation test, red run, command). Claude
-# Code's own names stay: the hook events, `subagent_type`, the CLAUDE_CODE_* settings keys and the
-# `subagents/` transcript folder. One old name stays readable until its end day, in one file:
-# the `--subagent` flag of local_time.py.
-RETIRED_PATTERN = (r"(?i)sub-?agent|harness[-_ ]scope|HARNESS_SCOPE|mutation harness|AUTHOR_HARNESS"
-                   r"|ask-steps-run-alone|\b(?:ask|count|harmless|background)_steps?\b|\b(?:ask|harmless|chained) steps?\b"
-                   r"|roles-one-role-per-worker|output-never-echo-worker-report|worker_transcript"
-                   r"|WORKER_FOLDED_KEYS|(?i:red[- ]proof)")
-PLATFORM = (r"SubagentStop|SubagentStart|subagent_type|(?:\\u0043|C)LAUDE_CODE_\w+"
-            r"|[\"'/`]subagents(?=[\"'/`])|subagents/|SUBAGENT_MODEL")
-STAYS = {  # path: the one old name it may still hold, and why
-    "hooks/local_time.py": "--subagent",            # read until OLD_FLAG_ENDS
-    "hooks/test_local_time.py": "--subagent",       # pins the old flag until then
-    "testing/skip-locally-fail-in-ci.test.mjs": "Red proof",  # header shared with copies in other repos
-    "lint/test_find_copies.py": "Red proof",        # the fixture copy of that header
-    "mods/plain-diff/docs/mockup.html": "red proof",  # sample diff text
-    # the writer-label alternation of OTHER_WRITER_ROW_RE: the harness writes "Subagent report:". Only this fragment
-    # stays, so a bare "subagent" elsewhere in the file still fails.
-    "lint/report_guard.py": "agent|subagent|",
-}
-# retired-names: pattern block ends
-# The scan skips the paths in SKIP: an exact file, or a folder (its name ends in /) and every path under it.
-SKIP = ("skills/impeccable/", "GLOSSARY.md")  # GLOSSARY.md names the retired words in its "Not" cells, on purpose
-BLOCK_BEGIN = "# retired-names: pattern block begins"  # the scan reads this file as data between the two markers
-BLOCK_END = "# retired-names: pattern block ends"
-
-
-def skipped(rel):
-    """True for a path the whole-tree scan skips: an exact SKIP file, or a path under a SKIP folder."""
-    return any(rel == entry or (entry.endswith("/") and rel.startswith(entry)) for entry in SKIP)
-
-
-def read_lines(path):
-    """The lines of a file, split on "\\n" alone as git grep numbers them. None when the file cannot be read."""
-    try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            return handle.read().split("\n")
-    except OSError:
-        return None
-
-
-def data_block(lines, begin, end, optional):
-    """The line numbers a scan leaves out for one data block: its two marker lines and the lines between. A marker
-    counts on its own line. Each marker stands once, begin before end. When optional, a file with neither marker has
-    an empty block. Any other count, or a reversed pair, gives None, a hit, so an unpaired, reversed or doubled marker
-    exempts nothing."""
-    begins = [n for n, line in enumerate(lines, 1) if line.strip() == begin]
-    ends = [n for n, line in enumerate(lines, 1) if line.strip() == end]
-    if optional and not begins and not ends:
-        return set()
-    if len(begins) != 1 or len(ends) != 1 or ends[0] < begins[0]:
-        return None
-    return set(range(begins[0], ends[0] + 1))
-
-
-def block_of(rel, lines):
-    """The line numbers the scan leaves out of rel: this file's pattern block (markers required), or a concept page's
-    rulings block (markers optional). Every other file leaves out none. None when the markers are wrong."""
-    if rel == SELF:
-        return data_block(lines, BLOCK_BEGIN, BLOCK_END, optional=False)
-    if is_concept_page(rel):
-        return data_block(lines, CONCEPT_BEGIN, CONCEPT_END, optional=True)
-    return set()
-
-
-def scanned_lines(rel, lines):
-    """(number, text) for each line the scan reads in a tracked file, less the block_of lines. None when the markers
-    are wrong, a hit, so an unpaired marker cannot exempt the rest of the file."""
-    block = block_of(rel, lines)
-    if block is None:
-        return None
-    return [(n, line) for n, line in enumerate(lines, 1) if n not in block]
-
-
-def recorded_store_commit(text):
-    """The store commit a concept page records, or None for a page that records none (the old form)."""
-    try:
-        return recorded_commit(text)
-    except ConceptError:  # no marker pair, so the page records no commit
-        return None
-
-
-def member_matches(text):
-    """{line number: CONCEPT_MEMBER match} for each `- ruling:` or `- record:` line in the Members list of a concept page,
-    read as hook_catalog.concept_members reads them: under `## Members`, up to the block or the next heading."""
-    matches, inside = {}, False
-    for number, line in lines_outside_fences(text):
-        if line is None:
-            continue
-        if line.startswith("## "):
-            inside = line.strip() == "## Members"
-        elif CONCEPT_BEGIN in line:
-            inside = False
-        elif inside and line.startswith("- "):
-            found = CONCEPT_MEMBER.match(line)
-            if found:
-                matches[number] = found
-    return matches
-
-
-class KnownIds:
-    """The ids a concept page may read as ids. A stored id is known when the ruled store holds it at the commit the page
-    records, or the live store when it records none. A decision file of that name, tracked in the scanned tree, is known
-    too. A recorded commit this repo does not hold reads as an empty store: nothing is fetched, nothing is known."""
-
-    def __init__(self, repo, tracked_paths):
-        self.repo, self.tracked, self.stores = repo, tracked_paths, {}
-
-    def stored(self, commit):
-        if commit not in self.stores:
-            if commit is None:
-                entries = ruled_store.read_store(self.repo)[0]
-            elif ruled_store.store_commit(self.repo, commit):
-                entries = ruled_store.read_store(self.repo, commit)[0]
-            else:
-                entries = []
-            self.stores[commit] = {entry.get("id") for entry in entries if isinstance(entry, dict)}
-        return self.stores[commit]
-
-    def known(self, commit, ident):
-        return ident in self.stored(commit) or DECISIONS + ident + ".md" in self.tracked
-
-
-def member_ids_cut(text, lines, known, commit):
-    """The scanned lines with the id token cut out of each member line whose id `known` accepts. The member match takes
-    the whole line, so no other text on that line is cut: a word after the id, or any prose line, is still scanned."""
-    matches = member_matches(text)
-    cut = []
-    for number, line in lines:
-        found = matches.get(number)
-        if found and known.known(commit, found.group(2)):
-            line = line[:found.start(2)] + line[found.end(2):]
-        cut.append((number, line))
-    return cut
+CHECK = "lint/check_retired_names.py"  # the check: its scan, its table and its pattern block are read from this file
+BLOCK_BEGIN, BLOCK_END = check.BLOCK_BEGIN, check.BLOCK_END  # the markers of the check's pattern block
 
 
 def retired_hits(repo):
-    """The hits of the whole-tree scan of repo, one text line each: a path, or a numbered line, that holds a retired
-    name. None when git cannot list repo."""
-    listed = subprocess.run(["git", "-C", repo, "ls-files"], capture_output=True, encoding="utf-8")
-    if listed.returncode != 0:
-        return None
-    retired, platform = re.compile(RETIRED_PATTERN), re.compile(PLATFORM)
-    known = KnownIds(repo, set(listed.stdout.splitlines()))
-    found = []
-    for rel in listed.stdout.splitlines():
-        if skipped(rel):
-            continue
-        if retired.search(rel):
-            found.append("%s: the path" % rel)
-        try:
-            with open(os.path.join(repo, rel), encoding="utf-8") as f:
-                text = f.read()
-        except (OSError, UnicodeDecodeError):
-            continue
-        text = platform.sub("", text)
-        if rel in STAYS:
-            text = text.replace(STAYS[rel], "")
-        lines = scanned_lines(rel, text.split("\n"))
-        if lines is None:
-            kind = "pattern block" if rel == SELF else "concept block"
-            found.append("%s: the %s markers are not one begin, then one end" % (rel, kind))
-            continue
-        if is_concept_page(rel):
-            lines = member_ids_cut(text, lines, known, recorded_store_commit(text))
-        for number, line in lines:
-            hit = retired.search(line)
-            if hit:
-                found.append("%s:%d: %s" % (rel, number, hit.group(0)))
-    return found
+    """The check's hits on repo as text lines, in path and line order: `path:line: name`, or `path: text` for a hit
+    with no line. Raises check.Unknown when the scan cannot read repo."""
+    _rows, table, pattern = check.scan(repo)
+    found = [(rel, number or 0, "%s:%d: %s" % (rel, number, name) if number is not None else "%s: %s" % (rel, name))
+             for name, rel, number in table]
+    found += [(rel, number or 0, "%s:%d: %s" % (rel, number, text) if number is not None else "%s: %s" % (rel, text))
+              for text, rel, number, _why in pattern]
+    return [line for _rel, _number, line in sorted(found, key=lambda hit: (hit[0], hit[1]))]
 
 
-class RepoRetiredNamesTests(unittest.TestCase):
-    def test_no_retired_name_in_tracked_files(self):
-        """Every tracked path and text file, less the SKIP paths and this file's pattern block: no name o13 lane B
-        retired, outside the platform's own."""
-        found = retired_hits(ROOT)
-        self.assertIsNotNone(found, "git ls-files could not list %s" % ROOT)
-        self.assertEqual(found, [], "\n".join(found[:40]))
+def named_paths(repo, name):
+    """The paths the check's scan holds the name in, each once, in scan order: a table name or a pattern's text."""
+    _rows, table, pattern = check.scan(repo)
+    found = {rel for old, rel, _number in table if old == name}
+    found |= {rel for text, rel, _number, _why in pattern if text.lower() == name.lower()}
+    return sorted(found)
 
 
 PLANTED = "HARNESS_" "SCOPE"  # a retired name, split so this file's own source holds none in matchable form
@@ -432,53 +154,53 @@ OLD_WORD = "sub" "agent"  # a retired word, split the same way: a ruling's text 
 
 
 class ScanScope(unittest.TestCase):
-    """retired_hits reads this file outside its pattern block, and every other tracked file less SKIP. Each case
+    """The check reads its own file outside its pattern block, and every other tracked file less its SKIP list. Each case
     plants a name in a scratch repo, so the scan's reach is shown, not assumed."""
 
     def this_file(self):
-        with open(os.path.join(ROOT, SELF), encoding="utf-8") as f:
+        with open(os.path.join(ROOT, CHECK), encoding="utf-8") as f:
             return f.read()
 
     def test_unplanted_copy_of_this_file_is_clean(self):
-        repo = make_repo({SELF: self.this_file()})
-        self.assertIn(SELF, tracked(repo), "the fixture does not track %s" % SELF)
+        repo = make_repo({CHECK: self.this_file()})
+        self.assertIn(CHECK, tracked(repo), "the fixture does not track %s" % CHECK)
         self.assertEqual(retired_hits(repo), [])
 
     def test_name_planted_outside_the_pattern_block_is_named(self):
         text = self.this_file()
-        repo = make_repo({SELF: text + '\nNOTE = "%s"\n' % PLANTED})
-        self.assertIn(SELF, tracked(repo), "the fixture does not track %s" % SELF)
-        self.assertEqual(retired_hits(repo), ["%s:%d: %s" % (SELF, text.count("\n") + 2, PLANTED)])
+        repo = make_repo({CHECK: text + '\nNOTE = "%s"\n' % PLANTED})
+        self.assertIn(CHECK, tracked(repo), "the fixture does not track %s" % CHECK)
+        self.assertEqual(retired_hits(repo), ["%s:%d: %s" % (CHECK, text.count("\n") + 2, PLANTED)])
 
     def test_name_planted_inside_the_pattern_block_is_not_a_hit(self):
         text = self.this_file()
         planted = text.replace(BLOCK_BEGIN + "\n", BLOCK_BEGIN + '\nNOTE = "%s"\n' % PLANTED, 1)
         self.assertNotEqual(planted, text, "the fixture did not plant the name")
-        repo = make_repo({SELF: planted})
-        self.assertIn(SELF, tracked(repo), "the fixture does not track %s" % SELF)
+        repo = make_repo({CHECK: planted})
+        self.assertIn(CHECK, tracked(repo), "the fixture does not track %s" % CHECK)
         self.assertEqual(retired_hits(repo), [])
 
     def test_unpaired_block_marker_is_a_hit(self):
         kept = [line for line in self.this_file().splitlines() if line.strip() != BLOCK_END]
-        repo = make_repo({SELF: "\n".join(kept) + "\n"})
+        repo = make_repo({CHECK: "\n".join(kept) + "\n"})
         self.assertEqual(retired_hits(repo),
-                         ["%s: the pattern block markers are not one begin, then one end" % SELF])
+                         ["%s: the pattern block markers are not one begin, then one end" % CHECK])
 
     def test_bak_sibling_of_this_file_is_scanned(self):
-        repo = make_repo({SELF + ".bak": 'NOTE = "%s"\n' % PLANTED})
-        self.assertIn(SELF + ".bak", tracked(repo), "the fixture does not track %s.bak" % SELF)
-        self.assertEqual(retired_hits(repo), ["%s.bak:1: %s" % (SELF, PLANTED)])
+        repo = make_repo({CHECK + ".bak": 'NOTE = "%s"\n' % PLANTED})
+        self.assertIn(CHECK + ".bak", tracked(repo), "the fixture does not track %s.bak" % CHECK)
+        self.assertEqual(retired_hits(repo), ["%s.bak:1: %s" % (CHECK, PLANTED)])
 
     def test_skip_entries_match_exact_paths_and_folders_only(self):
         planted = 'NOTE = "%s"\n' % PLANTED
-        repo = make_repo({"GLOSSARY.md": planted, "GLOSSARY.md.bak": planted,
+        repo = make_repo({"GLOSSARY.md": retired_table([("old-row-name", "new-row-name", "—")]) + planted, "GLOSSARY.md.bak": planted,
                           "skills/impeccable/a.md": planted, "skills/impeccable-old/a.md": planted})
         self.assertIn("GLOSSARY.md.bak", tracked(repo), "the fixture does not track GLOSSARY.md.bak")
         self.assertEqual(retired_hits(repo), ["GLOSSARY.md.bak:1: %s" % PLANTED,
                                               "skills/impeccable-old/a.md:1: %s" % PLANTED])
 
     def test_marker_pair_in_another_file_is_still_a_hit(self):
-        """The markers exempt lines of this file only. A pair around a retired name in README.md is a hit."""
+        """The markers exempt lines of the check's own file only. A pair around a retired name in README.md is a hit."""
         repo = make_repo({"README.md": "%s\nNOTE = \"%s\"\n%s\n" % (BLOCK_BEGIN, PLANTED, BLOCK_END)})
         self.assertIn("README.md", tracked(repo), "the fixture does not track README.md")
         self.assertEqual(retired_hits(repo), ["README.md:2: %s" % PLANTED])
@@ -491,7 +213,7 @@ class ScanScope(unittest.TestCase):
         begin = [n for n, line in enumerate(lines) if line.strip() == BLOCK_BEGIN]
         end = [n for n, line in enumerate(lines) if line.strip() == BLOCK_END]
         self.assertEqual((len(begin), len(end)), (1, 1), "the real file needs one pattern block: one begin, one end")
-        reads = {name for name in retired_hits.__code__.co_names if name.isupper()}
+        reads = {name for name in check.scan.__code__.co_names if name.isupper()}
         strays = []
         for node in ast.parse("\n".join(lines[begin[0] + 1:end[0]])).body:
             names = [t.id for t in node.targets if isinstance(t, ast.Name)] if isinstance(node, ast.Assign) else []
@@ -515,8 +237,8 @@ class ConceptBlock(unittest.TestCase):
     def test_name_inside_the_concept_block_is_not_a_hit(self):
         repo = make_repo({self.PAGE: "# Merge pilot\n\n" + self.block('NOTE = "%s"' % PLANTED)})
         self.assertIn(self.PAGE, tracked(repo), "the fixture does not track %s" % self.PAGE)
-        found = hits(repo, PLANTED)
-        self.assertEqual(found, [], "a name inside the concept block is a hit for hits(): %r" % found)
+        found = named_paths(repo, PLANTED)
+        self.assertEqual(found, [], "a name inside the concept block is a hit for named_paths(): %r" % found)
 
     def test_name_inside_the_concept_block_is_not_a_retired_hit(self):
         repo = make_repo({self.PAGE: "# Merge pilot\n\n" + self.block('NOTE = "%s"' % PLANTED)})
@@ -528,7 +250,7 @@ class ConceptBlock(unittest.TestCase):
         page = '# Merge pilot\n\nNOTE = "%s"\n\n%s' % (PLANTED, self.block("- owner, 2026-11-20: Ruling one. -- store r-one"))
         repo = make_repo({self.PAGE: page})
         self.assertIn(self.PAGE, tracked(repo), "the fixture does not track %s" % self.PAGE)
-        self.assertEqual(hits(repo, PLANTED), [self.PAGE], "a name outside the concept block is not a hit for hits()")
+        self.assertEqual(named_paths(repo, PLANTED), [self.PAGE], "a name outside the concept block is not a hit for named_paths()")
         self.assertEqual(retired_hits(repo), ["%s:3: %s" % (self.PAGE, PLANTED)],
                          "a name outside the concept block is not a retired hit")
 
@@ -540,18 +262,16 @@ class ConceptBlock(unittest.TestCase):
             "docs/concepts/doubled.md": '%s\nNOTE = "%s"\n%s\n%s\n' % (self.BEGIN, PLANTED, self.BEGIN, self.END),
         }
         repo = make_repo(files)
-        self.assertEqual(sorted(hits(repo, PLANTED)), sorted(files),
-                         "an unpaired, reversed or doubled marker exempted a name from hits()")
         self.assertEqual({line.split(":", 1)[0] for line in retired_hits(repo)}, set(files),
                          "an unpaired, reversed or doubled marker exempted a name from retired_hits()")
 
     def test_block_in_the_concept_folder_readme_exempts_no_hit(self):
         """docs/concepts/README.md is not a concept page (concept_pages in lint/hook_catalog.py leaves it out), so its
-        block exempts nothing from hits()."""
+        block exempts nothing from the scan."""
         readme = CONCEPTS_DIR + "/README.md"
         repo = make_repo({readme: "# Concepts\n\n" + self.block('NOTE = "%s"' % PLANTED)})
         self.assertIn(readme, tracked(repo), "the fixture does not track %s" % readme)
-        self.assertEqual(hits(repo, PLANTED), [readme], "a block in the concept README exempted a name from hits()")
+        self.assertEqual(named_paths(repo, PLANTED), [readme], "a block in the concept README exempted a name from named_paths()")
 
     def test_block_in_the_concept_folder_readme_exempts_no_retired_hit(self):
         readme = CONCEPTS_DIR + "/README.md"
@@ -563,7 +283,7 @@ class ConceptBlock(unittest.TestCase):
     def test_block_markers_outside_docs_concepts_exempt_nothing(self):
         path = "docs/decisions/merge-pilot.md"
         repo = make_repo({path: "# Merge pilot\n\n" + self.block('NOTE = "%s"' % PLANTED)})
-        self.assertEqual(hits(repo, PLANTED), [path], "a block in a file outside docs/concepts/ exempted a name from hits()")
+        self.assertEqual(named_paths(repo, PLANTED), [path], "a block in a file outside docs/concepts/ exempted a name from named_paths()")
         self.assertEqual({line.split(":", 1)[0] for line in retired_hits(repo)}, {path},
                          "a block in a file outside docs/concepts/ exempted a name from retired_hits()")
 
@@ -682,7 +402,7 @@ class ConceptMemberIds(unittest.TestCase):
         page_hits = [h for h in hits if h.startswith(self.PAGE + ":")]
         self.assertEqual(page_hits, [], "a record id with a decision file is a hit on its member line")
         # The exemption covers the id on the member line only: the decision file's own name is still a path hit.
-        self.assertEqual([h for h in hits if h.startswith(decision)], ["%s: the path" % decision],
+        self.assertEqual([h for h in hits if h.startswith(decision)], ["%s: subagent" % decision],
                          "the decision file's own path is not reported as a path hit")
 
     def test_made_up_id_on_member_line_is_a_hit(self):
@@ -785,7 +505,7 @@ def retired_table(rows):
 
 class RetiredTableContract(unittest.TestCase):
     """The names in GLOSSARY.md's retired-names table are what the check enforces, with no code change. The command
-    under test is this file's own CLI, `--repo DIR RetiredNames`, which runs the scan the check will hold. Exit codes:
+    under test is the check's CLI, `check_retired_names.py --repo DIR`. Exit codes:
     0 pass, 1 a name found, 2 could not read (no table, an empty table, a broken row, or no git listing). Each case
     builds its own repo; the controls are green on the old tree, the others are its reds."""
 
@@ -793,12 +513,13 @@ class RetiredTableContract(unittest.TestCase):
         """(exit code, first line of stdout, git grep starts) for one run of the command on repo."""
         fd, trace = tempfile.mkstemp(dir=RUN_FOLDER, suffix=".trace")
         os.close(fd)
-        env = dict(os.environ, GIT_TRACE=trace)  # git writes one "built-in: git <verb>" line per process it starts
-        done = subprocess.run([sys.executable, os.path.join(ROOT, SELF), "--repo", repo, "RetiredNames"], cwd=ROOT,
+        env = dict(os.environ, GIT_TRACE=trace,  # git writes one "built-in: git <verb>" line per process it starts
+                   GIT_CEILING_DIRECTORIES=os.path.dirname(RUN_FOLDER))  # a fixture never finds a repo above it
+        done = subprocess.run([sys.executable, os.path.join(ROOT, CHECK), "--repo", repo], cwd=ROOT,
                               env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=300)
         with open(trace, encoding="utf-8", errors="replace") as handle:
-            greps = sum("built-in: git grep" in line for line in handle)
-        return done.returncode, done.stdout.split("\n", 1)[0], greps
+            gits = sum("built-in: git" in line for line in handle)
+        return done.returncode, done.stdout.split("\n", 1)[0], gits
 
     def repo_with(self, glossary, files=None):
         """A tracked repo: its GLOSSARY.md, one clean file, and `files`."""
@@ -823,7 +544,7 @@ class RetiredTableContract(unittest.TestCase):
         code, _, _ = self.run_check(repo)
         self.assertEqual(code, 1, "a name in a file its row does not name: exit %d, expected 1" % code)
 
-    def test_name_may_stay_in_the_file_its_row_names_on_a_marked_line(self):  # green control: HISTORY carried over
+    def test_name_may_stay_in_the_file_its_row_names_on_a_marked_line(self):  # green control: the stays column carries the marked name
         repo = self.repo_with(retired_table([("Lane kind:", "Designer kind:", "hooks/test_blind_brief.py")]),
                               {"hooks/test_blind_brief.py": 'old = brief(header="Lane kind: blind")  # glossary-ok: quoted\n'})
         code, _, _ = self.run_check(repo)
@@ -856,12 +577,41 @@ class RetiredTableContract(unittest.TestCase):
         self.assertEqual((code, first), (2, "check_retired_names: UNKNOWN: git ls-files could not list %s" % folder),
                          "a folder git cannot list: (exit, first line) differs")
 
-    def test_one_scan_of_the_tree_for_all_names(self):  # the full size: 32 rows, as RETIRED holds today
-        rows = [("old-name-%02d" % i, "new-name-%02d" % i, "—") for i in range(32)]
-        repo = self.repo_with(retired_table(rows))
-        code, _, greps = self.run_check(repo)
-        self.assertLessEqual(greps, 1, "the scan of one tree started %d git grep processes for 32 names; one scan starts at most 1"
-                             % greps)
+    def test_one_scan_of_the_tree_for_all_names(self):  # the full size: 32 rows, as the table held before the move
+        small = self.repo_with(retired_table([("old-name-00", "new-name-00", "—")]))
+        full = self.repo_with(retired_table([("old-name-%02d" % i, "new-name-%02d" % i, "—") for i in range(32)]))
+        _code, _first, few = self.run_check(small)
+        _code, _first, many = self.run_check(full)
+        self.assertGreater(few, 0, "the trace holds no git process: the count below proves nothing")
+        self.assertEqual(many, few, "the scan starts %d git processes for 32 names and %d for one: one scan of the tree "
+                         "should start the same number for any table" % (many, few))
+
+class RealTable(unittest.TestCase):
+    def test_every_stays_path_is_a_tracked_file(self):
+        """The real table: each path its third column lets keep a name is a tracked file."""
+        with open(os.path.join(ROOT, GLOSSARY), encoding="utf-8") as handle:
+            rows = check.retired_rows(handle.read())
+        files = tracked(ROOT)
+        for old, _new, stays in rows:
+            for path in stays:
+                self.assertIn(path, files, "the table lets %s keep %r, and no such file is tracked" % (path, old))
+
+
+class WholeWordNames(unittest.TestCase):
+    """A table name is a hit as a whole word, any case: inside a longer identifier it is not. Each case builds its
+    own repo; the plain name is the green control."""
+    OLD, NEW = "worker_transcript", "agent_transcript"
+
+    def scan_of(self, text):
+        return check.scan(make_repo({GLOSSARY: retired_table([(self.OLD, self.NEW, "—")]), "lib/a.py": text}))
+
+    def test_plain_name_is_a_hit(self):  # green control
+        _rows, table, _pattern = self.scan_of("x = worker_transcript\n")
+        self.assertEqual(table, [(self.OLD, "lib/a.py", 1)])
+
+    def test_name_inside_a_longer_identifier_is_not_a_hit(self):
+        _rows, table, _pattern = self.scan_of("x_worker_transcript = 1\n")
+        self.assertEqual(table, [], "a table name inside a longer identifier was a hit")
 
 
 def tearDownModule():
@@ -869,8 +619,4 @@ def tearDownModule():
 
 
 if __name__ == "__main__":
-    if "--repo" in sys.argv:
-        i = sys.argv.index("--repo")
-        RetiredNames.repo = sys.argv[i + 1]
-        del sys.argv[i:i + 2]
     unittest.main()

@@ -245,7 +245,7 @@ LINUX_SUITES = {
     "python3 lint/test_compliance_probes.py": (SCOPE_DOC_ANY, None),
     "python3 lint/test_check_claude_md_size.py": (None, None),
     "python3 lint/test_check_glossary.py": (SCOPE_DOC_ANY, None),
-    "python3 lint/test_retired_names.py": (SCOPE_DOC_ANY, None),
+    "python3 lint/check_retired_names.py && python3 lint/test_retired_names.py": (SCOPE_DOC_ANY, None),
     "python3 skills/project-ops/tests/test_scaffold.py": (SCOPE_DOC_SKILLS, None),
     "python3 skills/ios-apps/tests/test_new_app.py": (SCOPE_DOC_SKILLS, None),
     "python3 lint/test_check_ruling_kind.py": (None, None),
