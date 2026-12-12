@@ -2342,5 +2342,36 @@ class LineFilterHome(unittest.TestCase):
         self.assertTrue(calls_any(guard, shared), "hooks/mutate_guard.py calls no function of hooks/mutate_shared.py that holds the filter")
 
 
+class PrintSawTests(unittest.TestCase):
+    """print_saw prints the first WRONG_CAUSE_LINES_SHOWN lines as `saw:` lines, and its last line is the list's total.
+    The lists run 4 past the cut: enough for a cut and a total both to show."""
+
+    def printed(self, lines):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            mutate_shared.print_saw(lines)
+        return out.getvalue().splitlines()
+
+    def test_cut_list_keeps_the_first_lines(self):
+        # Control: holds on main too, so a red of the total test is the total and nothing else.
+        shown = mutate_shared.WRONG_CAUSE_LINES_SHOWN
+        lines = ["line %02d" % i for i in range(shown + 4)]
+        out = "\n".join(self.printed(lines))
+        for line in lines[:shown]:
+            self.assertIn("saw: %s" % line, out, "scope: print_saw drops a line it should show")
+        self.assertNotIn("saw: %s" % lines[-1], out, "scope: print_saw shows a line it should cut")
+
+    def test_cut_list_ends_with_the_total(self):
+        shown = mutate_shared.WRONG_CAUSE_LINES_SHOWN
+        lines = ["line %02d" % i for i in range(shown + 4)]
+        last = self.printed(lines)[-1].strip()
+        self.assertEqual(last, "saw: showing %d of %d" % (shown, len(lines)),
+                         "the cut list does not end with its total")
+
+    def test_uncut_list_ends_with_the_total(self):
+        last = self.printed(["line a", "line b"])[-1].strip()
+        self.assertEqual(last, "saw: total: 2", "the uncut list does not end with its total")
+
+
 if __name__ == "__main__":
     unittest.main()
