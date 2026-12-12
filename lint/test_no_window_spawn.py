@@ -275,6 +275,17 @@ class CheckExit(unittest.TestCase):
         self.assertEqual(code, 2, "\n".join(lines))
         self.assert_first_line(lines, "UNKNOWN")
 
+    def test_a_tracked_file_that_cannot_be_read_is_unknown_under_its_own_name(self):
+        """git still lists a file deleted from the disk, so its read fails. That failure is the file's UNKNOWN, named by its
+        path, not a failure of the git listing."""
+        root = git_repo({"hooks/ok.py": "import os\n", "hooks/gone.py": "import os\n"})
+        os.remove(os.path.join(root, "hooks", "gone.py"))
+        code, lines = check_run("--root", root)
+        self.assertEqual(code, 2, "\n".join(lines))
+        self.assert_first_line(lines, "UNKNOWN")
+        self.assertTrue(any(line.startswith("UNKNOWN hooks/gone.py: ") for line in lines),
+                        "the failed read is not labelled as hooks/gone.py's UNKNOWN: %r" % lines)
+
 
 if __name__ == "__main__":
     unittest.main()
