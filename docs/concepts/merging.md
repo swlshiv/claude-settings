@@ -107,9 +107,9 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit cd95d90ca5d7abe308ed4304a61e904f9e29f7a6
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit 9ab1a6bb3c79956b6894bbadb7812758d551ee37
+Built from records commit 38b41a2b1c8b0da27352ec8e5e356b7e74ee247c
 
 - owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
@@ -243,6 +243,7 @@ Built from records commit 9ab1a6bb3c79956b6894bbadb7812758d551ee37
 - record, no date: "Wrong session." — session-tiers, no step
 - record, 2026-11-15: "Delegation duties" — session-tiers, no step
 - record, 2026-11-10: "Work follows size" — session-tiers, no step
+- record, 2026-11-16: "A spawner builds what the owner asks, and lands it on main" — session-tiers, no step
 - record, 2026-11-10: "The owner talks in two places" — session-tiers, no step
 - record, 2026-10-29: "Triage feeds the lanes" — session-tiers, no step
 - record, 2026-10-29: "No owner step for work he signed off" — session-tiers, no step

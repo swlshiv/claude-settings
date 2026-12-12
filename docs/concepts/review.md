@@ -78,9 +78,9 @@ Review covers review rounds, fix verifiers, refuters, and review records. A ruli
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 3a5e010e4bb1f4b61e61112400938cb86ecb5897
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit 38f08b1c2254c3e8d15efdb06fe86977f80e0a09
+Built from records commit 38b41a2b1c8b0da27352ec8e5e356b7e74ee247c
 
 - owner, 2026-11-16T15:37:00-06:00: `"ya you shouldn't have mentioned osnnet there  -- A is correct."` — store own-review-any-model, step review-gate-any-reviewer-model
 - owner, 2026-11-16T00:04:00-06:00: `"B"` — store own-round3-builder-sonnet, step roles-third-round-builder-sonnet
@@ -180,6 +180,7 @@ Built from records commit 38f08b1c2254c3e8d15efdb06fe86977f80e0a09
 - record, no date: "Wrong session." — session-tiers, no step
 - record, 2026-11-15: "Delegation duties" — session-tiers, no step
 - record, 2026-11-10: "Work follows size" — session-tiers, no step
+- record, 2026-11-16: "A spawner builds what the owner asks, and lands it on main" — session-tiers, no step
 - record, 2026-11-10: "The owner talks in two places" — session-tiers, no step
 - record, 2026-10-29: "Triage feeds the lanes" — session-tiers, no step
 - record, 2026-10-29: "No owner step for work he signed off" — session-tiers, no step
