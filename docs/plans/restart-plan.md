@@ -828,7 +828,8 @@ under about 40 hours. Unmeasured: what our Stop hooks and judges add to each pin
   1. A read-only audit maps each global section to the repos and session roles where it matters.
   2. The owner signs off the results before any section moves.
   3. A lane moves the signed-off sections to path-scoped rules or skills, with no size check:
-     a fixed limit on lines or words is banned (owner, 14:00 CST Dec 11 and 14:10 CST Dec 12, 2026).
+     a fixed number limit needs an exception that cites why
+     (ruled:own-static-numbers-banned-unless-exception, 2026-12-11).
   Home: rule tokens-folder-rules-load-by-path.
 
 ## Stage 4. Make the roadmap and triage mechanical

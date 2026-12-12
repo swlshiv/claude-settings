@@ -29,7 +29,7 @@ The note cites commit 6f94a10 for R35. It is on `origin/restart-plan`, with the 
 ## Measured
 
 - Root `CLAUDE.md`: 108 lines and 3,890 words by `wc -w`. Remove the 98 rule anchors (`<!-- rule:... -->` comments) and 3,694 prose words remain.
-- Size check: none. The check that warned past 200 lines is gone, because the owner banned fixed number limits (14:00 CST Dec 11 and 14:10 CST Dec 12, 2026).
+- Size check: none. The check that warned past 200 lines is gone, because a fixed number limit needs an exception that cites why (ruled:own-static-numbers-banned-unless-exception, 2026-12-11).
 - Rule audit: `lint/rule_audit.py` reads anchors only from `RULE_FILES` (line 91): `CLAUDE.md` and `output-styles/shiv-stylisms.md`. Its docstring says a rule recorded in any other file is "ungoverned here". `lint/rule_mechanisms.json` holds 121 rows: 98 root anchors and 23 output-style anchors. The check fails when an anchor has no row (lines 451-453). It also fails when a row names no anchor left in the rule files (lines 455-459). Any problem exits 1 (lines 584-587). CI runs it at `.github/workflows/checks.yml` line 334. Run on this branch: PASS.
 - Cost of a move: an anchor moved out of those two files makes the audit fail, unless its row is removed or `RULE_FILES` is extended. Removing a row drops that rule from the audit. Extending `RULE_FILES` to the new homes is code work. Proposal: step 3 does it, once the owner signs off.
 - The check's docstring says Claude Code loads each `CLAUDE.md` whole into every session. The note says the global file "loads in every turn of every repo". Per-turn cost: unmeasured.
