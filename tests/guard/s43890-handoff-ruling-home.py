@@ -2,14 +2,14 @@
 # The ruling home rule, handoff-ruling-home (decision premise-format, owner page item 1160 pick A, 18:55 CST Dec 11, 2026;
 # slice S3 of decision shared-savings-every-surface). A write to a session handoff that adds or changes a `[ruling]`
 # premise whose Source holds no token that resolves to a record a branch holds is refused. The remedy names no Source.
-# The repo fixture holds the decisions `real-ruling` and `lease`, and one code file, hooks/real.py (no record). A cwd that is no git work tree allows.
+# The repo fixture (no origin, so the legacy layout: decisions/ at its root) holds the decisions `real-ruling` and `lease`, and one code file, hooks/real.py (no record). A cwd that is no git work tree allows.
 FAMILY = "handoff-ruling-home"
 HRH_RULE = "handoff-ruling-home"
 HRH_REPO = os.path.join(ROOT, "hrh-repo")
 
 
 def _build_hrh_repo():
-    make_repo(HRH_REPO, {"docs/decisions/real-ruling.md": "# real\n", "docs/decisions/lease.md": "# lease\n",
+    make_repo(HRH_REPO, {"decisions/real-ruling.md": "# real\n", "decisions/lease.md": "# lease\n",
                          "hooks/real.py": "x = 1\n"})
 
 
@@ -22,7 +22,7 @@ def hrh_handoff(source):
 
 for hrh_label, hrh_source, hrh_allowed in (
         ("a decision slug the repo holds", "owner, 2026-12-11, decision `real-ruling`", True),
-        ("a record path the repo holds", "owner, 2026-12-11, docs/decisions/real-ruling.md", True),
+        ("a record path the repo holds", "owner, 2026-12-11, decisions/real-ruling.md", True),
         ("a one-word decision slug the repo holds", "owner, 2026-12-11, decision `lease`", True),
         ("NO HOME YET with its branch", "owner, 2026-12-11, NO HOME YET, branch claude/x-1", True),
         ("only the owner and a date", "owner, 2026-12-11", False),

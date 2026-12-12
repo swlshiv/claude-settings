@@ -106,6 +106,7 @@ import importlib
 import json
 import os
 import re
+import sys
 
 import guard_core
 import reread_check
@@ -420,8 +421,9 @@ HANDOFF_RULING_REASON = (
     "(decision premise-format, a ruling premise names its home)"
 )
 # Where a record slug lives: a decision, a debt, a step file or a ruling file, each read from some branch's tree.
-RULING_HOME_DIRS = ("docs/decisions/%s.md", "docs/debts/%s.md", "roadmap/data/steps/%s.json", "roadmap/rulings/%s.json")
-RULING_RECORD_PREFIXES = ("docs/decisions/", "docs/debts/", "docs/plans/", "roadmap/data/steps/", "roadmap/rulings/")
+# The decision, debt and plan folders come from lint/layout.py (the one home of where records live), per repo.
+RULING_ROADMAP_FILES = ("roadmap/data/steps/%s.json", "roadmap/rulings/%s.json")
+RULING_ROADMAP_PREFIXES = ("roadmap/data/steps/", "roadmap/rulings/")
 RULING_NO_HOME = re.compile(r"\bNO HOME YET\b", re.I)
 RULING_BRANCH = re.compile(r"\bbranch[ \t]+`?([\w.-]+(?:/[\w./-]+)+|[a-z0-9]+(?:-[a-z0-9]+)+)", re.I)
 RULING_BRANCH_NOT = ("tbd", "todo", "none", "unknown")
@@ -434,7 +436,7 @@ def handoff_ruling_hit(result, cwd, before=None):
     record, else "". `result` is the (before, after) pair of texts. A premise counts when it is new, or its kind or Source
     differs from `before`'s (a Write's before is the handoff on disk); a ruling left as it was passes. A Source holds a
     record when one of its tokens (swlshiv_precompaction.source_tokens, plus the slug after a record word) is a file under
-    RULING_RECORD_PREFIXES some branch's tree holds, or a slug that is a decision, debt, step or ruling file there
+    a record folder (layout.path for decisions, debts and plans, and the roadmap folders) some branch's tree holds, or a slug that is a decision, debt, step or ruling file there
     (ruling_home.resolve_values, one call for the whole text). A Source that says NO HOME YET and names a branch (not TBD)
     passes. Fails open: a failed import or git read, or a cwd that is no git work tree, allows."""
     if not (isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], str)):
@@ -445,6 +447,11 @@ def handoff_ruling_hit(result, cwd, before=None):
         name = swlshiv_precompaction.premises_section()
         if not name or not cwd or not ruling_home.is_git_work_tree(cwd):
             return ""
+        sys.path.append(guard_core.lint_dir())   # appended: a module already in sys.modules wins
+        layout = importlib.import_module("layout")
+        folders = [layout.path(cwd, kind).strip("/") + "/" for kind in ("decisions", "debts", "plans")]
+        prefixes = tuple(folders) + RULING_ROADMAP_PREFIXES
+        templates = [folders[0] + "%s.md", folders[1] + "%s.md"] + list(RULING_ROADMAP_FILES)
         old = swlshiv_precompaction.premise_stamps(before if isinstance(before, str) else "", name)
         wanted = {}   # id -> candidate paths of its Source tokens
         for pid, (kind, source, _stamp) in swlshiv_precompaction.premise_stamps(result[1], name).items():
@@ -460,8 +467,8 @@ def handoff_ruling_hit(result, cwd, before=None):
                 if token.isdigit() or token.startswith(("http://", "https://")) or re.search(r"\s", token):
                     continue
                 if RULING_SLUG.match(token):
-                    paths += [template % token for template in RULING_HOME_DIRS]
-                elif token.startswith(RULING_RECORD_PREFIXES):
+                    paths += [template % token for template in templates]
+                elif token.startswith(prefixes):
                     paths.append(token)
             wanted[pid] = paths
         if not wanted:
