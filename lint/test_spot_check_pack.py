@@ -28,6 +28,7 @@ RUN = _test_temp.run_folder()
 PLANTS_PATH = "lint/spot_check_labelled.json"  # the plants file the brief names; the script reads it from the repo
 CLI_TIMEOUT = 120  # a hang guard well above one run: a loop in score mode ends the case here, not the suite
 HEADER = re.compile(r"^### (T\d+) \[(new|edited|old|raw)\]")
+BLOCK = re.compile(r"^### (T\d+) \[(\w+)\] group (G\d+)\n```\n(.*?)\n```", re.M | re.S)
 
 
 def plant(pid, kind, a, b, n):
@@ -47,6 +48,11 @@ PLANT_BY_ID = dict((p["id"], p) for p in PLANTS)
 
 def plant_doc(repeat=2, look=1, rows=PLANTS):
     return {"perPack": {"repeat": repeat, "lookAlike": look}, "plants": rows}
+
+
+def placed(p, file, group):
+    """The planted pair p with both sides placed in one real class: its file and group, as the plants file gives them."""
+    return dict(p, a=dict(p["a"], file=file, group=group), b=dict(p["b"], file=file, group=group))
 
 
 PLANT_DOC = plant_doc()
@@ -201,6 +207,11 @@ def load_packs(out):
 
 def repeat_pairs(entry):
     return [p["ids"] for p in entry["plants"] if p["kind"] == "repeat"]
+
+
+def group_of(text, marker):
+    """The group numbers of the pack blocks whose code holds `marker`."""
+    return [group for _, _, group, code in BLOCK.findall(text) if marker in code]
 
 
 def score_key(since, head):
@@ -571,6 +582,21 @@ class PackModeTests(unittest.TestCase):
                     self.assertIn(src["b"]["text"].rstrip(), p["text"], "plant %s: text b is not in the pack" % x["plant"])
                 self.assertNotIn("plant-", p["text"], "the pack names a planted pair")
                 self.assertNotIn("planted", p["text"], "the pack labels a planted pair")
+
+    def test_a_planted_pair_is_numbered_with_its_real_class(self):
+        rows = [placed(PLANTS[0], "lint/test_ledger.py", "LedgerTests")] + PLANTS[1:]
+        repo, base = history(self.root, plants=plant_doc(rows=rows))
+        rc, text = pack_cli(repo, base, self.out)
+        self.assertEqual(rc, 0, text)
+        texts = [read_text(p) for p in sorted(glob.glob(os.path.join(self.out, "pack-*.md")))]
+        self.assertEqual(len(texts), 1, "the fixture should fill one pack")
+        for marker in ("def test_plant_rep_one_a(self):", "def test_plant_rep_one_b(self):"):
+            with self.subTest(block=marker):
+                plant = group_of(texts[0], marker)
+                real = group_of(texts[0], "def test_edit_me(self):")
+                self.assertTrue(plant and real, "the planted block or its class is not in the pack: %s, %s" % (plant, real))
+                self.assertEqual(plant[0], real[0], "the planted block is in group %s, not its class's group %s"
+                                 % (plant[0], real[0]))
 
     def test_an_unreadable_commit_stops_with_exit_2_and_no_pack(self):
         repo, _ = history(self.root)
