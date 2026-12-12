@@ -108,6 +108,53 @@ def run_build(*argv):
     return code, out + err
 
 
+PAGE_SENTINEL = "a page from an earlier build\n"  # seeded at --out: a refused --status-json build leaves it as it is
+KEPT_STATUS = "a status file from an earlier good build\n"  # seeded at --status-json: a build with no data leaves it as it is
+FILE_PARENT_WORDS = r"not a folder|is a file|regular file|not a directory"
+
+
+def run_status_build(*argv):
+    """(code, out, err, crash) of build.main(argv) for a --status-json case. A message on SystemExit is exit 1 with the
+    message on stderr, as the interpreter prints it. An exception the build lets out is `crash`, so a case can check what
+    the build wrote before it crashed."""
+    out, err = io.StringIO(), io.StringIO()
+    code, crash = 0, None
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            build.main(list(argv))
+        except SystemExit as e:
+            code = e.code
+        except Exception as e:
+            crash = "%s: %s" % (type(e).__name__, e)
+    if isinstance(code, str):
+        err.write(code + "\n")
+        code = 1
+    return (0 if code is None else code), out.getvalue(), err.getvalue(), crash
+
+
+def snapshot(path):
+    """What a path holds: its bytes, a folder's names, or nothing. A None path holds nothing a case can read."""
+    if path is None:
+        return ("no path",)
+    p = pathlib.Path(path)
+    if p.is_dir():
+        return ("folder", sorted(os.listdir(p)))
+    if p.is_file():
+        return ("file", p.read_bytes())
+    return ("absent",)
+
+
+def can_write_into(folder):
+    """True when this account can create a file in `folder`. The unwritable-parent row needs a folder it cannot write."""
+    probe = pathlib.Path(folder) / "probe"
+    try:
+        probe.write_text("x", encoding="utf-8")
+    except OSError:
+        return False
+    probe.unlink()
+    return True
+
+
 def fixture_env():
     """The environment a fixture's build child runs with: the caller's, minus the GitHub token variables."""
     return {k: v for k, v in os.environ.items() if k not in TOKEN_VARS}
@@ -227,6 +274,7 @@ class Fixture(unittest.TestCase):
         self.repo = make_repo(self.tmp.name, steps=self.STEPS)
         self.data = self.repo / "roadmap" / "data"
         self.out = pathlib.Path(self.tmp.name) / "page.html"
+        self.status = pathlib.Path(self.tmp.name) / "status.json"
         self.live = pathlib.Path(self.tmp.name) / "live.json"
         # The one home of the GitHub read's environment and seam: no case reads a caller's token or the network.
         # A case that needs a read sets a token and serves pages through serve_pulls (UpkeepFixture).
@@ -261,6 +309,16 @@ class Fixture(unittest.TestCase):
         self.code = code
         self.assertIn(code, expect, out)
         return self.out.read_text(encoding="utf-8"), out
+
+    def status_from_main(self, *extra):
+        """(text, output) of a build from main that writes --status-json to self.status, with no --out. The build must take
+        the flag and write the file; both are checked before any content is read."""
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--status-json", str(self.status), *extra)
+        self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+        self.assertIn(code, (0, None), out)
+        self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+        return self.status.read_text(encoding="utf-8"), out
 
     def write_live(self, value):
         self.live.write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
@@ -5134,6 +5192,8 @@ class BlockOnly(Fixture):
         got, want = baked(block, "window.ROADMAP_BUILD = "), build_info(page)
         got.pop("builtAt"), want.pop("builtAt")  # the build time differs between the two builds
         self.assertEqual(got, want)
+        status, _ = self.status_from_main()
+        self.assertEqual(json.loads(status), data, "--status-json wrote other data than render_block embeds")
 
     def test_no_record_branch_bakes_null_data_and_says_why(self):
         self.on_main()
@@ -5147,12 +5207,35 @@ class BlockOnly(Fixture):
         steps = next(p for p in baked(block, "window.ROADMAP_BUILD = ")["panels"] if p["name"] == "Steps")
         self.assertTrue(steps["read"].startswith("unknown"), steps)
         self.assertIn("no-such-branch", steps["read"])
+        # --status-json on the same missing record branch writes nothing: it never replaces a good status file with null.
+        self.on_main()
+        absent = pathlib.Path(self.tmp.name) / "absent-status.json"
+        self.status.write_text(KEPT_STATUS, encoding="utf-8")
+        ref = subprocess.run(["git", "-C", str(self.repo), "rev-parse", "--verify", "--quiet", "no-such-branch"],
+                             capture_output=True)
+        self.assertNotEqual(ref.returncode, 0, "the fixture has a no-such-branch ref, so the record branch is not missing")
+        for label, path in (("a status file that is there", self.status), ("no status file", absent)):
+            with self.subTest(status=label):
+                before = snapshot(path)
+                code, out, err, crash = run_status_build("--repo", str(self.repo), "--record-branch", "no-such-branch",
+                                                         "--status-json", str(path))
+                self.assertIn("steps unknown", out + err, "the build did not reach the no-record-branch report:\n" + out + err)
+                self.assertIsNone(crash, "the build crashed: %s" % crash)
+                self.assertEqual(snapshot(path), before, "--status-json changed %s on a missing record branch" % label)
+                self.assertEqual(code, 1, "--status-json exited %s on a missing record branch, not 1:\n%s" % (code, out + err))
+                self.assertIn("no-such-branch", err, "the reason for the missing record branch is not on stderr:\n" + err)
 
     def test_on_the_record_branch_it_still_writes_only_the_out_file(self):
         code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out))
         self.assertIn(code, (0, None), out)
         self.assertTrue(self.out.exists())
         self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "the page was written too")
+        with self.subTest(flag="--status-json"):
+            code, out = run_build("--repo", str(self.repo), "--status-json", str(self.status))
+            self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+            self.assertIn(code, (0, None), out)
+            self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+            self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "--status-json wrote the page too")
 
     def test_markup_in_the_data_cannot_end_the_block_early(self):
         # A closing script tag, comment openers, a lone quote and a second line, all in one note.
@@ -5163,6 +5246,102 @@ class BlockOnly(Fixture):
         self.assertEqual(block.count("</script>"), 1)
         self.assertEqual(block.count("<!--"), 2, "a comment opener from the data reached the block")
         self.assertEqual(baked(block, "window.ROADMAP_DATA = ")["steps"]["c1"]["note"], note)
+
+
+def unsorted_keys(text):
+    """The key lists, in file order, of each JSON object in `text` whose keys are not sorted. Canonical JSON sorts them."""
+    bad = []
+
+    def pairs_hook(pairs):
+        keys = [k for k, _ in pairs]
+        if keys != sorted(keys):
+            bad.append(keys)
+        return dict(pairs)
+
+    json.loads(text, object_pairs_hook=pairs_hook)
+    return bad
+
+
+class StatusJson(Fixture):
+    """--status-json PATH writes the data render_block embeds (window.ROADMAP_DATA) to PATH, as canonical JSON. The data and
+    the page rule are pinned in BlockOnly; these cases pin determinism, the bad PATHs that refuse before anything is written,
+    and the flag with --block."""
+
+    def test_two_runs_on_one_store_write_identical_bytes_in_sorted_key_order(self):
+        # Two clocks hours apart: a build time in the file would make the two runs write different bytes.
+        with mock.patch.object(build, "datetime", fixed_clock("2026-12-11T10:00:00Z")):
+            first_text, _ = self.status_from_main()
+        first = self.status.read_bytes()
+        self.status.unlink()
+        with mock.patch.object(build, "datetime", fixed_clock("2026-12-11T16:30:00Z")):
+            self.status_from_main()
+        self.assertEqual(self.status.read_bytes(), first, "two runs on one store wrote different bytes")
+        self.assertIn("c1", json.loads(first_text)["steps"], "the status file holds no steps, so the order check would pass")
+        self.assertEqual(unsorted_keys(first_text), [], "the status file does not sort its keys at every level")
+
+    def test_bad_status_path_refuses_before_anything_is_written(self):
+        # Five PATHs: a missing folder (the green control), a folder, a parent that is a regular file, an unwritable parent,
+        # and the empty PATH. Each runs from main with --out, so a page written before the PATH is judged shows as a change.
+        self.on_main()
+        base = pathlib.Path(self.tmp.name)
+        folder = base / "a-folder"
+        folder.mkdir()
+        parent_file = base / "a-file"
+        parent_file.write_text("in the way\n", encoding="utf-8")
+        locked = base / "locked"
+        locked.mkdir()
+        self.assertTrue(folder.is_dir(), "the fixture folder is not a folder")
+        self.assertTrue(parent_file.is_file(), "the fixture parent is not a regular file")
+        rows = [
+            ("missing folder", base / "no-such-folder" / "status.json", base / "no-such-folder", "no-such-folder", False),
+            ("PATH is a folder", folder, folder, "a-folder", False),
+            ("parent is a regular file", parent_file / "status.json", parent_file, "a-file", True),
+            ("unwritable parent", locked / "status.json", locked, "locked", False),
+            ("empty PATH", "", None, "the PATH is empty", False),
+        ]
+        locked.chmod(0o500)
+        try:
+            for label, arg, target, must_name, parent_is_file in rows:
+                with self.subTest(row=label):
+                    if label == "unwritable parent" and can_write_into(locked):
+                        self.skipTest("this account writes into a read-only folder, so the unwritable row cannot be made here")
+                    self.assert_refused(label, str(arg), target, must_name, parent_is_file)
+        finally:
+            locked.chmod(0o700)
+
+    def assert_refused(self, label, arg, target, must_name, parent_is_file):
+        """A bad --status-json PATH from main, with --out. In order: the page and the target are as they were, the build
+        did not crash, it exits non-zero, its message names `must_name`, and it prints no traceback or usage text. A parent
+        that is a file must say so, not say the folder does not exist (F5)."""
+        self.out.write_text(PAGE_SENTINEL, encoding="utf-8")
+        before = snapshot(target)
+        code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out), "--status-json", arg)
+        self.assertNotIn("unrecognized arguments", out + err, "the build does not take --status-json:\n" + out + err)
+        self.assertEqual(self.out.read_text(encoding="utf-8"), PAGE_SENTINEL,
+                         "%s: the page was written before the PATH was refused" % label)
+        self.assertEqual(snapshot(target), before, "%s: the build changed the PATH it refused" % label)
+        self.assertIsNone(crash, "%s: the build crashed instead of refusing: %s" % (label, crash))
+        self.assertNotIn(code, (0, None), "%s: the build exited 0 for a PATH it cannot use:\n%s" % (label, out + err))
+        self.assertIn(must_name, err, "%s: the message does not name %s:\n%s" % (label, must_name, err))
+        self.assertNotIn("Traceback", out + err, "%s: the build printed a traceback" % label)
+        self.assertNotIn("usage:", err, "%s: the message is argparse's usage text, not the build's own" % label)
+        if parent_is_file:
+            self.assertNotIn("does not exist", err, "%s: the message says the folder does not exist, but the parent is a file" % label)
+            self.assertRegex(err, FILE_PARENT_WORDS, "%s: the message does not say the parent is a file:\n%s" % (label, err))
+        self.assertEqual(git(self.repo, "status", "--porcelain").strip(), "", "%s: the build wrote into the checkout" % label)
+
+    def test_block_and_status_json_together_each_give_their_output(self):
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out), "--status-json", str(self.status))
+        self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+        self.assertIn(code, (0, None), out)
+        self.assertTrue(self.out.exists(), "--block wrote no file:\n" + out)
+        self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+        block = self.out.read_text(encoding="utf-8")
+        data = baked(block, "window.ROADMAP_DATA = ")
+        self.assertEqual(data["steps"]["c1"], STEP, "the block holds no step, so the equality below would pass on two empties")
+        self.assertEqual(json.loads(self.status.read_text(encoding="utf-8")), data, "the two outputs carry different data")
+        self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "the build wrote the page")
 
 
 class ForkRecord(Fixture):
