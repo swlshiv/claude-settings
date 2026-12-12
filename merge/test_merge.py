@@ -9847,6 +9847,17 @@ class SilentUndo(Env):
 
 DEBT_FIXTURE = "# Retire target\n\n- **What.** A fixture debt for the merge tests.\n- **Where.** None.\n- **Decision.** none\n- **Retire.** %s\n"
 RETIRE_TEST = "Delete the fixture. Check: `tests/test_retire_target.py`."
+NAMED_RETIRE = "Delete the fixture. Check: `tests/test_retire_target.py::Pick.test_ok`."  # names a case that passes
+NAMED_MISSING_RETIRE = "Delete the fixture. Check: `tests/test_retire_target.py::Pick.test_nope`."  # names a case that does not exist
+# The two-case suite the named Retire runs: test_ok passes, test_bad fails. A small suite of its own: this file needs no more than these two cases.
+NAMED_FIXTURE_SUITE = ("import unittest\n"
+                       "class Pick(unittest.TestCase):\n"
+                       "    def test_ok(self):\n"
+                       "        pass\n"
+                       "    def test_bad(self):\n"
+                       "        self.fail('Pick.test_bad fails')\n"
+                       "if __name__ == '__main__':\n"
+                       "    unittest.main()\n")
 
 
 def names_kind(test, out, slug, kind):
@@ -9948,6 +9959,31 @@ class DebtRetire(Env):
         self.assertEqual(rc, 0, out)
         self.assertIn("PREVIEW", out)
         self.assertNotIn("BLOCKED", out)
+
+    def cli_verdict(self):
+        """The CLI on the feat head of `co`, run as CI runs it with no event file and no CI variable: (exit code, its output)."""
+        lint = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint", "check_debt_retire.py")
+        child = {k: v for k, v in os.environ.items() if k not in ("GITHUB_EVENT_PATH", "CI")}
+        r = subprocess.run([sys.executable, lint, "--upstream", "origin/main", "--head", "origin/feat"], cwd=self.co, capture_output=True, text=True, env=child)
+        return r.returncode, r.stdout + r.stderr
+
+    def test_a_named_case_that_passes_is_green_on_the_merge_and_the_cli(self):
+        self.pr_on_debt(0, retire=NAMED_RETIRE, test_text=NAMED_FIXTURE_SUITE)
+        self.ci_closes_a_debt("pending: checks")  # not green, so the merge runs the Retire check itself
+        rc, out = self.run_merge("7")
+        cli_rc, cli_out = self.cli_verdict()
+        self.assertEqual(rc, 0, "the merge refused a closed debt whose named case passes: " + out)
+        self.assertEqual((cli_rc, "debt-retire:" in cli_out), (0, False), "the CLI did not pass the named case: " + cli_out)
+
+    def test_a_named_case_that_does_not_exist_is_refused_red_on_the_merge_and_the_cli(self):
+        self.pr_on_debt(0, retire=NAMED_MISSING_RETIRE, test_text=NAMED_FIXTURE_SUITE)
+        self.ci_closes_a_debt("pending: checks")
+        rc, out = self.run_merge("7")
+        cli_rc, cli_out = self.cli_verdict()
+        self.assertEqual(rc, 1, out)
+        names_kind(self, out, "retire-target", "red")
+        self.assertEqual(cli_rc, 1, "the CLI did not refuse the missing named case: " + cli_out)
+        self.assertIn("FAIL (red): debt retire-target", cli_out, "the CLI did not name the missing case as red: " + cli_out)
 
     def stub_retire_check(self):
         """Stand in for check_debt_retire.check: each call is recorded, and it finds nothing. -> the list of recorded calls."""
