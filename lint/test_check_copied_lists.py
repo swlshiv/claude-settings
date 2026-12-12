@@ -503,6 +503,40 @@ class JsonKeptCaseGone(unittest.TestCase):
         self.assertIn("does not exist", lines[0])
 
 
+# A docstring whose last line is the marker form: the list below it is no stated copy.
+DOC_SHOWN = '"""Shows the form a marker takes:\n# copy-of: hooks/home_flags.py: the reason"""\n'
+
+
+class TouchedHome(unittest.TestCase):
+    """A marker is judged when the range touches its named home, though the range leaves the copy alone. A marker whose home the
+    range does not touch is not read, and a docstring that shows the marker form is not a marker."""
+
+    def test_home_gaining_a_string_passes_the_untouched_copy(self):
+        base = {HOME: py_list("UV_FLAGS", TWELVE), "hooks/copy_flags.py": MARK + py_list("UV_FLAGS", TWELVE)}
+        root, base_sha = make_repo("home-gains", base=base, head={HOME: py_list("UV_FLAGS", TWELVE + ["cpl-flag-13"])})
+        rc, out = check_range(root, base_sha)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("none copied", out)
+
+    def test_docstring_showing_the_marker_form_is_not_judged(self):
+        # The range touches the home the docstring names, and the home now shares 9 of 12 strings with the list under the docstring:
+        # below SHARE, so the list is no copy. Only the docstring line could make it a stated copy.
+        base = {HOME: py_list("UV_FLAGS", TWELVE), "lint/doc_shown.py": DOC_SHOWN + py_list("UV_FLAGS", TWELVE)}
+        head = {HOME: py_list("UV_FLAGS", TWELVE[:9] + ["cpl-new-%02d" % n for n in range(1, 4)])}
+        root, base_sha = make_repo("doc-shown", base=base, head=head)
+        rc, out = check_range(root, base_sha)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("lint/doc_shown.py", out)
+
+    def test_marker_whose_home_the_range_does_not_touch_is_not_read(self):
+        base = {HOME: py_list("UV_FLAGS", TWELVE),
+                "hooks/copy_drift.py": MARK + py_list("UV_FLAGS", TWELVE[:11] + ["own-flag-99"])}
+        root, base_sha = make_repo("untouched-home", base=base, head={"lint/unrelated.py": "VALUE = 1\n"})
+        rc, out = check_range(root, base_sha)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("copy-of", out)
+
+
 class JsonKeptScope(unittest.TestCase):
     """Behaviour 3: a range reads a row only when it touches the row's JSON file or its test file. A range that deletes only the
     test file reads the row and refuses it. A range that touches neither reads no row, even a stale one."""
