@@ -44,6 +44,7 @@ import layout  # noqa: E402  where each kind of record lives, one home (lint/lay
 import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "hooks"))  # append: no hook module shadows one this suite imports
 import guard as hook_guard  # noqa: E402  is_test_rel, the one home of what a test path is (hooks/guard.py)
+import guard_merge as merge_guard  # noqa: E402  _ready_stood_shas, the merge guard's reader of a ready line (hooks/guard_merge.py)
 CITE_HOMES = audit.cite_homes()  # read live from the repo when this run starts
 
 def printed(out, marker):
@@ -14848,6 +14849,18 @@ class ReadyPageState(RecordsEnv):
             self.assertNotIn("cannot make the worktree", text, "the Stop is a failed worktree, not the unknown ancestry: " + text)
             return
         self.fail("ready_page_state read an unknown ancestry as %r, want Stop" % (got,))
+
+
+    def test_a_page_the_base_dropped_is_never_stale_on_a_head_that_lacks_the_base_tip(self):  # control: green on the old code, the read skips a head without the tip
+        """A head cut while main tracked the records page, then main dropped it. The head lacks main's tip, so the read skips the head and never says stale."""
+        self.on("main", {merge.RECORDS_PAGE: "old page\n"})
+        self.cut("feat-dropped", "main", {"debts/gap-one.md": DEBT_TEXT})
+        DraftReady.main_drops_pages(self, (merge.RECORDS_PAGE,))
+        self.host.branch = "feat-dropped"
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertIn(merge.RECORDS_PAGE, self.tree_names("origin/feat-dropped"), "scope: the head does not track the records page the base dropped")
+        self.assertNotIn(merge.RECORDS_PAGE, self.tree_names("origin/main"), "scope: origin/main still tracks the records page it dropped")
+        self.assertNotEqual(self.ready_state(), "stale", "a page the base no longer tracks reads as stale on a head that lacks the base tip")
 
 
 class MergeImport(unittest.TestCase):
@@ -32538,13 +32551,14 @@ class DraftReady(CloudSession):
             rc, out = self.ready_text()
         return rc, out, ran, events
 
-    def test_a_draft_run_not_finished_prints_the_quick_checks_before_it_refuses(self):  # red on the old code: the refusal comes before any check
+    def test_a_draft_run_not_finished_prints_the_quick_checks_before_it_refuses(self):  # red on the old code: the refused run prints a ready pass line the guard reads
         rc, out, ran, events = self.wait_with_quick_checks("pass")
         self.assertTrue(ran, "the quick checks made no ci-job call while the draft run was not finished: " + out)
-        verdict, refusal = out.find("the ready checks (check invariants) pass"), out.find("is not finished, not a pass")
+        refusal = out.find("is not finished, not a pass")
         self.assertNotEqual(refusal, -1, "scope: the draft run was not refused as not finished: " + out)
-        self.assertNotEqual(verdict, -1, "the quick check's verdict line was not printed while the draft run was not finished: " + out)
-        self.assertLess(verdict, refusal, "the quick check's verdict line came after the refusal for the draft run: " + out)
+        before = out[:refusal].splitlines()
+        self.assertTrue(any("check invariants" in line and "pass" in line for line in before), "the quick checks' result, a pass, was not printed before the refusal: " + out)
+        self.assertEqual(merge_guard._ready_stood_shas(out, merge), set(), "the refused draft run prints a line the ready-mark guard reads as a pass for the head: " + out)
         self.assertEqual(rc, 1, "a draft run not finished exited %s, not 1: %s" % (rc, out))
         self.assertEqual(self.host.readies, [], "a draft run not finished marked #101 ready: " + out)
         self.assertEqual(self.lane_pushes(), [], "a draft run not finished pushed to the lane: " + out)
@@ -32559,6 +32573,16 @@ class DraftReady(CloudSession):
         self.assertEqual(rc, 1, "a failing quick check on a draft run not finished exited %s, not 1: %s" % (rc, out))
         self.assertEqual(self.host.readies, [], "a failing quick check marked #101 ready: " + out)
         self.assertEqual(self.lane_pushes(), [], "a failing quick check pushed to the lane: " + out)
+
+    def test_a_finished_green_ready_run_reads_as_a_pass_for_its_head(self):  # control: the reader finds the head a passing ready run stood for
+        self.ready_checks_on_main()
+        head = self.lane(101, workflow=True)  # no debt: the page is current, so the head is the one the pass line names
+        self.host.batch_pulls[101]["draft"] = True
+        self.host.draft_rows = {head: self.green_rows()}
+        with self.ready_check_answers("pass"):
+            rc, out = self.ready_text()
+        self.assertEqual(rc, 0, "a finished green ready run exited %s, not 0: %s" % (rc, out))
+        self.assertIn(head[:9], merge_guard._ready_stood_shas(out, merge), "the ready-mark guard finds no pass for the head of a finished green ready run: " + out)
 
     # A lane cut before main dropped a generated page still tracks it. The page main no longer tracks is not rebuilt: nothing is committed for it,
     # one line says so, and the pass goes on. A page main still tracks is rebuilt as today. A base tree that cannot be read stops the pass.
@@ -32578,8 +32602,8 @@ class DraftReady(CloudSession):
         sh(o, "git", "rm", "-q", *rels); sh(o, "git", "commit", "-qm", "main drops the generated pages"); sh(o, "git", "push", "-q", "origin", "main")
 
     def page_pushes(self, rel):
-        """The shas pushed to lane 101 that change `rel`."""
-        return [s for s in self.lane_pushes() if rel in sh(self.co, "git", "diff-tree", "--no-commit-id", "--name-only", "-r", s).split()]
+        """The shas pushed to lane 101 that change `rel`. A branch delete (merge's deleteBranch) is a push of the zero sha, which holds no commit to read."""
+        return [s for s in self.lane_pushes() if s.strip("0") and rel in sh(self.co, "git", "diff-tree", "--no-commit-id", "--name-only", "-r", s).split()]
 
     def assert_lane_tracks_and_main_does_not(self, head, rels, tracks=False):
         """Scope before subject: the lane head tracks each page of `rels` and origin/main does not (`tracks`: origin/main tracks them too)."""
@@ -32606,6 +32630,22 @@ class DraftReady(CloudSession):
         for rel in (merge.RECORDS_PAGE, hook_catalog.PAGE):
             self.assertEqual(self.page_pushes(rel), [], f"the ready pass committed a rebuild of {rel}, which main no longer tracks: {out}")
             self.assertEqual(len([line for line in out.splitlines() if rel in line]), 1, f"the ready pass does not say in one line that it skips {rel}: {out}")
+
+    def test_a_ready_pass_does_not_bring_back_a_records_page_main_dropped_while_main_keeps_the_catalog(self):  # red on the old code: the catalog run writes the records page back
+        rels = (merge.RECORDS_PAGE, hook_catalog.PAGE)
+        self.main_keeps_pages(rels)
+        head = self.lane(101, debt=True, workflow=True)
+        self.main_drops_pages((merge.RECORDS_PAGE,))
+        self.host.batch_pulls[101]["draft"] = True
+        self.host.draft_rows = {head: self.green_rows()}
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", hook_catalog.PAGE), hook_catalog.PAGE, "scope: origin/main does not track the catalog it kept")
+        self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", merge.RECORDS_PAGE), "", "scope: origin/main still tracks the records page it dropped")
+        self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", head, "--", merge.RECORDS_PAGE), merge.RECORDS_PAGE, "scope: the lane head does not track the records page")
+        rc, out = self.ready_text()
+        self.assertEqual(rc, 0, "the ready pass exited %s, not 0, for a records page main dropped beside the catalog it kept: %s" % (rc, out))
+        self.assertEqual(self.page_pushes(merge.RECORDS_PAGE), [], "the ready pass committed the records page main dropped, while main keeps the catalog: " + out)
+        self.assertEqual(self.host.readies, [101], "the ready pass did not mark #101 ready over a records page main dropped: " + out)
 
     def test_a_ready_pass_still_rebuilds_a_page_main_tracks(self):  # control: the rebuild commits the page as today
         rels = (merge.RECORDS_PAGE,)
@@ -32641,10 +32681,14 @@ class DraftReady(CloudSession):
         head = self.lane(101, debt=True)
         self.main_drops_pages(rels)
         self.assert_lane_tracks_and_main_does_not(head, rels)
+        self.host.branch = "lane-101"  # the fake host merges the branch the pull request names; `feat` is the default and no lane's branch
         rc, out = self.run_merge("101", "--confirm")
         self.assertEqual(self.page_pushes(merge.RECORDS_PAGE), [], "the confirm healed a records page the base no longer tracks: " + out)
+        self.assertNotIn("modify/delete", out, "the confirm rebuilt the records page the base dropped, so the merge of the base conflicts on that page: " + out)
         self.assertEqual(rc, 0, "the confirm exited %s, not 0, for a page the head did not change and the base dropped: %s" % (rc, out))
-        self.assertTrue(getattr(self.host, "merged", False), "the confirm did not merge a head whose only stale page no base tracks: " + out)
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertEqual(subprocess.run(["git", "merge-base", "--is-ancestor", head, "origin/main"], cwd=self.co).returncode, 0,
+                         "the confirm did not merge the lane head into origin/main, which still exists after the merge: " + out)
 
     def test_ready_pushes_the_rebuilt_page_before_the_debt_retire_refusal(self):
         self.assert_page_pushed_before_the_debt_refusal("--ready")
