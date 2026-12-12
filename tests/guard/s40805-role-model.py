@@ -419,10 +419,22 @@ workflow_refuse("role-model: Workflow Explore on sonnet with a variable brief is
                 rule=ROLE_MODEL_RULE, carries=BRIEF_LITERAL_REMEDY, lacks=ROLE_LACKS)
 
 # H4: a call whose agentType the scan cannot read is skipped, not judged as general-purpose (guard.py spawn_inputs).
-# A shorthand agentType is unread, so the loop's designer and design-reviewer spawns pass on opus. The guard reads no role from
-# the loop, so this pins that gap, not an Opus grant for either role (the design reviewer's grant is gone, ruling 15:49 CST Dec 12, 2026).
-workflow_allow("role-model: Workflow designer and design-reviewer on opus, a shorthand agentType in a loop, are allowed",
-               "for (const agentType of ['designer', 'design-reviewer']) agent(`Review the screen.`, {agentType, model: 'opus'});")
+# A shorthand agentType in a `for (const agentType of [...])` loop of string literals is read from the loop, one spawn per role, and
+# each spawn is judged as a plain spawn is (decision agent-model-cap). The design reviewer runs Sonnet and has no Opus grant (ruling
+# 15:49 CST Dec 12, 2026), so the loop's design-reviewer spawn is refused on opus, while its designer spawn is not.
+workflow_refuse("role-model: Workflow designer and design-reviewer on opus in a shorthand agentType loop is denied for the design reviewer",
+                "for (const agentType of ['designer', 'design-reviewer']) agent(`Review the screen.`, {agentType, model: 'opus'});")
+# The `agentType: role` form binds the key to the loop's variable, so the loop's literal roles are read the same way: refused.
+workflow_refuse("role-model: Workflow agentType: role loop over a literal design-reviewer on opus is denied",
+                "for (const role of ['design-reviewer']) agent(`Review the screen.`, {agentType: role, model: 'opus'});")
+# The designer's row is opus, so a loop of the designer alone is allowed: each spawn is judged on its own row.
+workflow_allow("role-model: Workflow designer-only loop on opus, a shorthand agentType, is allowed (the designer's row is opus)",
+               "for (const agentType of ['designer']) agent(`Review the screen.`, {agentType, model: 'opus'});")
+# A role list held in a variable is not a literal, so the loop is unread and its call is allowed (pinned to main, as the variable
+# agentType case below it is).
+workflow_allow("role-model: Workflow loop over a variable role list on opus, a shorthand agentType, is allowed (pinned to main)",
+               "const roles = ['designer', 'design-reviewer'];\n"
+               "for (const agentType of roles) agent(`Review the screen.`, {agentType, model: 'opus'});")
 # A spread of an object the scan cannot read hides the agentType, so the call is skipped and not judged as general-purpose.
 workflow_allow("role-model: Workflow opus agent() with a spread and no literal agentType is skipped, and allowed",
                "const base = {};\n"
