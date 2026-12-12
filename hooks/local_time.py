@@ -26,7 +26,7 @@ The US rule is coded here, not read from zoneinfo: Windows Python often has no t
 Advisory, fail-open: any error prints one stderr line and exits 0.
 
 This hook is also the owner feedback inbox's capture (decision owner-feedback-inbox). Each UserPromptSubmit prompt that
-passes the skips below is appended verbatim to <config dir>/handoffs/<session_id>.inbox.md, with its Central time, in a
+passes the skips below is appended verbatim, less any app block ahead of the typed words, to <config dir>/handoffs/<session_id>.inbox.md, with its Central time, in a
 backtick fence longer than any backtick run in the text. No word opens or closes capture. Three prompts are never saved.
 A notice or an agent hand-back (a prompt that starts with a shared_names.MACHINE_TAGS entry; an app block ahead of typed
 words is cut and the words are saved, _past_app_blocks). A prompt that is only a
@@ -357,7 +357,8 @@ def capture(raw, stamp):
         words = _past_app_blocks(prompt)
         if words != prompt:
             import override  # loaded by _past_app_blocks
-            notice_tags = override.NOTICE_TAGS  # behind an app block, the app's own frames are notices too
+            # behind an app block, the app's own frames are notices too, and so is a reminder that has attributes
+            notice_tags = override.NOTICE_TAGS + ("<system-reminder",)
             if not words.strip():
                 return
     if notice_tags and words.strip().startswith(notice_tags):

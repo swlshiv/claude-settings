@@ -14,7 +14,8 @@ store: cloud sessions share no `~/.claude`, so a file under it would not reach t
 
 Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (skill `project-ops`). Whether it stays the place for rulings is open. See decision `outbox-ruling-home-check`.
 
-- **Capture.** The UserPromptSubmit hook appends each owner message verbatim, with its Central time,
+- **Capture.** The UserPromptSubmit hook appends each owner message verbatim, less any app block ahead of
+  the typed words, with its Central time,
   to `~/.claude/handoffs/<session_id>.inbox.md`. The file is outside git. A note typed on a
   waiting-page card is captured the same way. A PostToolUse
   hook on `ArtifactData` (`local_time.py --page-note`) acts on a `get` of `answers` only: the routing
@@ -35,7 +36,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
 - **Notices.** A message that starts with a tag in `shared_names.MACHINE_TAGS` is agent or system
   text. It is never captured, and it does not count toward a burst. An app block ahead of the typed
   words is the one exception: capture saves the words without the block (`override._typed`), and saves
-  nothing when none are left or they start with a tag in `override.NOTICE_TAGS`. Hand-backs and the
+  nothing when none are left or they start with a tag in `override.NOTICE_TAGS` or with `<system-reminder`. Hand-backs and the
   `<cross-session-message` frame are skipped. That skip is a bandaid (owner ruling 2026-11-01
   04:29 CST, covering this skip only; debt `inbox-saves-other-notices`, which tracks other notices
   the inbox saves). Other peer messages are skipped by a tag, or by their own transcript record
@@ -79,7 +80,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   (30 records). Without this rule, 44 of 68 saved inbox blocks of that session were its own check-in
   prompts. Each made the Stop check demand a filing item: a chore, not a false grant.
   Cost: at most one transcript tail read per prompt, in `capture`. A prompt that starts with a
-  MACHINE_TAGS entry, or is a bash-input echo, reads none. An ordinary typed prompt opens the transcript once,
+  MACHINE_TAGS entry, or is a bash-input echo, reads none. An app-led prompt is judged by the words behind its
+  block, so one with typed words that pass those skips reads once. An ordinary typed prompt opens the transcript once,
   and a tag or echo skip opens none: `case_early_skips_read_no_transcript` in `hooks/test_feedback_inbox.py` pins both.
   The read is `override._tail_scan`, which opens the file at most once and reads its last 1 MiB. It gives the prompt
   records and the offset of the last `user` or `assistant` record. `override._tail_prompts` returns the first of
@@ -88,9 +90,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   same read and adds a `type` field check per record; its timing is unmeasured. The read is not shared with the
   grant reader, which reads only after a word gate. No new file, process or timer.
   Pre-existing, not new: on main, `override._typed` already loads guard_core, through `_transcript_module`,
-  on every prompt, because `grant()` calls it in the same hook process. So the comment on the MACHINE_TAGS
-  import in `capture` (`hooks/local_time.py`), which says the hook loads no guard module, is stale; no test pins that comment.
-  `case_local_time_loads_no_guard_module` (`hooks/test_shared_names.py`) is named for that claim, but its `python -c`
+  on every prompt, because `grant()` calls it in the same hook process.
+  `case_local_time_loads_no_guard_module` (`hooks/test_shared_names.py`) is named for the hook loading no guard module, but its `python -c`
   probe cannot import `override` from the repo root, so the grant path, which loads guard_core, never runs.
   The new check adds a second caller of that load, not a new load.
   Measured 2026-12-06 in one session transcript, over 69 scheduled-prompt records: in 68 of 69, the records
