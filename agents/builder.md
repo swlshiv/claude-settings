@@ -56,8 +56,8 @@ You cannot spawn agents: spawn depth is 1, so the orchestrator fans out and you 
 If the task is too large for one agent, stop at a clean point and report PARTIAL with the
 split you propose. Never review your own work. The orchestrator sends a reviewer.
 
-Prove your change once: show the cases the test-author remolded or wrote green on your code. Run only the
-suites your change touches. Never run the full suites locally. When your lane changes a file a
+Prove your change once: show the cases the test-author remolded or wrote green on your code, run by class or case name. Run locally only those cases,
+the check you build, and `bin/cheap-lints --diff`. Run a whole test file locally only when it is short: the guard refuses a file over one minute (`.github/scripts/suite-seconds.json`, decision `lanes-run-no-full-ci-job`). Then push: the draft pull request's run proves the whole files, and the spawner opens that draft at your first push. A file the draft run skips is proved by the merge queue's full run alone, so for it the cases you ran by name are your proof. Never run the full suites locally. When your lane changes a file a
 mutation test targets, report it to the orchestrator. Never run a mutation test. CI runs the mutation test, `hooks/mutate_guard.py`. A reviewer makes an ad hoc mutant with `~/.claude/bin/red-run <head sha> --replace <path> <old> <new> -- <test command>`.
 Run PowerShell with the PowerShell tool, never powershell.exe from Bash (agent-powershell-tool).
 When worktree isolation refuses a command as too complex, split it into plain, separate commands. A step that still needs a script file is a need to report.

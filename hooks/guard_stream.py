@@ -5,6 +5,7 @@ guard.py is the only entry point, and it runs these checks in its fixed order.
 Other files reach these names through `guard`.
 """
 import importlib
+import json
 import os
 import re
 import shlex
@@ -735,23 +736,46 @@ def _full_lint_stage(segment: str) -> str:
     return ""
 
 
-# A WHOLE-FILE RUN OF A HEAVY SUITE (rule agent-full-lint, decision lanes-run-no-full-ci-job). The suites the batch's CI shards run are named by HEAVY in
-# .github/scripts/touched-tests.py, read from there and never copied (rule building-allow-list-is-the-constant). A run is narrowed by what its
+# A WHOLE-FILE RUN OF A HEAVY OR LONG SUITE (rule agent-full-lint, decision lanes-run-no-full-ci-job). The suites the batch's CI shards run are named by
+# HEAVY in .github/scripts/touched-tests.py, read from there and never copied (rule building-allow-list-is-the-constant). A LONG suite is a file whose
+# measured whole run is over LONG_SUITE_SECONDS, read from the table beside the selector (SUITE_SECONDS_TAIL); the draft run proves it, so it is not in
+# HEAVY, which the selector skips on a draft. A run is narrowed by what its
 # own segment names: the suite behind GUARD_SUITE by an env word, or by an `export` or PowerShell `$env:` assignment in an earlier segment of
 # the same command; any other suite by a test name or `--list` after the file. A script named bare is the file in the folder its segment runs
 # in. A glob member (the section files under tests/guard) names files that cannot run alone, so it is judged by no one.
 HEAVY_SELECTOR_TAIL = (".github", "scripts", "touched-tests.py")
-GUARD_NARROWING = re.compile(r"(?:GUARD_FAMILY|MUTATE_ONLY)=.")   # GUARD_SHARD is a slice of the whole run, no narrowing
+SUITE_SECONDS_TAIL = (".github", "scripts", "suite-seconds.json")
+# The bound, in seconds of one whole run on a CI runner (the table's `s`): over it the guard refuses a whole-file run. Chosen from the table's measure:
+# the 38 files over 60 s hold 81 % of the seconds of the 241 files measured, and a busy Mac takes a multiple of a runner's time
+# (hooks/test_wrappers.py: 52 s on Linux, 284 s on macOS). A file at or under it runs whole in the time it takes to wait for CPU. Move it and the list follows.
+LONG_SUITE_SECONDS = 60
+# A GUARD_FAMILY whose whole run is over the bound, so naming it narrows nothing. fixtureless (the opt-in family): 517 to 557 s on a runner (checks-fixtureless,
+# three merge-queue runs), 1036 s on a Mac. Its time is its fixtures, so MUTATE_ONLY=<case text> beside it is the narrowing. Every other family
+# measured by its case rows ran under 100 s on a runner; those rows name 47 % of the cases, so the rest is unmeasured.
+LONG_GUARD_FAMILIES = ("fixtureless",)
+GUARD_NARROWING = re.compile(
+    r"(?:GUARD_FAMILY=(?!['\"]?(?:%s)(?![\w-]))|MUTATE_ONLY=)." % "|".join(map(re.escape, LONG_GUARD_FAMILIES)))   # GUARD_SHARD is a slice of the whole run, no narrowing
 SHELL_INTERPRETER = re.compile(r"(?:ba|da|z)?sh$")
 NO_EXEC_FLAG = re.compile(r"-[A-Za-z]*n[A-Za-z]*")
 FULL_LINT_WORDS = ("cheap-lints", "ci-job", "merge")
-_HEAVY_SUITES = []   # one entry once read: (HEAVY, GUARD_SUITE), or None when the list cannot be read
+_HEAVY_SUITES = []   # one entry once read: (HEAVY, GUARD_SUITE, LONG), or None when the list cannot be read
+
+
+def _long_suites(root: str) -> dict:
+    """{path: its table row, plus the table's `measured` date} for each file of the table under `root` (SUITE_SECONDS_TAIL) whose `s` is over LONG_SUITE_SECONDS. An
+    unreadable or malformed table gives {}: the HEAVY refusal still holds and no long suite is refused."""
+    try:
+        with open(os.path.join(root, *SUITE_SECONDS_TAIL), encoding="utf-8") as f:
+            table = json.load(f)
+        return {path: dict(row, measured=table["measured"]) for path, row in table["files"].items() if row["s"] > LONG_SUITE_SECONDS}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
 
 
 def _heavy_suites():
-    """(HEAVY, GUARD_SUITE) read from touched-tests.py in the clone beside this file, else the clone the global rules file
-    points at. None when neither loads: an unread list refuses nothing, as check-timeout does for its bound. Loaded on first
-    use, so a call that runs no test pays nothing. The load leaves no bytecode file in the clone."""
+    """(HEAVY, GUARD_SUITE, LONG) read from touched-tests.py and the table beside it, in the clone beside this file, else the clone
+    the global rules file points at. None when neither loads: an unread list refuses nothing, as check-timeout does for its bound. Loaded
+    on first use, so a call that runs no test pays nothing. The load leaves no bytecode file in the clone."""
     if _HEAVY_SUITES:
         return _HEAVY_SUITES[0]
     import guard_merge
@@ -767,7 +791,7 @@ def _heavy_suites():
             spec = importlib.util.spec_from_file_location("heavy_suites_selector", path)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-            found = (dict(module.HEAVY), module.GUARD_SUITE)
+            found = (dict(module.HEAVY), module.GUARD_SUITE, _long_suites(root))
             break
         except (Exception, SystemExit):   # a selector that exits at import is unloadable too
             continue
@@ -829,7 +853,7 @@ def _segment_folders(segments, cwd: str, ends):
 
 
 def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -> str:
-    """The HEAVY member (its path in HEAVY) when one segment runs that suite as a whole file, else ''. `folder_of` reads
+    """The HEAVY or LONG member (its path in HEAVY or in the table) when one segment runs that suite as a whole file, else ''. `folder_of` reads
     the folder the segment runs in, only when the script names a test: a bare name is judged as that folder's file.
     `exported` is True when an earlier segment exported a narrowing."""
     tokens = segment_tokens(segment)
@@ -851,17 +875,17 @@ def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -
     if not script and word.endswith(".sh"):
         script = tokens[index]
     path = script.replace("\\", "/")
-    if "test" not in path.lower():   # every HEAVY member is a test file; a call that runs no test never loads the list
+    if "test" not in path.lower():   # every HEAVY and LONG member is a test file; a call that runs no test never loads the list
         return ""
     loaded = _heavy_suites()
     if loaded is None:
         return ""
-    heavy, guard_suite = loaded
+    heavy, guard_suite, long = loaded
     folder = folder_of()
     named = [path]
     if folder and not os.path.isabs(path):
         named.append(os.path.normpath(os.path.join(folder, path)).replace("\\", "/"))
-    for member in heavy:
+    for member in list(heavy) + [name for name in long if name not in heavy]:
         if "*" in member or not any(name == member or name.endswith("/" + member) for name in named):
             continue
         at = tokens.index(script, index) if script in tokens[index:] else index
@@ -870,7 +894,7 @@ def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -
 
 
 def agent_full_lint_hit(stripped: str, cwd: str = "") -> str:
-    """The command word when any segment of `stripped` runs a full local check (`_full_lint_stage`), or the HEAVY member it
+    """The command word when any segment of `stripped` runs a full local check (`_full_lint_stage`), or the HEAVY or LONG member it
     runs whole (`_suite_stage`), else ''. `cwd` is the call's own folder. The caller judges an agent's call only."""
     ends = []
     segments = split_segments(stripped, ends)
@@ -901,24 +925,39 @@ AGENT_FULL_LINT_REASON = (
 
 SUITE_LINT_REASON = (
     "a whole-file run of a heavy suite takes minutes while the lanes wait on it, and the batch's CI shard jobs run it in full "
-    "(decision lanes-run-no-full-ci-job). Remedy: %s Run it in the background through `verdict`."
+    "(decision lanes-run-no-full-ci-job). A draft pull request's run proves at most part of it: the merge queue's full run proves the rest. "
+    "Remedy: %s Run it in the background through `verdict`."
 )
 SUITE_NARROWINGS = (
     "set an env word in the same command that names one family or one case, as `GUARD_FAMILY=<family>` or `MUTATE_ONLY=<case text>`. "
     "`GUARD_SHARD` alone is a slice of the whole run, not a narrowing. An `export` of one of them in an earlier segment of the same command counts. "
-    "In PowerShell, assign it first, as `$env:GUARD_FAMILY='<family>'; <the run>`.",
+    "In PowerShell, assign it first, as `$env:GUARD_FAMILY='<family>'; <the run>`. "
+    "`GUARD_FAMILY=%s` alone is no narrowing: that family takes about 9 minutes on a CI runner, and only the merge queue's full run runs it "
+    "(the draft run's guard shards skip it), so add `MUTATE_ONLY=<case text>` to it." % ", ".join(LONG_GUARD_FAMILIES),
     "name one test class, or one test of it, after the file, as `<Class>` or `<Class>.<test>`.",
     "name one case after the file, or pass `--list` to run none.",
 )
+LONG_SUITE_REASON = (
+    "a whole-file run of %s takes about %d s on a CI runner (measured %s), more on a busy Mac while the lanes wait for CPU "
+    "(decision lanes-run-no-full-ci-job). Remedy: run the cases you add or change by name, with their red run on the old code: "
+    "`<Class>` or `<Class>.<test>` after the file for a unittest file, a case name or `--list` for a file with its own runner "
+    "(its header says which). %s Run it in the background through `verdict`."
+)
+LONG_SUITE_DRAFT = "The draft pull request's run runs the whole file for a change that reaches it, so push and let that run prove the rest."
+LONG_SUITE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
+                    "only the merge queue's full run does, so the cases you run by name are your proof until then.")
 
 
 def agent_full_lint_reason(matched: str) -> str:
-    """The refusal text for `matched`, a word from FULL_LINT_WORDS or a HEAVY member: the narrowing the suite takes."""
+    """The refusal text for `matched`, a word from FULL_LINT_WORDS, a HEAVY member or a LONG member: the narrowing the suite takes."""
     if matched in FULL_LINT_WORDS:
         return AGENT_FULL_LINT_REASON
     loaded = _heavy_suites()
     if loaded is not None and matched == loaded[1]:
         return SUITE_LINT_REASON % SUITE_NARROWINGS[0]
+    if loaded is not None and matched not in loaded[0] and matched in loaded[2]:
+        row = loaded[2][matched]
+        return LONG_SUITE_REASON % (matched, row["s"], row["measured"], LONG_SUITE_DRAFT if row.get("draft") else LONG_SUITE_QUEUE)
     return SUITE_LINT_REASON % SUITE_NARROWINGS[2 if matched.endswith(".sh") else 1]
 
 

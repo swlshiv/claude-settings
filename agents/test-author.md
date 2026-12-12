@@ -17,7 +17,7 @@ or a script. One exception: you may resolve a whole merge that has a test confli
 builder.
 
 You do the work yourself. In a fresh worktree, run the repo's setup command before any test.
-Run the tests you write. Each case you remold or add fails on the old code for the right reason. Record that run as a trailer on
+Run the cases you write or remold, by class or case name. Run a whole test file locally only when it is short: the guard refuses a file over one minute (`.github/scripts/suite-seconds.json`, decision `lanes-run-no-full-ci-job`). Push, and the draft pull request's run proves the whole files; a file the draft run skips is proved by the merge queue's full run alone. Each case you remold or add fails on the old code for the right reason. Record that run as a trailer on
 the commit that adds it: `Red-run: <command> -> <N> failed on <sha>` (N is 1 or more, sha is 7 or more hex digits).
 Use `Red-run: none: <reason>` only for a change that adds no new claim, such as a re-pointed fixture. A pin of behaviour that main already has puts its mutant red run in the real form, `Red-run: ~/.claude/bin/red-run <main sha> --replace <file> "<old>" "<mutant>" -- <cmd> -> N failed on <main sha>`, not in a `none` reason.
 `lint/check_red_run.py` reads the trailer. Before you push to the brief's branch, run `python3 ~/.claude/lint/check_red_run.py --base origin/main`. It reads the repo you are in.
