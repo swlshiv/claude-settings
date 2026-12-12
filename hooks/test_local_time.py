@@ -2579,9 +2579,16 @@ def case_opus_model_ask_judge_approved_lifts_every_role():
     prompt, kwargs = calls[0] if len(calls) == 1 else ("", {})
     check("opus ask: `send opus judges` reaches the judge once, with the owner's words",
           len(calls) == 1 and "send opus judges" in prompt, "judge calls %d" % len(calls))
-    check("opus ask: the judge is asked for shape {\"ok\": (True, False)} at small effort",
-          kwargs.get("shape") == {"ok": (True, False)} and kwargs.get("effort") in ("low", "minimal"),
-          "shape %r, effort %r" % (kwargs.get("shape"), kwargs.get("effort")))
+    # The call names its row and types no model or effort (owner ruling, 2026-12-12 14:43 CST: one model table). The row's
+    # effort is read by the reader the call uses, from the record beside the code, and it is the small effort.
+    from guard_agent_spawn import judge_rows
+    row = (judge_rows(os.path.dirname(HERE)) or {}).get("local_time")
+    check("opus ask: scope: the record beside the code holds the local_time row, at a small effort",
+          row is not None and row[1] in ("low", "minimal"), "the local_time row is %r" % (row,))
+    check("opus ask: the judge is asked for shape {\"ok\": (True, False)} on the local_time row, with no typed model or effort",
+          kwargs.get("shape") == {"ok": (True, False)} and kwargs.get("row") == "local_time"
+          and "model" not in kwargs and "effort" not in kwargs,
+          "shape %r, row %r, keywords %r" % (kwargs.get("shape"), kwargs.get("row"), sorted(kwargs)))
     got = opus_override(cfg)
     check("opus ask: a judge-approved prompt with no role word writes an override for every role",
           got is not None and got[0] == "opus" and got[2] is None, "got %r; files %r" % (got, ov_files(cfg)))
