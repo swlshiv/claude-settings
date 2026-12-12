@@ -432,7 +432,7 @@ WAITING_LINE = "Waiting on: the change waits until your answer; the session acts
 
 def good_options():
     return [{"label": "Ship it (Recommended)",
-             "description": "Gain: the change lands today. Lose: nobody reads it first. " + MARK},
+             "description": "Gain: the change lands today, " + MARK + ". Lose: nobody reads it first."},
             {"label": "Hold it",
              "description": "Gain: a reviewer reads it first. Lose: the change lands a day later."}]
 
@@ -506,7 +506,7 @@ def good_page_item(mark=PAGE_MARK, **over):
     context = "\n".join((GOAL_LINE, PROBLEM_LINE, *BASED_LINES, DEPARTS_LINE, WAITING_LINE))
     item = {"n": 928, "kind": "decision", "title": "Ship the change today?", "status": "open", "added": FIXTURE_ADDED, "context": context,
             "recommended": "a", "why": "A ships the change today, and nothing else waits on it.",
-            "options": [{"key": "a", "label": "Ship it", "gain": "The change lands today. " + mark,
+            "options": [{"key": "a", "label": "Ship it", "gain": "The change lands today, " + mark + ".",
                          "lose": "Nobody reads it first."},
                         {"key": "b", "label": "Hold it", "gain": "A reviewer reads it first.",
                          "lose": "The change lands a day later."}]}
