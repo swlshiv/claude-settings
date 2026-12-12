@@ -1422,8 +1422,8 @@ class NamedExceptions(unittest.TestCase):
     """exception_problems: each entry of NO_POINTER_EXCEPTIONS is a copy that no pointer can keep equal to its row. The check
     fails an entry whose file, name or row is gone, and a constant whose value differs from its row, each as file:line.
     A fixture folder holds one file. The constant sits on line 201, after 200 filler lines, so the file:line the check
-    prints is checked, not just its text. The entries and rows are passed in, so each case fixes one thing. Owner ruling,
-    15:39 CST Dec 12, 2026: a copy that cannot be a pointer is a named exception, kept in line by this check."""
+    prints is checked, not just its text. The entries and rows are passed in, so each case fixes one thing. A copy that
+    cannot be a pointer is a named exception, kept in line by this check."""
     KEY = "judge fallback"
     FILE = "hooks/guard_agent_spawn.py"  # the entries' own spelling: a forward slash, as the check's messages print it
     MODEL = (FILE, "JUDGE_FALLBACK_MODEL", "no pointer can work there", KEY, "model")

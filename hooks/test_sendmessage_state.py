@@ -375,7 +375,7 @@ def load_hook():
 
 def wording_row():
     """(model, effort) of the SendMessage wording judge's row, read by the reader the call uses (guard_agent_spawn.judge_rows
-    on the record beside this checkout). The hook types neither (owner ruling, 2026-12-12 14:43 CST: one model table), so the
+    on the record beside this checkout). The hook types neither, so the
     expected model is the row's, and None when the row is gone."""
     from guard_agent_spawn import judge_rows
     return (judge_rows(os.path.dirname(HERE)) or {}).get("sendmessage wording judge")

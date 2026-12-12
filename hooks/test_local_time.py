@@ -2579,7 +2579,7 @@ def case_opus_model_ask_judge_approved_lifts_every_role():
     prompt, kwargs = calls[0] if len(calls) == 1 else ("", {})
     check("opus ask: `send opus judges` reaches the judge once, with the owner's words",
           len(calls) == 1 and "send opus judges" in prompt, "judge calls %d" % len(calls))
-    # The call names its row and types no model or effort (owner ruling, 2026-12-12 14:43 CST: one model table). The row's
+    # The call names its row and types no model or effort. The row's
     # effort is read by the reader the call uses, from the record beside the code, and it is the small effort.
     from guard_agent_spawn import judge_rows
     row = (judge_rows(os.path.dirname(HERE)) or {}).get("local_time")
