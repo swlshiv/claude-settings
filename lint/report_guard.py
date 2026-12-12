@@ -1554,7 +1554,7 @@ def _unstarted_units(item):
     return units
 
 
-# A wait on the owner needs a shown ask (owner ruling, 2026-12-12 16:21 CST). The owner is named by "owner" or "you",
+# A wait on the owner needs a shown ask (decision guard-remedy-not-to-owner). The owner is named by "owner" or "you",
 # or by a noun that is his to give: a yes, a pick, an answer, a ruling, a go-ahead, a sign-off or a choice. A bare noun
 # counts only after a determiner or a number ("the pick", "those answers", "4 answers") and only when no one else
 # owns it ("the coordinator's answer", "until backlog-health answers"). A verdict or a reply is the reviewer's or a
