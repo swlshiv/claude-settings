@@ -505,5 +505,33 @@ class JsonKeptTree(unittest.TestCase):
         self.assertEqual(last_line(out), "copied-lists: total 1", out)
 
 
+NEST_FILE = "config/nest.json"  # `groups` holds two arrays: groups[0] is too short to judge, groups[1] is a copy of TWELVE
+
+
+def nested_json(groups):
+    """A JSON object whose `groups` array holds one array per entry of `groups`; each item sits on its own line."""
+    inner = ",\n".join("    [\n%s\n    ]" % ",\n".join('      "%s"' % item for item in items) for items in groups)
+    return '{\n  "groups": [\n%s\n  ]\n}\n' % inner
+
+
+class JsonKeptNested(unittest.TestCase):
+    """Behaviour 5: an array nested in an array is keyed by its position as `[n]`, so a row keyed `groups[1]` excuses it and a
+    row keyed with a dot in place of the brackets does not."""
+
+    def test_nested_array_is_excused_by_its_bracket_path(self):
+        text = nested_json([["own-flag-01", "own-flag-02"], TWELVE])
+        opener = line_of(text, '"cpl-flag-01"') - 1  # groups[1] opens on the line above its first item
+        head = {NEST_FILE: text, KEPT_TEST: kept_test()}
+        root, base = make_repo("nested", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+        case = KEPT_TEST + "::Keep.test_equal"
+        with self.subTest(key="groups[1]"):
+            rc, out = check_range(root, base, kept={NEST_FILE + "#groups[1]": case})
+            self.assertEqual(rc, 0, out)
+        with self.subTest(key="groups.1"):
+            rc, out = check_range(root, base, kept={NEST_FILE + "#groups.1": case})
+            self.assertEqual(rc, 1, out)
+            self.assertIn("%s:%d: copied-lists:" % (NEST_FILE, opener), out)
+
+
 if __name__ == "__main__":
     unittest.main()
