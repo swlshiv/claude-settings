@@ -203,7 +203,8 @@ RU_LINE = {
 }
 RU_REPOS = {key: os.path.join(RU_ROOT, "repo", key)
             for key in list(RU_LINE) + ["noline", "head", "outside", "moved-plain", "moved-rewrite", "merge", "merge-new",
-                                        "rewrap", "rewrap-joined", "verdict-change", "two-plans", "two-ids", "head-id"]}
+                                        "rewrap", "rewrap-joined", "verdict-change", "two-plans", "two-ids", "head-id",
+                                        "deleted", "dir-link"]}
 
 
 def _ru_git(where, *args):
@@ -244,6 +245,15 @@ def _ru_merge(where, resolved):
     _ru_git(where, "add", RU_PLAN)
 
 
+def _ru_link_repo(where):
+    """A checkout whose HEAD holds the line's plan, and whose plan on disk is a link to a folder. `git commit -a` reads the plan
+    from disk, where the read fails with something other than a missing file."""
+    make_repo(where, {RU_PLAN: ru_plan(RU_LINE["1211-holds"]), ".claude/layout-extras.json": '{"kinds": {}, "rolled-out": true}\n'})
+    os.makedirs(os.path.join(where, "elsewhere"))
+    os.remove(os.path.join(where, RU_PLAN))
+    os.symlink(os.path.join(where, "elsewhere"), os.path.join(where, RU_PLAN), target_is_directory=True)
+
+
 def _ru_build():
     readme = {"README.md": "trial day\n"}
     for key, line in RU_LINE.items():
@@ -276,6 +286,9 @@ def _ru_build():
     _ru_checkout(RU_REPOS["two-ids"], readme, {RU_PLAN: ru_plan(RU_LINE["1211-holds"]), RU_PLAN_B: ru_plan(RU_COPY_B)})
     # HEAD already holds a plan that names run A; the staged plan names run A too.
     _ru_checkout(RU_REPOS["head-id"], {RU_HEAD_PLAN: ru_plan(RU_LINE["1212-holds"])}, {RU_PLAN: ru_plan(RU_LINE["1212-holds"])})
+    _ru_checkout(RU_REPOS["deleted"], {RU_PLAN: ru_plan(RU_LINE["1211-holds"])}, {}, removed=[RU_PLAN])
+    if LINKS_MADE:  # the link fixture needs a symlink; the cases that read it are registered only where one can be made
+        _ru_link_repo(RU_REPOS["dir-link"])
     for key, lines in RU_TRANSCRIPTS.items():
         write(RU_TRANSCRIPT_PATHS[key], "\n".join(lines) + "\n")
     os.makedirs(os.path.dirname(RU_TRANSCRIPT_PATHS["bad"]), exist_ok=True)
@@ -387,6 +400,13 @@ ru_refuse("a refusal of seven finished runs lists five of them, and says there a
           ru_none(RU_RUN_NONE), more=("showing 5 of 7",))
 ru_refuse("a refusal of five finished runs lists them, and says no count", "1212-holds-none", "five", ru_none(RU_RUN_NONE),
           lacks=("showing",))
+# A plan on disk that cannot be read as a file fails open: one stderr line names the cause, and nothing is refused.
+if LINKS_MADE:
+    add("refuter-line-unread: a plan on disk that is a link to a folder fails open with a stderr line, and refuses nothing", "allow",
+        tool="Bash", cwd=RU_REPOS["dir-link"], transcript=RU_TRANSCRIPT_PATHS["none"], stderr_carries=(RU_FAIL_OPEN, "IsADirectoryError"),
+        command=VCS + ' commit -a -m "add the trial-day plan"')
+# A plan the commit deletes adds no line, and the commit passes silently.
+ru_allow("a plan the commit deletes adds no line and passes silently", "deleted", "none")
 # A control: the refusal names the cause only, so it stays green on a reader that names no remedy for a silent run.
 add("refuter-line-unread: a report with no readable verdict: a line naming a run no finished refuter holds is still refused", "deny",
     rule=RU_RULE, carries=(ru_none(RU_RUN_X),), tool="Bash", cwd=RU_REPOS["1212-holds-x"],
