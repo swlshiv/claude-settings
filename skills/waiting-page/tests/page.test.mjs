@@ -1109,6 +1109,140 @@ test("the viewer counts options times widths, steps with Prev and Next, wraps at
   assert.equal(await page.locator("#dsheet").isHidden(), true);
 });
 
+// ---------------------------------------------------------------- the owner's picks for pictures in questions (lane page-mockup-crop)
+// Notes: docs/design/page-mockup-crop-notes.md on design-mockup-crop-picks. Reading size is 0.68 of a picture's scale (the blind mockup's FLOOR).
+// Each pick has a red case and a green control beside it.
+const READING = 0.68;
+const PHONE_PIC = '<body style="margin:0"><div style="height:300px;background:#2a6"></div></body>';
+const WIDE_PIC = '<body style="margin:0"><div style="width:900px;height:300px;background:linear-gradient(90deg,#2a6,#26a)"></div></body>';
+const DUO_PIC = '<body style="margin:0;position:relative;width:900px;height:600px"><div style="position:absolute;left:0;top:0;width:450px;height:600px;background:#2a6"></div><div style="position:absolute;left:450px;top:0;width:450px;height:600px;background:#26a"></div><div id="left" style="position:absolute;left:20px;top:20px;width:400px;height:200px;background:#a62"></div><div id="across" style="position:absolute;left:380px;top:300px;width:140px;height:120px;background:#fa0"></div></body>';
+const SAMPLE_PIC = '<body style="margin:0"><div data-sample style="padding:6px;background:#eee">Sample: no figure here is real.</div><div style="height:200px;background:#2a6"></div></body>';
+const DARK_PIC = '<style>body{margin:0;background:#fff;color:#111}@media (prefers-color-scheme: dark){body{background:#000;color:#eee}}</style><div id="drawn-as" style="height:200px;background:#eef">Drawn as</div>';
+const duoItem = (id, n, focus) => mk(id, n, { options: LOOK_OPTS, pick: "a", designs: LOOK_OPTS.map((o) => ({ slug: o.design, label: o.label, ...(o.key === "a" ? { device: "Duo, open", drawn: 900, focus } : {}) })) });
+const wideItem = (id, n) => mk(id, n, { options: LOOK_OPTS, pick: "a", designs: LOOK_OPTS.map((o) => ({ slug: o.design, label: o.label, ...(o.key === "a" ? { drawn: 900 } : {}) })) });
+// The scale a picture is drawn at, read from its frame's transform.
+const scaleOf = (page, id) => page.locator(boxSel(id)).evaluate((w) => { const m = /scale\(([\d.]+)\)/.exec(w.querySelector("iframe").style.transform); return m ? +m[1] : null; });
+// The frame of the picture that draws the element with this id. A sandboxed frame is read through Playwright, not the page's DOM.
+async function frameWith(page, id) {
+  for (const f of page.frames().filter((x) => x !== page.mainFrame())) if (await f.evaluate((i) => !!document.getElementById(i), id)) return f;
+  return null;
+}
+
+// Pick 1 (owner, 16:12 CST Dec 11, "a"): a tap on a picture opens a full-screen view on that part, with a button to see the whole screen.
+test("a tap on a picture opens the full-screen view on its part, and Whole screen shows the whole design, at 390 wide", async (t) => {
+  const it = picItem("view-part", 52, { focus: "#panel" });
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": FOCUS_TALL }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 2600);
+  await card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic`).click();
+  await page.locator("#dsheet").waitFor({ state: "visible" });
+  const part = await page.evaluate(() => document.querySelector("#dStage iframe")?.style.transform || "");
+  assert.match(part, /translate\(/, "the full-screen view draws the whole design, not the part its option is about");
+  await need(page.getByRole("button", { name: "Whole screen" }), "the full-screen view has no Whole screen button");
+  await page.getByRole("button", { name: "Whole screen" }).click();
+  const whole = await page.evaluate(() => document.querySelector("#dStage iframe")?.style.transform || "");
+  assert.doesNotMatch(whole, /translate\(/, "Whole screen still draws the part");
+});
+
+test("a tap on a picture with a focus opens the full-screen view with its title and an Open full size button, at 390 wide", async (t) => {
+  const it = picItem("view-part-ok", 63, { focus: "#panel" });
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": FOCUS_TALL }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 2600);
+  await card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic`).click();
+  await page.locator("#dsheet").waitFor({ state: "visible" });
+  assert.equal(await page.locator("#dTitle").textContent(), "Layout a (Phone)");
+  assert.equal(await page.locator("#dFull").count(), 1, "the full-screen view has no Open full size button");
+});
+
+// Pick 2 (owner, 16:14 CST Dec 11, "2. b"): two options compared on a wide screen are one picture with a draggable wipe line.
+test("on a wide screen, the full-screen view of two options offers Wipe, one picture with a draggable line, at 1280 wide", async (t) => {
+  const it = viewerItem();
+  const page = await open(t, { items: [it], designData: VIEWER_DATA, viewport: { width: 1280, height: 900 } }); if (!page) return;
+  await card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic`).click();
+  await page.locator("#dsheet").waitFor({ state: "visible" });
+  await need(page.getByRole("button", { name: "Wipe", exact: true }), "the full-screen view of two options has no Wipe button");
+  await page.getByRole("button", { name: "Wipe", exact: true }).click();
+  await need(page.getByText("Drag the line to wipe between two options.", { exact: true }), "Wipe does not say to drag the line");
+  const line = page.getByRole("separator", { name: "Wipe line" });
+  await need(line, "the wipe has no draggable line named Wipe line");
+  const b = await line.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2 + 120, b.y + b.height / 2, { steps: 6 });
+  await page.mouse.up();
+  const moved = (await line.boundingBox()).x - b.x;
+  assert.ok(Math.abs(moved - 120) <= 3, `dragging the line 120px moved it ${moved}px`);
+});
+
+// Pick 3 (owner, 16:12 CST Dec 11): the sample label is a badge on the question card, not on a picture. Its text is "samples/mockup".
+test("a question whose picture carries the sample marker shows a samples/mockup badge on its card, not on the picture, at 390 wide", async (t) => {
+  const it = picItem("sample-badge", 55);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": SAMPLE_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await need(card(page, it).getByText("samples/mockup", { exact: true }), "the question card has no samples/mockup badge");
+  assert.equal(await card(page, it).locator(".opic").getByText("samples/mockup", { exact: true }).count(), 0, "the samples/mockup badge is on the picture");
+});
+
+test("a question whose picture has no sample marker shows no samples/mockup badge, and keeps its picture, at 390 wide", async (t) => {
+  const it = picItem("sample-none", 56);
+  const page = await open(t, { items: [it], designData: PICS, viewport: { width: 390, height: 900 } }); if (!page) return;
+  assert.equal(await card(page, it).getByText("samples/mockup", { exact: true }).count(), 0, "a card with no sample marker shows the badge");
+  await need(card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic iframe.dframe`), "the option's picture is not on its card");
+});
+
+// Pick 4 (owner, 16:12 CST Dec 11, "a"): a wide picture on a phone keeps its text at reading size and slides sideways.
+test("a picture drawn wider than the phone keeps reading size and slides sideways in its box, at 390 wide", async (t) => {
+  const it = wideItem("wide-pic", 57);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": WIDE_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 300);
+  const s = await scaleOf(page, it.id);
+  assert.ok(s !== null && s >= READING, `the wide picture is drawn at scale ${s}, under the ${READING} reading size`);
+  const ov = await page.locator(boxSel(it.id)).evaluate((w) => getComputedStyle(w).overflowX);
+  assert.match(ov, /^(auto|scroll)$/, `the wide picture's box does not slide sideways (overflow-x ${ov})`);
+});
+
+test("a picture drawn at phone width keeps reading size and fits its card, at 390 wide", async (t) => {
+  const it = picItem("phone-pic", 58);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": PHONE_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 300);
+  const s = await scaleOf(page, it.id);
+  assert.ok(s !== null && s >= READING, `the phone picture is drawn at scale ${s}, under the ${READING} reading size`);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the page scrolls sideways");
+});
+
+// Pick 5 (owner, 16:12 CST Dec 11): picture colours are always as drawn, since each picture shows another screen.
+test("a picture keeps its drawn colours in dark mode, not the colours of the page, at 390 wide", async (t) => {
+  const it = picItem("dark-pic", 62);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": DARK_PIC }, scheme: "dark", viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 200);
+  const f = await frameWith(page, "drawn-as");
+  assert.ok(f, "the picture is not on the page");
+  assert.equal(await f.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(255, 255, 255)", "the picture is drawn in dark colours in dark mode, not as drawn");
+});
+
+test("a picture keeps its drawn colours in light mode, at 390 wide", async (t) => {
+  const it = picItem("light-pic", 64);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": DARK_PIC }, scheme: "light", viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 200);
+  const f = await frameWith(page, "drawn-as");
+  assert.ok(f, "the picture is not on the page");
+  assert.equal(await f.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(255, 255, 255)", "the picture is not drawn in its own colours in light mode");
+});
+
+// The fold pick (owner, 15:36 CST Dec 11, "approved"): a two-screen shot on a phone card shows the part when it fits one half; otherwise it says "open to read".
+test("a two-screen shot says open to read when its part crosses the fold, at 390 wide", async (t) => {
+  const it = duoItem("duo-across", 60, "#across");
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": DUO_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 600);
+  await need(card(page, it).locator(`label.opt[for="o-${it.id}-a"]`).getByText(/open to read/i), "a part across the fold does not say open to read");
+});
+
+test("a two-screen shot shows its part when the part fits one half, at 390 wide", async (t) => {
+  const it = duoItem("duo-left", 61, "#left");
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": DUO_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 600);
+  assert.equal(await card(page, it).locator(`label.opt[for="o-${it.id}-a"]`).getByText(/open to read/i).count(), 0, "a part that fits one half says open to read");
+  assert.match(await page.locator(boxSel(it.id)).evaluate((w) => w.querySelector("iframe").style.transform), /translate\(/, "the part that fits one half is not drawn");
+});
+
 for (const width of [390, 1440]) {
   test(`a design's focus fills the card box whole, never cut, at ${width} wide`, async (t) => {
     const mock = '<body style="margin:0"><div style="height:700px"></div><div id="panel" style="width:300px;height:200px;background:#a62"></div><div style="height:500px"></div></body>';
