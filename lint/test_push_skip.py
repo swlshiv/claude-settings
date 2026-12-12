@@ -218,8 +218,8 @@ class FakeGitHub:
     `jobs_fail` by the jobs read. `runs_fail_spares_base` lets the base search's runs read (the one that names a branch) through, so
     a case that fails another runs read is not judged on the base search's own unknown. `runs_reply` is returned in place of the
     list by a runs read that names no head_sha (the base search), so a case can give a malformed reply. `ignore_query` names the
-    runs-read filters (event, branch) this fake does not apply, so a case whose run the API would have filtered out reaches the
-    script, and the script's own filter is what drops it.
+    runs-read filters (event, branch, head_sha) this fake does not apply, so a case whose run the API would have filtered out reaches
+    the script, and the script's own filter is what drops it.
     A URL no case expects goes to `unexpected`, which the case asserts empty; `reads` keeps every path asked, in order, and
     `run_queries` keeps the query of each runs read, so a case can tell the push's own runs read from the base search's."""
 
@@ -267,7 +267,7 @@ class FakeGitHub:
             if self.runs_reply is not None and "head_sha" not in query:
                 return self.runs_reply
             runs = [r for r in self.workflow_runs
-                    if ("head_sha" not in query or r["head_sha"] == query["head_sha"][0])
+                    if ("head_sha" not in query or "head_sha" in self.ignore_query or r["head_sha"] == query["head_sha"][0])
                     and ("event" not in query or "event" in self.ignore_query or r["event"] == query["event"][0])
                     and ("branch" not in query or "branch" in self.ignore_query or r.get("head_branch") == query["branch"][0])]
             return {"total_count": len(runs), "workflow_runs": self.page(runs, query)}
@@ -771,6 +771,16 @@ class MergeGroupRunProof(LiveHead):
         self.assertNotEqual(fake.workflow_runs[0]["head_sha"], SHA, "the fixture's run must be on another commit, or it proves nothing")
         value, _ = self.skip_on(fake=fake)
         self.assertEqual(value, "false", "a green merge group run of another commit does not prove the push commit: skip=false")
+
+    def test_a_merge_group_run_of_another_commit_that_reaches_the_script_proves_nothing(self):
+        # The fake lets the other commit's run through its head filter, so the script's own same-commit check is what must drop it.
+        fake = queue_fake([merge_group_run(head=OTHER_HEAD)], {QUEUE_RUN: full_run_jobs()}, ignore_query=("head_sha",))
+        self.assertNotEqual(fake.workflow_runs[0]["head_sha"], SHA, "the fixture's run must be on another commit, or it proves nothing")
+        value, text = self.skip_on(fake=fake)
+        self.assertTrue(any(q.get("event") == ["merge_group"] for q in fake.run_queries),
+                        "push-skip never asked for the merge group runs (its runs reads: %s)" % fake.run_queries)
+        self.assertEqual(value, "false", "a green merge group run of another commit must be dropped by the script's own head check, "
+                         "so it proves nothing about the push commit: skip=false (%s)" % text.strip()[-200:])
 
     def test_a_merge_group_run_of_another_workflow_proves_nothing(self):
         fake = queue_fake([merge_group_run(path=OTHER_PATH)], {QUEUE_RUN: full_run_jobs()})
