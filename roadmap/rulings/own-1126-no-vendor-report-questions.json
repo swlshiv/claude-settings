@@ -1,0 +1,11 @@
+{
+  "id": "own-1126-no-vendor-report-questions",
+  "at": "2026-12-11T19:39:00-06:00",
+  "title": "Stop asking whether to file a refusal or issue with Claude online (his page comment, standing)",
+  "ruling": "Owner, page item 1126 (send-refusal-report-to-vendor), comment saved 17:05 CST Dec 11: \"so often u ask if i want to file a refusal/issue with claude online please stop asking me those for good\". Standing: no session asks him whether to send a refusal report or issue to the vendor; reports stay in the repo notes. Whether he wants vendor reports not sent at all is not ruled; step cloud-mod-bands-missing (ruling R41, a platform limit gets an upstream report) is affected.",
+  "quote": "please stop asking me those for good",
+  "source": "Owner page save 17:05 CST Dec 11 (23:05Z), waiting/answers/send-refusal-report-to-vendor.json, unfiled until 19:39 CST Dec 11; drafted by a subagent, read by triage. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "too-complex-refusal-study"
+}

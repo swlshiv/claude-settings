@@ -1,0 +1,11 @@
+{
+  "id": "own-1123-a-rename-answered-to-sent",
+  "at": "2026-12-11T19:39:00-06:00",
+  "title": "Rename the page section Answered to Sent",
+  "ruling": "Owner, page item 1123 (rename-answered-section-sent), option a, saved 17:05 CST Dec 11: A: Rename it to Sent. The page section that holds the answers he has sent is named Sent, not Answered. The section heading and the page code change together.",
+  "quote": "A: Rename it to Sent",
+  "source": "Owner page save 17:05 CST Dec 11 (23:05Z), waiting/answers/rename-answered-section-sent.json, unfiled until 19:39 CST Dec 11; drafted by a subagent, read by triage. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "page-card-redesign"
+}

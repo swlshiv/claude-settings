@@ -1,0 +1,11 @@
+{
+  "id": "own-1130-a-prior-work-depth-split",
+  "at": "2026-12-11T19:39:00-06:00",
+  "title": "Prior work is read by depth now and the saved index follows later (his page pick a)",
+  "ruling": "Owner, page item 1130 (prior-work-depth-split), option a, saved 17:05:39 CST Dec 11: Ratify the split; S2b next. His note: \"explain what depth means?\". That makes true that the merged depth read of prior work (S2a) stands on its own as done, and the per-repo saved index (S2b) is a later pull request.",
+  "quote": "A: Ratify the split; S2b next",
+  "source": "Owner page save 17:05 CST Dec 11 (23:05Z), waiting/answers/prior-work-depth-split.json, unfiled until 19:39 CST Dec 11; drafted by a subagent, read by triage. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "prior-work-search-depth"
+}

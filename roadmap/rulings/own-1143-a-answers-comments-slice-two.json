@@ -1,0 +1,11 @@
+{
+  "id": "own-1143-a-answers-comments-slice-two",
+  "at": "2026-12-11T19:39:00-06:00",
+  "title": "Slice 2 of the phone page carries answers and comments",
+  "ruling": "Owner, page item 1143 (phone-page-comments), option a, saved 17:05 CST Dec 11: \"A: Answers and comments in slice 2\". No note. That makes true: slice 2 of the phone page carries both answers and comments, and slice 2 lands later than an answers-only slice would.",
+  "quote": "A: Answers and comments in slice 2",
+  "source": "Owner page save 17:05 CST Dec 11 (23:05Z), waiting/answers/phone-page-comments.json, unfiled until 19:39 CST Dec 11; drafted by a subagent, read by triage. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "page-moves-off-artifacts"
+}

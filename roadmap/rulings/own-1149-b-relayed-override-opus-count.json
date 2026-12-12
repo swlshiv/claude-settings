@@ -1,0 +1,11 @@
+{
+  "id": "own-1149-b-relayed-override-opus-count",
+  "at": "2026-12-11T19:39:00-06:00",
+  "title": "A relayed yes also counts for an override and an Opus grant",
+  "ruling": "Owner, page item 1149 (relayed-yes-excluded-acts), option b, saved 17:05 CST Dec 11: Also let a relayed override and a relayed Opus grant count. His note: \"relaying should allow quite literally everything\". That makes true: a relayed yes counts for an override and for an Opus grant, which the lane's list had excluded. How far his note goes past those two acts is not ruled here.",
+  "quote": "B: Also let a relayed override and a relayed Opus grant count",
+  "source": "Owner page save 17:05 CST Dec 11 (23:05Z), waiting/answers/relayed-yes-excluded-acts.json, unfiled until 19:39 CST Dec 11; drafted by a subagent, read by triage. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "relayed-owner-words-count"
+}

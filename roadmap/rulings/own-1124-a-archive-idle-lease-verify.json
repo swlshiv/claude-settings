@@ -1,0 +1,11 @@
+{
+  "id": "own-1124-a-archive-idle-lease-verify",
+  "at": "2026-12-11T19:39:00-06:00",
+  "title": "Archive the idle duplicate session lease-verify",
+  "ruling": "Owner, page item 1124 (archive-idle-lease-verify), option a, saved 17:05 CST Dec 11: A: Archive it. His note: \"this shouldn't have to have been a question.\" The idle duplicate side session local_8caf0177-cf6a-47d2-b812-4409f876d45c is to be archived.",
+  "quote": "A: Archive it",
+  "source": "Owner page save 17:05 CST Dec 11 (23:05Z), waiting/answers/archive-idle-lease-verify.json, unfiled until 19:39 CST Dec 11; drafted by a subagent, read by triage. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "lane-no-pr-archiver"
+}

@@ -1,0 +1,11 @@
+{
+  "id": "own-1147-a-audit-failure-session-stops",
+  "at": "2026-12-11T19:39:00-06:00",
+  "title": "When the post-compaction audit cannot run, the session stops until the owner acts",
+  "ruling": "Owner, page item 1147 (audit-hold-failure), option a, saved 17:05 CST Dec 11: The session stops (fail closed). That makes true: when the audit after a compaction cannot run (unreadable transcript, crash, lost agent), the session stops and waits for him, instead of the hold ending by itself after 20 minutes.",
+  "quote": "A: The session stops (fail closed)",
+  "source": "Owner page save 17:05 CST Dec 11 (23:05Z), waiting/answers/audit-hold-failure.json, unfiled until 19:39 CST Dec 11; drafted by a subagent, read by triage. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "compaction-audit-before-reply"
+}

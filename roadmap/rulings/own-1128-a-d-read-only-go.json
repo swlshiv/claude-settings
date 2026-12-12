@@ -1,0 +1,11 @@
+{
+  "id": "own-1128-a-d-read-only-go",
+  "at": "2026-12-11T19:39:00-06:00",
+  "title": "Too-complex study: steps A and D for sure (his page comment)",
+  "ruling": "Owner, page item 1128 (too-complex-which-steps-build), comment saved 17:05 CST Dec 11: \"A and D for sure, can you explain B and C?\". Read as a go-ahead for the two read-only steps A and D; B and C await his pick after the explanation on the card; the item stays open.",
+  "quote": "A and D for sure",
+  "source": "Owner page save 17:05 CST Dec 11 (23:05Z), waiting/answers/too-complex-which-steps-build.json, unfiled until 19:39 CST Dec 11; drafted by a subagent, read by triage. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "too-complex-refusal-study"
+}

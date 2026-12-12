@@ -1,0 +1,11 @@
+{
+  "id": "own-1140-c-leave-starts-measure-first",
+  "at": "2026-12-11T19:39:00-06:00",
+  "title": "Leave agent starts as on main; measure the load first",
+  "ruling": "Owner, page item 1140 (agent-start-queue-route), option c, saved 17:05 CST Dec 11: \"C: Leave agent starts as on main, and first take two process listings 120 seconds apart during the next brake to see what loads the machine\". No note. That makes true: agent starts stay as on main, and the brake lane takes the two listings at the next brake before any queue is built.",
+  "quote": "C: Leave agent starts as on main, and first take two process listings 120 seconds apart during the next brake to see what loads the machine",
+  "source": "Owner page save 17:05 CST Dec 11 (23:05Z), waiting/answers/agent-start-queue-route.json, unfiled until 19:39 CST Dec 11; drafted by a subagent, read by triage. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "brake-light-turbo-modes"
+}

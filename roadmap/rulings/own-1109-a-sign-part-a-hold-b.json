@@ -1,0 +1,11 @@
+{
+  "id": "own-1109-a-sign-part-a-hold-b",
+  "at": "2026-12-11T19:39:00-06:00",
+  "title": "CI alarm plan: part A signed, part B held for him",
+  "ruling": "Owner, page item 1109 (ci-alarm-plan-sign-off), option a, saved 17:05 CST Dec 11: Sign off part A, and for part B add a small workflow that mails the coordinator. His note: \"sign off on part A for now, come back to me for part B\". That makes part A of the plan signed off, and part B not ruled: he is to be asked about it again.",
+  "quote": "A: Sign off part A, and for part B add a small workflow that mails the coordinator",
+  "source": "Owner page save 17:05 CST Dec 11 (23:05Z), waiting/answers/ci-alarm-plan-sign-off.json, unfiled until 19:39 CST Dec 11; drafted by a subagent, read by triage. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "messaging-via-git-goes-to-the-ro"
+}

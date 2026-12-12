@@ -1,0 +1,11 @@
+{
+  "id": "own-1133-a-teach-red-run-cwd-form",
+  "at": "2026-12-11T19:39:00-06:00",
+  "title": "Teach red-run a --cwd form",
+  "ruling": "Owner, page item 1133 (red-run-needs-repo-cwd), option A, saved 17:05 CST Dec 11: Teach red-run a --cwd form. That makes true that the red-run tool gets a working-folder option, so a mutant that needs the repo as its working folder gets a real red run, not a placeholder.",
+  "quote": "A: Teach red-run a --cwd form",
+  "source": "Owner page save 17:05 CST Dec 11 (23:05Z), waiting/answers/red-run-needs-repo-cwd.json, unfiled until 19:39 CST Dec 11; drafted by a subagent, read by triage. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "shared-savings-routes"
+}

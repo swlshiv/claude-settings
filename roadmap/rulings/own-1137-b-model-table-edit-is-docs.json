@@ -1,0 +1,11 @@
+{
+  "id": "own-1137-b-model-table-edit-is-docs",
+  "at": "2026-12-11T19:39:00-06:00",
+  "title": "A docs-only edit to the model-per-role table counts as docs",
+  "ruling": "Owner, page item 1137 (model-table-edit-counts-as-doc), option B, saved 17:05 CST Dec 11: Accept it as docs. That makes true that a docs-only edit to the model-per-role table follows the one docs-only path, with no named exception, and can merge with no review round.",
+  "quote": "B: Accept it as docs",
+  "source": "Owner page save 17:05 CST Dec 11 (23:05Z), waiting/answers/model-table-edit-counts-as-doc.json, unfiled until 19:39 CST Dec 11; drafted by a subagent, read by triage. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "docs-only-round-one"
+}
