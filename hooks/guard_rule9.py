@@ -229,7 +229,8 @@ def script_agent_calls(script: str):
     starts a line. `bodies` holds (keys, unseen, literals) per options object: `keys` maps each key to its
     string-literal value; `unseen` names each key whose value is not one plain string literal, plus "..." for
     a spread, shorthand, computed key or method; `literals` maps each key whose value is one string or
-    template literal to its masked entry."""
+    template literal to its masked entry. A key whose value is a bare name (a shorthand key or `key: name`) also adds
+    SCRIPT_BOUND % (key, name) to `unseen`, which script_loop_roles reads; every other reader tests `unseen` for a named key or "..." only."""
     text, strings = mask_script(script)
 
     def read(k):
