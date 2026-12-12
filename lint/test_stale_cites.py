@@ -618,6 +618,17 @@ class IgnoredPathTests(StaleCase):
             write(rng.repo, ".gitignore", "node_modules/\n%s\n" % GENERATED)
             self.assert_flags(rng, [(NOTES, 3, "STALE001")])
 
+    def test_a_listed_generated_page_that_the_range_renamed_is_still_reported_with_its_new_home(self):
+        """Only a deleted page is excused. A rename keeps its new home, even when the head ignore file lists the old path."""
+        def change(repo):
+            move(repo, GENERATED, "docs/index.md")
+            write(repo, ".gitignore", "node_modules/\n%s\n" % GENERATED)
+            write(repo, NOTES, "# Notes\n\n- page in `%s`\n" % GENERATED)
+            commit(repo)
+        rng = self.make_range(base_files(extra={GENERATED: "# Catalog\n", ".gitignore": "node_modules/\n"}), change)
+        found = self.assert_flags(rng, [(NOTES, 3, "STALE001")])
+        self.assertIn("docs/index.md", found[0][3])
+
 
 class ScanTests(StaleCase):
     def test_comment_openers_in_strings_and_a_multi_line_block_do_not_hide_later_lines(self):
