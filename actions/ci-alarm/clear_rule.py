@@ -7,11 +7,12 @@ The judgment of main (`judge`, `judge_main`, `red_jobs`, `red_job_names`, `break
 and which job names are red. merge.py reads the page and words the verdict; this file holds the selection. `judge` fetches nothing: the caller passes `jobs_of` and `text_of`, each None on a failed read (merge.py reads through its API client, the `--judge` command through `gh_jobs` and `gh_text`).
 
 The rule. N clears R when every job of R that "may run" in N has conclusion `success` in every N entry of that name. A job of R
-is left out, and N need not have run it, when both hold: it is not red in R, and its job-level `if:` has a top-level `&&`
-conjunct `github.event_name == 'X'` with X not N's event (a conjunct inside a parenthesized `&&` group counts), so it cannot run in N. Why: checks.yml gates `all-jobs-passed` and
+is left out, and N need not have run it, when both hold: it is not red in R, and its job-level `if:` excludes N's event, so it cannot run in N.
+An `if:` excludes an event when it is `github.event_name == 'X'` with X not that event, when one top-level `&&` conjunct of it excludes the
+event, or when every top-level `||` arm of it excludes the event. Parentheses nest to any depth. Why: checks.yml gates `all-jobs-passed` and
 `ci-done` on `pull_request`, so a push or schedule run always skips them, and a newer green push run never cleared a red nightly.
-A job is kept (needed) when its test sits inside `||`, uses `!=`, its `if:` cannot be parsed, or its name maps to no job of the
-workflow text. A red job (a completed job whose conclusion is not success, skipped, neutral or cancelled) is never left out.
+A job is kept (needed) when one `||` arm may run in N, when the only event test uses `!=`, when its `if:` cannot be parsed, or when its
+name maps to no job of the workflow text. A red job (a completed job whose conclusion is not success, skipped, neutral or cancelled) is never left out.
 
 Why this file reads the workflow text itself, and imports nothing from lint/ (lint/all_jobs_passed_rules.py `split_jobs`, `job_key`,
 or lint/workflow_steps.py `job_block`): the action runs from a bare action path in other repos, with no checkout of this one, so only
@@ -96,25 +97,23 @@ def unwrap(expr):
 
 
 def other_event_only(expr, event):
-    """True when the expression has a top-level `&&` conjunct `github.event_name == 'X'` with X not `event`: it is false in a run of `event`.
-    False for everything else, including any expression with a top-level `||` and any expression this reader cannot parse."""
+    """True when the expression is false in every run of `event`: a `github.event_name == 'X'` test with X not `event`, an `&&` with one such
+    conjunct, or an `||` whose every arm is such an expression. False for everything else, including any part this reader cannot read."""
     expr = unwrap(expr or "")
     if not expr:
         return False
     ors = top_level_split(expr, "||")
-    ands = top_level_split(expr, "&&")
-    if ors is None or ands is None or len(ors) > 1:
+    if ors is None:
         return False
-    for part in ands:
-        part = unwrap(part)
-        if part is None:
-            return False
-        m = EVENT_TEST.match(part) or EVENT_TEST_REVERSED.match(part)
-        if m and m.group(1).lower() != event.lower():
-            return True
-        if len(ands) > 1 and other_event_only(part, event):  # a parenthesized `&&` group is a conjunct of the whole: (A && B) && C
-            return True
-    return False
+    if len(ors) > 1:  # `&&` binds tighter than `||`, so the `||` split comes first
+        return all(other_event_only(arm, event) for arm in ors)
+    ands = top_level_split(expr, "&&")
+    if ands is None:
+        return False
+    if len(ands) > 1:
+        return any(other_event_only(part, event) for part in ands)
+    m = EVENT_TEST.match(expr) or EVENT_TEST_REVERSED.match(expr)
+    return bool(m) and m.group(1).lower() != event.lower()
 
 
 def strip_comment(value):
