@@ -571,7 +571,7 @@ class IgnoredPathTests(StaleCase):
     def test_tree_check_excuses_a_generated_page_only_when_the_revision_ignore_file_lists_it_exactly(self):
         """--tree reads the same rule at its revision. Each row cites the paths in order from line 3; `dead` names the
         cites (by index) that must still print STALE003."""
-        # No row lists `docs/` or `*.md`: those would ignore the NOTES page too, and the commit's `git add -A` would not track it.
+        # No row lists `docs/` or `*.md`: either would ignore the NOTES page, and `git add -A` would not track it.
         rows = (
             ("a generated page the ignore file lists exactly is no dead cite", ["docs/records.md"], "docs/records.md\n", ()),
             ("a generated page the ignore file does not list is a dead cite", ["docs/records.md"], "node_modules/\n", (0,)),
@@ -581,11 +581,13 @@ class IgnoredPathTests(StaleCase):
             ("a glob line that matches the page excuses nothing", ["docs/records.md"], "docs/*.md\n", (0,)),
             ("a prefix glob that matches the page excuses nothing", ["docs/records.md"], "docs/rec*\n", (0,)),
             ("a bare name that matches the page excuses nothing", ["docs/records.md"], "records.md\n", (0,)),
+            ("a revision with no ignore file excuses nothing", ["docs/records.md"], None, (0,)),
+            ("an empty ignore file excuses nothing", ["docs/records.md"], "", (0,)),
         )
         for label, cites, ignore_text, dead in rows:
             with self.subTest(label):
                 notes = "# Notes\n\n" + "".join("- `%s`\n" % cite for cite in cites)
-                rng = self.tree(notes, extra={".gitignore": ignore_text})
+                rng = self.tree(notes, extra=None if ignore_text is None else {".gitignore": ignore_text})
                 if dead:
                     self.assert_tree_flags(rng, [(NOTES, 3 + i, "STALE003") for i in dead])
                 else:
