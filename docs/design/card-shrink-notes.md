@@ -1,0 +1,117 @@
+# card-shrink: notes
+
+Designer kind: informed. Screen: the question card of `skills/waiting-page/page.html` at
+`build/page-cue` 11c573b8 (`buildCard`, `threadEl`, `sendRow` parts, `readyText`, `noSendWhy`,
+`readyFits`). Owner, 14:00 CST Dec 11, 2026: evidence sits behind a tap, and card words get much
+shorter, with no counted limits ("love it" to the shrink list).
+
+Mockup: `docs/design/card-shrink.html`. It draws with page.html's own `<style>` (lines 8 to 1160 at
+11c573b8) plus two new rules. Layout, colour and type are unchanged.
+
+- States: `#s=closed` (reply clamped), `#s=open` (reply opened), `#s=today` (page-cue words, for comparison).
+- Sizes: `&w=all|390|1280`. Themes: `&t=light|dark`. Labels: `&lab=off`.
+- Cull: `&keep=reply,ready,send,box,due,hints,dest,pill,fold` puts back today's words for each named group.
+  Each Keep button in the toolbar does the same for one group.
+- Sizes: phone 390 and wide 1280, as the brief names. `layout.py devices` prints `unknown` for this repo.
+
+## Choices
+
+1. **A reply clamps to its first 3 lines, measured, not counted.**
+   What: every reply in a card's thread (the current one and each earlier one) shows 3 lines. Show more
+   draws only when the text is taller than 3 lines. Today a reply clamps only when it is over 220
+   characters (`threadEl`, `const long = rp.length > 220`), and an earlier reply (`pastRows`) never clamps.
+   Gain: one rule at every width, so a 200-character reply on a phone (5 lines) also folds, and a short
+   reply never shows a button. Loss: the page measures each reply after it draws (one `scrollHeight`
+   read per reply). Pick: yes. Departs from: `skills/waiting-page/SKILL.md` line 155 ("A reply over 220
+   characters folds to three lines"). Owner grant: yes.
+2. **The button reads Show more and Show less.** Was "More of the reply" and "Less" (`threadEl`).
+   Gain: the words the owner used; one name for one act. Its screen-reader name keeps the target:
+   `aria-controls` the reply, and the builder adds a hidden " of triage's reply on No. N".
+   Loss: none seen. Pick: yes.
+3. **Show more is 44 px tall on a touch screen.** Today `.morebtn` is 32 px (page.html line 154), under
+   the 44 px touch floor in `docs/design/a11y.md`. The new rule covers the reply's button, the earlier-messages
+   button and Details, on `pointer: coarse` only. Gain: meets the floor. Loss: 12 px more height per button on a phone. Pick: yes.
+4. **The card's own words are cut (table below).** Gain: a card reads in fewer words; the due line and
+   ready line fit one row at 390 where today they wrap. Loss: a few words of context, named per row.
+   Pick: yes. Owner grant: yes for the rows marked "spec", which change `skills/waiting-page/SKILL.md` text.
+5. **The ready line says nothing while None of these waits for its note.** Today it says "Say what you
+   want instead.", the box's placeholder says the same, and the box's line says "Needed: None of these
+   sends only with a note." Shrunk: the box's line says "Needs a note." once; the ready line is blank.
+   Gain: one message, not three. Loss: the `aria-live` ready line no longer announces the need; the box's
+   `aria-describedby` still does. Pick: yes.
+6. **The add time moves from the Lands-in line to the age's tooltip.** "Lands in X. Added Dec 9, 10:12 CST."
+   becomes "Lands in X.", and the top row's "waited 2 days" carries `title="Added Dec 9, 10:12 CST"`.
+   Gain: the age says it once. Loss: the exact time needs a hover, and a phone has none. Pick: yes.
+
+Kept as is, by choice: "Your turn" and "New reply" (owner rulings and ux-label-once), "Recommended:",
+"Why here:", "Details" and "Hide details", "Waiting on:", "Departs from:" (a ruled line), "Goes to:",
+"None of these", "Park", "Mark done", "Send", "Change", "You", "Triage", "Note:", "stops N", "about N min",
+"waited N days", "goes with No. N", "Stands alone". Each is 1 to 3 words already or a ruled term.
+
+## Strings, old then new
+
+Drawn in the mockup:
+
+| Group | Old | New |
+|---|---|---|
+| reply | More of the reply | Show more |
+| reply | Less | Show less |
+| ready | Ready to send: B, your choice. | Ready: B. |
+| ready | Ready to send: A, C, your order. | Ready: A, C, in order. |
+| ready | Ready to send: A and C, your choice. | Ready: A and C. |
+| ready | Ready to send: none of these. | Ready: none of these. |
+| ready | Ready to send: none of these, with your note. (readyFits) | Ready: none of these, with your note. |
+| ready | Ready to send: note, not done. | Ready: note, not done. |
+| ready | Say what you want instead. (ready line) | (blank; see choice 5) |
+| send | Nothing to send yet: pick an answer or write a comment. | Pick or comment first. |
+| send | Nothing to send yet: press Mark done or write a comment. | Mark done or comment first. |
+| send | Nothing to send yet: None of these needs a note. | Add a note first. |
+| box | Comment or ask triage (placeholder) | Comment |
+| box | Reply to triage (placeholder) | Reply |
+| box | Say what you want instead. (placeholder) | What instead? |
+| box | Needed: None of these sends only with a note. | Needs a note. |
+| due | Answer by Dec 14, 17:00 CST, 2 days from now. | Due Dec 14, 17:00 CST, in 2 days. |
+| hints | Tick any that apply. | Tick any. |
+| hints | ≠ marks what sets an option apart. | ≠ what differs. |
+| hints | Goes against your ruling: a repo changes to fit a shared tool, never the tool to fit a repo | Against your ruling: change the repo, not the shared tool |
+| dest | Lands in X. Added Dec 9, 10:12 CST. | Lands in X. (spec: none) |
+| pill | Filing pending, sent Dec 12, 11:05 CST | Sent Dec 12, 11:05 CST (spec, lines 220 and 261) |
+| fold | Show 2 earlier messages | Show 2 earlier |
+| fold | Show only the last 2 | Hide earlier |
+| fold | Show your note and the reply / Hide your note and the reply | Show note and reply / Hide note and reply |
+
+Not drawn; same rule, for the builder:
+
+| Group | Old | New |
+|---|---|---|
+| ready | Ready to send: park. / Ready to send: done. / Ready to send: your comment. | Ready: park. / Ready: done. / Ready: comment. |
+| ready | This item cannot be sent. | Cannot be sent. |
+| send | Nothing to send yet: this item cannot be sent. | Cannot be sent. |
+| due | Answer was due Dec 9, 17:00 CST, 3 hours ago. | Overdue since Dec 9, 17:00 CST. |
+| pill | Answered, filing pending <time> | Sent <time> (spec, lines 219 and 263) |
+| pill | Answered, filed in X <time> | Filed in X <time> (spec, lines 219 and 263) |
+| fold | Show your note, your last answer and the reply (any list of parts) | Show note, last answer and reply: drop "your" and "the" |
+| fold | Show the 3 options / Hide the options; Show the 3 steps / Hide the steps | Show 3 options / Hide options; Show 3 steps / Hide steps |
+| fold | Stays open: your answer is ready | Stays open: answer ready |
+| misc | Outside your filter: X | Outside filter: X |
+| misc | Not placed. Its place in this list is a guess until the page writer adds: | Not placed. Missing: |
+| misc | This item carries a field the page does not draw. | A field here is not shown. |
+| misc | title on No.: "Item number: the stable number you answer by; not a database id. From X" | "No. N, from X" |
+
+Not cards, so left alone: the tier key lines ("Most stopped work first, ..."), the bottom bar, the rail
+and the Ask box.
+
+## For the builder
+
+- `skills/waiting-page/tests/page.test.mjs` asserts many of the old strings ("More of the reply" 19 times,
+  "Filing pending, sent" 8 times, the ready line pattern `, your choice.`). Those tests are statements of
+  the old words: remold them to the new words, red then green.
+- `readyFits` must carry the new words, or the room it holds no longer matches the line.
+- `SKILL.md` lines 155, 219, 220, 261 and 263 name old words; they change with this.
+
+## Input Needed
+
+- Choice 1, the measured clamp, departs from SKILL.md line 155. Owner grant: yes.
+- Choice 4, the pill rows marked "spec". Owner grant: yes.
+- Choice 6 moves the add time behind a hover a phone does not have. Recommend yes: the age is the
+  useful figure on a card. Say no to keep "Added ..." on the Lands-in line.
