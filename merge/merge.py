@@ -309,6 +309,9 @@ the minute read and the merge with its head guard. Every read is a `gh api` REST
 A list read asks for each page by number (`Host.pages`), so no `gh` flag beyond `api -X GET -f` is needed.
 A cloud session runs the whole flow (c53): its proxy passes `gh api` reads, PUT pulls/N/merge and a push to refs/heads, so the lock is a
 git push there (default_lock). Its proxy refuses a ref delete: the lock is released by an expired commit, and the branch deletes print "not deleted".
+Under a merge_queue rule on the base (Host.queue_rule, read under every merge.requiredChecks value) the merge call is an enqueue, not the PUT: after the same gates, on a green head only
+(no lane-lint lift), Host.enqueue sends the one GraphQL write, enqueuePullRequest at the proven head, and the run prints QUEUED_LINE and ends. A cloud session prints the MCP auto-merge call instead.
+`merge N --confirm` on a pull request the queue merged runs the after-merge steps alone (confirm_merged). Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
 """
 import argparse, ast, calendar, collections, concurrent.futures, contextlib, datetime, email.utils, fnmatch, functools, hashlib, importlib.util, inspect, io, json, math, os, pathlib, re, shlex, shutil, posixpath, signal, socket, subprocess, sys, tempfile, threading, time, urllib.parse, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
@@ -439,6 +442,16 @@ DRAFT_CITE = "(decision draft-until-reviewed, every pull request opens as a draf
 STAMP_RUN_CITE = "(decision one-shared-record-stamp, the claim runs before the merge, on the pull request branch, in the merge tool)"
 STAMP_CFG_CITE = "(decision one-shared-record-stamp, each repo keeps its config in its own tree, and the tool never guesses a config field)"
 HTTP_DENIED = re.compile(r"\bHTTP 40[13]\b")  # GitHub answered a read with a refusal: gh prints "(HTTP 403)" or "HTTP 403:". A proven refusal; any other failed read is unknown
+QUEUE_CITE = "(decision merge-needs-current-base, ruling 20a: a one-day queue trial; delete the ruleset and the tool falls back to its PUT)"
+QUEUE_DEFERRED_JOB = "queue-deferred"  # the marker job of the fast-PR run (build D): it runs only when the scope flag pr_full is false, and the suite jobs are skipped with it
+QUEUED_LINE = ("merge: enqueued, not merged. The merge queue merges the pull request when its group run is green. Run `merge N --confirm` again once it reads MERGED: "
+               "that run does the after-merge steps. Nothing waits for the group run.")
+AUTO_MERGE_LINE = ("merge: the checks are done and this cloud session has no GraphQL. Arm the queue with the MCP call {call} for pull request {n} of {repo} at head {sha}. "
+                   "Once it reads MERGED, run `merge {n} --confirm` again for the after-merge steps.")
+AUTO_MERGE_CALL = "mcp__github__enable_pr_auto_merge"
+FAST_ONLY_STOP = ("the green proof of {sha} is fast-only: its run skipped the suite jobs (the {job} job ran), and only a merge group runs them. The PUT would merge it with no suite proof. "
+                  "Merge it through the merge queue, or push a head whose run is full. Nothing was claimed or pushed " + QUEUE_CITE)
+ENQUEUE_MUTATION = "mutation($id: ID!, $oid: GitObjectID) { enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $oid}) { mergeQueueEntry { id } } }"
 REFUSED_CITE = "(decision standing-merge-grant, only a proven refusal reverts the claim: a refusal reply with the pull request still OPEN)"
 READ_CITE = "(decision no-merge-during-batch-ci, a failed read refuses, and unknown is red)"
 GREEN_CITE = "(rule git-never-merge-failing-ci, a head whose checks are not green never merges)"
@@ -1374,6 +1387,7 @@ class Host:
         self.budget = {}  # remaining, limit, reset (epoch seconds) from the newest reply that had a header block; None for each one the reply lacks or garbles, so an unknown budget never refuses
         self.memo = {}  # (route, query, flags) -> the reply of this run's GET, kept until any write (api)
         self.route_counts = {}  # (method, route template) -> gh calls made, retries included (route_template)
+        self.rules_read = None  # (base, the base's rules list) from the newest read of rules/branches/<base>: ruleset_names and queue_rule share it
         self.head_rows = {}  # head sha -> the check rows of head_state's newest read of it, so confirm reads whether a job ran without a second read (ran_job)
 
     batch_brake = None  # the guard sets it to merge.ignoreChecks ({} for none): head_read then also reads the other ready pull requests on the base (batch_running). The merge tool never sets it
@@ -1862,11 +1876,43 @@ class Host:
             raise  # a network error is no unreadable ruleset: the pinned check and the caller stop on it
         except Stop as e:
             raise Stop(f"{remedy}\n{e}")
+        self.rules_read = (self.base, rules)  # queue_rule reads the same list, so a run reads the base's rules once
         try:
             names = [s["context"] for r in rules if isinstance(r, dict) and r.get("type") == "required_status_checks" for s in r["parameters"]["required_status_checks"]]
         except (KeyError, TypeError):
             raise Stop(f"{remedy}\n{rules}")
         return list(dict.fromkeys(names)) or None
+
+    def queue_rule(self):
+        """-> the base's merge_queue rule (the rule entry of rules/branches/<base>), or None when the base has none. Read under every merge.requiredChecks value, kept for the run
+        (confirm turns the read memo off, so the list is kept here). Any failed read raises Stop: a queue that cannot be read must not fall back to the PUT."""
+        if self.rules_read is None or self.rules_read[0] != self.base:
+            try:
+                rules = self.pages(f"rules/branches/{self.base}")
+            except NetStop:
+                raise
+            except Stop as e:
+                raise Stop(f"cannot read the rules of {self.base}, so whether it has a merge queue is unknown {QUEUE_CITE}. Nothing was claimed or pushed.\n{e}")
+            self.rules_read = (self.base, rules)
+        return next((r for r in self.rules_read[1] if isinstance(r, dict) and r.get("type") == "merge_queue"), None)
+
+    def enqueue(self, n, sha):
+        """Put pull request n in the base's merge queue at head `sha` (GraphQL enqueuePullRequest, expectedHeadOid: GitHub refuses a head that moved). -> (True, "") or (False, why).
+        Arms nothing else. A network error raises NetStop, never a refusal: the entry may exist."""
+        c, out = self.api(f"pulls/{n}", memo=False)
+        try:
+            node = json.loads(out)["node_id"] if not c else None
+        except (ValueError, KeyError, TypeError):
+            node = None
+        if not node:
+            return False, f"cannot read the node id of #{n}: {out}"
+        c, out = self.gh(["api", "graphql", "-f", f"query={ENQUEUE_MUTATION}", "-f", f"id={node}", "-f", f"oid={sha}"], self.cwd)
+        return (False, out) if c else (True, "")
+
+    def fast_only(self, sha):
+        """True when the head's run held the fast-PR form: its QUEUE_DEFERRED_JOB marker job ran (build D skips the suite jobs then, and only a merge group runs them). Reads the check rows of
+        head_state's newest read of `sha` (ran_job), so it makes no call; a head that was not read is False."""
+        return ran_job(self, sha, QUEUE_DEFERRED_JOB)
 
     def protection_names(self):
         """-> the required check names of the base: its ruleset's first (ruleset_names), else its classic branch protection's. None when neither names any
@@ -6758,6 +6804,11 @@ def ready_page_state(root, n, host):
 LOCK_TTL_SECONDS = 1200  # unmeasured. confirm waits on no CI run under the lock. extend_for lengthens it for a rate wait and before each undo check (UNDO_CHECK_LOCK_SECONDS), so a crashed run frees the lock in 20 minutes before the first check and about 65 minutes once the undo check began, at any merge.deadlineMinutes
 UNDO_CHECK_LOCK_SECONDS = 3600  # unmeasured: undo_check has no time bound of its own. The lock covers this long before each call of it
 
+def take_merge_lock(lock, base):
+    """The one place the merge lock is taken, for every path (confirm, the re-take after a wait, confirm_merged), always for the fixed LOCK_TTL_SECONDS."""
+    token = lock.acquire(base, LOCK_TTL_SECONDS)
+    return token
+
 def debt_check_lock_seconds():
     """The lock covers one Retire suite's bound before each debt_check: lint/check_debt_retire.py TIMEOUT, read at call time, never a copy."""
     return load_debt_retire().TIMEOUT
@@ -6950,6 +7001,45 @@ def wait_healed_head(host, n, sha, branch):
             raise Stop(f"{sha[:9]} is pushed to {branch}, but GitHub never showed it: after {PUSHED_HEAD_WAIT_MINUTES} minutes the pull request still did not read it. "
                        f"The page commit stays on {branch}. Nothing was merged. Run again: it merges the pushed head {RECORDS_CITE}")
 
+def wait_head_green(host, n, sha, minutes, needs_proof):
+    """Wait, bounded by `minutes`, for the checks of the head `sha` (a heal commit this run pushed) to read green, one head_state read a minute. Runs with no lock held.
+    Returns when green. A red or unread head, or a deadline, raises Stop: the page commit stays on its branch, nothing was enqueued."""
+    end, said = host.now() + minutes * 60, False
+    while True:
+        state = host.head_state(n, sha, **proof_kw(needs_proof))
+        not_green = head_not_green(state)
+        if not not_green:
+            return
+        if head_check_failed(state) or state.startswith("unknown ("):
+            raise Stop(f"the checks of the healed head {sha[:9]} are not green: {not_green}. The page commit stays on its branch. Nothing was enqueued {GREEN_CITE}")
+        if host.now() >= end:
+            raise Stop(f"the checks of the healed head {sha[:9]} were still not green after {minutes} minutes: {not_green}. The page commit stays on its branch. Nothing was enqueued. Run again when its run is green {QUEUE_CITE}")
+        if not said:
+            say(f"merge: waiting, with the lock released, for the checks of the healed head {sha[:9]} (at most {minutes} minutes) ...")
+            said = True
+        host.pause(host.minute)
+
+def enqueue_step(host, n, sha, info, lifts, fail):
+    """The merge call under a merge_queue rule: enqueue `sha`, post the lift reasons in one comment, print QUEUED_LINE. -> 0. It never waits for the group run. A cloud session has no
+    GraphQL (HTTP 403, route graphql-gh-api-cloud), so it prints the MCP call that arms the queue and enqueues nothing. A refused enqueue goes to `fail`, which reverts a claim this run pushed."""
+    def note_lifts():  # no merge commit message carries the reasons: the queue writes it
+        body = lift_message(lifts)
+        if body:
+            try:
+                host.post_comment(n, "Checks lifted for the enqueue of this pull request (merge tool):\n\n" + "\n".join(f"- {line}" for line in body.splitlines()))
+            except Stop as e:
+                say(f"merge: #{n} UNKNOWN: the comment that names the lifted checks was not posted: {e}")
+    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+        note_lifts()
+        say(AUTO_MERGE_LINE.format(call=AUTO_MERGE_CALL, n=n, repo=info.get("base_repo") or getattr(host, "repo", None) or "this repo", sha=sha))
+        return 0
+    ok, why = host.enqueue(n, sha)
+    if not ok:
+        fail("the enqueue was refused " + REFUSED_CITE + ":\n" + why)
+    note_lifts()
+    say(f"merge: #{n} enqueued at {sha[:9]}.", QUEUED_LINE)
+    return 0
+
 FIRST_PROOF_REMEDY = " Run `merge --lane-lint {n}` to prove the head, or wait for its run to finish, then run again."  # a pending proof under "first-proof": the two ways to a proof
 
 def proof_kw(needs_proof):
@@ -6970,10 +7060,12 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
     base_ref = f"origin/{base}"
     if info["draft"]:  # the records step: no lock, no claim, no wait, never a merge
         return draft_step(root, cfg, n, host, info)
+    if queue_merged(host, info):  # the queue merged it: only the after-merge steps are left
+        return confirm_merged(root, cfg, n, host, lock, info, session)
     lock.holder = {"pr": n, "branch": info["branch"], "session": session}
     lifts = {}  # each reason flag that lifts a check in this run, for the merge commit message
     with timed_phase("lock"):
-        token = lock.acquire(base, LOCK_TTL_SECONDS)
+        token = take_merge_lock(lock, base)
     host.use_memo = False  # a merge under the lock reads each state fresh (Host.use_memo)
     host.before_wait = getattr(lock, "extend_for", None)  # a rate wait extends the lock first (standing-merge-grant), so the fixed TTL need not cover it
     tmp = wt = claim_sha = heal_sha = None  # heal_sha: the page commit a requiredChecks "none" run pushed and then merges. Never claim_sha: a failed run reverts a claim, never a heal
@@ -6998,6 +7090,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             token = host.before_wait = None
             return draft_step(root, cfg, n, host, info)
         host.required_names()  # an empty or unreadable list stops here, before anything is pushed
+        queue = getattr(host, "queue_rule", lambda: None)()  # the base's merge_queue rule, or None: under one the merge call is an enqueue, never the PUT. A failed read stops here, before any push
         with timed_phase("main-run"):
             record_lift(lifts, RED_FLAG, red_base(root, host, base, red_ok))
         if express:  # the worktree opens early: the classifier reads the head's diff
@@ -7029,6 +7122,20 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
         if clash:
             raise Stop(clash)
         stamp_cfg = base_stamp_config(wt, tmp, cfgrel, base_ref)  # None: no config or no kinds, so no claim and no stamp
+        def waited_unlocked(pushed_sha, wait, stays):
+            """Under a queue: run `wait` (a bounded wait on GitHub or a run) with the merge lock released, then take the lock again and re-read the pull request:
+            it must still be on `base` at `pushed_sha`, the head this run pushed. The lock is never held across `wait`, and a wait that raises leaves it released
+            (`token` None), as the finally below expects."""
+            nonlocal token
+            lock.release(base, token)
+            token = host.before_wait = None
+            wait()
+            token = take_merge_lock(lock, base)
+            host.before_wait = getattr(lock, "extend_for", None)
+            again = host.pr(n)
+            if again["head"] != pushed_sha or again["base"] != base:
+                raise Stop(f"#{n} moved while its pushed head {pushed_sha[:9]} was waited for (it reads {again['head'][:9]} on {again['base']}). {stays} Nothing was enqueued. Run again {QUEUE_CITE}")
+
         resumed = own_claim(wt, stamp_cfg, base_ref) if base == cfg["defaultBranch"] else None
         claimed, trailer = bool(resumed), None  # claimed: the pushed commit holds a Record-claim
         pushed = False  # true once this run pushed a commit: the run stops there, and the next confirm reads that commit's checks
@@ -7049,10 +7156,12 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                     proof, state, not_green = info["head"], own, None
                 else:
                     say(f"merge: {info['head'][:9]} is only this tool's own page and base-merge commits on {proof[:9]}, so the checks of {proof[:9]} are the proof.")
+                    if queue:  # a queue takes a green head: the commits above the proof need a run of their own
+                        raise Stop(f"the own run of {info['head'][:9]} is not green ({head_not_green(own)}), and a merge queue takes a green head, not the proof of {proof[:9]} under it. Nothing was claimed or pushed {QUEUE_CITE}")
                     host.pending_lifted = True  # the commits above the proof have no run of their own: GitHub reads a required check on them pending (BLOCKED), and that one cause goes on to the PUT, as for a lint PASS
                     if not_green and state.startswith("pending: ") and head_check_red(own):  # a pending read under the head must not hide that the head's own run failed
                         raise Stop(f"the own run of {info['head'][:9]} is red, so the pending checks of {proof[:9]} under it do not cover it, and nothing was claimed or pushed {GREEN_CITE}: {head_not_green(own)}.")
-            if not_green and state.startswith("pending: ") and lint_proof and lint_proof(info):
+            if not_green and state.startswith("pending: ") and not queue and lint_proof and lint_proof(info):  # not under a queue: it takes a green head only
                 say(f"merge: the head's run is still pending ({state[len('pending: '):]}), and a lane-lint PASS names {info['head'][:9]}, so the run does not hold the merge "
                     f"(owner, 2026-11-15 18:21 CST: {base}'s run after the merge is the check, and a red {base} reverts it).")
                 host.pending_lifted = True
@@ -7068,6 +7177,8 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                     raise Stop(f"the own run of {info['head'][:9]} is red, so the green proof of {proof[:9]} under it does not cover it, and nothing was claimed or pushed {GREEN_CITE}: {head_not_green(own)}.")
                 if own.startswith("unknown ("):
                     raise Stop(f"{head_not_green(own)}, the own run of {info['head'][:9]} above the proven {proof[:9]}. Nothing was claimed or pushed. {GREEN_CITE}")
+            if not queue and not (no_ci and not needs_proof) and getattr(host, "fast_only", lambda sha: False)(proof):  # the fast-PR run's green rollup proves no suite: only a merge group runs one
+                raise Stop(FAST_ONLY_STOP.format(sha=proof[:9], job=QUEUE_DEFERRED_JOB))
         if base != cfg["defaultBranch"]:
             if head_claim(wt):  # an old claim would put real ids into a branch that is not the default
                 raise Stop(f"{info['head'][:7]} on {branch} holds a Record-claim, and {base} is not the default branch {STAMP_CITE}. Revert that commit and run again.")
@@ -7091,9 +7202,15 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                         raise Stop(stale_merge_text(n, base_ref, pushed=False) + f" {RECORDS_CITE}")
                     push_branch(wt, branch, cite=RECORDS_CITE)
                     say(f"merge: the records page {'conflict repaired' if repair else 'healed'} and pushed to {branch} at {heal_sha[:9]}. No check is waited on.")
-                    wait_healed_head(host, n, heal_sha, branch)
-                    if not no_ci:
-                        host.pending_lifted = True  # the heal commit has no run of its own, and GitHub reads its required check pending (BLOCKED): the proof is the green head under it
+                    if queue:  # a queued pull request takes no push, and the queue takes a green head: GitHub showing the heal commit, then its own green run, are waited on outside the lock
+                        def heal_waits():
+                            wait_healed_head(host, n, heal_sha, branch)
+                            wait_head_green(host, n, heal_sha, m.get("deadlineMinutes", MERGE_DEFAULTS["deadlineMinutes"]), needs_proof)
+                        waited_unlocked(heal_sha, heal_waits, f"The page commit stays on {branch}.")
+                    else:
+                        wait_healed_head(host, n, heal_sha, branch)
+                        if not no_ci:
+                            host.pending_lifted = True  # the heal commit has no run of its own, and GitHub reads its required check pending (BLOCKED): the proof is the green head under it
                 rebuilt = False  # healed, or nothing to heal: no claim commit follows
             if rebuilt and not (trailer or resumed):  # before any wait, commit or push: confirm's finally frees the lock and drops the worktree
                 raise Stop(f"the records page on the ready #{n} is stale, and there is no claim to make or resume, so a page-only push would restart its CI. "
@@ -7106,7 +7223,10 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                 pushed = True
                 say(f"merge: {trailer or 'the records page'} pushed to {branch} at {claim_sha[:9]}.")
                 if no_ci:  # no run starts on the pushed commit, so there is no second step to wait for: the merge call names it once GitHub shows it
-                    wait_healed_head(host, n, claim_sha, branch)
+                    if queue:  # outside the lock: the wait is up to five minutes
+                        waited_unlocked(claim_sha, lambda: wait_healed_head(host, n, claim_sha, branch), f"The claim stays on {branch}.")
+                    else:
+                        wait_healed_head(host, n, claim_sha, branch)
             elif not resumed:
                 say("merge: nothing to claim.")
         sha = heal_sha or claim_sha or info["head"]
@@ -7200,11 +7320,12 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             if pushed and not no_ci:  # the first step of two: the pushed commit's own checks start now, and the merge call waits for the next confirm
                 say(f"merge: the claim is pushed to {branch} at {claim_sha[:9]}. Nothing was merged. Run --confirm again when the new head is green. {CLAIM_STEP_CITE}")
                 return 0
+            if queue:
+                return enqueue_step(host, n, sha, info, lifts, fail)
             try:  # the PR's own paths. --no-renames: a moved file names both paths. -z: git does not quote a non-ASCII name. Any failure of this read leaves the list unknown and never holds the merge
                 c, names = git(wt, "diff", "--name-only", "--no-renames", "-z", f"{base_ref}...{sha}")
             except (subprocess.TimeoutExpired, OSError):
                 c, names = 1, ""
-            rule_files = [x for x in names.split("\0") if x.lower() in RULE_FILES or x.lower().startswith(RULE_PREFIX)] if c == 0 else None
             try:  # the base tip before the merge call: a read of main after a lost reply, or ff_main's fetch, moves origin/<base> onto the merge and would empty the plan's range. Any failure leaves the base unknown and never holds the merge
                 tip_c, tip = git(wt, "rev-parse", "--verify", "-q", base_ref + "^{commit}")
             except (subprocess.TimeoutExpired, OSError):
@@ -7227,32 +7348,87 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
         except Exception as e:
             fail(f"unexpected {type(e).__name__} after the claim was pushed: {e}")
         say(f"merge: #{n} merged as {commit[:9]}.")
-        sync_type_labels(host, n, info)  # after the merge: a refused label write prints one UNKNOWN line and never undoes it
-        if rule_files is None:
-            say(f"merge: #{n} the rule-file check could not run: git diff failed. Read the PR's files yourself.")
-        for x in rule_files or []:
-            say(f"merge: #{n} changes {x}, a rule file every session loads.")
-        if c != 0:  # report-only, like the rule-file line: an unread file list says UNKNOWN, never silence
-            say(f"merge: #{n} UNKNOWN: the changed paths could not be read, so whether {PAGE_FILE} changed is unknown. Republish each live page if it did.")
-        elif PAGE_FILE in names.split("\0"):
-            say(f'merge: #{n} changes {PAGE_FILE}: republish each live waiting page now (skill waiting-page, "Update a repo\'s pages"), and put "republished: <pages>" or a reason in the report.')
-        ok = True
-        try:
-            ff_main(root, base, commit)
-        except Stop as e:  # the merge landed: report, go on, exit non-zero at the end
-            say(f"merge: the merge landed. The local {base} did not move: {e}")
-            ok = False
-        ok = after_merge(root, m.get("afterMerge", [])) and ok
-        if m.get("deleteBranch"):  # the pull request's own branch only: a branch its head merged is another lane's, and stays
-            cut_branch(root, branch, sha)
-        judge = prose_judge_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only: the merge has landed, whatever it says; the model calls wait for the lock's release. Last, so an interrupt in the tree read leaves the ff, afterMerge and the cuts done. `wt` is detached, so no cut removes it
-        where_else = where_else_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only, like the prose judge: one more model call, after the lock's release, when the range lands a ruling, rule or guard
-        code = 0 if ok else 1  # the merge landed either way; a failed ff or afterMerge exits non-zero
+        code, judge, where_else = after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c)
     finally:
         if wt:
             drop_worktree(root, tmp, wt)
         if token is not None:  # None: the late-draft path released it before the draft step
             lock.release(base, token)
+    return after_lock(root, cfg, n, host, info, commit, plan_base, judge, where_else, code)
+
+def queue_merged(host, info):
+    """True when the pull request reads MERGED with a merge commit and its base has a merge_queue rule: the queue merged it, and a confirm owes the after-merge steps only. With no queue rule a
+    MERGED pull request still refuses (refuse_bad_pr). A host that reads no queue rule is False."""
+    return bool(info["state"] == "MERGED" and info.get("merge_commit") and getattr(host, "queue_rule", lambda: None)())
+
+def confirm_merged(root, cfg, n, host, lock, info, session=""):
+    """`merge N --confirm` on a pull request the merge queue already merged (merge_commit is the queue's commit): the after-merge steps and nothing else, through after_landed and
+    after_lock, the PUT path's own. Nothing is claimed, pushed or enqueued; the head's checks are not read, because the group run proved the commit. The base tip before the
+    merge is the merge commit's first parent. Departs from refuse_bad_pr, which refuses a pull request that is not OPEN."""
+    m, base, commit, sha = cfg.get("merge", {}), info["base"], info["merge_commit"], info["head"]
+    lock.holder = {"pr": n, "branch": info["branch"], "session": session}
+    with timed_phase("lock"):
+        token = take_merge_lock(lock, base)
+    host.use_memo = False
+    host.before_wait = getattr(lock, "extend_for", None)
+    tmp = wt = None
+    try:
+        say(f"merge: #{n} was merged by the queue as {commit[:9]}. Running the after-merge steps only.")
+        for ref in (f"+refs/heads/{base}:refs/remotes/origin/{base}", f"+refs/pull/{n}/head:refs/remotes/origin/pull/{n}"):  # the head is on the base through the merge commit; the pull ref covers a squash
+            c, out = git(root, "fetch", "-q", "origin", ref)
+            if c and ref.startswith("+refs/heads/"):
+                raise Stop(f"git fetch origin {base} failed, so the after-merge steps cannot read the merge: {out} {UNKNOWN_CITE}")
+        c, parent = git(root, "rev-parse", "--verify", "-q", commit + "^1")  # the base tip before the merge: the range the judges read
+        plan_base = parent.strip() if c == 0 and parent.strip() else None
+        names, c = "", 1
+        if git(root, "cat-file", "-e", sha + "^{commit}")[0] == 0:
+            tmp, wt = add_worktree(root, sha)
+            if plan_base:
+                try:
+                    c, names = git(wt, "diff", "--name-only", "--no-renames", "-z", f"{plan_base}...{sha}")
+                except (subprocess.TimeoutExpired, OSError):
+                    c, names = 1, ""
+        code, judge, where_else = after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c)
+    finally:
+        if wt:
+            drop_worktree(root, tmp, wt)
+        lock.release(base, token)
+    return after_lock(root, cfg, n, host, info, commit, plan_base, judge, where_else, code)
+
+def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c):
+    """The after-merge steps, under the lock, once the pull request is merged as `commit`: labels, the rule-file and page lines, the local base, afterMerge, the branch cut, and the plans of the
+    two judges (their model calls run after the lock's release). The one home of those steps: the PUT path of confirm and confirm_merged (a pull request the merge queue merged) both call it.
+    `sha` is the head that merged, `wt` a worktree at it (None when the head cannot be had), `plan_base` the base tip before the merge or None, `names` and `c` the changed-path read
+    (`git diff --name-only -z`, exit code). -> (exit code, prose judge plan, where-else plan). The merge landed either way, so a failed step is reported and never undoes it."""
+    base, branch = info["base"], info["branch"]
+    rule_files = [x for x in names.split("\0") if x.lower() in RULE_FILES or x.lower().startswith(RULE_PREFIX)] if c == 0 else None
+    sync_type_labels(host, n, info)  # after the merge: a refused label write prints one UNKNOWN line and never undoes it
+    if rule_files is None:
+        say(f"merge: #{n} the rule-file check could not run: git diff failed. Read the PR's files yourself.")
+    for x in rule_files or []:
+        say(f"merge: #{n} changes {x}, a rule file every session loads.")
+    if c != 0:  # report-only, like the rule-file line: an unread file list says UNKNOWN, never silence
+        say(f"merge: #{n} UNKNOWN: the changed paths could not be read, so whether {PAGE_FILE} changed is unknown. Republish each live page if it did.")
+    elif PAGE_FILE in names.split("\0"):
+        say(f'merge: #{n} changes {PAGE_FILE}: republish each live waiting page now (skill waiting-page, "Update a repo\'s pages"), and put "republished: <pages>" or a reason in the report.')
+    ok = True
+    try:
+        ff_main(root, base, commit)
+    except Stop as e:  # the merge landed: report, go on, exit non-zero at the end
+        say(f"merge: the merge landed. The local {base} did not move: {e}")
+        ok = False
+    ok = after_merge(root, m.get("afterMerge", [])) and ok
+    if m.get("deleteBranch"):  # the pull request's own branch only: a branch its head merged is another lane's, and stays
+        cut_branch(root, branch, sha)
+    judge = prose_judge_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only: the merge has landed, whatever it says; the model calls wait for the lock's release. Last, so an interrupt in the tree read leaves the ff, afterMerge and the cuts done. `wt` is detached, so no cut removes it
+    where_else = where_else_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only, like the prose judge: one more model call, after the lock's release, when the range lands a ruling, rule or guard
+    code = 0 if ok else 1  # the merge landed either way; a failed ff or afterMerge exits non-zero
+    return code, judge, where_else
+
+def after_lock(root, cfg, n, host, info, commit, plan_base, judge, where_else, code):
+    """The steps after the merge lock is released, for a pull request merged as `commit`: close an integration PR's lanes, the idle-lane pass, the judges' model calls, the safe sweep. -> the exit code.
+    confirm and confirm_merged call it, so the PUT path and the queue's merge end the same way."""
+    base = info["base"]
     if is_integration_pr(info):  # lock released; the merge has landed, so a refused comment or close prints and exits non-zero, and never undoes it
         code = close_members_landed(host, n, info, commit) or code
     if base == cfg["defaultBranch"]:  # a merge onto an integration branch owes no pass
@@ -9972,19 +10148,21 @@ def main(argv, host=None, lock=None, hosts=None):
             say(review_body(a.pr, a.head, a.kind, a.guard, a.round, a.net_value, fix=a.fix_check, grant=a.grant, accepted=a.accepted).rstrip("\n"))
             print("merge: nothing was posted. Post the lines above as a comment on the pull request.", file=sys.stderr)
             return 0
+        merged_by_queue = bool(a.confirm and not a.reviewed and queue_merged(h, info))
         if not a.reviewed:
             if a.confirm and info["state"] == "MERGED" and info.get("merge_commit") and is_integration_pr(info):  # a rerun after a merge reply was lost: no merge call, only the lanes the first run never reached (a lane closed since reads closed, and gets nothing)
                 say(f"merge: #{a.pr} is already merged as {info['merge_commit'][:9]}. Closing each lane it carries that is still open.")
                 return close_members_landed(h, a.pr, info, info["merge_commit"])
-            refuse_bad_pr(info, lambda: not info["draft"] and (a.confirm or not (a.ready or a.fast_checks)) and heals_stale_page(root, info["base"], a.config))  # a closed PR stops before the config notice; a draft is previewed, or gets the records step under --confirm. A conflict passes on a ready --confirm or preview on the default base only: confirm and preview read its paths (page_repair)
+            if not merged_by_queue:  # a pull request the queue merged is left to confirm, which runs the after-merge steps only
+                refuse_bad_pr(info, lambda: not info["draft"] and (a.confirm or not (a.ready or a.fast_checks)) and heals_stale_page(root, info["base"], a.config))  # a closed PR stops before the config notice; a draft is previewed, or gets the records step under --confirm. A conflict passes on a ready --confirm or preview on the default base only: confirm and preview read its paths (page_repair)
             if (a.confirm or a.ready) and os.environ.get("CLAUDE_CODE_REMOTE") == "true":  # a lane's own-PR proof: before the lock, a claim or any write
                 why = lane_own_pr_refusal(info, h, marking_ready=a.ready, repo_dir=a.repo_dir)
                 if why:
                     raise Stop(why + " " + ROLE_CITE)
-        if a.confirm and a.head and not relayed_head_holds(root, info["branch"], a.head, info["head"], info["base"], lambda: heals_stale_page(root, info["base"], a.config)):  # a relayed yes binds to the head at relay time (decision auto-mode-owner-acts): refused before the lock, a claim or any write
+        if a.confirm and a.head and not merged_by_queue and not relayed_head_holds(root, info["branch"], a.head, info["head"], info["base"], lambda: heals_stale_page(root, info["base"], a.config)):  # a relayed yes binds to the head at relay time (decision auto-mode-owner-acts): refused before the lock, a claim or any write
             raise Stop(HEAD_MOVED.format(n=a.pr))
         if not (a.reviewed and host):  # a test host brings its own checks, so --reviewed reads no config for it
-            cfg = load_config(root, h.base if a.reviewed else info["base"], a.config, head=None if a.reviewed else info["head"], branch=None if a.reviewed else info["branch"])
+            cfg = load_config(root, h.base if a.reviewed else info["base"], a.config, head=None if a.reviewed or merged_by_queue else info["head"], branch=None if a.reviewed or merged_by_queue else info["branch"])
         if a.reviewed:
             if not host:
                 h.required, h.ignore = cfg["merge"]["requiredChecks"], ignore_checks(cfg)
@@ -10035,7 +10213,7 @@ def main(argv, host=None, lock=None, hosts=None):
         if a.confirm and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and isinstance(h, Host) and not info["draft"]:  # a scripted host that is no Host brings its own reads; a draft is the records step, never a join
             lint_check(h, a.pr, info, root, a.config)
             checked = info["head"]
-        if a.confirm and not info["draft"]:  # a hint on the ready pull request, before the lock; a draft's confirm is the records step
+        if a.confirm and not info["draft"] and not merged_by_queue:  # a hint on the ready pull request, before the lock; a draft's confirm is the records step
             queue_hint(root, h, a.pr, info)
         if a.confirm:
             with release_on_signals():

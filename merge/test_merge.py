@@ -149,6 +149,11 @@ def complete_config(**fields):
     return json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks=["checks"], **fields)))
 
 FAKE_REPO = "owner/repo"  # the repository a FakeHost pull request's head and base both live in, as the info dict names them (owner/name)
+# GitHub's merge_queue rule as `rules/branches/<base>` lists it (a ruleset's rule entry), for a case that puts the base on a queue
+QUEUE_RULES = [{"type": "merge_queue", "parameters": {"merge_method": "MERGE", "grouping_strategy": "ALLGREEN", "max_entries_to_build": 5,
+                "max_entries_to_merge": 5, "min_entries_to_merge": 1, "min_entries_to_merge_wait_minutes": 0, "check_response_timeout_minutes": 90}}]
+QUEUE_RULE = QUEUE_RULES[0]
+AUTO_MERGE_CALL = "mcp__github__enable_pr_auto_merge"  # the MCP call a cloud confirm under a merge_queue rule prints (no GraphQL there, c53)
 
 class FakeHost:
     """The GitHub half, scripted. `other` is a second clone that plays a competing pusher and the merger."""
@@ -183,6 +188,10 @@ class FakeHost:
         self.draft_rows, self.draft_reads = None, []  # draft_rows: {sha: check-run rows} a case scripts for the draft's touched-tests read; None reads a pass. draft_reads: each read path
         self.named_checks = []  # (name, state, head) rows of the check runs a head holds, state a gh bucket (pass, fail, pending); check_state reads them
         self.labels, self.label_writes = {}, []  # labels: {PR number: [label names]} pr() reports; label_writes: each ("add", n, names) or ("remove", n, name) a sync made
+        self.queue, self.enqueued, self.on_enqueue = None, [], None  # queue: the base's merge_queue rule a case sets (QUEUE_RULE), None for no queue; enqueued: each (n, sha) enqueue call; on_enqueue: a hook that runs inside the call, with the lock held
+        self.fast_only_on = False  # a case sets True: the head's suite jobs were skipped by the fast-PR flag (build D), so the green proof is fast-only
+        self.merge_commit = None  # the merge commit of the pull request once a queue merged it (pr() reports it as merge_commit); None while it is open
+        self.state_reads = []  # the sha of each head_state read, in order: a case proves a read named the sha it waited on
 
     def pr_files(self, n, changed=None):  # the (path, status, additions) triples of the pull request, as Host.pr_files reports them
         if self.files_error:
@@ -214,7 +223,8 @@ class FakeHost:
         return {"head": self.head_override or head, "branch": self.branch, "base": base, "state": self.pr_state,
                 "mergeable": self.mergeable, "merge_state": "CLEAN", "draft": self.draft, "body": self.body,
                 "changed_files": len(self.changed) if self.changed_files is None else self.changed_files,
-                "labels": list(self.labels.get(n, [])), "head_repo": self.head_repo, "base_repo": self.base_repo}
+                "labels": list(self.labels.get(n, [])), "head_repo": self.head_repo, "base_repo": self.base_repo,
+                "merge_commit": self.merge_commit}
 
     def open_pulls(self):
         """-> the open pull requests as `GET pulls` lists them: the own PR, then each scripted row that is open. Each call is one list read."""
@@ -233,7 +243,20 @@ class FakeHost:
         self.label_writes.append(("remove", n, name))
 
     def head_state(self, n, sha=None):  # the real Host.head_state takes the head's sha too
+        self.state_reads.append(sha)
         return self.state
+
+    def queue_rule(self):  # the fake of Host.queue_rule: the base's merge_queue rule, or None when the base has no queue
+        return self.queue
+
+    def enqueue(self, n, sha):  # the fake of Host.enqueue (GitHub's enqueuePullRequest at expectedHeadOid sha) -> (ok, why); on_enqueue runs inside the call
+        self.enqueued.append((n, sha))
+        if self.on_enqueue:
+            self.on_enqueue()
+        return True, ""
+
+    def fast_only(self, sha):  # the fake of Host.fast_only: True when the head's suite jobs were skipped by the fast-PR flag (build D)
+        return self.fast_only_on
 
     def check_state(self, n, sha, name):  # the fake of the per-check read: the state of check `name` on head `sha`, or None when that check has no row there
         rows = [state for row_name, state, head in self.named_checks if row_name == name and head == sha]
@@ -343,6 +366,30 @@ class DraftRunReads(merge.Host):
 def check_run_reads(reads):
     """The shas whose check runs were read, in the order read. A read of any other path is not in it."""
     return [m.group(1) for r in reads if (m := re.fullmatch(r"commits/([0-9a-f]+)/check-runs", r))]
+
+class FastOnlyHost(DraftRunReads):
+    """The real Host with its check-run pages scripted, as DraftRunReads does, and no workflow run: head_state then reads the head's check rows
+    alone, and Host.fast_only reads the QUEUE_DEFERRED_JOB marker among them."""
+
+    def runs(self, sha):
+        return []
+
+class FastOnlyRead(unittest.TestCase):
+    """Host.fast_only, on the real Host. Its marker is the QUEUE_DEFERRED_JOB row of the head's check runs: a passing row
+    makes the head fast-only, and no such row leaves it not fast-only. Each case reads the head through head_state, which fills the rows fast_only reads."""
+
+    SHA = "d" * 40
+
+    def fast_only(self, rows):
+        host = FastOnlyHost({self.SHA: rows}, [])
+        host.head_state(7, self.SHA)  # the read that fills the head's check rows
+        return host.fast_only(self.SHA)
+
+    def test_a_head_whose_queue_deferred_job_passed_is_fast_only(self):
+        self.assertTrue(self.fast_only([draft_row(merge.QUEUE_DEFERRED_JOB, "success")]), "a passing queue-deferred row did not read the head as fast-only")
+
+    def test_a_head_with_no_queue_deferred_row_is_not_fast_only(self):
+        self.assertFalse(self.fast_only([draft_row("checks", "success")]), "a head with no queue-deferred row read as fast-only")
 
 MAILAUDIT_CHECK = "mailaudit-check"  # the required check a second checkout's stamp config names: a read of that config shows which checkout it came from
 
@@ -1017,6 +1064,26 @@ class Flow(Env):
             self.assertEqual(self.head(), before)
             self.assertFalse(self.lock_ref())
 
+    def test_a_pr_the_queue_merged_runs_the_after_merge_tail_once(self):
+        # build C item 6: under a merge_queue rule the queue merges the pull request. A confirm on that merged pull request runs only the
+        # after-merge tail, once: the local base moves to the merge commit, the branch is cut, afterMerge runs once, and nothing is enqueued.
+        self.host.queue = QUEUE_RULE
+        put_base_config(self, complete_config(afterMerge=["echo ran >> after.txt"]))
+        self.leave_no_pending_record()
+        sh(self.other, "git", "fetch", "-q", "origin")
+        sh(self.other, "git", "checkout", "-q", "-B", "main", "origin/main")
+        sh(self.other, "git", "merge", "-q", "--no-ff", "-m", "merge #7", "origin/feat")  # the queue's merge: GitHub's group lands the head on main
+        sh(self.other, "git", "push", "-q", "origin", "main")
+        merged_as = sh(self.other, "git", "rev-parse", "HEAD")
+        self.host.pr_state, self.host.merge_commit = "MERGED", merged_as
+        rc, out, err = self.run_args("7", "--confirm")
+        self.assertEqual(rc, 0, "a confirm on a queue-merged pull request was refused:\n" + out + err)
+        self.assertNotIn("is MERGED", out + err, "the refusal of a MERGED pull request was printed:\n" + out + err)
+        self.assertEqual(open(os.path.join(self.co, "after.txt")).read().splitlines(), ["ran"], "the afterMerge tail did not run exactly once")
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged_as, "the local base did not move to the merge commit")
+        self.assertFalse(self.head(), "the after-merge tail did not cut the pull request's branch")
+        self.assertEqual(self.host.enqueued, [], "a queue-merged pull request was enqueued again")
+
     def test_ff_main_refuses_a_commit_origin_main_does_not_hold(self):
         feat = self.head("feat")  # on origin, but never merged into origin/main
         main_before = sh(self.co, "git", "rev-parse", "refs/heads/main")
@@ -1068,6 +1135,37 @@ class ConfirmHead(Env):
         rc, out, err = self.run_args("7", "--confirm", "--head", head)
         self.assertEqual(rc, 0, out + err)
         self.assertEqual(sent, [head], "the merge call did not carry the relayed head as its sha")
+        self.assertEqual(self.host.enqueued, [], "an enqueue with no merge_queue rule on the base")
+
+    def test_a_queue_rule_enqueues_the_relayed_head_and_sends_no_put(self):
+        # build C: under a merge_queue rule the confirm enqueues the head the relay named and returns. It sends no PUT, holds the merge lock
+        # through the enqueue and releases it, and leaves the after-merge tail to the queued merge's own confirm.
+        self.host.queue = QUEUE_RULE
+        put_base_config(self, complete_config(afterMerge=["echo ran > after.txt"]))
+        self.leave_no_pending_record()  # no claim in this run, so the sha the enqueue gets is the head the relay named
+        head = self.head()
+        lock_seen = []
+        self.host.on_enqueue = lambda: lock_seen.append(self.lock_ref())  # read from origin inside the call, while the confirm holds the lock
+        rc, out, err = self.run_args("7", "--confirm", "--head", head)
+        self.assertFalse(getattr(self.host, "merged", False), "the PUT was sent under a merge_queue rule:\n" + out + err)
+        self.assertEqual(rc, 0, "the queued confirm was refused:\n" + out + err)
+        self.assertEqual(self.host.enqueued, [(7, head)], "the relayed head was not enqueued under a merge_queue rule")
+        self.assertEqual(lock_seen, [True], "the enqueue did not run under the merge lock")
+        self.assertFalse(self.lock_ref(), "the merge lock was left held after the enqueue")
+        line = getattr(merge, "QUEUED_LINE", "")
+        self.assertTrue(line, "merge.QUEUED_LINE is not defined")
+        self.assertIn(line, out + err, "the queued confirm did not print QUEUED_LINE")
+        self.assertTrue(self.head(), "the queued confirm cut the branch: the after-merge tail ran before the group merged")
+        self.assertFalse(os.path.exists(os.path.join(self.co, "after.txt")), "the afterMerge tail ran on the enqueue run")
+
+    def test_a_fast_only_green_proof_is_refused_on_the_put_path(self):
+        # build D's fast PR run skips the suite jobs, so the rollup is green over a fast-only proof. With no queue the PUT path is the one that
+        # would merge it: it must refuse, and name the fast-only proof.
+        self.host.fast_only_on = True
+        rc, out, err = self.run_args("7", "--confirm", "--head", self.head())
+        self.assertFalse(getattr(self.host, "merged", False), "the PUT merged a fast-only green proof:\n" + out + err)
+        self.assertNotEqual(rc, 0, out + err)
+        self.assertIn("fast-only", out + err, "the refusal does not name the fast-only proof:\n" + out + err)
 
     def test_a_claim_push_merges_the_claim_commit_on_the_relayed_head(self):
         relayed = self.head()  # the pending record makes this run push a claim, so the head moves to the claim commit
@@ -6923,6 +7021,26 @@ class GhHalf(Env):
         self.assertEqual(rc, 1, "a lane-lint PASS on an older head let the live head merge:\n" + out)
         self.assertNotIn(MERGE_CALL, self.calls(), "the merge call was sent for the live head on an older head's PASS")
 
+    def lint_pass_under_a_queue_refuses(self, run_status):
+        # build C item 2: under a merge_queue rule a lane-lint PASS does not lift a pending run. The queue takes only a green head, so the
+        # confirm refuses before anything is enqueued or PUT.
+        head = self.pending_head(checks=[("checks", "pending", "")], runs=[("checks", run_status, "")])
+        self.set(issue_comments=[lint_comment(501, head)], main_rules=QUEUE_RULES)
+        host = self.gh_host()
+        # scope first: a lane-lint PASS names the live head, and the head's own run has not finished
+        self.assertEqual(merge.lint_state(host.issue_comments("1970-01-01T00:00:00Z")[1].get(7, []), head), "pass", "scope: no lane-lint PASS names the live head")
+        self.assertTrue(host.head_state(7).startswith("pending: "), "scope: the head is not pending: " + host.head_state(7))
+        rc, out = self.run_merge("7", "--confirm", host=host)
+        self.assertNotIn(MERGE_CALL, self.calls(), "a lane-lint PASS lifted a pending run under a merge_queue rule, and the PUT went out:\n" + out)
+        self.assertEqual(rc, 1, "a pending head under a merge_queue rule was not refused:\n" + out)
+        self.assertIn("pending", out, "the refusal does not say the head is pending:\n" + out)
+
+    def test_a_lint_pass_does_not_lift_a_pending_head_under_a_queue_rule_in_progress(self):
+        self.lint_pass_under_a_queue_refuses("in_progress")
+
+    def test_a_lint_pass_does_not_lift_a_pending_head_under_a_queue_rule_queued(self):
+        self.lint_pass_under_a_queue_refuses("queued")
+
     def test_a_lint_pass_lifts_a_pending_head_on_a_red_main_and_the_merge_goes_through(self):
         """A lane-lint PASS lifts a pending head on a red main, and the merge goes through (owner 12:44 CST Dec 1, 2026, ruling 26a). The red line still prints."""
         push_base(self, {".github/workflows/checks.yml": MAIN_WORKFLOW})  # only a workflow file on main is judged; the head takes main in before the PASS names it
@@ -12727,13 +12845,32 @@ class RecordsRebuild(RecordsEnv):
         if isinstance(required, list):
             self.host.required_names = lambda: list(required)
 
-    def rollup_reads(self, head, state="green", states=None):
+    def rollup_reads(self, head, state="green", states=None, others=None):
         """The fake host reads `state` on `head` only, and pending on any other head: a head with no run of its own yet. A case that merges on a
         proof names the head the proof is on, so a read of any other head is a pending read here. `states`: {sha: state} for the other heads a
-        case reads apart, such as a merge's own run above the green head it sits on."""
+        case reads apart, such as a merge's own run above the green head it sits on. `others`: the state of every other head in place of pending,
+        for a case whose run pushes a head it cannot name before the push (a heal's page commit). Each read lands in host.state_reads, as FakeHost's does."""
         reads = dict(states or {})
         reads[head] = state
-        self.host.head_state = lambda n, sha=None: reads.get(sha, f"pending: all-jobs-passed has no run on {(sha or '')[:9]}")
+        def read(n, sha=None, **proof):
+            self.host.state_reads.append(sha)
+            return reads.get(sha, others or f"pending: all-jobs-passed has no run on {(sha or '')[:9]}")
+        self.host.head_state = read
+
+    def lock_reads_in_pauses(self, stale):
+        """Observe a wait's pauses: GitHub reads `stale` until the first pause, and that pause clears it, so the wait for the pushed head ends
+        there. FakeHost has no pause, so the case's host takes Host.pause and Host.minute here. Each pause records whether the merge lock
+        is held. -> the list of those reads, one per pause."""
+        seen = []
+        self.host.minute = 60
+        self.host.head_override = stale
+
+        def pause(seconds):
+            seen.append(self.lock_ref())
+            self.host.head_override = None
+            assert len(seen) <= 50, "fixture: the wait paused more than 50 times and never ended"
+        self.host.pause = pause
+        return seen
 
     def drop_pending_record(self):
         """The head holds no pending record, so a confirm claims no number and the page is its only change to make."""
@@ -12914,6 +13051,54 @@ class RecordsRebuild(RecordsEnv):
         self.assertNotIn("ghost", self.show("main", merge.RECORDS_PAGE), "the merge took the stale page, not the rebuilt one")
         self.assertEqual(self.claims(), 0, "claimed a number for a page heal")
         self.assertEqual(self.host.waits, [], "the one confirm waited on a check")
+        self.assertEqual(self.host.enqueued, [], "an enqueue with no merge_queue rule on the base")
+
+    def test_a_named_list_heal_under_a_queue_rule_enqueues_the_healed_sha(self):
+        # build C item 4: the heal pushes its page commit, waits for that head's run, and enqueues that sha. No PUT is sent.
+        self.host.queue = QUEUE_RULE
+        self.set_required(["checks"])
+        self.drop_pending_record()
+        self.on("feat", {"docs/records.md": page("ghost")})  # a page that names a debt nobody has
+        self.rollup_reads(self.head(), others="green")  # the heal's page commit has no run yet: its own run reads green, which the queue waits for
+        rc, out = self.run_merge_once("7", "--confirm")
+        healed = self.head()  # the page commit the heal pushed
+        self.assertFalse(getattr(self.host, "merged", False), "the PUT was sent under a merge_queue rule:\n" + out)
+        self.assertEqual(rc, 0, "the healed head under a merge_queue rule was refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [(7, healed)], "the healed head was not enqueued at the sha its page commit pushed")
+        self.assertIn(healed, self.host.state_reads, "no check read named the healed sha the enqueue waited on")
+
+    def test_a_queue_heal_waits_for_its_pushed_head_with_the_lock_released(self):
+        # wait_healed_head waits for GitHub to show the pushed heal, up to five minutes, and the lock is still held
+        # then. Under a queue rule the lock is released for that wait and taken again for the enqueue.
+        self.host.queue = QUEUE_RULE
+        self.set_required(["checks"])
+        self.drop_pending_record()
+        self.on("feat", {"docs/records.md": page("ghost")})  # a page that names a debt nobody has
+        stale = self.head()  # the head before the heal: GitHub shows it until the wait's first pause
+        self.rollup_reads(stale, others="green")
+        seen = self.lock_reads_in_pauses(stale)
+        held_at_enqueue = []
+        self.host.on_enqueue = lambda: held_at_enqueue.append(self.lock_ref())
+        rc, out = self.run_merge_once("7", "--confirm")
+        self.assertTrue(seen, "scope: no wait paused, so the lock was never read inside one:\n" + out)
+        self.assertEqual(seen, [False] * len(seen), "the merge lock was held while the pushed heal was waited for:\n" + out)
+        self.assertEqual(rc, 0, "the healed head under a merge_queue rule was refused:\n" + out)
+        self.assertEqual(held_at_enqueue, [True], "the merge lock was not held at the enqueue of the healed head")
+
+    def test_a_queue_claim_under_none_waits_for_its_pushed_head_with_the_lock_released(self):
+        # The no_ci claim path: the pending record makes the confirm push a claim, and under none nothing runs on it,
+        # so the wait for the pushed claim is the whole wait. The lock is released for it and taken again for the enqueue.
+        self.host.queue = QUEUE_RULE
+        self.set_required("none")
+        stale = self.head()  # the head before the claim: GitHub shows it until the wait's first pause
+        seen = self.lock_reads_in_pauses(stale)
+        held_at_enqueue = []
+        self.host.on_enqueue = lambda: held_at_enqueue.append(self.lock_ref())
+        rc, out = self.run_merge_once("7", "--confirm")  # one run: pushes the claim, waits for it, enqueues the claimed head
+        self.assertTrue(seen, "scope: no wait paused, so the lock was never read inside one:\n" + out)
+        self.assertEqual(seen, [False] * len(seen), "the merge lock was held while the pushed claim was waited for:\n" + out)
+        self.assertEqual(rc, 0, "the claimed head under a merge_queue rule was refused:\n" + out)
+        self.assertEqual(held_at_enqueue, [True], "the merge lock was not held at the enqueue of the claimed head")
 
     def test_a_named_protection_heals_a_stale_page_on_a_green_proven_head(self):
         # Ruling R1 (owner, 10:49 CST Nov 23, 2026): "protection" heals a stale page the tool rebuilds on a green proven head, as a named list does.
@@ -21282,6 +21467,18 @@ class LaneOwnMerge(CloudSession):
         self.assertEqual(rc, 0, "a lane's confirm on its own ready pull request in swlshiv/claude-settings was refused: " + out + err)
         self.assertTrue(self.host.merged, "a lane's confirm in swlshiv/claude-settings did not merge: " + out + err)
         self.assertNotIn("Traceback", err)
+
+    def test_a_lane_confirm_under_a_queue_rule_prints_the_auto_merge_call_and_sends_no_put(self):
+        # c53 and build C item 9: a cloud session has no GraphQL, so under a merge_queue rule its confirm finishes the checks and prints the MCP
+        # auto-merge call for pull request 7. It sends no PUT and enqueues nothing through the host.
+        self.assert_role_file()
+        self.host.queue = QUEUE_RULE
+        rc, out, err = self.run_main("7", "--confirm", "--head", self.head())
+        self.assertFalse(getattr(self.host, "merged", False), "a cloud confirm under a merge_queue rule sent the PUT:\n" + out + err)
+        self.assertEqual(self.host.enqueued, [], "a cloud confirm enqueued through the host, which has no GraphQL in a cloud session")
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn(AUTO_MERGE_CALL, out + err, "the cloud confirm did not print the auto-merge call:\n" + out + err)
+        self.assertRegex(out + err, AUTO_MERGE_CALL + r"[^\n]*\b7\b", "the auto-merge call does not name pull request 7")
 
     def test_a_lane_merges_a_pull_request_whose_head_is_its_lane_branch(self):
         self.assert_role_file()
