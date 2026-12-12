@@ -2862,8 +2862,9 @@ class TestsForSectionScanTests(unittest.TestCase):
 
 class GuardSearchClaimRowTests(unittest.TestCase):
     """The GUARD_MODULE_FAMILIES rows that name the families of the commit and search guards. hooks/guard_search_claim.py holds
-    the send-time Sheet check, the gripe check and the case-new-searched check, so its mutants meet all three families.
-    hooks/guard_merge.py reads the commit message that the case-new-searched check reads, so its mutants meet that family too.
+    the send-time Sheet check, the gripe check, the case-new-searched check and the refuter-line-unread check, so its mutants
+    meet all four families. hooks/guard_merge.py reads the commit message that the case-new-searched check reads, and the
+    refuter-line-unread check reads its commit's plans, so its mutants meet those two families too.
     No git call here: the case runs in a copy that has no .git."""
 
     PAIRS = (
@@ -2871,6 +2872,8 @@ class GuardSearchClaimRowTests(unittest.TestCase):
         ("hooks/guard_search_claim.py", "search-claim-matches-search"),
         ("hooks/guard_search_claim.py", "case-new-searched"),
         ("hooks/guard_merge.py", "case-new-searched"),
+        ("hooks/guard_search_claim.py", "refuter-line-unread"),
+        ("hooks/guard_merge.py", "refuter-line-unread"),
     )
 
     def test_each_row_names_its_family(self):

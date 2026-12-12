@@ -5,8 +5,7 @@
 # word and whose finish date, in US Central time, is that date. The date and the verdict come from the same run.
 # A commit that adds no such line, or edits a plan whose line its parent already holds, is not judged. An unreadable
 # transcript allows with one stderr line, as case-new-searched does.
-# FAMILY stays misc until hooks/test_guard.py's FAMILIES names the family: a family it does not list stops the run before any case.
-FAMILY = "misc"
+FAMILY = "refuter-line-unread"
 
 RU_RULE = "refuter-line-unread"
 RU_REMEDY = "spawn a refuter on the plan, then copy its date and verdict"  # the next step, in plain words, every refusal names
@@ -85,6 +84,12 @@ RU_TRANSCRIPTS = {
     "two": (ru_run("r1", "refuter", RU_HOLDS, RU_START_EARLY, RU_END_EARLY)
             + ru_run("r2", "refuter", RU_REFUTED, RU_START_DAY, RU_END_DAY)),
     "many": _ru_quiet_runs() + ru_run("r1", "refuter", RU_HOLDS, RU_START_DAY, RU_END_DAY),
+    "compacted": (ru_run("r1", "refuter", RU_HOLDS, RU_START_EARLY, RU_END_EARLY)
+                  + [ru_stamp(json.dumps({"type": "system", "subtype": "compact_boundary"}), RU_START_DAY),
+                     ru_stamp(json.dumps({"type": "user", "message": {"role": "user", "content":
+                                          "This session is being continued from a previous conversation that ran out of context."}}),
+                              RU_START_DAY),
+                     ru_stamp(role_use("b2", "Bash", {"command": "git status"}), RU_START_DAY)]),
 }
 RU_TRANSCRIPT_PATHS = {key: os.path.join(RU_ROOT, "transcript", key + ".jsonl")
                        for key in list(RU_TRANSCRIPTS) + ["bad"]}
@@ -99,7 +104,9 @@ RU_LINE = {
     "0701-holds": "Refuter: refuter opus, 2026-07-01, holds",
     "bold-1211-holds": "**Refuter:** refuter opus, 2026-12-11, holds",
 }
-RU_REPOS = {key: os.path.join(RU_ROOT, "repo", key) for key in list(RU_LINE) + ["noline", "head", "outside"]}
+RU_OLD_PLAN = "docs/plans/trial-day-draft.md"  # the plan a moved-plan commit renames to RU_PLAN
+RU_REPOS = {key: os.path.join(RU_ROOT, "repo", key)
+            for key in list(RU_LINE) + ["noline", "head", "outside", "moved-plain", "moved-rewrite"]}
 
 
 def _ru_git(where, *args):
@@ -109,13 +116,15 @@ def _ru_git(where, *args):
                  % (VCS, " ".join(args), where, done.stderr.strip()))
 
 
-def _ru_checkout(where, base, staged):
-    """A checkout whose base commit holds `base` and the rolled-out layout, moved onto branch `topic`, with `staged` added
-    to the index. The commit under test is no commit on main."""
+def _ru_checkout(where, base, staged, removed=()):
+    """A checkout whose base commit holds `base` and the rolled-out layout, moved onto branch `topic`, with `staged` written
+    and added and each path in `removed` deleted, all in the index. The commit under test is no commit on main."""
     files = dict(base)
-    files[".claude/layout-extras.json"] = '{"rolled-out": true}\n'
+    files[".claude/layout-extras.json"] = '{"kinds": {}, "rolled-out": true}\n'  # lint/layout.py refuses a file with no kinds key
     make_repo(where, files)
     _ru_git(where, "checkout", "-q", "-b", "topic")
+    for rel in removed:
+        _ru_git(where, "rm", "-q", rel)
     for rel, text in staged.items():
         write(os.path.join(where, rel), text)
         _ru_git(where, "add", rel)
@@ -130,6 +139,14 @@ def _ru_build():
     _ru_checkout(RU_REPOS["head"], {RU_PLAN: ru_plan(RU_LINE["1211-holds"])},
                  {RU_PLAN: ru_plan(RU_LINE["1211-holds"]) + "More text.\n"})
     _ru_checkout(RU_REPOS["outside"], readme, {"docs/decisions/trial-day.md": ru_plan(RU_LINE["1211-holds"])})
+    # The plan moves to a new name with its old line: the base holds the old plan, the change deletes it and adds the new one.
+    old_plan = ru_plan(RU_LINE["1211-holds"])
+    _ru_checkout(RU_REPOS["moved-plain"], {RU_OLD_PLAN: old_plan}, {RU_PLAN: old_plan}, removed=[RU_OLD_PLAN])
+    rewritten = "# Trial day, rewritten\n\n" + "".join("Step %d: a new paragraph that shares no words with the old plan.\n"
+                                                      % n for n in range(12)) + RU_LINE["1211-holds"] + "\n"
+    _ru_checkout(RU_REPOS["moved-rewrite"], {RU_OLD_PLAN: old_plan + "".join("Old step %d: the first draft.\n" % n
+                                                                       for n in range(12))},
+                 {RU_PLAN: rewritten}, removed=[RU_OLD_PLAN])
     for key, lines in RU_TRANSCRIPTS.items():
         write(RU_TRANSCRIPT_PATHS[key], "\n".join(lines) + "\n")
     os.makedirs(os.path.dirname(RU_TRANSCRIPT_PATHS["bad"]), exist_ok=True)
@@ -195,3 +212,10 @@ add("refuter-line-unread: a commit that edits a plan whose Refuter line its pare
     tool="Bash", cwd=RU_REPOS["head"], transcript=RU_TRANSCRIPT_PATHS["none"], command=RU_COMMIT)
 add("refuter-line-unread: a Refuter line outside the plans home is not judged", "allow", silent=True, tool="Bash",
     cwd=RU_REPOS["outside"], transcript=RU_TRANSCRIPT_PATHS["none"], command=RU_COMMIT)
+# Controls: a plan moved to a new name with its old line is not judged, plain or with a heavy rewrite; and a run from before a
+# compaction in the same transcript file still backs the line.
+add("refuter-line-unread: a plan moved to a new name with its line is not judged", "allow", silent=True, tool="Bash",
+    cwd=RU_REPOS["moved-plain"], transcript=RU_TRANSCRIPT_PATHS["none"], command=RU_COMMIT)
+add("refuter-line-unread: a plan moved to a new name and rewritten heavily, with its line, is not judged", "allow", silent=True,
+    tool="Bash", cwd=RU_REPOS["moved-rewrite"], transcript=RU_TRANSCRIPT_PATHS["none"], command=RU_COMMIT)
+ru_allow("a refuter run from before a compaction in the same transcript file still backs the line", "1211-holds", "compacted")
