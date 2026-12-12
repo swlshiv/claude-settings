@@ -40,7 +40,7 @@ Bash call until the audit runs, so a refusal gives you the command. Send that br
 Its first line is `Audit:`, and it names this session's transcript path: a spawn whose brief
 lacks the path clears nothing. It reads the session transcript from the previous
 "This session is being continued" marker to the end (with no earlier marker, from the start),
-and compares it with the handoff. A marker is a `compact_boundary` system record and the
+and compares it with the handoff. The brief also points at the handoff lines dropped since the last compaction, and the audit lists each one that is still missing. A marker is a `compact_boundary` system record and the
 summary that follows it. A line that only quotes the text, such as this prompt in a tool
 result, is no marker. The transcript is
 `<config dir>/projects/<project>/<session_id>.jsonl`; the session id is in the handoff's
