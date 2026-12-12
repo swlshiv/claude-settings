@@ -4,7 +4,7 @@ Status: the owner approved the one-day trial in ruling 20a (owner, 2026-11-28 23
 
 ## What was built
 
-Five merges are on main, in this order:
+Five merges are on main:
 
 - PR 4693, the clear-rule change (merge commit `388195a0f8`): `actions/ci-alarm/clear_rule.py` reads `||`.
 - PR 4692, the queue run trigger (merge commit `36b82dd164`): `.github/workflows/checks.yml` runs on `merge_group`.
