@@ -9847,6 +9847,17 @@ class SilentUndo(Env):
 
 DEBT_FIXTURE = "# Retire target\n\n- **What.** A fixture debt for the merge tests.\n- **Where.** None.\n- **Decision.** none\n- **Retire.** %s\n"
 RETIRE_TEST = "Delete the fixture. Check: `tests/test_retire_target.py`."
+NAMED_RETIRE = "Delete the fixture. Check: `tests/test_retire_target.py::Pick.test_ok`."  # names a case that passes
+NAMED_MISSING_RETIRE = "Delete the fixture. Check: `tests/test_retire_target.py::Pick.test_nope`."  # names a case that does not exist
+# The two-case suite the named Retire runs: test_ok passes, test_bad fails. A small suite of its own: this file needs no more than these two cases.
+NAMED_FIXTURE_SUITE = ("import unittest\n"
+                       "class Pick(unittest.TestCase):\n"
+                       "    def test_ok(self):\n"
+                       "        pass\n"
+                       "    def test_bad(self):\n"
+                       "        self.fail('Pick.test_bad fails')\n"
+                       "if __name__ == '__main__':\n"
+                       "    unittest.main()\n")
 
 
 def names_kind(test, out, slug, kind):
@@ -9948,6 +9959,31 @@ class DebtRetire(Env):
         self.assertEqual(rc, 0, out)
         self.assertIn("PREVIEW", out)
         self.assertNotIn("BLOCKED", out)
+
+    def cli_verdict(self):
+        """The CLI on the feat head of `co`, run as CI runs it with no event file and no CI variable: (exit code, its output)."""
+        lint = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint", "check_debt_retire.py")
+        child = {k: v for k, v in os.environ.items() if k not in ("GITHUB_EVENT_PATH", "CI", "GH_REPO", "GH_TOKEN", "GITHUB_TOKEN")}
+        r = subprocess.run([sys.executable, lint, "--upstream", "origin/main", "--head", "origin/feat"], cwd=self.co, capture_output=True, text=True, env=child)
+        return r.returncode, r.stdout + r.stderr
+
+    def test_a_named_case_that_passes_is_green_on_the_merge_and_the_cli(self):
+        self.pr_on_debt(0, retire=NAMED_RETIRE, test_text=NAMED_FIXTURE_SUITE)
+        self.ci_closes_a_debt("pending: checks")  # not green, so the merge runs the Retire check itself
+        rc, out = self.run_merge("7")
+        cli_rc, cli_out = self.cli_verdict()
+        self.assertEqual(rc, 0, "the merge refused a closed debt whose named case passes: " + out)
+        self.assertEqual((cli_rc, "debt-retire:" in cli_out), (0, False), "the CLI did not pass the named case: " + cli_out)
+
+    def test_a_named_case_that_does_not_exist_is_refused_red_on_the_merge_and_the_cli(self):
+        self.pr_on_debt(0, retire=NAMED_MISSING_RETIRE, test_text=NAMED_FIXTURE_SUITE)
+        self.ci_closes_a_debt("pending: checks")
+        rc, out = self.run_merge("7")
+        cli_rc, cli_out = self.cli_verdict()
+        self.assertEqual(rc, 1, out)
+        names_kind(self, out, "retire-target", "red")
+        self.assertEqual(cli_rc, 1, "the CLI did not refuse the missing named case: " + cli_out)
+        self.assertIn("FAIL (red): debt retire-target", cli_out, "the CLI did not name the missing case as red: " + cli_out)
 
     def stub_retire_check(self):
         """Stand in for check_debt_retire.check: each call is recorded, and it finds nothing. -> the list of recorded calls."""
@@ -12049,9 +12085,11 @@ def put_lf(path, text):
 CONCEPT_PAGE = "docs/concepts/merge-pilot.md"  # the concept page of the fixtures: it lists ruling r1, which the store holds
 REAL_GENERATOR = os.path.join(HERE, "..", "lint", "hook_catalog.py")  # the real generator: RecordsEnv patches merge.RECORDS to a fake, and a concept page needs the real one
 
-def concept_page_text(block="STALE JUNK the regeneration must replace\n", purpose="Purpose: keep the merge pilot small.\n"):
-    """The concept page the fixtures commit. It lists ruling r1, and `block` is what the generator rewrites from the store."""
-    return "# Concept: merge pilot\n\n" + purpose + "\n## Members\n\n- ruling: r1\n\n" + hook_catalog.CONCEPT_BEGIN + "\n" + block + hook_catalog.CONCEPT_END + "\n"
+def concept_page_text(block="STALE JUNK the regeneration must replace\n", purpose="Purpose: keep the merge pilot small.\n", records=()):
+    """The concept page the fixtures commit. It lists ruling r1, then each slug of `records` as a `- record:` member, and `block` is what the generator
+    rewrites from the store. A decision on no concept page fails the Hook catalog check, so a case whose tree holds a decision lists it in `records`."""
+    members = "- ruling: r1\n" + "".join("- record: %s\n" % slug for slug in records)
+    return "# Concept: merge pilot\n\n" + purpose + "\n## Members\n\n" + members + "\n" + hook_catalog.CONCEPT_BEGIN + "\n" + block + hook_catalog.CONCEPT_END + "\n"
 
 def concept_store(env, text):
     """Move origin's roadmap branch on: its ruling r1 holds `text`, pushed from env's second clone on top of the branch's own commits, and
@@ -20320,7 +20358,7 @@ class ConfirmBatchHint(CloudSession):
             self.assertIn(want, joined, "the queued read has no %r: %s" % (want, joined))
 
 class MergeRoleCheck(CloudSession):
-    """A cloud session's `merge <pr> --confirm` runs only when the session's recorded role is batch-runner (decision session-tiers: the coordinator never merges).
+    """A cloud session's `merge <pr> --confirm` runs only when the session's merge role is one the merge tool accepts: a lane's role record, or a batch runner's or a coordinator's hat lease (merge/merge.py MERGE_ROLES; decision session-tiers).
     The role file is <config dir>/state/merge-role.json, {"session": <session id>, "role": <tier>}, written by `merge --role <tier>`.
     The role check refuses before any host read and before the lock. Preview, --unlock and a run outside the cloud are not checked."""
 
@@ -20460,7 +20498,7 @@ class MergeRoleCheck(CloudSession):
         self.assertIn("merge --lane-lint", err, "the --confirm refusal does not name merge --lane-lint")
 
     # ---- the role check lets through
-    # decision session-tiers: the coordinator never merges, so a recorded coordinator role is refused (was: merges)
+    # decision session-tiers: a role record that names coordinator proves nothing, since a coordinator's merge right is its hat lease (ruling own-tiny-fixes-b)
     def test_a_coordinator_session_is_refused_at_confirm(self):
         self.put_role("coordinator")
         self.assert_refused()
@@ -21944,8 +21982,8 @@ class StandingGrantSwitch(CloudSession):
         rc, out, err = self.run_main("7", "--confirm", CLAUDE_CODE_REMOTE=None)
         self.assert_merged(rc, out, err)
 
-    # ---- false: a cloud batch runner may not confirm, and a coordinator never may
-    # decision session-tiers: the role check refuses the coordinator before the PR read and before the grant is read,
+    # ---- false: a cloud batch runner may not confirm, and a role record that names coordinator may not
+    # decision session-tiers: the role check refuses a recorded coordinator role before the PR read and before the grant is read,
     # so the owner-ask line of the grant is not what refuses it
     def test_false_refuses_confirm_for_a_coordinator_in_the_cloud(self):
         self.grant_config(standingGrant=False)
@@ -22394,7 +22432,7 @@ class CloudAllow(unittest.TestCase):
                 self.assertTrue(any(bash_rule_matches(rule, command) for rule in self.allow() if "--confirm" in rule),
                                 f"no confirm rule allows {command!r}")
 
-    # decision session-tiers: the coordinator never merges, so its role rule goes; the batch-runner rule stays. Ruling
+    # decision session-tiers: a coordinator merges on its standing hat lease, so the rules file names no coordinator role. Ruling
     # own-lanes-merge-claude-settings-prs adds the lane's one step rule, so the file holds four rules.
     # ruling 992a: the batch-runner and standing role rules go, and the eight lease rules come in: the rules file holds 11 rules
     def test_the_rules_file_holds_the_eleven_rules_and_no_batch_runner_or_standing_role_rule(self):
@@ -31956,12 +31994,12 @@ class DraftReady(CloudSession):
 
     def shared_lane(self, n=101, page=False, debt=False):
         """Lane #n, which edits the top line of shared.txt. main holds the file before the lane branches off it. -> the lane's head."""
-        self.main_moves({self.SHARED: "top\nmiddle\nbottom\n"})
+        self.main_moves({self.SHARED: b"top\nmiddle\nbottom\n"})  # bytes: put writes them as given, so main holds LF on Windows as the lane's put_lf does
         return self.lane(n, files={self.SHARED: self.SHARED_LANE}, page=page, debt=debt)
 
     def main_shares_a_file(self):
         """main gains a commit that edits the bottom line of shared.txt, the file the lane edits: a clean merge with the lane."""
-        self.main_moves({self.SHARED: self.SHARED_MAIN})
+        self.main_moves({self.SHARED: self.SHARED_MAIN.encode()})  # bytes, as in shared_lane
 
     def touched(self, base, head):
         """The files `head` changes since `base`, as a set."""
@@ -32288,7 +32326,7 @@ class DraftReady(CloudSession):
     def test_a_ready_pass_rebuilds_a_stale_concept_page_in_one_commit_and_the_concept_check_then_passes(self):
         concept_store(self, "Keep the merge pilot small.")
         self.hook_catalog_check_on_main()
-        head = self.lane(101, files={CONCEPT_PAGE: concept_page_text()})
+        head = self.lane(101, files={CONCEPT_PAGE: concept_page_text(records=("first",))})  # the seed's decision, listed so the check sees no decision on no page
         tracked = self.tracked_names(head)
         self.assertIn(CONCEPT_PAGE, tracked, "scope: the head tracks no concept page, so the pass names no concept run: " + str(tracked))
         self.assertNotIn(merge.CATALOG_PAGE, tracked, "scope: the head tracks a catalog, so the pass may name a catalog run: " + str(tracked))
@@ -32354,7 +32392,7 @@ class DraftReady(CloudSession):
         older = concept_store(self, "Keep the merge pilot small.")
         newer = concept_store(self, "Keep the merge pilot small, and say why.")
         self.hook_catalog_check_on_main()
-        head = self.lane(101, files={CONCEPT_PAGE: concept_page_text()})
+        head = self.lane(101, files={CONCEPT_PAGE: concept_page_text(records=("first",))})  # the seed's decision, listed so the check sees no decision on no page
         sh(self.co, "git", "fetch", "-q", "origin")  # the lane's head must be in this clone before the worktree below cuts from it
         built = RecordsEnv.concept_commit(self, head)  # the page as the real generator writes it on the newer store commit
         sh(self.co, "git", "push", "-q", "origin", f"{built}:refs/heads/lane-101")

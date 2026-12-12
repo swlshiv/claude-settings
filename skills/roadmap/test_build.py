@@ -108,6 +108,53 @@ def run_build(*argv):
     return code, out + err
 
 
+PAGE_SENTINEL = "a page from an earlier build\n"  # seeded at --out: a refused --status-json build leaves it as it is
+KEPT_STATUS = "a status file from an earlier good build\n"  # seeded at --status-json: a build with no data leaves it as it is
+FILE_PARENT_WORDS = r"not a folder|is a file|regular file|not a directory"
+
+
+def run_status_build(*argv):
+    """(code, out, err, crash) of build.main(argv) for a --status-json case. A message on SystemExit is exit 1 with the
+    message on stderr, as the interpreter prints it. An exception the build lets out is `crash`, so a case can check what
+    the build wrote before it crashed."""
+    out, err = io.StringIO(), io.StringIO()
+    code, crash = 0, None
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            build.main(list(argv))
+        except SystemExit as e:
+            code = e.code
+        except Exception as e:
+            crash = "%s: %s" % (type(e).__name__, e)
+    if isinstance(code, str):
+        err.write(code + "\n")
+        code = 1
+    return (0 if code is None else code), out.getvalue(), err.getvalue(), crash
+
+
+def snapshot(path):
+    """What a path holds: its bytes, a folder's names, or nothing. A None path holds nothing a case can read."""
+    if path is None:
+        return ("no path",)
+    p = pathlib.Path(path)
+    if p.is_dir():
+        return ("folder", sorted(os.listdir(p)))
+    if p.is_file():
+        return ("file", p.read_bytes())
+    return ("absent",)
+
+
+def can_write_into(folder):
+    """True when this account can create a file in `folder`. The unwritable-parent row needs a folder it cannot write."""
+    probe = pathlib.Path(folder) / "probe"
+    try:
+        probe.write_text("x", encoding="utf-8")
+    except OSError:
+        return False
+    probe.unlink()
+    return True
+
+
 def fixture_env():
     """The environment a fixture's build child runs with: the caller's, minus the GitHub token variables."""
     return {k: v for k, v in os.environ.items() if k not in TOKEN_VARS}
@@ -227,6 +274,7 @@ class Fixture(unittest.TestCase):
         self.repo = make_repo(self.tmp.name, steps=self.STEPS)
         self.data = self.repo / "roadmap" / "data"
         self.out = pathlib.Path(self.tmp.name) / "page.html"
+        self.status = pathlib.Path(self.tmp.name) / "status.json"
         self.live = pathlib.Path(self.tmp.name) / "live.json"
         # The one home of the GitHub read's environment and seam: no case reads a caller's token or the network.
         # A case that needs a read sets a token and serves pages through serve_pulls (UpkeepFixture).
@@ -261,6 +309,16 @@ class Fixture(unittest.TestCase):
         self.code = code
         self.assertIn(code, expect, out)
         return self.out.read_text(encoding="utf-8"), out
+
+    def status_from_main(self, *extra):
+        """(text, output) of a build from main that writes --status-json to self.status, with no --out. The build must take
+        the flag and write the file; both are checked before any content is read."""
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--status-json", str(self.status), *extra)
+        self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+        self.assertIn(code, (0, None), out)
+        self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+        return self.status.read_text(encoding="utf-8"), out
 
     def write_live(self, value):
         self.live.write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
@@ -2682,6 +2740,64 @@ class UntouchedInLivePhase(UpkeepFixture):
                                  "the unreadable step is listed, and the fresh active step is not")
 
 
+class UntouchedRowByPhase(UpkeepFixture):
+    """The upkeep row `untouched 5 days in a live phase` stays one entry per step up to build.STALE_LIST_MAX steps. Over
+    that it prints one line per phase instead: the phase, its untouched count, and its oldest build.STALE_OLDEST steps
+    with their age in days. At most build.STALE_PHASES phases get a line; the rest fold into one `other phases` line.
+    The count in the summary is still every untouched step. The row never changes the exit code."""
+
+    ROW = "untouched 5 days in a live phase"
+
+    def commit_phases(self, phases, per_phase):
+        """Each phase holds one fresh doing step (so it is live) and per_phase todo steps, `<phase>-s<i>`, i days older
+        than 10 days. Returns the build output."""
+        order = 0
+        for ph in phases:
+            order += 1
+            self.write_step(ph + "-doing", dict(STEP, status="doing", phase=ph, note="Working.", updatedAt=iso_ago(5), order=order))
+            for i in range(per_phase):
+                order += 1
+                self.write_step("%s-s%02d" % (ph, i), dict(STEP, status="todo", phase=ph, note="Waits.",
+                                                           updatedAt=iso_ago((10 + i) * 24 * 60), order=order))
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "steps")
+        return self.build_from_main()[1]
+
+    def row_lines(self, out):
+        """The row's own printed lines: its first line and the indented lines that follow it."""
+        lines = out.splitlines()
+        start = next(i for i, l in enumerate(lines) if l.startswith("  %s: " % self.ROW))
+        end = start + 1
+        while end < len(lines) and lines[end].startswith("    "):
+            end += 1
+        return lines[start:end]
+
+    def test_over_the_limit_the_row_groups_by_phase_with_the_oldest_steps(self):
+        out = self.commit_phases(["alpha", "beta"], build.STALE_LIST_MAX)  # 2 x limit steps, so over it
+        count, _ = self.row(out, self.ROW)
+        self.assertEqual(count, 2 * build.STALE_LIST_MAX, "the summary still counts every untouched step")
+        lines = self.row_lines(out)
+        self.assertEqual(len(lines), 3, "one head line and one line per phase:\n%s" % "\n".join(lines))
+        top = "alpha-s%02d (%dd)" % (build.STALE_LIST_MAX - 1, 10 + build.STALE_LIST_MAX - 1)
+        self.assertIn(top, lines[1], "a phase line names its oldest step with its age")
+        self.assertEqual(lines[1].count("-s"), build.STALE_OLDEST, "a phase line names only its oldest steps")
+        self.assertIn("alpha: %d" % build.STALE_LIST_MAX, lines[1])
+
+    def test_many_phases_fold_into_one_line_and_the_row_stays_short(self):
+        phases = ["p%02d" % i for i in range(build.STALE_PHASES + 3)]
+        out = self.commit_phases(phases, 2)  # over the limit by phase count: STALE_PHASES + 3 phases of 2
+        self.assertGreater(2 * len(phases), build.STALE_LIST_MAX)
+        lines = self.row_lines(out)
+        self.assertEqual(len(lines), 1 + build.STALE_PHASES + 1, "head, one line per shown phase, one other-phases line")
+        self.assertIn("other phases: 3 phases, 6 steps", lines[-1])
+
+    def test_at_or_under_the_limit_the_row_lists_each_step(self):
+        out = self.commit_phases(["alpha"], build.STALE_LIST_MAX)
+        _, detail = self.row(out, self.ROW)
+        self.assertEqual(len(self.entries(detail)), build.STALE_LIST_MAX)
+        self.assertEqual(len(self.row_lines(out)), 1)
+
+
 class LiveStatusPhase(UpkeepFixture):
     """A phase is live when it holds an open step whose status is in build.LIVE_STATUS (doing, and the legacy active).
     The two rows, `untouched 5 days in a live phase` (updatedAt STALE_DAYS old or more) and `no note in a live phase`
@@ -2755,15 +2871,16 @@ class LiveStatusPhase(UpkeepFixture):
         self.assertEqual(literal, [], "upkeep spells a status word itself, at these lines of its source; "
                                       "it must read the status constants in build")
 
-    def test_thirty_stale_steps_in_a_live_phase_are_all_listed(self):
+    def test_thirty_stale_steps_in_a_live_phase_are_all_counted_and_grouped(self):
+        # Re-pointed (owner approved the grouped row at 17:57 CST Dec 6, relayed by the coordinator in the backlog-health brief; the ruling is not yet filed in the ruled store): over build.STALE_LIST_MAX the row prints a phase
+        # line, not 30 ids. What the old case protected holds: no step drops out of the count, and the line says 30.
         self.commit_step("build-doing", status="doing", phase="build", note="Working.", updatedAt=iso_ago(5), order=1)
-        ids = sorted("ready-%02d" % i for i in range(30))
-        for n, sid in enumerate(ids, start=2):
+        for n, sid in enumerate(sorted("ready-%02d" % i for i in range(30)), start=2):
             self.commit_step(sid, status="ready", phase="build", note="Parked for a lane.",
                              updatedAt=self.ten_days_ago(), order=n)
-        (count, stale), _ = self.stale_and_empty()
-        self.assertEqual(count, 30, "all 30 stale ready steps in build are counted")
-        self.assertEqual(stale, ids, "the row lists all 30, with no cut-off for a long list")
+        _, out = self.build_from_main()
+        self.assertEqual(self.row(out, self.STALE)[0], 30, "all 30 stale ready steps in build are counted")
+        self.assertIn("    build: 30 (", out, "the phase line says 30")
 
     def test_folded_blocked_and_queued_steps_are_read_by_neither_row(self):
         self.commit_step("build-doing", status="doing", phase="build", note="Working.", updatedAt=iso_ago(5), order=1)
@@ -3038,6 +3155,75 @@ class PageRulings(UpkeepFixture):
         page, out = self.build_from_main("--live", str(self.live))
         self.assertIn("session 2", build_info(page)["live"]["skipped"])
         self.assertEqual(self.rulings(out), (1, "c153 (page item 9)"))
+
+
+class NotesExpiryRow(UpkeepFixture):
+    """The upkeep row `notes expired or undated` (decision notes-sightings-expiry): a note whose last Seen date is more
+    than 30 days before today is expired; a note with no valid Seen date is undated and is never expired. The row counts
+    both, names the split, reads the working tree of the checkout, and never changes the exit code."""
+
+    ROW = "notes expired or undated"
+
+    def write_notes(self, **notes):
+        folder = self.repo / "docs" / "notes"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "README.md").write_text("# Notes\nSeen: 2000-01-01 x1\n", encoding="utf-8")  # not a note
+        for slug, tail in notes.items():
+            (folder / (slug.replace("_", "-") + ".md")).write_text("- %s: text. %s\n" % (slug.replace("_", "-"), tail), encoding="utf-8")
+
+    def build_on(self, day):
+        with mock.patch.dict(os.environ, {"FIXED_TODAY": day}):
+            return self.build_from_main()[1]
+
+    def test_a_note_expires_on_the_thirty_first_day_after_its_seen_date(self):
+        self.write_notes(old="Seen: 2026-11-17 x1", edge="Seen: 2026-11-18 x1", plain="")
+        with self.subTest("day 30 of the oldest note"):
+            self.assertEqual(self.row(self.build_on("2026-12-17"), self.ROW), (1, "0 expired, 1 undated"))
+        with self.subTest("day 31"):
+            self.assertEqual(self.row(self.build_on("2026-12-18"), self.ROW), (2, "1 expired (old), 1 undated"))
+        self.assertEqual(self.code, 0, "the row never changes the exit code")
+
+    def test_a_note_with_a_malformed_seen_field_is_undated_not_expired(self):
+        self.write_notes(bad="Seen: 2026-13-45 x1", zero="Seen: 2026-01-01 x0")
+        self.assertEqual(self.row(self.build_on("2026-12-18"), self.ROW), (2, "0 expired, 2 undated"))
+
+    def test_a_checkout_with_no_note_folder_reads_empty(self):
+        self.assertEqual(self.row(self.build_on("2026-12-18"), self.ROW), (0, ""))
+
+
+class DebtsRow(UpkeepFixture):
+    """The upkeep row `open debts`: the count of debt files in the checkout, and in its detail the slug that
+    `check_record_slugs.py --next-debt` names (highest Seen count, then oldest date, then slug). Never changes the exit code."""
+
+    ROW = "open debts"
+
+    def write_debts(self, **debts):
+        folder = self.repo / "docs" / "debts"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "README.md").write_text("# Debts\n", encoding="utf-8")  # not a debt
+        for slug, seen in debts.items():
+            slug = slug.replace("_", "-")
+            (folder / (slug + ".md")).write_text("# %s\n\n%s\n" % (slug, seen), encoding="utf-8")
+
+    def test_the_row_counts_the_debts_and_names_the_one_next_debt_names(self):
+        self.write_debts(alpha="Seen: 2026-11-20 x1", beta="Seen: 2026-11-19 x2", gamma="")
+        self.assertEqual(self.row(self.build_from_main()[1], self.ROW), (3, "next: beta"))
+        self.assertEqual(self.code, 0, "the row never changes the exit code")
+
+    def test_the_named_slug_is_the_next_debt_flag_s(self):
+        self.write_debts(alpha="Seen: 2026-11-20 x1", beta="Seen: 2026-11-19 x2")
+        flag = subprocess.run([sys.executable, str(HERE.parent.parent / "lint" / "check_record_slugs.py"), "--next-debt"],
+                              cwd=self.repo, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(self.row(self.build_from_main()[1], self.ROW)[1], "next: " + flag)
+
+    def test_the_row_reads_the_debt_folder_once(self):
+        self.write_debts(alpha="Seen: 2026-11-20 x1", beta="Seen: 2026-11-19 x2")
+        with mock.patch.object(build.check_record_slugs, "open_debts", wraps=build.check_record_slugs.open_debts) as reads:
+            self.assertEqual(build.debts_summary(str(self.repo)), (2, "next: beta"))
+        self.assertEqual(reads.call_count, 1, "one listing and one read per debt, as the row's cost says")
+
+    def test_a_checkout_with_no_debts_reads_empty(self):
+        self.assertEqual(self.row(self.build_from_main()[1], self.ROW), (0, ""))
 
 
 class RulingsWithNoStep(UpkeepFixture):
@@ -5006,6 +5192,8 @@ class BlockOnly(Fixture):
         got, want = baked(block, "window.ROADMAP_BUILD = "), build_info(page)
         got.pop("builtAt"), want.pop("builtAt")  # the build time differs between the two builds
         self.assertEqual(got, want)
+        status, _ = self.status_from_main()
+        self.assertEqual(json.loads(status), data, "--status-json wrote other data than render_block embeds")
 
     def test_no_record_branch_bakes_null_data_and_says_why(self):
         self.on_main()
@@ -5019,12 +5207,35 @@ class BlockOnly(Fixture):
         steps = next(p for p in baked(block, "window.ROADMAP_BUILD = ")["panels"] if p["name"] == "Steps")
         self.assertTrue(steps["read"].startswith("unknown"), steps)
         self.assertIn("no-such-branch", steps["read"])
+        # --status-json on the same missing record branch writes nothing: it never replaces a good status file with null.
+        self.on_main()
+        absent = pathlib.Path(self.tmp.name) / "absent-status.json"
+        self.status.write_text(KEPT_STATUS, encoding="utf-8")
+        ref = subprocess.run(["git", "-C", str(self.repo), "rev-parse", "--verify", "--quiet", "no-such-branch"],
+                             capture_output=True)
+        self.assertNotEqual(ref.returncode, 0, "the fixture has a no-such-branch ref, so the record branch is not missing")
+        for label, path in (("a status file that is there", self.status), ("no status file", absent)):
+            with self.subTest(status=label):
+                before = snapshot(path)
+                code, out, err, crash = run_status_build("--repo", str(self.repo), "--record-branch", "no-such-branch",
+                                                         "--status-json", str(path))
+                self.assertIn("steps unknown", out + err, "the build did not reach the no-record-branch report:\n" + out + err)
+                self.assertIsNone(crash, "the build crashed: %s" % crash)
+                self.assertEqual(snapshot(path), before, "--status-json changed %s on a missing record branch" % label)
+                self.assertEqual(code, 1, "--status-json exited %s on a missing record branch, not 1:\n%s" % (code, out + err))
+                self.assertIn("no-such-branch", err, "the reason for the missing record branch is not on stderr:\n" + err)
 
     def test_on_the_record_branch_it_still_writes_only_the_out_file(self):
         code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out))
         self.assertIn(code, (0, None), out)
         self.assertTrue(self.out.exists())
         self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "the page was written too")
+        with self.subTest(flag="--status-json"):
+            code, out = run_build("--repo", str(self.repo), "--status-json", str(self.status))
+            self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+            self.assertIn(code, (0, None), out)
+            self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+            self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "--status-json wrote the page too")
 
     def test_markup_in_the_data_cannot_end_the_block_early(self):
         # A closing script tag, comment openers, a lone quote and a second line, all in one note.
@@ -5035,6 +5246,102 @@ class BlockOnly(Fixture):
         self.assertEqual(block.count("</script>"), 1)
         self.assertEqual(block.count("<!--"), 2, "a comment opener from the data reached the block")
         self.assertEqual(baked(block, "window.ROADMAP_DATA = ")["steps"]["c1"]["note"], note)
+
+
+def unsorted_keys(text):
+    """The key lists, in file order, of each JSON object in `text` whose keys are not sorted. Canonical JSON sorts them."""
+    bad = []
+
+    def pairs_hook(pairs):
+        keys = [k for k, _ in pairs]
+        if keys != sorted(keys):
+            bad.append(keys)
+        return dict(pairs)
+
+    json.loads(text, object_pairs_hook=pairs_hook)
+    return bad
+
+
+class StatusJson(Fixture):
+    """--status-json PATH writes the data render_block embeds (window.ROADMAP_DATA) to PATH, as canonical JSON. The data and
+    the page rule are pinned in BlockOnly; these cases pin determinism, the bad PATHs that refuse before anything is written,
+    and the flag with --block."""
+
+    def test_two_runs_on_one_store_write_identical_bytes_in_sorted_key_order(self):
+        # Two clocks hours apart: a build time in the file would make the two runs write different bytes.
+        with mock.patch.object(build, "datetime", fixed_clock("2026-12-11T10:00:00Z")):
+            first_text, _ = self.status_from_main()
+        first = self.status.read_bytes()
+        self.status.unlink()
+        with mock.patch.object(build, "datetime", fixed_clock("2026-12-11T16:30:00Z")):
+            self.status_from_main()
+        self.assertEqual(self.status.read_bytes(), first, "two runs on one store wrote different bytes")
+        self.assertIn("c1", json.loads(first_text)["steps"], "the status file holds no steps, so the order check would pass")
+        self.assertEqual(unsorted_keys(first_text), [], "the status file does not sort its keys at every level")
+
+    def test_bad_status_path_refuses_before_anything_is_written(self):
+        # Five PATHs: a missing folder (the green control), a folder, a parent that is a regular file, an unwritable parent,
+        # and the empty PATH. Each runs from main with --out, so a page written before the PATH is judged shows as a change.
+        self.on_main()
+        base = pathlib.Path(self.tmp.name)
+        folder = base / "a-folder"
+        folder.mkdir()
+        parent_file = base / "a-file"
+        parent_file.write_text("in the way\n", encoding="utf-8")
+        locked = base / "locked"
+        locked.mkdir()
+        self.assertTrue(folder.is_dir(), "the fixture folder is not a folder")
+        self.assertTrue(parent_file.is_file(), "the fixture parent is not a regular file")
+        rows = [
+            ("missing folder", base / "no-such-folder" / "status.json", base / "no-such-folder", "no-such-folder", False),
+            ("PATH is a folder", folder, folder, "a-folder", False),
+            ("parent is a regular file", parent_file / "status.json", parent_file, "a-file", True),
+            ("unwritable parent", locked / "status.json", locked, "locked", False),
+            ("empty PATH", "", None, "the PATH is empty", False),
+        ]
+        locked.chmod(0o500)
+        try:
+            for label, arg, target, must_name, parent_is_file in rows:
+                with self.subTest(row=label):
+                    if label == "unwritable parent" and can_write_into(locked):
+                        self.skipTest("this account writes into a read-only folder, so the unwritable row cannot be made here")
+                    self.assert_refused(label, str(arg), target, must_name, parent_is_file)
+        finally:
+            locked.chmod(0o700)
+
+    def assert_refused(self, label, arg, target, must_name, parent_is_file):
+        """A bad --status-json PATH from main, with --out. In order: the page and the target are as they were, the build
+        did not crash, it exits non-zero, its message names `must_name`, and it prints no traceback or usage text. A parent
+        that is a file must say so, not say the folder does not exist (F5)."""
+        self.out.write_text(PAGE_SENTINEL, encoding="utf-8")
+        before = snapshot(target)
+        code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out), "--status-json", arg)
+        self.assertNotIn("unrecognized arguments", out + err, "the build does not take --status-json:\n" + out + err)
+        self.assertEqual(self.out.read_text(encoding="utf-8"), PAGE_SENTINEL,
+                         "%s: the page was written before the PATH was refused" % label)
+        self.assertEqual(snapshot(target), before, "%s: the build changed the PATH it refused" % label)
+        self.assertIsNone(crash, "%s: the build crashed instead of refusing: %s" % (label, crash))
+        self.assertNotIn(code, (0, None), "%s: the build exited 0 for a PATH it cannot use:\n%s" % (label, out + err))
+        self.assertIn(must_name, err, "%s: the message does not name %s:\n%s" % (label, must_name, err))
+        self.assertNotIn("Traceback", out + err, "%s: the build printed a traceback" % label)
+        self.assertNotIn("usage:", err, "%s: the message is argparse's usage text, not the build's own" % label)
+        if parent_is_file:
+            self.assertNotIn("does not exist", err, "%s: the message says the folder does not exist, but the parent is a file" % label)
+            self.assertRegex(err, FILE_PARENT_WORDS, "%s: the message does not say the parent is a file:\n%s" % (label, err))
+        self.assertEqual(git(self.repo, "status", "--porcelain").strip(), "", "%s: the build wrote into the checkout" % label)
+
+    def test_block_and_status_json_together_each_give_their_output(self):
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out), "--status-json", str(self.status))
+        self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+        self.assertIn(code, (0, None), out)
+        self.assertTrue(self.out.exists(), "--block wrote no file:\n" + out)
+        self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+        block = self.out.read_text(encoding="utf-8")
+        data = baked(block, "window.ROADMAP_DATA = ")
+        self.assertEqual(data["steps"]["c1"], STEP, "the block holds no step, so the equality below would pass on two empties")
+        self.assertEqual(json.loads(self.status.read_text(encoding="utf-8")), data, "the two outputs carry different data")
+        self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "the build wrote the page")
 
 
 class ForkRecord(Fixture):
@@ -6961,6 +7268,344 @@ class IdleLanes(UpkeepFixture):
         self.assertEqual(decided, [self.JOINT % (101, "lane/c1", "session_a")],
                          "control: the decision on the built work printed no joint line")
         self.assertEqual(opened, [], "the joint decision opened %r" % (opened,))
+
+
+class LaneBoard(UpkeepFixture):
+    """The `lane board` row and build.lane_board (plan coordinator-role item 3), and the `lanes to nudge` row and
+    build.lanes_to_nudge (item 4, ruling R56). The board lists each lane session a step names that needs an act: waiting
+    for action, done, failed, or silent when working and idle past 60 minutes. A lane's PR is the lowest-numbered open
+    pull on its head refs. A working lane with no usable updated_at reads the whole board as one unknown entry, and a
+    waited-on lane with no usable updated_at or lastReadAt reads the whole nudge row as one. A bound lane with no usable
+    status_bucket reads each row as one unknown entry, never as a dropped lane. A session no step names is
+    never listed. The direct cases pin build's clock to NOW (test-practices P5); the row cases run on the real clock,
+    since a build child reads it."""
+
+    NOW = "2026-12-07T12:00:00Z"
+    BOARD = "lane board"
+    NUDGE = "lanes to nudge"
+    BEFORE_BOARD = "open step waits on a closed unmerged PR"
+    NUDGE_UNKNOWN = ("unknown (a waited-on lane needs the live file's lastReadAt and the lane's updated_at, "
+                     "with a time zone)")
+
+    @staticmethod
+    def lane_step(status="doing", lane=None, **fields):
+        """A step on the record branch, named by the session id that works it when `lane` is given."""
+        step = {"title": "t", "status": status, "phase": "cleanup", "order": 1, "note": "n"}
+        if lane is not None:
+            step["lane"] = lane
+        step.update(fields)
+        return step
+
+    def at(self, seconds):
+        """The ISO UTC time `seconds` before NOW, after it when negative: the shape readAt and updated_at take."""
+        now = datetime.datetime.fromisoformat(self.NOW.replace("Z", "+00:00"))
+        return (now - datetime.timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def clock(self):
+        """build's clock pinned to NOW. Every other name is the real module's (fixed_clock)."""
+        return mock.patch.object(build, "datetime", fixed_clock(self.NOW))
+
+    def session(self, sid, bucket, updated=_ABSENT, status="SESSION_STATUS_IDLE", tags=()):
+        """A sessions row as triage copies it. updated_at is left out unless given."""
+        row = session_row(sid, status, *tags, status_bucket=bucket)
+        if updated is not _ABSENT:
+            row["updated_at"] = updated
+        return row
+
+    def work(self, sessions, steps, pulls=(), last_read=_ABSENT):
+        """build.live_work of a live file read five minutes before NOW. lastReadAt is left out unless given."""
+        raw = {"readAt": self.at(300), "threads": [], "pulls": list(pulls), "sessions": list(sessions)}
+        if last_read is not _ABSENT:
+            raw["lastReadAt"] = last_read
+        return build.live_work(raw, steps, self.SLUG)
+
+    def board(self, sessions, steps, pulls=(), idle=()):
+        """The lane board entries at NOW, with the `lanes to archive` entries `idle`."""
+        with self.clock():
+            return build.lane_board(self.work(sessions, steps, pulls), steps, idle)
+
+    def nudge(self, sessions, steps, pulls=(), last_read=None):
+        """The lanes-to-nudge entries at NOW. last_read None is ten minutes before NOW; _ABSENT leaves lastReadAt out."""
+        if last_read is None:
+            last_read = self.at(600)
+        with self.clock():
+            return build.lanes_to_nudge(self.work(sessions, steps, pulls, last_read), steps)
+
+    def test_each_bucket_reads_its_flag(self):
+        steps = {"c1": self.lane_step(lane="s_block"), "c2": self.lane_step(lane="s_review"),
+                 "c3": self.lane_step(lane="s_done"), "c4": self.lane_step(lane="s_fail")}
+        sessions = [self.session("s_block", BUCKET_BLOCKED), self.session("s_review", BUCKET_REVIEW_READY),
+                    self.session("s_done", BUCKET_COMPLETED), self.session("s_fail", BUCKET_FAILED)]
+        self.assertEqual(self.board(sessions, steps), ["s_block (waiting for action; c1; no PR)",
+                                                       "s_done (done; c3; no PR)",
+                                                       "s_fail (failed; c4; no PR)",
+                                                       "s_review (done; c2; no PR)"],
+                         "a bucket reads a flag other than its own")
+
+    def test_a_working_lane_is_silent_only_past_sixty_minutes(self):
+        # The bound is strict: 3600 s idle is not silent, 3599 s is not, and 3601 s is.
+        steps = {"c1": self.lane_step(lane="s_in"), "c2": self.lane_step(lane="s_edge"),
+                 "c3": self.lane_step(lane="s_past")}
+        sessions = [self.session("s_in", BUCKET_WORKING, self.at(3599)),
+                    self.session("s_edge", BUCKET_WORKING, self.at(3600)),
+                    self.session("s_past", BUCKET_WORKING, self.at(3601))]
+        entries = self.board(sessions, steps)
+        self.assertEqual(entries, ["s_past (silent; c3; no PR)"],
+                         "the silent bound is not sixty minutes, strictly: %r" % (entries,))
+
+    def test_a_lane_with_two_open_pulls_shows_the_lowest_number_in_either_order(self):
+        high = {"number": 9, "title": "t", "branch": "lane/c1"}
+        low = {"number": 3, "title": "t", "branch": "c1"}
+        other = {"number": 1, "title": "t", "branch": "c1-other"}
+        self.assertEqual(build.lane_pr({"pulls": [high, low, other]}, ["c1"]), "PR #3",
+                         "lane_pr shows a pull other than the lowest, with the higher pull listed first")
+        self.assertEqual(build.lane_pr({"pulls": [low, high, other]}, ["c1"]), "PR #3",
+                         "lane_pr shows a pull other than the lowest, with the lower pull listed first")
+        steps = {"c1": self.lane_step(lane="s_a")}
+        self.assertEqual(self.board([self.session("s_a", BUCKET_BLOCKED)], steps, pulls=[high, low, other]),
+                         ["s_a (waiting for action; c1; PR #3)"], "the board's PR is not the lowest open pull on the lane")
+
+    def test_a_working_lane_with_no_updated_at_makes_the_row_one_unknown_entry(self):
+        steps = {"c1": self.lane_step(lane="s_ok"), "c2": self.lane_step(lane="s_none"),
+                 "c3": self.lane_step(lane="s_block")}
+        ok, none, block = (self.session("s_ok", BUCKET_WORKING, self.at(60)), self.session("s_none", BUCKET_WORKING),
+                           self.session("s_block", BUCKET_BLOCKED))
+        self.assertEqual(self.board([ok, block], steps), ["s_block (waiting for action; c3; no PR)"],
+                         "control: the blocked lane is not listed without the lane that has no updated_at")
+        self.assertEqual(self.board([ok, none, block], steps), ["unknown (working lane s_none has no usable updated_at)"],
+                         "a working lane with no updated_at does not make the whole row one unknown entry")
+
+    def test_a_bound_lane_with_no_usable_bucket_makes_the_board_one_unknown_entry(self):
+        # The control: a recent working lane alone is not listed. Beside it, a bound lane whose status_bucket is missing or
+        # not an enum name is unread, so the row reads one unknown entry, never the working lane's empty list.
+        steps = {"c1": self.lane_step(lane="s_ok"), "c2": self.lane_step(lane="s_bad")}
+        ok = self.session("s_ok", BUCKET_WORKING, self.at(300))  # updated five minutes ago: recent, so not silent
+        self.assertEqual(self.board([ok], steps), [], "control: a recent working lane alone is listed")
+        for name, bucket in (("missing", None), ("wrong form", "completed")):
+            with self.subTest(name):
+                entries = self.board([ok, self.session("s_bad", bucket, self.at(60))], steps)
+                self.assertTrue(len(entries) == 1 and entries[0].startswith("unknown ("),
+                                "a bound lane with a %s status_bucket is dropped from the lane board, not read unknown: %r"
+                                % (name, entries))
+
+    def test_a_working_lane_stamped_past_the_future_allowance_makes_the_row_unknown(self):
+        steps = {"c1": self.lane_step(lane="s_edge"), "c2": self.lane_step(lane="s_block"),
+                 "c3": self.lane_step(lane="s_ahead")}
+        edge = self.session("s_edge", BUCKET_WORKING, self.at(-300))  # five minutes ahead: the allowance itself
+        block = self.session("s_block", BUCKET_BLOCKED)
+        self.assertEqual(self.board([edge, block], steps), ["s_block (waiting for action; c2; no PR)"],
+                         "a working lane five minutes ahead of the read reads unknown, not as the allowance allows")
+        ahead = self.session("s_ahead", BUCKET_WORKING, self.at(-301))  # one second past the allowance
+        self.assertEqual(self.board([ahead], steps), ["unknown (working lane s_ahead has no usable updated_at)"],
+                         "a working lane one second past the future allowance does not read unknown")
+
+    def test_no_session_row_reads_an_empty_board(self):
+        self.assertEqual(self.board([], {}), [], "an empty session list reads an entry where the board has none")
+
+    def test_thirty_two_sessions_across_every_flag_list_only_the_flagged_lanes(self):
+        # Full size: 32 sessions, four of each kind. Silent lanes list. Recent working, archived and unbound ones do not.
+        steps, sessions, expect = {}, [], []
+        for n in range(1, 5):
+            kinds = (("blk", BUCKET_BLOCKED, self.at(60), "waiting for action", "SESSION_STATUS_IDLE", True),
+                     ("rev", BUCKET_REVIEW_READY, self.at(60), "done", "SESSION_STATUS_IDLE", True),
+                     ("cmp", BUCKET_COMPLETED, self.at(60), "done", "SESSION_STATUS_IDLE", True),
+                     ("fail", BUCKET_FAILED, self.at(60), "failed", "SESSION_STATUS_IDLE", True),
+                     ("sil", BUCKET_WORKING, self.at(3600 + n), "silent", "SESSION_STATUS_IDLE", True),
+                     ("new", BUCKET_WORKING, self.at(60), None, "SESSION_STATUS_IDLE", False),
+                     ("arc", BUCKET_COMPLETED, self.at(60), None, build.ARCHIVED_SESSION, False),
+                     ("nob", BUCKET_BLOCKED, self.at(60), None, "SESSION_STATUS_IDLE", False))
+            for kind, bucket, updated, flag, status, listed in kinds:
+                sid, step = "s_%s_%d" % (kind, n), "c_%s_%d" % (kind, n)
+                sessions.append(self.session(sid, bucket, updated, status))
+                if kind != "nob":
+                    steps[step] = self.lane_step(lane=sid)
+                if listed:
+                    expect.append("%s (%s; %s; no PR)" % (sid, flag, step))
+        self.assertEqual(len(sessions), 32, "the fixture does not hold 32 sessions")
+        self.assertEqual(self.board(sessions, steps), sorted(expect), "the board's entries are not the flagged lanes")
+
+    def test_a_standing_session_is_listed_only_when_a_step_names_it(self):
+        standing = [self.session("s_coord", BUCKET_WORKING, self.at(3601), tags=("cs-build:coordinator",))]
+        self.assertEqual(self.board(standing, {}), [], "a standing session no step names is listed")
+        self.assertEqual(self.board(standing, {"c1": self.lane_step(lane="s_coord")}),
+                         ["s_coord (silent; c1; no PR)"], "a step names the standing session, but it is not listed")
+
+    def test_a_done_lane_that_lanes_to_archive_names_is_left_off_the_board(self):
+        steps = {"c1": self.lane_step("done", "s_a"), "c2": self.lane_step("done", "s_b"),
+                 "c3": self.lane_step("doing", "s_c")}
+        sessions = [self.session("s_a", BUCKET_REVIEW_READY), self.session("s_b", BUCKET_COMPLETED),
+                    self.session("s_c", BUCKET_COMPLETED)]
+        self.assertEqual(self.board(sessions, steps, idle=["s_a (c1; no open pull)"]),
+                         ["s_b (done; c2; no PR)", "s_c (done; c3; no PR)"],
+                         "a done lane the lanes-to-archive row names is listed on the board again")
+
+    def test_the_dedupe_matches_the_whole_session_id(self):
+        steps = {"c1": self.lane_step("done", "s_a")}
+        self.assertEqual(self.board([self.session("s_a", BUCKET_REVIEW_READY)], steps, idle=["s_a-2 (c1)", "s_ab (c1)"]),
+                         ["s_a (done; c1; no PR)"], "an idle entry for s_a-2 or s_ab hid lane s_a")
+
+    @contextlib.contextmanager
+    def process_and_file_spy(self):
+        """Records each process start (build._nowindow.run, subprocess.Popen) and each file open (builtins.open, io.open).
+        Each call still runs, so the spy changes no result. pathlib's read_text goes through io.open, so both are taps."""
+        calls = []
+
+        def tap(kind, real):
+            def wrapper(*args, **kwargs):
+                calls.append((kind, args[0] if args else None))
+                return real(*args, **kwargs)
+            return wrapper
+
+        patches = [mock.patch.object(build._nowindow, "run", tap("process", build._nowindow.run)),
+                   mock.patch.object(subprocess, "Popen", tap("process", subprocess.Popen)),
+                   mock.patch("builtins.open", tap("open", open)),
+                   mock.patch.object(io, "open", tap("open", io.open))]
+        for patch in patches:
+            patch.start()
+        try:
+            yield calls
+        finally:
+            for patch in reversed(patches):
+                patch.stop()
+
+    def test_the_two_row_functions_start_no_process_and_open_no_file(self):
+        steps = {"c1": self.lane_step(lane="s_a", express=True), "c2": self.lane_step("todo", blockedBy=["c1"]),
+                 "c3": self.lane_step(lane="s_b")}
+        sessions = [self.session("s_a", BUCKET_WORKING, self.at(7200)), self.session("s_b", BUCKET_BLOCKED)]
+        self.publish(sessions=sessions, read_at=self.at(300))
+        with self.clock():
+            work = build.live_work(str(self.live), steps, self.SLUG)  # the file is read before the spy
+        with self.clock(), self.process_and_file_spy() as calls:
+            build.lane_board(work, steps, ())
+            build.lanes_to_nudge(work, steps)
+        self.assertEqual(calls, [], "the two lane rows started a process or opened a file: %r" % (calls,))
+        # Control: the spy sees a file read and a process start, so a spy that records nothing cannot pass.
+        with self.clock(), self.process_and_file_spy() as control:
+            build.live_work(str(self.live), steps, self.SLUG)
+            build._nowindow.run(["git", "--version"], capture_output=True)
+        self.assertEqual({kind for kind, _ in control}, {"open", "process"},
+                         "control: the spy did not see both a file open and a process start: %r" % (control,))
+
+    def test_the_lane_board_row_follows_the_open_step_wait_row_and_nudge_follows_it(self):
+        self.commit_step("c1", status="doing", lane="s_a", order=1)
+        self.publish(sessions=[session_row("s_a", "SESSION_STATUS_IDLE", status_bucket=BUCKET_BLOCKED)], items=[])
+        out = self.out_with_live(expect=(0, 1))
+        labels = list(self.summary_counts(out))
+        self.assertIn(self.BOARD, labels, "the upkeep line has no lane board row:\n%s" % out)
+        at = labels.index(self.BOARD)
+        self.assertEqual(labels[at - 1], self.BEFORE_BOARD, "the lane board row does not follow the open step wait row")
+        self.assertEqual(labels[at + 1], self.NUDGE, "the lanes to nudge row does not follow the lane board row")
+        self.assertEqual(labels[-1], "done without check", "the done without check row is not the last row")
+        self.assertEqual(self.row(out, self.BOARD), (1, "s_a (waiting for action; c1; no PR)"))
+
+    def test_the_board_leaves_off_a_lane_the_lanes_to_archive_row_lists(self):
+        self.commit_step("c1", status="done", lane="s_a", order=1)
+        self.commit_step("c2", status="doing", lane="s_b", order=2)
+        # lanes to archive lists a session only with cs-build:lane, this repo's cs-repo tag and its cs-step tag.
+        self.publish(sessions=[session_row("s_a", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c1", self.REPO,
+                                           status_bucket=BUCKET_COMPLETED),
+                               session_row("s_b", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c2", self.REPO,
+                                           status_bucket=BUCKET_COMPLETED)], items=[])
+        out = self.out_with_live(expect=(0, 1))
+        archive = self.entries(self.row(out, "lanes to archive")[1])
+        self.assertTrue(any(e.startswith("s_a (") for e in archive),
+                        "control: lanes to archive does not list s_a: %r" % (archive,))
+        self.assertEqual(self.entries(self.row(out, self.BOARD)[1]), ["s_b (done; c2; no PR)"],
+                         "the board lists s_a, which the lanes-to-archive row already names")
+
+    def test_a_working_lane_whose_step_another_step_is_blocked_on_is_nudged(self):
+        steps = {"c1": self.lane_step(lane="s_a"), "c2": self.lane_step("todo", blockedBy=["c1"]),
+                 "c3": self.lane_step(lane="s_b")}
+        sessions = [self.session("s_a", BUCKET_WORKING, self.at(7200)), self.session("s_b", BUCKET_WORKING, self.at(7200))]
+        self.assertEqual(self.nudge(sessions, steps), ["s_a (c1; blocks c2; no PR)"],
+                         "a working lane whose step blocks another step is not nudged, or an unwaited lane is")
+
+    def test_a_working_lane_on_an_express_step_is_nudged_and_a_blocked_one_is_not(self):
+        steps = {"c1": self.lane_step(lane="s_a", express=True), "c2": self.lane_step(lane="s_b", express=False),
+                 "c3": self.lane_step(lane="s_c"), "c4": self.lane_step(lane="s_d", express=True)}
+        sessions = [self.session("s_a", BUCKET_WORKING, self.at(7200)), self.session("s_b", BUCKET_WORKING, self.at(7200)),
+                    self.session("s_c", BUCKET_WORKING, self.at(7200)),
+                    self.session("s_d", BUCKET_BLOCKED, self.at(7200))]  # stale, so only the bucket keeps it off the list
+        pulls = [{"number": 5, "title": "t", "branch": "lane/c1"}]
+        self.assertEqual(self.nudge(sessions, steps, pulls=pulls), ["s_a (c1; express; PR #5)"],
+                         "an express step is not nudged, a step with express false is, or a blocked lane is")
+
+    def test_a_closed_step_is_never_waited_on(self):
+        # Closed is done or folded: the two statuses lanes_to_nudge's blocker loop skips. The done step is the control for
+        # each folded case, which differs from it only in status. s_b stays listed so no empty result is vacuous.
+        steps = {"c1": self.lane_step("done", "s_a", express=True), "c2": self.lane_step("todo", blockedBy=["c1"]),
+                 "c3": self.lane_step("doing", "s_b", express=True)}
+        sessions = [self.session("s_a", BUCKET_WORKING, self.at(7200)), self.session("s_b", BUCKET_WORKING, self.at(7200))]
+        self.assertEqual(self.nudge(sessions, steps), ["s_b (c3; express; no PR)"],
+                         "a done express step is waited on and nudged")
+        folded = {"c1": self.lane_step("folded", "s_a", express=True), "c3": self.lane_step("doing", "s_b", express=True)}
+        blocker = {"c1": self.lane_step("folded", "s_a"), "c2": self.lane_step("todo", blockedBy=["c1"]),
+                   "c3": self.lane_step("doing", "s_b", express=True)}
+        # Each check is a subtest, so each red cause reports on its own.
+        for name, lane_fixture, expect, message in (
+                ("folded express", folded, ["s_b (c3; express; no PR)"], "a folded express step's lane is nudged"),
+                ("folded blocker", blocker, ["s_b (c3; express; no PR)"],
+                 "a folded step that an open step is blocked on has its lane nudged")):
+            with self.subTest(name):
+                self.assertEqual(self.nudge(sessions, lane_fixture), expect, message)
+        # Controls, green on the old code: a folded waiter counts for nothing, while an open waiter lists its lane.
+        waiter = {"c1": self.lane_step("doing", "s_a"), "c2": self.lane_step("folded", blockedBy=["c1"])}
+        open_waiter = {"c1": self.lane_step("doing", "s_a"), "c2": self.lane_step("todo", blockedBy=["c1"])}
+        with self.subTest("folded waiter control"):
+            self.assertEqual(self.nudge(sessions[:1], waiter), [],
+                             "a folded step blocked on another step makes that step's lane a waited-on lane")
+        with self.subTest("open waiter control"):
+            self.assertEqual(self.nudge(sessions[:1], open_waiter), ["s_a (c1; blocks c2; no PR)"],
+                             "control: an open step blocked on a working lane's step does not list that lane")
+
+    def test_a_lane_is_nudged_when_its_update_is_at_or_before_the_last_read(self):
+        steps = {"c1": self.lane_step(lane="s_before", express=True), "c2": self.lane_step(lane="s_equal", express=True),
+                 "c3": self.lane_step(lane="s_after", express=True)}
+        sessions = [self.session("s_before", BUCKET_WORKING, self.at(601)),
+                    self.session("s_equal", BUCKET_WORKING, self.at(600)),
+                    self.session("s_after", BUCKET_WORKING, self.at(599))]
+        self.assertEqual(self.nudge(sessions, steps, last_read=self.at(600)),
+                         ["s_before (c1; express; no PR)", "s_equal (c2; express; no PR)"],
+                         "the read boundary is not at-or-before the last read")
+
+    def test_a_waited_on_lane_with_no_last_read_reads_the_row_unknown(self):
+        steps = {"c1": self.lane_step(lane="s_a", express=True), "c2": self.lane_step(lane="s_b", express=True)}
+        sessions = [self.session("s_a", BUCKET_WORKING, self.at(7200)), self.session("s_b", BUCKET_WORKING, self.at(7200))]
+        self.assertEqual(self.nudge(sessions, steps), ["s_a (c1; express; no PR)", "s_b (c2; express; no PR)"],
+                         "control: with lastReadAt, both waited-on lanes are nudged")
+        self.assertEqual(self.nudge(sessions, steps, last_read=_ABSENT), [self.NUDGE_UNKNOWN],
+                         "a waited-on lane with no lastReadAt does not read the whole row unknown")
+        self.assertEqual(self.nudge(sessions, steps, last_read="2026-12-07T11:50:00"), [self.NUDGE_UNKNOWN],
+                         "a lastReadAt with no time zone does not read the whole row unknown")
+
+    def test_a_waited_on_lane_with_an_unusable_updated_at_reads_the_row_unknown(self):
+        sessions = [self.session("s_a", BUCKET_WORKING)]  # no updated_at
+        self.assertEqual(self.nudge(sessions, {"c1": self.lane_step(lane="s_a")}), [],
+                         "control: a lane nobody waits on, with no updated_at, is not nudged or unknown")
+        self.assertEqual(self.nudge(sessions, {"c1": self.lane_step(lane="s_a", express=True)}), [self.NUDGE_UNKNOWN],
+                         "a waited-on lane with no updated_at does not read the whole row unknown")
+        # The board's future allowance (FUTURE_MINUTES, from the clock): five minutes ahead is usable, one second more is not.
+        steps = {"c1": self.lane_step(lane="s_ahead", express=True)}
+        with self.subTest("at the allowance"):
+            self.assertEqual(self.nudge([self.session("s_ahead", BUCKET_WORKING, self.at(-300))], steps), [],
+                             "control: a waited-on lane at the future allowance is read unknown")
+        with self.subTest("one second past the allowance"):
+            self.assertEqual(self.nudge([self.session("s_ahead", BUCKET_WORKING, self.at(-301))], steps), [self.NUDGE_UNKNOWN],
+                             "a waited-on lane one second past the future allowance is silently not listed, not read unknown")
+
+    def test_a_waited_on_lane_with_no_usable_bucket_makes_the_nudge_row_one_unknown_entry(self):
+        # The control: a waited-on working lane alone is nudged. Beside it, a waited-on bound lane whose status_bucket is
+        # missing or not an enum name is unread, so the row reads one unknown entry, never the lane that has a bucket alone.
+        steps = {"c1": self.lane_step(lane="s_ok", express=True), "c2": self.lane_step(lane="s_bad", express=True)}
+        ok = self.session("s_ok", BUCKET_WORKING, self.at(7200))
+        self.assertEqual(self.nudge([ok], steps), ["s_ok (c1; express; no PR)"],
+                         "control: a waited-on working lane alone is not nudged")
+        for name, bucket in (("missing", None), ("wrong form", "completed")):
+            with self.subTest(name):
+                entries = self.nudge([ok, self.session("s_bad", bucket, self.at(7200))], steps)
+                self.assertTrue(len(entries) == 1 and entries[0].startswith("unknown ("),
+                                "a waited-on lane with a %s status_bucket is dropped from the nudge row, not read unknown: %r"
+                                % (name, entries))
 
 
 class SharedTagNames(unittest.TestCase):

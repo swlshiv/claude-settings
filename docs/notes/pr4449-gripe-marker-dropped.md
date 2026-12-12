@@ -1,0 +1,1 @@
+- pr4449-gripe-marker-dropped: PR 4449 (mid-task loosening): the gripe-marker pass from the plan was dropped. The brief gives no file or line, and a search of docs, hooks and lint finds none. Seen: 2026-12-10 x1

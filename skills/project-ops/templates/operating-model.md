@@ -13,15 +13,20 @@ A spawner is a session that starts its own agents. Each session role is a set of
   the start's fields (the helper holds the model, effort, title and tags). Its whole brief is the first prompt, and it opens with the Grant line. It talks with the owner. Before a fix lane for a red CI case, it runs
   `~/.claude/bin/merge --touches --run <run id>` and reads each open PR named (decision `session-tiers`, "Who starts which session"). On a local session, the load
   brake, not a number, decides how many lanes run at once. It does not rotate (see below).
-  It archives each other finished session it started at its next wake, once it has read the report (ruling R46). It sends each lane that triage flags one line: reply if you are stuck and nobody picked it up (ruling R56 point 3).
+  It archives each finished session it started at its next wake, once it has read the report (ruling R46), except a pull-request lane, which the batch runner archives after its merge (decision `session-tiers`, Archive). It sends each lane that triage flags one line: reply if you are stuck and nobody picked it up (ruling R56 point 3).
   The arbiter is a separate role that holds a repo's ruling and grant voice (decision `session-tiers`, Arbiter).
   It tags itself and each session it starts `cs-repo:<owner>/<name>` and `cs-build:<tier>`
   (`coordinator`, `triage`, `batch-runner`, `arbiter` or `lane`), so another coordinator can find it. A tag is a label for finding a session, not proof of a role: a standing session (coordinator, triage, batch runner or consultant) proves its role with the lease of its hat, taken with `lease take <hat>` at start and after each resume, local or cloud (ruling 992a).
   The consultant is not a tier: the owner starts it, and no coordinator sets its tag. The guard reads the tag `cs-build:consultant`.
   A lane also gets `cs-topic:<topic slug>`, its one topic, and a `cs-step:<step id>` for each step it takes, so triage can see each step is live.
   It plans, briefs, verifies and reports, and builds only as rule `roles-orchestrator-never-builds` allows. It builds what the owner asks of it and lands it on main. Long reads go to read-only agents: the red-run reads, each `merge --touches` read of an open PR, and audits. It keeps lane state, the briefs and the talk with the owner.
-- **Triage.** A standing session. It writes the roadmap. Only triage writes a new step,
-  merges two steps, changes the work order, or closes a step. Triage always writes the waiting page; in a run with one lane the lane wears triage's hat and writes it.
+  Ad hoc lane. When the owner asks for a lane that has no step yet, the coordinator sends the new step to triage first, with the owner's words attached (Filing: only triage writes steps; owner, 2026-12-06 17:48 CST, typed in the question box). Then it starts the lane with `~/.claude/bin/lane-start`. If the app refuses a `start_session` call on a turn the owner did not type, the coordinator proposes the start card to the owner with `source_branch` and `branch_name` set. It never falls back to a start without them (decision `lanes-start-as-agents`; incident 2026-11-02 11:18 CST, three cards dropped both).
+- **Triage.** A standing session. It writes the roadmap. Only triage writes a new step, merges two steps, changes the work order, or closes a step. It never marks the repo rolled out.
+  The record branch, which holds the roadmap, the briefs and the role handoff notes, is never merged into main. Triage is its only writer: a guard refuses a push to it from any other session.
+  Triage finds parallel work for the coordinator to start and sends it the ready list.
+  Triage compacts in routine use. When it hands over to a successor, it writes a role handoff note (`templates/role-handoff.md`) in the record branch's `handoffs/` folder.
+  The page writer is whoever holds `lease/triage` (decision `lease`, "The page writer holds the triage lease"). The standing triage session keeps it. A lane takes `lease/triage` only when no Triage runs; in a run with one lane, the lane wears triage's hat and writes the page.
+  A lane sends its question to its parent in the same turn. Triage files a lane's question on the page (skill `waiting-page`).
   At triage start, when the repo has no waiting page, triage makes it, with no separate grant (skill
   `waiting-page`, "Make a repo's page").
   At each publish, triage builds the roadmap block from the head of the record branch, with `--block`
@@ -34,10 +39,10 @@ A spawner is a session that starts its own agents. Each session role is a set of
   `lane` when the page item has one, so it can list an item whose lane is gone.
   Triage is also the reader of the runner's `RUNNER-STATE` message: it saves the message to a file, runs
   `python3 skills/project-ops/scripts/check_runner_state.py message <file> <file of git show origin/roadmap:plans/runner-state.json>`,
-  commits the JSON body whole, without a code fence, as `plans/runner-state.json` and pushes it, and answers the runner with the commit. On a problem it commits nothing and sends the runner the printed lines (decision `runner-state-on-record`).
-  It runs `check_runner_state.py message <file> --first` only when that `git show` fails because the file is absent. On any other read error the state is unknown, and triage commits nothing and tells the runner. A `--first` send passes only as version 1.
+  commits the JSON body whole, without a code fence, as `plans/runner-state.json`, pushes it, and answers the runner with the commit. On a problem it commits nothing and sends the runner the printed lines.
+  It adds `--first` only when that `git show` fails because the file is absent. On any other read error the state is unknown: triage commits nothing and tells the runner (decision `runner-state-on-record`).
   The file also carries `landedPulls`: each pull request closed in the last 14 days whose base is the default
-  branch, with `number`, `branch`, `head` and `merged`, and `replacedBy` on a pull the tool closed as replaced (the number in its newest pointer comment, `Replaced by #N`). The build marks a step landed from it when no `Step:` trailer is on main.
+  branch (`number`, `branch`, `head`, `merged`, and `replacedBy` on a pull the tool closed as replaced). The build marks a step landed from it when no `Step:` trailer is on main.
   At each publish, triage also disposes each `stalled step:` line the build prints (the build exits 1 on one): a
   step with no live lane and no open PR becomes `todo` or `done`, or gets a `paused` field with who decides; an item
   is re-routed or closed. When triage marks a step `done`, its note gets the line
@@ -46,20 +51,19 @@ A spawner is a session that starts its own agents. Each session role is a set of
   Triage does not end its wake while such a line prints: the Stop hook (`lint/report_guard.py`)
   refuses to end a turn while the newest build output in the transcript has one. A second Stop is released only when
   the report's Input Needed section names every stalled step id and item number, which escalates it to the coordinator.
-  Triage, as the page writer, splices it into the repo's one page and
-  publishes it (skill `roadmap`). Triage reviews the whole roadmap at each batch merge and when the owner
+  Triage splices the block into the repo's one page and publishes it (skill `roadmap`). Triage reviews the whole roadmap at each batch merge and when the owner
   asks. At each review, triage reads standing sessions' `Recovered:` lines, counts their `Handoff gave:` lines, and brings the no-limit
   rotation ruling (claude-settings decision `session-tiers`) back to the owner if losses repeat.
   Triage also writes the roster on the record branch (ruling R22, a respawn rewrites every session id at once)
   and the rulings store, one file per owner ruling, from the owner's quoted words with their time (ruling R59,
-  a ruling governs at once; `lint/ruled_store.py` checks the store). It sends the coordinator the ready list.
+  a ruling governs at once; `lint/ruled_store.py` checks the store).
   It closes the build's stale drafts once, then at each batch (decision `stalled-steps`; step
-  `stale-draft-joint-pass`). It keeps the list of the sessions the coordinator starts.
+  `stale-draft-joint-pass`).
   It flags to the coordinator each lane whose step another step waits on, or that is on the express list (R55).
   It flags it only when the lane has sent no report or message since the last read (rulings R54 and R56 points 1 and 2). It writes each Opus grant on the step.
   It may run agents. It hands long reads to read-only agents: the whole-roadmap review, the proof for each close, and the reads for each outbox item. It writes the steps, the step closes and the page itself (rule `roles-orchestrator-never-builds`).
 - **Batch runner.** A standing session. It owns the integration batch until the cutover (claude-settings decision `all-repos-switch-together`); after it, it merges each PR on its own green run, alone or in a batch by the situation (except a lane's own claude-settings PR, claude-settings ruling `own-lanes-merge-claude-settings-prs`). It also owns the CI waits, the merge
-  tool runs and archiving lanes. It runs the merge tool on a machine that can run it. After each merge it reads the lane list that the merge prints (a `merge --idle-lanes` report, or an owed line with `check this lane` lines) and archives each lane that report lists (never a `check this lane` line), for the coordinator (decision `session-tiers`, Archiving scope; ruling R46). Whoever starts a session answers for archiving it. The coordinator archives each other finished session it started.
+  tool runs and archiving lanes. It runs the merge tool on a machine that can run it. After each merge it reads the lane list that the merge prints (a `merge --idle-lanes` report, or an owed line with `check this lane` lines) and archives each pull-request lane that report lists (never a `check this lane` line) (decision `session-tiers`, Archive; ruling R46). The coordinator archives the rest.
   In each wake it runs `merge --reviewed` once, with one `--root` per repo it owns (its `cs-repo:` tags), and
   opens or builds each batch the output names in that wake. It runs each `--confirm` in the foreground (see below). A foreground wait on one repo's CI held another repo's
   hand-offs for 1 h 16 min once (decision `session-tiers`, incident 2026-11-07). Batch steps are in skill `ci-hygiene`, step 8. The left-out list

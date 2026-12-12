@@ -253,7 +253,7 @@ FAMILIES = {
     "layout-reach": "lint/layout.py is reached from the install's guard.d set (the installed guard's own path to guard_core), from the hooks folder, and from agent_brief; an installed guard's Audit: spawn clears the flag through that path",
     "wsl": "the WSL launch allow list, the refused WSL forms, and quoted or commented text",
     "browser-keychain": "a Chromium launched with no mock keychain: a shell command, a script a command runs or writes, the Playwright CLI and a Chromium binary are refused without both switches; a Write, Edit or MultiEdit of a script is judged on the launches it adds; the flagged, other-browser, --version, commented and quoted forms pass",
-    "load-brake": "the machine-load brake: busy and full on start calls, full on an agent's or a lane session's shell or file write (a lane session's own record tags cs-build:lane), the reader seam, no child process, no per-call read, the CPU at busy (5.0 per CPU: a heavy shell and an agent start) and at full (10.0 per CPU: an agent's or a lane's shell or write), the cloud full-disk refusal of a start (CLAUDE_CODE_REMOTE=true reads the disk once at a start, and nothing on a running agent or lane), the neutral load every other family's lane call meets",
+    "load-brake": "the machine-load brake: busy and full on start calls, full on an agent's or a lane session's shell or file write (a lane session's own record tags cs-build:lane), the reader seam, no child process, no per-call read, the CPU at busy (4.0 per CPU: a heavy shell and an agent start) and at full (8.0 per CPU: an agent's or a lane's shell or write), the memory points (busy over 80%, full over 90%, read from the limits rows memory-busy and memory-full), the brake modes from the mode file (light and turbo: each mode's CPU limit, the until expiry, a corrupt file, the cloud session, one mode read per brake read), the cloud full-disk refusal of a start (CLAUDE_CODE_REMOTE=true reads the disk once at a start, and nothing on a running agent or lane), the neutral load every other family's lane call meets",
     "agent-remote-tools": "an agent's call to an outward claude-code-remote tool is refused; the session's own call, an agent_type with no agent_id, and the read tools keep their verdict",
     "agent-browser-file-open": "an agent's call (a non-empty agent_id) that opens a file: URL through mcp__Claude_Browser__ or mcp__remote-devices__Claude_Browser__ navigate, preview_start, or a browser_batch item of navigate or preview_start is refused, naming `shoot --file <path>`; the main session's call, an empty agent_id, a localhost, https or back URL, and a batch of https items keep their verdict",
     "agent-no-mcp-tools": "an agent's call to an MCP tool that the settings.json allow list does not cover is refused by agent-no-mcp-tools, with the reason that an agent cannot answer a permission prompt; the session's own call, a covered tool, and an outward claude-code-remote tool keep their verdict",
@@ -623,7 +623,7 @@ def _registration_site():
 
 
 def add(name, expected, rule=None, raw=None, tool="Bash", cwd=None, env_path=None,
-        session=None, carries=(), lacks=(), config=None, agent_id=None, no_root=False, silent=False,
+        session=None, carries=(), lacks=(), stderr_carries=(), config=None, agent_id=None, no_root=False, silent=False,
         agent_type=None, event=None, stop_active=False, windows=False, transcript=None,
         max_seconds=None, env=None, guard=None, crash=False, **tool_input):
     """Register one case.
@@ -667,6 +667,8 @@ def add(name, expected, rule=None, raw=None, tool="Bash", cwd=None, env_path=Non
         "session": session,
         "carries": (carries,) if isinstance(carries, str) else tuple(carries),
         "lacks": (lacks,) if isinstance(lacks, str) else tuple(lacks),
+        # Fragments the guard run's stderr MUST hold. An allow prints no reason on stdout, so its note (a fail-open read) is on stderr.
+        "stderr_carries": (stderr_carries,) if isinstance(stderr_carries, str) else tuple(stderr_carries),
         # The config directory the case runs against. It decides where the global rules file is
         # read from, so a pointer case names its own and every other case keeps the default.
         "config": config,
@@ -732,6 +734,9 @@ def chained_ask(name, command, **kw):
 # `# section <n>`, where n orders them. n need not be a FAMILY line: a section with no FAMILY statement, such as s00442, keeps the module's default family, misc.
 # They run here, in this module's globals, in n order: the case and log-check order is the one-file order.
 SECTION_DIR = os.path.join(HERE, "..", "tests", "guard")
+# Each function a section registers here runs in main's finally, before ROOT is removed: a section that holds a file
+# under ROOT lets it go here, since Windows cannot delete an open file and the removal ignores the error.
+RELEASE_BEFORE_CLEANUP = []
 
 
 def load_sections(section_dir):
@@ -1288,6 +1293,10 @@ def run_cases():
             ok = False
             note = "  (the reason does not carry %r: %s)" % (
                 [f for f in case["carries"] if not carried(f, reason)][0], reason[:90])
+        elif ok and case.get("stderr_carries") and [f for f in case["stderr_carries"] if not carried(f, case.get("stderr", ""))]:
+            ok = False
+            note = "  (the stderr does not carry %r)" % (
+                [f for f in case["stderr_carries"] if not carried(f, case.get("stderr", ""))][0],)
         elif ok and case["lacks"] and [f for f in case["lacks"] if f in reason]:
             ok = False
             note = "  (the reason carries %r, which it must not: %s)" % (
@@ -1344,6 +1353,8 @@ def main():
         rc = run_cases()
     finally:
         stop_holders()  # atexit runs it again, which does nothing
+        for release in RELEASE_BEFORE_CLEANUP:
+            release()
         shutil.rmtree(ROOT, ignore_errors=True)
     _timing_report()
     return rc
