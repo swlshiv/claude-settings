@@ -2,7 +2,7 @@
 
 ## Why
 
-Record's own summary, not the owner's words: one shared home for each job and capability across his repos, and a lesson learned in one place reaching every place it applies. Every session that decides what to build should work from the owner's shared-savings idea. The owner's words are under The owner's words. Briefs cite this record by its id, the slug `shared-savings-mandate`. The record has no number; the number is claimed at merge.
+Record's own summary, not the owner's words: one shared home for each job and capability across his repos, and a lesson learned on one kind of thing reaching every other kind it fits, inside one repo and across repos. Every session that decides what to build should work from the owner's shared-savings idea. The owner's words are under The owner's words. Briefs cite this record by its id, the slug `shared-savings-mandate`. The record has no number; the number is claimed at merge.
 
 ## The ruling
 
@@ -12,10 +12,10 @@ Record's own summary, not the owner's words: one shared home for each job and ca
 4. The owner confirmed the summary this outline comes from. Relayed owner ruling: Nov 28 17:22 CST, via the Sim Manager session.
 5. Parts 1-2 of step R29 are granted (outline item 9). Owner, Dec 5 18:16 and 18:17 CST, in The owner's words. The grant covers both parts. Our reading, not the owner's words: the refuter asks "does this job already exist, here or in another repo?", and a builder's "none" searches other repos too.
 
-The record's outline, drawn from the summary the owner confirmed (Nov 28 17:22 CST). Its wording is the record's own:
+The record's outline, drawn from the summary the owner confirmed (Nov 28 17:22 CST), with item 2 as he corrected it (Dec 12 14:21 CST). Its wording is the record's own:
 
 1. Rule `building-one-home-per-capability` holds it.
-2. A lesson learned in one repo reaches every repo it applies to. Find those places by looking back and by looking ahead.
+2. A lesson learned on one kind of thing (a decision record, a test, a guard) reaches every other kind it fits, inside one repo and across repos. Find those places by looking back and by looking ahead.
 3. The goal is the fastest route to the owner's outcome: accurate, with no waste. It is not a bare "whatever's fastest".
 4. Dollar savings never cost speed. Speed is relative, not absolute.
 5. It applies everywhere: CI order, batching, merges, review, labels, leases, environments.
@@ -48,6 +48,8 @@ Times are CST. Each quote is the owner's text as written, typos included, except
 - Nov 26, about 16:44 to 16:59, secondhand, relayed by the Degen coordinator session. The raw quote is UNKNOWN. As relayed: "EXTREMELY frustrating". It concerns the case for one shared venv per lockfile hash.
 - Nov 28 16:46:52: "my real "ruling" is the outcome -- isn't it? Which is just cheap, fast, efficient, accurate, effective merging?" The same message asks "did my ask of ever mandating stuff like concepts like "shared savings" ever land?"
 - Dec 5 18:16 and 18:17, two messages: "oh great idea, yes it should be if we're in a child repo it should see shared benefits and even suggest that the creation of the concept be in claude-settings itself with the shared savings identified" and "agreed, even claude-settings itself may have built silos that are to be broken down yanno so it should be both internal+external"
+- Dec 12 14:21 CST: "I thought it's build something once, and not only let every repo benefit, but every sort of other concept / module benefit, like when we learned that decision records ought to be split by files rather than just one markdown, we applied that same logic to tests/guards etc, etc, are you understanding the concept more now? is that not made clear?"
+- Dec 12 14:28 CST, on the rewrite of this record: "Yes it's extremely importnat"
 
 ## What exists
 

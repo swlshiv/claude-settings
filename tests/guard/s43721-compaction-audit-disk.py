@@ -6,8 +6,9 @@ FAMILY = "compaction-audit"
 # AND the brake refuses the audit spawn for disk, compaction-audit lets through each disk-cleanup shell call (the janitor
 # sweep, or rm -rf of an absolute /tmp path). Every other shell call stays refused. The cleanup clears nothing: the audit
 # stays owed. A disk that is not full, or memory that is full, changes nothing: a sweep frees disk, not memory.
-# The helpers are the compaction-audit ones of section 43700 (ca_copy, ca_config, ca_owed, ca_env) and the load-brake
-# probe of section 39497 (LB_PROBE, which patches read_load). Nothing here copies them.
+# The helpers are the compaction-audit ones of section 43700 (ca_copy, ca_config, ca_owed, ca_env), the transcript writers
+# of section 43741 (ah_write_transcript, ah_spawn, ah_result) and the load-brake probe of section 39497 (LB_PROBE, which
+# patches read_load). Nothing here copies them.
 # Double-quoted: bash strips an unquoted backslash, so a Windows REPO (D:\a\...) must arrive whole.
 SWEEP_ROOT = '"%s"' % REPO
 CD_SWEEP = "python3 ~/.claude/janitor/sweep.py --root %s --attended --fast" % SWEEP_ROOT
@@ -210,6 +211,9 @@ def cd_spawn_marks_sent_check(name, reading, label):
     why = ca_sent_why(flag)
     if why:
         return False, "%s, %s" % (why, label)
+    # The probe reads the transcript from hooks/, as the cleanup case of section 43741 does.
+    ah_write_transcript(os.path.join(folder, "hooks"),
+                        [ah_spawn("t1", AH_RUNNING), ah_result("t1", AH_REPLY, AH_RUNNING)])
     decision, reason, _side, why = cd_bash(folder, cfg, reading, CD_ORDINARY, name + "-next")
     if why:
         return False, why
@@ -230,6 +234,9 @@ def cd_spawn_then_bash_check(name, reading, label):
     _decision1, _reason1, _side1, why = cd_call(folder, cfg, reading, "Agent", CA_AUDIT, name)
     if why:
         return False, why
+    # The probe reads the transcript from hooks/, as the cleanup case of section 43741 does.
+    ah_write_transcript(os.path.join(folder, "hooks"),
+                        [ah_spawn("t1", AH_RUNNING), ah_result("t1", AH_REPLY, AH_RUNNING)])
     decision, reason, _side2, why = cd_bash(folder, cfg, reading, CD_ORDINARY, name + "-after")
     if why:
         return False, why
