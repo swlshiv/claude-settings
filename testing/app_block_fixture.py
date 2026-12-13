@@ -21,3 +21,26 @@ def app_owner_content(typed):
     """The content the transcript holds for an app-led owner prompt: two text blocks, the block (ending in a blank line)
     and the typed words. The hook's prompt is the two joined by a blank line (app_prompt)."""
     return [{"type": "text", "text": app_block() + "\n\n"}, {"type": "text", "text": typed}]
+
+
+def view_note():
+    """The app's view element for the artifact the owner has open, as the prompt holds it: app-written JSON in an
+    artifact-view-context element. It follows the app blocks, and a blank line closes it (lint/_transcript.py VIEW_NOTE)."""
+    return ('<artifact-view-context>\n{"url": "https://claude.ai/artifact/fixture-view-01", "title": "Fixture page"}\n'
+            "</artifact-view-context>")
+
+
+def app_view_prompt(typed=""):
+    """The owner's prompt as the hook receives it: the app block, the view element, then the typed words when `typed` is
+    set. A blank line closes each part. With no words, the element ends the prompt."""
+    return app_block() + "\n\n" + view_note() + ("\n\n" + typed if typed else "")
+
+
+def app_view_content(typed=""):
+    """The content the transcript holds for app_view_prompt: text blocks for the block, the element and, when `typed` is
+    set, the words. The hook's prompt is those joined by blank lines."""
+    blocks = [{"type": "text", "text": app_block() + "\n\n"},
+              {"type": "text", "text": view_note() + ("\n\n" if typed else "")}]
+    if typed:
+        blocks.append({"type": "text", "text": typed})
+    return blocks

@@ -237,7 +237,8 @@ for _name in ("MAILBOX_REPO", "MAILBOX_CACHE"):
     os.environ.pop(_name, None)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
-from app_block_fixture import app_owner_content  # noqa: E402  the one app block (testing/app_block_fixture.py)
+from app_block_fixture import (  # noqa: E402  the one app block (testing/app_block_fixture.py)
+    app_owner_content, app_prompt, app_view_content, app_view_prompt)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 import shared_names  # noqa: E402  the one home of the audit marker (EXPLORE_AUDIT_MARKER, hooks/shared_names.py)
 import limits  # noqa: E402  the one reader of hooks/limits.json (field_cap: the per-field rows)
@@ -1161,10 +1162,27 @@ def owner_rec(text, at=None):
     return rec
 
 
+def owner_content_rec(content):
+    """An owner prompt as the transcript holds it: a typed user record with the message content given."""
+    return {"type": "user", "origin": {"kind": "human"}, "promptSource": "sdk", "turnOrigin": "human",
+            "message": {"role": "user", "content": content}}
+
+
 def app_owner_rec(text):
     """An owner prompt an app block leads, as the transcript holds it: a typed user record whose content is the block and
     the typed words as two text blocks (app_owner_content). The hook strips the block, so the typed words are the text."""
-    return {"type": "user", "origin": {"kind": "human"}, "promptSource": "sdk", "turnOrigin": "human",
+    return owner_content_rec(app_owner_content(text))
+
+
+# A started session's seed: the brief the host writes as that session's first prompt. SPAWN_SEED_HEAD opens it.
+SEED_BRIEF = ("Background (from the session that started this one):\n"
+              "Run the page check on the open item, then reply with the result.")
+
+
+def seed_app_rec(text):
+    """A started session's seed as the transcript holds it behind an app block: the host's record (turnOrigin
+    host_synthetic), not the owner's."""
+    return {"type": "user", "promptSource": "sdk", "turnOrigin": "host_synthetic",
             "message": {"role": "user", "content": app_owner_content(text)}}
 
 
@@ -1675,6 +1693,24 @@ def case_page_queued_and_app_led_owner_records_anchor():
     p = page_run(new_cfg(), "page-app-early", [("98: a", (PAGE_ITEM,))],
                  [send_rec("98: a"), app_owner_rec("98: a"), said_rec("Noted.")])
     expect_send_missing("page: a send before an owner prompt an app block leads blocks", p, "fb-0958-7", "98")
+
+
+def expect_seed_anchors_nothing(name, p, item_id):
+    """No block names the item. The seed is no owner message, so the page check finds no owner record for its text and
+    stands down with a systemMessage that names the owner (expect_stand_down)."""
+    reason = block_reason(p) or ""
+    check("%s: does not block on %s" % (name, item_id), item_id not in reason, reason)
+    expect_stand_down(name, p, "owner")
+
+
+def case_app_led_seed_anchors_no_page_item():
+    """A started session's seed behind an app block is the session that started it speaking, not the owner. An inbox
+    block with the seed's text anchors no item: its record is on disk, and the page check reads it as no owner message.
+    Control: the owner's own prompt that an app block leads, with no send, still blocks."""
+    p = page_run(new_cfg(), "page-seed-control", [("98: a", (PAGE_ITEM,))], [app_owner_rec("98: a")])
+    expect_send_missing("page: control, an owner prompt an app block leads, with no send, blocks", p, "fb-0958-7", "98")
+    p = page_run(new_cfg(), "page-seed", [(SEED_BRIEF, (PAGE_ITEM,))], [seed_app_rec(SEED_BRIEF)])
+    expect_seed_anchors_nothing("page: a seed behind an app block anchors no item", p, "fb-0958-7")
 
 
 # --------------------------------------------------------------------------- page filing (the waiting copy)
@@ -4833,6 +4869,37 @@ def case_typed_check_in_words_are_saved():
               captured_texts(cfg, sid))
 
 
+def case_app_led_seed_is_not_saved():
+    """A started session's seed behind an app block is no typed word. With no transcript record on disk to read, capture
+    saves nothing. Control: the owner's typed words behind an app block, with no record, are saved once."""
+    for label, transcript in (("no transcript path", None), ("an empty transcript", "empty")):
+        cfg, sid = new_cfg(), "seed-capture"
+        path = None if transcript is None else transcript_lines(cfg)
+        p = capture_from(cfg, sid, app_prompt(SEED_BRIEF), path)
+        check("app-led seed, %s: hook ran" % label, ran_central(p), p.desc())
+        check("app-led seed, %s: not saved" % label, captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "seed-capture-control"
+    p = capture_from(cfg, sid, app_prompt(TYPED_NOTE))
+    check("app-led typed words, no record: hook ran", ran_central(p), p.desc())
+    check("app-led typed words, no record: saved once", captured_texts(cfg, sid) == [TYPED_NOTE],
+          captured_texts(cfg, sid))
+
+
+def case_app_view_element_is_cut_with_its_block():
+    """An app block, the artifact view element, then the owner's words: capture saves the words alone, because the element
+    is cut with the block (_transcript.strip_view_note). The element with no words saves nothing. Each prompt's typed
+    record is on disk. Control: an app block then words, with no element, saves the words."""
+    for label, prompt, content, want in (
+            ("control, an app block then words", app_prompt(TYPED_NOTE), app_owner_content(TYPED_NOTE), [TYPED_NOTE]),
+            ("an app block, the view element, then words", app_view_prompt(TYPED_NOTE),
+             app_view_content(TYPED_NOTE), [TYPED_NOTE]),
+            ("an app block and the view element alone", app_view_prompt(), app_view_content(), [])):
+        cfg, sid = new_cfg(), "view-element"
+        p = capture_from(cfg, sid, prompt, transcript_lines(cfg, owner_content_rec(content)))
+        check("view element, %s: hook ran" % label, ran_central(p), p.desc())
+        check("view element, %s: saves %r" % (label, want), captured_texts(cfg, sid) == want, captured_texts(cfg, sid))
+
+
 # An app-led prompt's capture (the block stripped, nothing saved for an empty or notice rest) is pinned in
 # hooks/test_local_time.py (check_app_led_capture, check_nothing_saved). The app-led owner records of the Stop check are
 # in case_page_queued_and_app_led_owner_records_anchor and case_page_each_identical_block_needs_its_own_send.
@@ -7069,6 +7136,8 @@ CASES = (
     case_bash_tags_in_owner_text_are_filed,
     case_scheduled_check_in_is_not_saved,
     case_typed_check_in_words_are_saved,
+    case_app_led_seed_is_not_saved,
+    case_app_view_element_is_cut_with_its_block,
     case_unknown_check_saves_the_prompt,
     case_other_harness_records_are_not_saved,
     case_check_in_record_not_last_still_decides,
@@ -7137,6 +7206,7 @@ CASES = (
     case_page_stand_down_does_not_turn_off_later_blocks,
     case_page_owner_after_peer_passes,
     case_page_queued_and_app_led_owner_records_anchor,
+    case_app_led_seed_anchors_no_page_item,
     case_page_each_identical_block_needs_its_own_send,
     case_page_artifactdata_other_actions_block,
     case_page_closed_item_is_never_checked,
