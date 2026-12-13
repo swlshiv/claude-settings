@@ -5306,7 +5306,7 @@ class GhHalf(Env):
         rc, out = self.go()
         self.assertEqual(rc, 0, out)
         self.assertIn("checks", out)
-        self.assertIn("GET actions/runs branch=main per_page=50", self.calls())
+        self.assertIn("GET actions/runs branch=main per_page=100", self.calls())  # one page of 100, the most a page gives (MAIN_RUNS_READ)
         self.assertIn("PUT pulls/7/merge", self.calls(), "the red main refused the merge call (ruling Q5 v)")
 
     def red_main_then_merge(self, *flags, unreadable=False):
@@ -16601,7 +16601,8 @@ class MainRunsHost(FakeHost, merge.Host):
         if self.runs_fail:
             return 1, self.runs_fail
         runs = [r for r in self.main_runs if fields.get("event") in (None, r["event"])]  # GitHub's event filter, when one is sent
-        return 0, json.dumps({"total_count": len(runs), "workflow_runs": runs})
+        page = runs[:min(int(fields.get("per_page", 30)), 100)]  # GitHub's page: per_page runs at most, 100 the most a page gives; total_count counts all
+        return 0, json.dumps({"total_count": len(runs), "workflow_runs": page})
 
     def pages(self, rel, key=None, fields=None):
         self.reads.append(rel)
@@ -19001,12 +19002,99 @@ class MainRunVerdict(Env):
         jobs = {self.NOW: [main_job("scope", "success"), self.red_job("checks", 9102)]}
         self.judged(self.UNKNOWN, self.NEW_SHA, runs, jobs, job_logs={9102: self.NEW_LOG})
 
+    def test_a_red_checks_run_stays_red_after_25_pushes_of_three_runs_each(self):
+        """The read holds 100 runs (MAIN_RUNS_READ). 25 pushes of three runs each (checks, pages, links) after a red checks run are 75 runs,
+        so the red run is still on the page and reads first red. A page of 50 would cut it off, and the verdict would read unknown."""
+        pushes = [main_run(3000 + 3 * i + k, "success", name=name, sha="%040x" % (7000 + i))
+                  for i in range(25) for k, name in enumerate(("checks", "pages", "links"))]  # newest first, three runs per push
+        runs = pushes + [main_run(self.NOW, "failure", sha=self.NEW_SHA), main_run(self.PREV, "success", sha=self.GREEN_SHA)]
+        jobs = {self.NOW: [main_job("scope", "success"), self.red_job("checks", 9102)],
+                self.PREV: [main_job("scope", "success"), main_job("checks", "success", 20)]}
+        self.judged(self.FIRST_RED, self.NEW_SHA, runs, jobs, job_logs={9102: self.NEW_LOG})
+
     def test_a_green_run_with_no_earlier_run_to_compare_reads_green(self):
         """A green run is green whatever came before. The earlier run only tells a red run apart (carried, first red, new break), so a green
         run with no earlier run on the page reads green. Ruling: consultant's pick, 14:11 CST Nov 24 2026."""
         runs = [main_run(self.NOW, "success", sha=self.NEW_SHA)]
         jobs = {self.NOW: [main_job("scope", "success"), main_job("checks", "success", 20)]}
         self.judged(self.GREEN, self.NEW_SHA, runs, jobs)
+
+
+class MainRunCallerIgnores(Env):
+    """merge.ignoreChecks reaches `merge --main-run <sha>`. The CLI builds its host with `merge.Host(cwd=...)`, which starts with no ignore list, so the
+    caller must read the config's list onto that host, or a run named there still decides the verdict. Each case drives the CLI with no host of its own:
+    `caller_verdict` stands a MainRunsHost in for merge.Host (the one stand-in; the Host's default ignore list is the one the caller sees) and counts the
+    hosts the CLI built. The checks run of the judged commit is red, a newer pages run of the same commit is green, and the config is on origin main."""
+    PREV, NOW, PAGES = 1001, 1002, 1003  # PAGES is a newer push run of the judged commit, so it is listed first
+    GREEN_SHA, NEW_SHA = MainRunVerdict.GREEN_SHA, MainRunVerdict.NEW_SHA
+    NEW_LOG = MainRunVerdict.NEW_LOG
+    PAGES_IGNORED = {"name": "pages", "reason": "the pages site is written by its own workflow, not judged here"}
+
+    def set_config(self, ignore=None, raw=None):
+        """Put the merge config on origin main, pushed by `origin` as the other cases do: CONFIG with merge.ignoreChecks set to `ignore`, or `raw` as the file's text."""
+        cfg = dict(CONFIG, merge=dict(CONFIG["merge"], ignoreChecks=ignore or []))
+        text = raw if raw is not None else json.dumps(cfg)
+        sh(self.other, "git", "checkout", "-q", "main"); put(os.path.join(self.other, ".github/stamp.json"), text)
+        sh(self.other, "git", "commit", "-qam", "cfg"); sh(self.other, "git", "push", "-q", "origin", "main")
+        sh(self.co, "git", "pull", "-q", "--ff-only")
+
+    def caller_verdict(self, runs, jobs, **reads):
+        """-> (exit code, output, outcome word) of `merge --main-run <NEW_SHA>` run with no host, so the CLI builds its own. Asserts the CLI built one merge.Host."""
+        jobs = {run: [{"id": 70000 + run * 10 + i, **row} for i, row in enumerate(rows)] for run, rows in jobs.items()}  # every job row has an id, as GitHub gives it
+        built = []
+
+        def caller_host(**kw):
+            built.append(kw)
+            return MainRunsHost(self.co, self.other, runs, jobs, **reads)
+        self.host = None  # run_once takes its host from self.host when none is given
+        out, err = io.StringIO(), io.StringIO()
+        with unittest.mock.patch.object(merge, "Host", caller_host):
+            try:
+                rc, _ = self.run_merge_once("--main-run", self.NEW_SHA, stdout=out, stderr=err)
+            except SystemExit as e:
+                rc = e.code
+        text = out.getvalue() + err.getvalue()
+        self.assertEqual(len(built), 1, f"the CLI built {len(built)} merge.Host for its verdict, not one:\n{text}")
+        prefix = f"main run {self.NEW_SHA[:9]}: "
+        lines = [line for line in text.splitlines() if line.startswith(prefix)]
+        self.assertEqual(len(lines), 1, f"the output holds no one `{prefix}<outcome>.` line, so no outcome:\n{text}")
+        return rc, text, lines[0][len(prefix):].split(".", 1)[0]
+
+    def checks_red_beside_pages(self):
+        """The judged commit's checks run is red on its first attempt, its parent is green, and its pages run is green and newer."""
+        runs = [main_run(self.PAGES, "success", name="pages", path=".github/workflows/pages.yml", sha=self.NEW_SHA),
+                main_run(self.NOW, "failure", sha=self.NEW_SHA), main_run(self.PREV, "success", sha=self.GREEN_SHA)]
+        jobs = {self.PAGES: [main_job("pages", "success")],
+                self.NOW: [main_job("scope", "success"), {**main_job("checks", "failure", 20), "id": 9102}],
+                self.PREV: [main_job("scope", "success"), main_job("checks", "success", 20)]}
+        return runs, jobs
+
+    def test_a_pages_run_named_in_ignore_checks_does_not_decide_the_verdict_the_checks_run_does(self):
+        """ignoreChecks names pages. The pages run of the commit is newer and green, so without the ignore list it decides main green. With it, the
+        checks run decides: a first red whose re-run the line names."""
+        self.set_config(ignore=[self.PAGES_IGNORED])
+        runs, jobs = self.checks_red_beside_pages()
+        rc, text, word = self.caller_verdict(runs, jobs, job_logs={9102: self.NEW_LOG})
+        self.assertEqual(word, MainRunVerdict.FIRST_RED, text)
+        self.assertEqual(rc, 0, text)
+        self.assertIn(f"gh run rerun {self.NOW} --failed", text, "the verdict does not name the checks run's re-run:\n" + text)
+
+    def test_control_a_red_checks_run_with_no_run_named_in_ignore_checks_is_first_red(self):
+        """Control, passes on the code as it is: with the same ignore list and no pages run, the checks run is the one judged, first red."""
+        self.set_config(ignore=[self.PAGES_IGNORED])
+        runs, jobs = self.checks_red_beside_pages()
+        runs, jobs = runs[1:], {run: rows for run, rows in jobs.items() if run != self.PAGES}
+        rc, text, word = self.caller_verdict(runs, jobs, job_logs={9102: self.NEW_LOG})
+        self.assertEqual(word, MainRunVerdict.FIRST_RED, text)
+        self.assertEqual(rc, 0, text)
+
+    def test_an_unreadable_merge_config_on_main_is_unknown_and_never_green(self):
+        """The config on origin main is not JSON, so the ignore list cannot be read. The verdict is unknown (exit 1), never the pages run's green."""
+        self.set_config(raw="{ this is not json")
+        runs, jobs = self.checks_red_beside_pages()
+        rc, text, word = self.caller_verdict(runs, jobs, job_logs={9102: self.NEW_LOG})
+        self.assertEqual(word, MainRunVerdict.UNKNOWN, text)
+        self.assertEqual(rc, 1, text)
 
 
 class ProtectionHost(merge.Host):
