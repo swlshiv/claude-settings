@@ -32150,10 +32150,13 @@ class DraftReady(CloudSession):
         put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], readyChecks=["check invariants"]))))
 
     @contextlib.contextmanager
-    def ready_check_answers(self, checks_state, generator=False, events=None):
+    def ready_check_answers(self, checks_state, generator=False, events=None, keys=None):
         """merge.ci_job_run answers a ready check (its --pinned run) with LINT_STATES[checks_state]. The temp tree lives in this run's folder.
         generator: the Hook catalog check step answers with the generator's own --check, run in the ready tree (generator_check), not with
         checks_state. events: a list that each ready check's answer appends to, as ("ready", its step name), in the order the checks ran.
+        keys: a list that each ready check's answer appends to, as the inputs of the rerun cache key that bin/ci-job cache_key reads for
+        the run: the head it keys on (CI_JOB_HEAD_SHA, else HEAD of the tree), HEAD's parents and message, HEAD's tree, and the sha of the
+        base the run names (--base, resolved). The worktree's path and the environment are not in the key, so neither is recorded.
         Yields the --pinned calls the run made, so a case reads whether a ready check ran."""
         ran = []
 
@@ -32163,6 +32166,10 @@ class DraftReady(CloudSession):
                 if events is not None and "--step" in args:
                     events.append(("ready", args[args.index("--step") + 1]))
                 self.check_reads.append((sh(wt, "git", "rev-parse", "HEAD^{tree}"), self.lane_pushes()))  # the tree the check reads, and the lane's pushes before it
+                if keys is not None and "--base" in args:
+                    base = args[args.index("--base") + 1]
+                    keys.append((kw.get("head_sha") or sh(wt, "git", "rev-parse", "HEAD"), sh(wt, "git", "show", "-s", "--format=%P%n%B", "HEAD"),
+                                 sh(wt, "git", "rev-parse", "HEAD^{tree}"), sh(wt, "git", "rev-parse", base)))
                 state = LINT_STATES[checks_state]
                 if generator and "--step" in args and args[args.index("--step") + 1] == "Hook catalog check":
                     state = self.generator_check(wt)
@@ -32590,6 +32597,49 @@ class DraftReady(CloudSession):
         self.assertEqual(rc, 1, "a draft run not finished exited %s, not 1: %s" % (rc, out))
         self.assertEqual(self.host.readies, [], "a draft run not finished marked #101 ready: " + out)
         self.assertEqual(self.lane_pushes(), [], "the waiting checks pushed to the lane: " + out)
+
+    def stale_waiting_lane(self):
+        """Lane 101, a draft whose draft run is not finished, with a stale catalog on its head and the Hook catalog check on main. -> the head."""
+        self.use_fake_generator()
+        self.hook_catalog_check_on_main()
+        return self.draft_run_rows_on_lane_draft([draft_row("touched", status="in_progress")], workflow=True,
+                                                 files={"hooks/guard.sh": "echo guard\n", merge.CATALOG_PAGE: "stale catalog\n"})
+
+    def waiting_run_keys(self, when, keys):
+        """One `merge 101 --ready` while the draft run is not finished. The commit clock is the synthetic epoch second `when`, so two runs
+        that differ only in `when` make commits that differ only in their dates. The ready checks' cache keys are appended to `keys`. -> the run's text."""
+        date = f"@{when} +0000"
+        with unittest.mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}):
+            with self.ready_check_answers("pass", generator=True, keys=keys) as ran:
+                rc, out = self.ready_text()
+        self.assertTrue(ran, "scope: the waiting ready checks made no ci-job call: " + out)
+        self.assertEqual(rc, 1, "a draft run not finished exited %s, not 1: %s" % (rc, out))
+        self.assertIn("is not finished, not a pass", out, "scope: the draft run was not refused as not finished: " + out)
+        return out
+
+    def test_a_second_ready_on_the_same_head_and_main_hands_ci_job_the_same_cache_key(self):  # red on the old code: the scratch page commit takes the clock, and ci-job keys on its sha
+        head = self.stale_waiting_lane()
+        keys = []
+        self.waiting_run_keys(1800000000, keys)
+        self.waiting_run_keys(1800000060, keys)
+        self.assertEqual(len(keys), 2, "scope: the two runs made %d ready-check calls, not 2" % len(keys))
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertNotEqual(self.check_reads[0][0], sh(self.co, "git", "rev-parse", f"{head}^{{tree}}"),
+                            "scope: the first run's check read the head's own tree, so no page commit was made for the waiting pass")
+        self.assertEqual(keys[0][0], keys[1][0], "the second --ready hands ci-job another head to key on than the first: %s, then %s"
+                         % (keys[0][0][:9], keys[1][0][:9]))
+        self.assertEqual(keys[0][1:], keys[1][1:], "the second --ready hands ci-job another parents, message, tree or base than the first")
+
+    def test_a_moved_main_gives_the_waiting_ready_checks_another_cache_key(self):  # control: green on the old code, which keys on the base's sha
+        self.stale_waiting_lane()
+        keys = []
+        self.waiting_run_keys(1800000000, keys)
+        self.main_moves()
+        self.waiting_run_keys(1800000000, keys)
+        self.assertEqual(len(keys), 2, "scope: the two runs made %d ready-check calls, not 2" % len(keys))
+        self.assertEqual(keys[0][0], keys[1][0], "scope: the head the waiting checks key on moved between two runs on one clock: %s, then %s"
+                         % (keys[0][0][:9], keys[1][0][:9]))
+        self.assertNotEqual(keys[0][3], keys[1][3], "a moved main left the base sha the cache key reads the same, so main is not in the key")
 
     def test_a_finished_green_ready_run_reads_as_a_pass_for_its_head(self):  # control: the reader finds the head a passing ready run stood for
         self.ready_checks_on_main()
