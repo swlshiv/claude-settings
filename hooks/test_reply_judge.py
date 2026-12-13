@@ -3058,6 +3058,16 @@ def case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim():
           run.code == 0 and isinstance(note, str) and note.startswith(BARE_FLAG), (run.code, run.out))
 
 
+def case_reads_claim_backed_by_a_listed_read_sends_that_read():
+    reads = [read_of(".github/rulesets/main.json"), read_of("hooks/reply_judge.py")]
+    run = run_hook(BACKED_REPLY, answer=OK_ANSWER, transcript=read_records(reads))
+    check("backed claim: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BACKED_REPLY)
+    check("backed claim: the read the claim names rides the Reads list",
+          ".github/rulesets/main.json" in entries, entries)
+    check("backed claim: not flagged, exit 0 with nothing printed", run.code == 0 and run.out.strip() == "", run.out)
+
+
 CASES = (
     case_stop_hook_active_never_calls_model,
     case_reply_with_no_older_trigger_makes_one_call,
@@ -3203,6 +3213,7 @@ CASES = (
     case_main_claim_inside_quotes_is_not_judged_off_sample,
     case_domain_and_maintain_are_not_judged_off_sample,
     case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim,
+    case_reads_claim_backed_by_a_listed_read_sends_that_read,
 )
 
 
