@@ -156,8 +156,9 @@ add("lane-start-settings: standing triage start with no model and no source_url 
     tool=LANE_TOOL, prompt=STANDING_START_PROMPT)
 add("lane-start-settings: standing batch-runner start with no model and no source_url is allowed", "allow",
     tool=LANE_TOOL, prompt=STANDING_BATCH_RUNNER_PROMPT)
-add("lane-start-settings: a bare standing marker with no hat word, no model and no source_url, is denied", "deny",
-    "lane-start-settings", tool=LANE_TOOL, prompt=STANDING_BRIEF + "\nDo the task.")
+# lane-effort-pin is the first broken rule: the prompt's first line is no Grant line, so it breaks with or without an effort.
+add("lane-effort-pin: a bare standing marker with no hat word, no model and no source_url, is denied", "deny",
+    "lane-effort-pin", tool=LANE_TOOL, prompt=STANDING_BRIEF + "\nDo the task.")
 add("lane-start-settings: a bold standing marker naming triage, no model and no source_url, is allowed", "allow",
     tool=LANE_TOOL, prompt="**" + STANDING_BRIEF + "** triage the inbox.\nDo the task.")
 
