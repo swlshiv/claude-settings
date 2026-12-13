@@ -439,34 +439,53 @@ def js_call_end(masked, start):
     return None
 
 
+def key_form(masked, text, k, key):
+    """The end of the property key at masked[k] when it spells `key`, as ("colon" | "shorthand", end): a bare `key:` or a quoted
+    `"key":` or a computed `["key"]:` key (colon), or a bare `key` that stands for a variable (shorthand). None when no such key starts
+    here. Quotes in `masked` mark where a string starts, so a key inside a string or a comment is never read."""
+    if masked[k] in "'\"`":
+        found = re.compile(r"(['\"`])%s\1\s*:" % key).match(text, k)
+    elif masked[k] == "[":
+        found = re.compile(r"\[\s*(['\"`])%s\1\s*\]\s*:" % key).match(text, k)
+    else:
+        found = MOD_KEY[key].match(masked, k)
+        if found is None and re.compile(r"%s\s*(?=[,}])" % key).match(masked, k):
+            return "shorthand", k + len(key)
+    return ("colon", found.end()) if found else None
+
+
 def mod_key_literal(masked, text, open_at, end, key):
     """The string literal that the `key:` entry (`model` or `effort`) of the call whose `(` is at open_at holds; None when the entry is
-    shorthand or holds anything but a quoted string; UNTYPED when the call has no such entry. `masked` is js_code_only(text), so a key
-    inside a string or a comment is never read."""
-    depth, k = 0, open_at + 1
+    shorthand or holds anything but a quoted string; UNTYPED when the call has no such entry. An entry starts after `{` or `,`, so
+    `key` inside another entry's value (`why: ok ? effort : "none"`) is no entry. `masked` is js_code_only(text)."""
+    depth, k, prev = 0, open_at + 1, ""
     while k < end - 1:
         ch = masked[k]
+        found = key_form(masked, text, k, key) if depth == 1 and prev in ("{", ",") and ch not in ")]}" and not ch.isspace() else None
+        if found:
+            form, stop = found
+            if form == "shorthand":
+                return None
+            inner = 0
+            while stop < end - 1:
+                cur = masked[stop]
+                if cur in "([{":
+                    inner += 1
+                elif cur in ")]}":
+                    if inner == 0:
+                        break
+                    inner -= 1
+                elif cur == "," and inner == 0:
+                    break
+                stop += 1
+            literal = re.fullmatch(r"""\s*(['"])([^'"]*)\1\s*""", text[found[1]:stop])
+            return literal.group(2) if literal else None
         if ch in "([{":
             depth += 1
         elif ch in ")]}":
             depth -= 1
-        elif depth == 1:
-            found = MOD_KEY[key].match(masked, k) if not (masked[k - 1].isalnum() or masked[k - 1] in "_$.") else None
-            if found:
-                stop, inner = found.end(), 0
-                while stop < end - 1:
-                    cur = masked[stop]
-                    if cur in "([{":
-                        inner += 1
-                    elif cur in ")]}":
-                        if inner == 0:
-                            break
-                        inner -= 1
-                    elif cur == "," and inner == 0:
-                        break
-                    stop += 1
-                literal = re.fullmatch(r"""\s*(['"])([^'"]*)\1\s*""", text[found.end():stop])
-                return literal.group(2) if literal else None
+        if not ch.isspace():
+            prev = ch
         k += 1
     return UNTYPED
 
@@ -551,7 +570,7 @@ class CallScan(ast.NodeVisitor):
         self.home = home  # the source defines invoke_model: its helpers hand on the model and effort their caller gave them
         self.rel, self.rows, self.by_file, self.modules, self.own = rel, rows, by_file, modules, own
         self.aliases = aliases | {"invoke_model"}
-        self.found, self.params, self.scopes = [], [], []
+        self.found, self.params, self.scopes, self.touched = [], [], [], []
 
     def add(self, node, kind, text):
         self.found.append((node.lineno, kind, text))
@@ -585,10 +604,17 @@ class CallScan(ast.NodeVisitor):
             for arg, default in pairs:
                 if arg.arg in ("model", "effort") and isinstance(default, ast.Constant) and isinstance(default.value, str):
                     self.add(node, "red", "def invoke_model types a default %s %r. The table holds it." % (arg.arg, default.value))
+        positional = node.args.posonlyargs + node.args.args
+        defaulted = {a.arg for a in positional[len(positional) - len(node.args.defaults):]}
+        defaulted |= {a.arg for a, d in zip(node.args.kwonlyargs, node.args.kw_defaults) if d is not None}
+        rebound = {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del))}
+        rebound |= {n.name for n in ast.walk(node) if isinstance(n, ast.ExceptHandler) and n.name}
         self.params.append(names)
+        self.touched.append(defaulted | rebound)
         self.scopes.append(node)
         self.generic_visit(node)
         self.scopes.pop()
+        self.touched.pop()
         self.params.pop()
 
     visit_AsyncFunctionDef = visit_FunctionDef
@@ -672,6 +698,17 @@ class CallScan(ast.NodeVisitor):
 
     visit_Tuple = visit_List
 
+    def handed_on(self, node):
+        """Whether `node` is a parameter that the source's model caller (a function of the file that defines invoke_model) hands on as it was
+        given: no default and never assigned in the function. A parameter with a default or one the function assigns is no handed value; it
+        is read as any name is, unknown."""
+        if not (self.home and isinstance(node, ast.Name)):
+            return False
+        for names, touched in zip(reversed(self.params), reversed(self.touched)):
+            if node.id in names:
+                return node.id not in touched
+        return False
+
     def argv_values(self, node, flag):
         """The value of each `flag` of a command line list, as a node: the element after `"--flag"`, or the text of a one-word `"--flag=x"`."""
         found = []
@@ -688,13 +725,15 @@ class CallScan(ast.NodeVisitor):
         """A list that holds a `--model` or an `--effort` is a model call's command line: each typed value is compared with the row that
         names this file, or the row the function around it names. Typed models and efforts are read as `--flag x` and as `--flag=x`."""
         models, efforts = self.argv_values(node, MODEL_ARGV_FLAG), self.argv_values(node, EFFORT_ARGV_FLAG)
+        if not (models or efforts):
+            return  # most lists are no command line; named_rows() walks the whole function, so it waits for one that is
         rows = self.by_file.get(self.rel)
         named = self.named_rows()
         if named and rows:
             rows = [(self.rows[key][0].lower(), self.rows[key][1]) for key in named]  # a call that names its row meets that row only
         typed = []
         for nxt in models:
-            if self.home and isinstance(nxt, ast.Name) and any(nxt.id in frame for frame in self.params):
+            if self.handed_on(nxt):
                 continue  # the one model caller passes the model it was handed; its callers are judged. Any other parameter is no literal
             kind, value = self.resolve(nxt)
             if kind == "unknown":
@@ -706,7 +745,7 @@ class CallScan(ast.NodeVisitor):
             elif str(value).lower() not in {model for model, _ in rows}:
                 self.add(node, "red", "`%s %s` differs from its row, which says %s." % (MODEL_ARGV_FLAG, value, " or ".join(sorted({model for model, _ in rows}))))
         for nxt in efforts:
-            if self.home and isinstance(nxt, ast.Name) and any(nxt.id in frame for frame in self.params):
+            if self.handed_on(nxt):
                 continue  # the one model caller passes the effort it was handed; its callers are judged
             kind, value = self.resolve(nxt)
             if kind == "unknown":
