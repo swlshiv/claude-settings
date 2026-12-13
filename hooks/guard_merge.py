@@ -3177,7 +3177,10 @@ RECORD_LEASE_STEP = (
     "retry. When the hat is held, run `lease show triage`: it names the holder, so send the step change to "
     "that session. "
 )
-RECORD_LANE_STEP = ", and this session is a lane. A lane takes no hat: send a step change to the triage session. "
+RECORD_LANE_STEP = (
+    ", and this session is a lane. A lane takes no hat: send a step change to the triage session. A standing session "
+    "whose hat lease lapsed reads as a lane: it takes its hat again, then retries. "
+)
 RECORD_FORM_TEXT = (
     "A lane may push only its own roadmap/outbox/<slug>-handoff.md, as plain commits that "
     "each add or change that file alone, with no force, lease or tags. If the lane's push was refused for that "
