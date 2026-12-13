@@ -502,6 +502,13 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
   .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
   .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden])) > .in { grid-column: 1 / -1; }
   .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden])) > .askrcpt .in { flex: 0 1 auto; max-height: none; }
+  /* The send receipt has about two lines here, so its items come first, beside its Undo, and the stamp gives its room to them. */
+  .bar:has(> #askRcpt:not([hidden])) .sent-one { flex-wrap: nowrap; align-items: flex-start; column-gap: 8px; }
+  .bar:has(> #askRcpt:not([hidden])) .sent-head { flex: 1 1 0; }
+  .bar:has(> #askRcpt:not([hidden])) .sent .row { flex: none; min-width: 13rem; }
+  .bar:has(> #askRcpt:not([hidden])) .stamp { display: none; }
+  .bar:has(> #askRcpt:not([hidden])) .sent-list { order: -1; gap: 4px; }
+  .bar:has(> #askRcpt:not([hidden])) .sent-list li { padding-inline: 5px; }
 }
 /* Receipts stack above the Send row. The box is a column held to 40% of the screen: with two or more receipts the "N earlier" row is always in the flow above them, 24px high, empty when no receipt is above the list's top, and the list under it scrolls, so the row never lies over a receipt's words and its height never changes while the receipts stay two or more. One receipt has no row. */
 #sent { --earlier-h: 24px; --side-l: max(16px, env(safe-area-inset-left, 0px), calc((100% - 1160px) / 2 + 16px)); --side-r: max(16px, env(safe-area-inset-right, 0px), calc((100% - 1160px) / 2 + 16px)); display: flex; flex-direction: column; background: var(--surface); border-bottom: 1px solid var(--line); max-height: 40vh; max-height: 40dvh; }
@@ -1224,12 +1231,14 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .rs-h h2 { font: 700 17px/1.25 var(--body); display: flex; align-items: center; gap: 10px; }
 .rs-h .ct { font: 600 13px var(--mono); background: var(--good-soft); color: var(--good); border-radius: 999px; padding: 0 8px; }
 .rs-h p { margin: 0; font-size: 14px; color: var(--muted); }
-.rs-list { list-style: none; margin: 0; padding: 4px 0 6px; display: grid; }
+/* The list scrolls in its own box, so a long strip never pushes the open questions far down. */
+.rs-list { list-style: none; margin: 0; padding: 4px 0 6px; display: grid; max-height: 60vh; max-height: 60svh; overflow-y: auto; }
 .rs-row { display: grid; min-width: 0; }
 .rs-row + .rs-row, .rs-row + .rs-closed, .rs-closed + .rs-row { border-top: 1px solid var(--line); }
 .rs-more > .rs-chev { grid-column: -2; }
 .rs-btn { width: 100%; min-height: 56px; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto 14px; align-items: center; gap: 2px 12px; padding: 8px 16px 8px 12px; background: none; border: 0; text-align: left; cursor: pointer; color: var(--ink); }
 .rs-btn:hover { background: var(--acc-soft); }
+.rs-btn:focus-visible { outline-offset: -2px; } /* inside the list's scrolling box, so the ring is not clipped */
 .rs-what, .rs-t, .rs-lead { display: block; min-width: 0; }
 .rs-t, .rs-lead { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rs-t { font-weight: 700; }
@@ -3163,7 +3172,11 @@ const routedWatch = new IntersectionObserver((es) => es.forEach((e) => {
 const strip = { kept: {}, open: {}, gone: { items: {}, asks: {} }, known: new Set(), nudge: null, closed: false };
 // A reply on a closed item waits behind one row, so closed items never push the open questions down.
 const onClosed = (r) => !!r.it && r.it.status === "closed";
-const stripEl = h("section", { class: "rstrip", id: "rstrip", "aria-labelledby": "rsH", tabindex: "-1" });
+// The head and the list are kept across renders, so the list holds its scroll.
+const stripHead = h("div", { class: "rs-h" }), stripList = h("ul", { class: "rs-list" });
+const stripEl = h("section", { class: "rstrip", id: "rstrip", "aria-labelledby": "rsH", tabindex: "-1" }, stripHead, stripList);
+// Scrolls the list, never the page, by the px that put a row at its top. With ifAbove, only a row above the list's top moves it.
+const showInList = (el, ifAbove) => { const d = el.getBoundingClientRect().top - stripList.getBoundingClientRect().top; if (!ifAbove || d < 0) stripList.scrollTop += d; };
 // An ask reply is unread until a `dismissed` at or after its answer. One answered before READ_FROM with no `dismissed` field counts as read, so no old answer fills the strip.
 const askUnread = (t, l) => { const d = Date.parse(t.dismissed), a = Date.parse(l.answered); return isNaN(d) ? !(a < READ_FROM && !("dismissed" in t)) : a > d; };
 function replyRows() {
@@ -3178,7 +3191,8 @@ function stripMark(r, to) {
   return writeRead(r.coll, r.id, to, strip.gone[r.coll], { read: head, undo: () => "rsu-" + r.key, row: head },
     () => { const m = askState.map; if (r.coll === "asks" && m && m[r.id]) m[r.id] = { ...m[r.id], dismissed: to }; }, () => { render(); renderAskList(); });
 }
-function replyRow(r) {
+// `shared` is the sender that two or more rows all share, named once in the strip's head and not on each row.
+function replyRow(r, shared) {
   const { key, it, t, l } = r, open = !!strip.open[key], by = replyFrom(r), reply = it ? replyOf(it) : askReply(l), g = strip.gone[r.coll][r.id];
   const pick = it ? pickLine(it) : "", home = it && typeof it.home === "string" && it.home.trim() ? it.home : "";
   const toggle = () => {
@@ -3187,13 +3201,19 @@ function replyRow(r) {
     render();
     if (!open && r.unread) stripMark(r, new Date().toISOString());
   };
-  const unread = () => { delete strip.open[key]; strip.kept[key] = true; render(); stripMark(r, null); const b = $("rsb-" + key); if (b) b.focus({ preventScroll: true }); };
-  const close = () => { delete strip.open[key]; delete strip.kept[key]; render(); const b = stripEl.querySelector(".rs-btn"); if (b) b.focus({ preventScroll: true }); };
+  const unread = () => { delete strip.open[key]; strip.kept[key] = true; render(); stripMark(r, null); const b = $("rsb-" + key); if (b) { b.focus({ preventScroll: true }); showInList(b, true); } };
+  // Focus goes to the row that takes the closed row's place, so the list stays where it was read.
+  const close = () => {
+    const at = [...stripList.children].indexOf($("rsb-" + key).parentNode);
+    delete strip.open[key]; delete strip.kept[key]; render();
+    const left = stripList.querySelectorAll(".rs-btn"), b = left[Math.min(at, left.length - 1)];
+    if (b) { b.focus({ preventScroll: true }); showInList(b, true); }
+  };
   return h("li", { class: "rs-row" + (r.unread ? "" : " read") },
     h("button", { class: "rs-btn", type: "button", id: "rsb-" + key, "aria-expanded": String(open), onclick: toggle },
       h("span", { class: "newmark dot", role: "img", "aria-label": r.unread ? "New reply" : "Read" }),
       h("span", { class: "rs-what" }, h("span", { class: "rs-t" }, h("span", { class: "rs-no" }, it ? "No. " + it.n : "Your ask"), it ? it.title : t.text),
-        h("span", { class: "rs-lead" }, h("span", { class: "by" }, by + ": "), shortReply(reply))),
+        h("span", { class: "rs-lead" }, shared ? null : h("span", { class: "by" }, by + ": "), shortReply(reply))),
       h("span", { class: "rs-when" }, r.at ? span(Date.now() - r.at) + " ago" : ""), h("span", { class: "rs-chev", "aria-hidden": "true" })),
     open ? h("div", { class: "rs-body" },
       it ? (pick ? h("p", { class: "rs-you" }, pick) : null)
@@ -3212,11 +3232,12 @@ function renderStrip() {
   if (strip.nudge && !rows.some((r) => r.unread && r.key === strip.nudge.key)) strip.nudge = null;
   if (!rows.length) { stripEl.remove(); return; }
   const a0 = document.activeElement, focusId = a0 && a0.id && stripEl.contains(a0) ? a0.id : "";
-  const shut = rows.filter(onClosed);
+  const shut = rows.filter(onClosed), shared = rows.length > 1 && rows.every((r) => replyFrom(r) === replyFrom(rows[0])) ? replyFrom(rows[0]) : "";
+  const row = (r) => replyRow(r, shared);
   const more = shut.length ? h("li", { class: "rs-closed" }, h("button", { class: "rs-btn rs-more", type: "button", id: "rs-closed", "aria-expanded": String(strip.closed), onclick: () => { strip.closed = !strip.closed; render(); } },
     h("span", {}), h("span", { class: "rs-what rs-t" }, shut.length === 1 ? "1 reply on a closed item" : shut.length + " replies on closed items"), h("span", { class: "rs-chev", "aria-hidden": "true" }))) : null;
-  stripEl.replaceChildren(h("div", { class: "rs-h" }, h("h2", { id: "rsH" }, "New replies ", h("span", { class: "ct" }, String(rows.length))), h("p", {}, "Open one to read it. It leaves once you close it.")),
-    h("ul", { class: "rs-list" }, [...rows.filter((r) => !onClosed(r)).map(replyRow), more, ...(strip.closed ? shut.map(replyRow) : [])].filter(Boolean)));
+  stripHead.replaceChildren(h("h2", { id: "rsH" }, "New replies ", h("span", { class: "ct" }, String(rows.length))), h("p", {}, (shared ? "From " + shared + ". " : "") + "Open one to read it. It leaves once you close it."));
+  stripList.replaceChildren(...[...rows.filter((r) => !onClosed(r)).map(row), more, ...(strip.closed ? shut.map(row) : [])].filter(Boolean));
   if (!stripEl.isConnected) $("replies").append(stripEl);
   if (focusId && $(focusId)) $(focusId).focus({ preventScroll: true });
   if (fresh.length && stripOut()) strip.nudge = { key: fresh[0].key, by: replyFrom(fresh[0]), closed: onClosed(fresh[0]) };
@@ -3228,6 +3249,7 @@ function readReplies() {
     const id = "rsb-" + strip.nudge.key; strip.closed = true; render();
     const b = $(id); if (b) { jump(id); b.focus({ preventScroll: true }); return; }
   }
+  const nb = strip.nudge && $("rsb-" + strip.nudge.key); if (nb) showInList(nb);
   jump("rstrip"); stripEl.focus({ preventScroll: true });
 }
 
