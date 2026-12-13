@@ -630,6 +630,23 @@ class RetiredTableContract(unittest.TestCase):
                 self.assertEqual((code, first), (2, "check_retired_names: UNKNOWN: " + why),
                                  "%s in the retired-names table: (exit, first line) differs" % cause)
 
+    def test_row_after_a_closed_fence_that_touches_the_table_is_unknown(self):
+        """A fence right under the table's last row ends the table, so a row after the closed fence is outside the table and
+        is UNKNOWN at its own line. The fence lines are dropped before the table is read, so the row must not join the table."""
+        after = "other-row-name"
+        for fence in ("```", "~~~"):
+            with self.subTest(fence=fence):
+                row = "| %s | new-name | — |" % after
+                glossary = retired_table([("old-row-name", "new-row-name", "—")],
+                                         after=[fence, "| example-row-name | new-example | — |", fence, row])
+                repo = make_repo({"GLOSSARY.md": glossary, "lib/a.py": "x = '%s'\n" % after})
+                code, first, _ = self.run_check(repo)
+                where = "check_retired_names: UNKNOWN: GLOSSARY.md:%d: a row-shaped line follows the end of the " % line_of(glossary, row)
+                self.assertEqual(code, 2, "a row after a closed %s fence, touching the table, is not UNKNOWN: exit %d, expected 2"
+                                 % (fence, code))
+                self.assertTrue(first.startswith(where), "a row after a closed %s fence, touching the table, is not UNKNOWN at its own "
+                                "line: first line %r" % (fence, first))
+
     def fenced_example(self, fence):
         """A fenced example of the table: its header, its divider and one row, between two lines of `fence`."""
         return [fence, TABLE_HEAD, "|---|---|---|", "| example-row-name | new-example | — |", fence]
