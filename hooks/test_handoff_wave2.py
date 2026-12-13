@@ -5669,8 +5669,8 @@ def case_cut_cost_refused_and_other_path_writes():
 
 def case_removed_line_is_listed_once():
     """A line that a compaction's text diff drops, and that a handoff write removed too, is listed once. The write's cut and
-    the text diff both name the line, and the state's dropped list keeps one item for it. Red on 2614be0ed1 when the merge
-    that keeps one item per line is off: the line is listed twice."""
+    the text diff both name the line, and the state's dropped list keeps one item for it. Without the merge that keeps one
+    item per line, the same line is listed twice."""
     c = Case("cut-once")
     try:
         put(c.handoff(SID), cut_flight([KEEP_LINE, ASK_LINE]))
