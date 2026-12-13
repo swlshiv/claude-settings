@@ -1482,6 +1482,9 @@ def case_label_forms_judged_and_non_labels_not():
     judged = {
         "quoted lower-case": "Done: x.\n> **Input needed:**\n> - Delete the test App IDs.",
         "colon inside bold": "Done: x.\n**Input Needed:** delete the test App IDs.",
+        # The plain item of a pick, read by the same reader as a quoted one (the item runs to the next report label).
+        "plain pick": ("Done: x.\n**Input Needed** Two ways:\nA (my pick): fold the guard\n"
+                       "B: add a second hook\n**Next** wait"),
     }
     for name, text in judged.items():
         run, _ = second_stop(text, label="c45-form-" + name.split()[0])
@@ -1491,11 +1494,23 @@ def case_label_forms_judged_and_non_labels_not():
         "none inline": "Done: x.\n**Input Needed:** none",
         "none on next line": "Done: x.\n> **Input Needed**\n> None.\n> **Next**\n> Go on.",
         "empty": "Done: x.\n**Input Needed**\n\n**Next**\nGo on.",
+        "item after the next label": "Done: x.\n**Input Needed**\n**Next** go on.\nA (my pick): fold the guard",
+        "quoted none inline": "Done: x.\n> **Input Needed** none\n> **Next** go on.",
     }
     for name, text in not_judged.items():
         run, _ = second_stop(text, label="c45-non-" + name.split()[0] + name[-2:])
         check("not a label hand-off (%s): the older rules are not judged; one call, new rules only" % name,
               new_rules_only(run), run.calls)
+    # The two readers agree on a quoted none item: input_needed_item reads the word, and has_input_needed says no item.
+    module = reference_module()
+    quoted = not_judged["quoted none inline"]
+    item = module.input_needed_item(quoted)
+    check("quoted none item: input_needed_item reads the one word none (scope)", item == ["none"], item)
+    check("quoted none item: has_input_needed agrees that the item is empty", module.has_input_needed(quoted) is False,
+          item)
+    real = "Done: x.\n> **Input Needed** Keep the caps?\n> a) about 2x\n> b) under 80%\n> **Next** wait"
+    check("quoted real item (control): has_input_needed reads an item", module.has_input_needed(real) is True,
+          module.input_needed_item(real))
 
 
 def case_prompt_asks_for_reason_and_check():
@@ -3283,18 +3298,24 @@ class CostTests(unittest.TestCase):
 def main():
     if case_runner_test.no_cases_exit(CASES, "test_reply_judge"):
         return 1
+    # Named cases run alone, as `python3 hooks/test_reply_judge.py case_x`; no name runs the whole file.
+    names = sys.argv[1:]
+    picked = [case for case in CASES if not names or case.__name__ in names]
+    if names and len(picked) != len(names):
+        print("test_reply_judge FAIL: no such case among %s" % ", ".join(names))
+        return 1
     _write_stub()
     try:
-        for case in CASES:
+        for case in picked:
             run_case(case)
-        if not cost_probe.run_class(CostTests):
+        if not names and not cost_probe.run_class(CostTests):
             RED_CASES.append("CostTests")
     finally:
         shutil.rmtree(ROOT, ignore_errors=True)
     if RED_CASES:
-        print("test_reply_judge FAIL: %d of %d cases red" % (len(RED_CASES), len(CASES)))
+        print("test_reply_judge FAIL: %d of %d cases red" % (len(RED_CASES), len(picked)))
         return 1
-    print("test_reply_judge PASS: all %d cases green" % len(CASES))
+    print("test_reply_judge PASS: all %d cases green" % len(picked))
     return 0
 
 
