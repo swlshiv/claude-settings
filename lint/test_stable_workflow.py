@@ -287,6 +287,8 @@ class JobPermissionsReader(unittest.TestCase):
              ["      contents: write", "      actions: read  # don't"], {"contents": "write", "actions": "read"}),
             ("a comment at column 0 does not end the block",
              ["      contents: write", "# asks for no more", "      actions: read"], {"contents": "write", "actions": "read"}),
+            ("a comment opener inside a quoted value is kept, and the value keeps its quotes",
+             ["      contents: 'write # kept'"], {"contents": "'write # kept'"}),
             ("an empty block grants nothing", [], {}),
         )
         for label, lines, want in cases:
