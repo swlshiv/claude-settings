@@ -269,6 +269,26 @@ ph='$StampPlaceholder'
 launcher='$LauncherName'
 cr="`$(printf '\r')"
 failed=0
+nl='
+'
+# land_files DIR: each file under DIR at any depth, one path per line, relative to it, as install.sh lists them.
+# A file whose name starts with a dot is not one. A subfolder whose name does is walked like any other; a
+# link to a folder is not followed.
+land_files() {
+  for lf in "`$1"/*; do [ -f "`$lf" ] && printf '%s\n' "`${lf##*/}"; done
+  ( cd "`$1" 2>/dev/null &&
+    find . \( -name __pycache__ -o -name .git \) -prune -o -path './*/*' ! -name '.*' \( -type f -o -type l \) -print |
+      LC_ALL=C sort | sed 's|^\./||' )
+}
+# way_clear REL DIR: false when a folder on the way from DIR to DIR/REL is a link or a file; BLOCKED names it.
+# A copy through it would write in a folder the install did not make.
+way_clear() {
+  BLOCKED="`$2"; left="`$1"
+  while case "`$left" in */*) true ;; *) false ;; esac; do
+    BLOCKED="`$BLOCKED/`${left%%/*}"; left="`${left#*/}"
+    if [ -L "`$BLOCKED" ] || { [ -e "`$BLOCKED" ] && [ ! -d "`$BLOCKED" ]; }; then return 1; fi
+  done
+}
 # One install at a time, and a start and an end line in the log: the same lock file install.ps1 and
 # install.sh take (owner ruling 2026-10-15, install-set). A run waits CLAUDE_SETTINGS_LOCK_WAIT seconds
 # (default 60), then prints one line and exits 1 with nothing written. A lock older than 10 minutes
@@ -360,8 +380,6 @@ if [ -f "`$repo/settings.json" ] && [ ! -L "`$dest" ]; then
   done
   [ "`$n" -lt 25 ] && echo "claude-settings: refreshed `$dest"
 fi
-nl='
-'
 # landed-dirs.txt at the repo root names the directories, the same file install.ps1 itself
 # reads below and install.sh reads on Linux/macOS. One name per line, `#` comments allowed.
 while IFS= read -r sub || [ -n "`$sub" ]; do
@@ -392,15 +410,33 @@ while IFS= read -r sub || [ -n "`$sub" ]; do
   fi
   gset=0
   if [ "`$sub" = hooks ] && [ ! -L "`$cfg/hooks/guard.py" ]; then gset=1; land_guard_set "`$repo/hooks" "`$cfg/hooks"; fi
-  for f in "`$repo/`$sub"/*; do
+  while IFS= read -r rel; do
+    f="`$repo/`$sub/`$rel"
     [ -f "`$f" ] || continue
-    case "`$(basename "`$f")" in guard.py|guard_*.py) [ "`$gset" = 1 ] && continue ;; esac
-    [ "`$sub" = bin ] && [ "`$(basename "`$f")" = rm ] && continue
+    # The guard set and bin/rm are top-level names only.
+    case "`$rel" in */*) ;; guard.py|guard_*.py) [ "`$gset" = 1 ] && continue ;; esac
+    [ "`$sub/`$rel" = bin/rm ] && continue
     # A file git does not list (retired, or ignored) is not copied.
-    listed "`$sub/`$(basename "`$f")" || continue
-    d="`$cfg/`$sub/`$(basename "`$f")"
-    [ -L "`$d" ] || { put "`$f" "`$d" && echo "claude-settings: refreshed `$d"; }
-  done
+    listed "`$sub/`$rel" || continue
+    d="`$cfg/`$sub/`$rel"
+    if ! way_clear "`$rel" "`$cfg/`$sub"; then
+      echo "claude-settings: kept `$BLOCKED: a link or a file sits where a folder lands; `$sub/`$rel was not copied" >&2
+      failed=1
+      continue
+    fi
+    [ -L "`$d" ] && continue
+    case "`$rel" in */*)
+      if [ -d "`$d" ]; then
+        echo "claude-settings: kept `$d: a folder sits where the file `$sub/`$rel lands" >&2
+        failed=1
+        continue
+      fi
+      mkdir -p "`${d%/*}" || { failed=1; continue; } ;;
+    esac
+    put "`$f" "`$d" && echo "claude-settings: refreshed `$d"
+  done <<EOF
+`$(land_files "`$repo/`$sub")
+EOF
 done < "`$repo/landed-dirs.txt"
 exit "`$failed"
 "@
@@ -442,7 +478,7 @@ function Write-Pointer([string]$RepoDir, [string]$ClaudeDir) {
 Write-Pointer -RepoDir $RepoDir -ClaudeDir $ClaudeDir
 
 # ---- agents\ and lint\ : per-file symlinks, copy fallback -----------------------------------------
-# Each file or skill folder git lists under the clone lands, as a link or, when symlinks are not
+# Each file (in a subfolder too) or skill folder git lists under the clone lands, as a link or, when symlinks are not
 # permitted, a copy (Copy-Item, same as install.sh's cloud mode), and goes into the install manifest
 # (see the comment above Test-Shipped). A later run removes a recorded entry main no longer ships, only
 # when it still matches its record, so a copy is removed as surely as a link, and a person's own file or
@@ -456,6 +492,22 @@ function Get-LandedDirs([string]$FromRepoDir) {
     Get-Content (Join-Path $FromRepoDir 'landed-dirs.txt') |
         ForEach-Object { ($_ -replace '#.*', '').Trim() } |
         Where-Object { $_ -ne '' }
+}
+$LandedDirNames = @(Get-LandedDirs $RepoDir)
+
+# The files a landed folder holds, as install.sh's land_files lists them: those directly in it, then those in its
+# subfolders. Rel is the path under the folder, with '/' between names, built from the names (not cut from FullName,
+# which can differ from $Dir in form). In a subfolder a file whose name starts with a dot is not one. __pycache__ and
+# .git are not walked, and a link to a folder is not followed.
+function Get-LandFiles([string]$Dir, [string]$Prefix = '') {
+    foreach ($f in @(Get-ChildItem -LiteralPath $Dir -File -ErrorAction SilentlyContinue)) {
+        if ($Prefix -and $f.Name.StartsWith('.')) { continue }
+        [pscustomobject]@{ Rel = "$Prefix$($f.Name)"; FullName = $f.FullName }
+    }
+    foreach ($d in @(Get-ChildItem -LiteralPath $Dir -Directory -Force -ErrorAction SilentlyContinue)) {
+        if ($d.LinkType -or $d.Name -ceq '__pycache__' -or $d.Name -ceq '.git') { continue }
+        Get-LandFiles $d.FullName "$Prefix$($d.Name)/"
+    }
 }
 
 # A real file/dir at a landed name is either a person's own pre-existing file (a true
@@ -630,7 +682,7 @@ function Install-Dir([string]$Src, [string]$Dest, [string]$Old, [bool]$KeepOld) 
 }
 # ---- install manifest: what a run landed, so a later run removes what main stopped shipping ----------
 # The same format and rules as install.sh (see the comment above its MANIFEST). $ClaudeDir\backups\
-# install-manifest.txt holds one line per landed entry, outside every landed folder: <sub>/<name>, a tab,
+# install-manifest.txt holds one line per landed entry, outside every landed folder: <sub>/<path>, a tab,
 # l (link), f (file) or d (folder), a tab, the link target, the file hash or the folder tree hash.
 # After landing, a recorded entry that main no longer ships is removed, only when it still matches its
 # record; a mismatch is the person's own, kept and logged. A folder whose landing failed, or a run that
@@ -697,6 +749,34 @@ function Get-LandedState([string]$Rel) {
     if ($i.PSIsContainer) { return "d`t$(Get-TreeSha $p)" }
     return "f`t$(Get-FileSha $p)"
 }
+# The landed folder that $Rel is under (the deepest one named in landed-dirs.txt), else ''.
+function Get-LandedRoot([string]$Rel) {
+    $at = $Rel
+    while ($at.Contains('/')) {
+        $at = $at.Substring(0, $at.LastIndexOf('/'))
+        if ($LandedDirNames -ccontains $at) { return $at }
+    }
+    return ''
+}
+# The first folder between $Root and $Rel, both under $ClaudeDir, that is a link or a file, else ''. A landing or a
+# removal through it would act in a folder the install did not make. An empty $Root is the first name of $Rel.
+function Get-BlockedParent([string]$Rel, [string]$Root) {
+    $names = $Rel.Split('/')
+    $at = if ($Root) { $Root } else { $names[0] }
+    for ($n = $at.Split('/').Count; $n -lt $names.Count - 1; $n++) {
+        $at = "$at/$($names[$n])"
+        $i = Get-Item -LiteralPath (Join-Path $ClaudeDir $at) -Force -ErrorAction SilentlyContinue
+        if ($i -and ($i.LinkType -or -not $i.PSIsContainer)) { return $at }
+    }
+    return ''
+}
+# True when the link or file at $Rel is still what the last install recorded there.
+function Test-OwnEntry([string]$Rel) {
+    if (-not (Test-Path -LiteralPath $ManifestPath)) { return $false }
+    $state = Get-LandedState $Rel
+    if (-not $state -or $state.StartsWith("d`t")) { return $false }
+    return (@(Get-Content -LiteralPath $ManifestPath) -ccontains "$Rel`t$state")
+}
 function Test-ProtectedName([string]$Rel) {
     $n = ($Rel -replace '\\', '/').Split('/')[-1]
     return ($n -eq 'guard.d' -or $n -like '*.bak.*' -or $n -like '*.cs-old' -or $n -like '*.cs-new')
@@ -722,7 +802,7 @@ function Complete-Retire {
     $landed = @{}
     foreach ($e in $LandedList) {
         if ($StillFailed.Contains($e.Dest)) { continue }
-        $eSub = $e.Rel.Substring(0, $e.Rel.LastIndexOf('/'))
+        $eSub = Get-LandedRoot $e.Rel
         # A failed read is a failed landing for the folder: nothing under it is removed, the run goes on.
         try { $state = Get-LandedState $e.Rel }
         catch { Log "could not read $($e.Dest) ($($_.Exception.Message)); nothing under $eSub is removed this run"; $FailedSubs[$eSub] = $true; continue }
@@ -735,12 +815,16 @@ function Complete-Retire {
         foreach ($line in @(Get-Content -LiteralPath $ManifestPath)) {
             $f = $line -split "`t", 3
             if ($f.Count -ne 3 -or -not $f[0] -or $landed.ContainsKey($f[0]) -or (Test-ProtectedName $f[0])) { continue }
-            $rel = $f[0]; $sub = $rel.Substring(0, [Math]::Max($rel.LastIndexOf('/'), 0))
-            if ((Test-Shipped $rel) -or (Test-RetireBlocked $sub)) { $newLines.Add($line); continue }
+            $rel = $f[0]; $root = Get-LandedRoot $rel
+            # The landed folder answers for a file in its subfolder: git lists nothing under a subfolder main dropped.
+            $sub = if ($root) { $root } else { $rel.Substring(0, [Math]::Max($rel.LastIndexOf('/'), 0)) }
+            if ((Test-Shipped $rel $sub) -or (Test-RetireBlocked $sub)) { $newLines.Add($line); continue }
             try { $cur = Get-LandedState $rel }
             catch { Log "could not read $(Join-Path $ClaudeDir $rel) ($($_.Exception.Message)); left in place"; $newLines.Add($line); continue }
             if ($null -eq $cur) { continue }
             $dest = Join-Path $ClaudeDir $rel
+            $blocked = Get-BlockedParent $rel $root
+            if ($blocked) { Log "kept ${dest}: $(Join-Path $ClaudeDir $blocked) is not a folder the install made; main no longer ships $rel"; continue }
             if ($cur -ceq "$($f[1])`t$($f[2])" -and ($f[1] -ne 'd' -or $sub -eq 'skills')) {
                 try {
                     Remove-Leftover $dest
@@ -759,9 +843,13 @@ function Complete-Retire {
                 if (-not $rel -or $rel -notmatch '/' -or (Test-ProtectedName $rel) -or (Test-Shipped $rel)) { continue }
                 $dest = Join-Path $ClaudeDir $rel
                 # A blocked folder holds the first manifest back only for a name that sits on disk now.
-                if (Test-RetireBlocked $rel.Substring(0, $rel.LastIndexOf('/'))) { if (Get-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue) { $pending = $true }; continue }
+                $root = Get-LandedRoot $rel
+                $sub = if ($root) { $root } else { $rel.Substring(0, $rel.LastIndexOf('/')) }
+                if (Test-RetireBlocked $sub) { if (Get-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue) { $pending = $true }; continue }
                 $i = Get-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue
                 if (-not $i) { continue }
+                $blocked = Get-BlockedParent $rel $root
+                if ($blocked) { Log "kept ${dest}: $(Join-Path $ClaudeDir $blocked) is not a folder the install made"; continue }
                 try {
                     $tgt = if ($i.LinkType) { [string]@($i.Target)[0] } else { '' }
                     # Into the pinned checkout or the clone it is pinned from ($CloneDir): both are ours.
@@ -862,8 +950,7 @@ foreach ($sub in (Get-LandedDirs $RepoDir)) {
     if ($sub -eq 'hooks') { Install-GuardSet $srcDir $destDir }
 
     # skills/ lands differently: each skills/<name>/ is ONE whole-directory symlink, never
-    # a per-file link, since a per-file loop skips a directory entry outright (Get-ChildItem
-    # -File never returns it) and a landed skill would never appear at all. A pre-existing
+    # a per-file link, so a skill appears and goes as one folder. A pre-existing
     # entry this repo does not ship (a person's own skill) is never touched: the loop only
     # ever looks at names under $srcDir, so a name absent there is never a candidate.
     if ($sub -eq 'skills') {
@@ -908,18 +995,33 @@ foreach ($sub in (Get-LandedDirs $RepoDir)) {
         continue
     }
 
-    $srcFiles = @(Get-ChildItem -Path $srcDir -File -ErrorAction SilentlyContinue)
+    $srcFiles = @(Get-LandFiles $srcDir)
     # bin/rm is a posix sh shim; no Windows half lands it.
-    if ($sub -eq 'bin') { $srcFiles = @($srcFiles | Where-Object { $_.Name -ne 'rm' }) }
+    if ($sub -eq 'bin') { $srcFiles = @($srcFiles | Where-Object { $_.Rel -ne 'rm' }) }
     # Guard set: guard.py goes first, the landing that switches; see the comment above Install-GuardSet.
-    if ($GuardSetMode -and $sub -eq 'hooks') { $srcFiles = @($srcFiles | Sort-Object @{ Expression = { $_.Name -cne 'guard.py' } }, Name) }
+    if ($GuardSetMode -and $sub -eq 'hooks') { $srcFiles = @($srcFiles | Sort-Object @{ Expression = { $_.Rel -cne 'guard.py' } }, Rel) }
     foreach ($src in $srcFiles) {
-        if ($GuardStageFailed -and $sub -eq 'hooks' -and (Test-GuardFile $src.Name)) { continue }
+        $rel = "$sub/$($src.Rel)"
+        if ($GuardStageFailed -and $sub -eq 'hooks' -and (Test-GuardFile $src.Rel)) { continue }
         # A file git does not list (retired, or ignored) is not landed.
-        if (-not (Test-Shipped "$sub/$($src.Name)")) { continue }
-        $dest = Join-Path $destDir $src.Name
+        if (-not (Test-Shipped $rel $sub)) { continue }
+        $dest = Join-Path $destDir ($src.Rel -replace '/', [IO.Path]::DirectorySeparatorChar)
+        # A file in a subfolder lands in a real folder. A link or a file on the way there is removed only when it is
+        # still what the last install recorded (main turned that file into a folder); else the landing failed.
+        if ($src.Rel.Contains('/')) {
+            try {
+                $blocked = Get-BlockedParent $rel $sub
+                if ($blocked -and (Test-OwnEntry $blocked)) { Remove-Leftover (Join-Path $ClaudeDir $blocked); $blocked = Get-BlockedParent $rel $sub }
+                if ($blocked) { throw "a link or a file of yours sits at $(Join-Path $ClaudeDir $blocked)" }
+                New-Item -ItemType Directory -Force -Path (Split-Path $dest -Parent) | Out-Null
+            } catch {
+                Log "could not land $rel ($($_.Exception.Message)); nothing under $sub is removed this run"
+                $FailedSubs[$sub] = $true
+                continue
+            }
+        }
         $cur  = Get-Item $dest -ErrorAction SilentlyContinue
-        if ($cur -and $cur.LinkType -eq 'SymbolicLink' -and $cur.Target -eq $src.FullName) { $LandedList.Add(@{ Rel = "$sub/$($src.Name)"; Dest = $dest }); continue }
+        if ($cur -and $cur.LinkType -eq 'SymbolicLink' -and $cur.Target -eq $src.FullName) { $LandedList.Add(@{ Rel = $rel; Dest = $dest }); continue }
         # A real file (or a symlink pointing elsewhere) at $dest: on the first local
         # install ever, it is a person's own file, backed up. After that, it is this same
         # installer's own earlier copy, from a no-symlink-rights machine where the symlink
@@ -933,7 +1035,7 @@ foreach ($sub in (Get-LandedDirs $RepoDir)) {
         }
         $how = Install-File $src.FullName $dest
         # A file that failed is retried by Resolve-Failures; Complete-Retire records it only if it landed.
-        $LandedList.Add(@{ Rel = "$sub/$($src.Name)"; Dest = $dest })
+        $LandedList.Add(@{ Rel = $rel; Dest = $dest })
         if ($how -eq 'failed') { $FailedSubs[$sub] = $true }
         if ($how -eq 'linked') {
             Log "linked $dest -> $($src.FullName)"
