@@ -15,8 +15,8 @@
 # merge guard reads as a ready run (merge.READY_PASS_FMT).
 # PR_BODY: the PR description. Set, the records step (merge.RECORDS_STEP) runs with it and its verdict counts, and no GitHub read is made. Not set, the plain run reads the body of the open
 # pull request for this checkout's branch with one `gh pr list` read, and the step runs on it. With no open pull request, or a read that fails (no gh, no network, a detached HEAD),
-# that step is not run: one `not run NAME: ...` line with the reason, no pass, no fail, no unknown, no weight on the exit code.
-# `--diff` never runs the records step, whether PR_BODY is set or not, and makes no GitHub read: it says so in one line, with the plain run that does.
+# that step is not run: one `not run NAME: ...` line with the reason, no pass, no fail, no unknown, no weight on the exit code. A read that failed says `unknown:` in that reason, so it is not taken for an absent pull request.
+# `--diff` never runs the records step, whether PR_BODY is set or not, and makes no GitHub read: when its list names the step it says so in one line, with the plain run that does.
 # Output: one `pass|fail|unknown NAME` line per check, then one summary line. Exit 0: no fail, no unknown, and at least one pass. A `skip` row (CI's scope job
 # skipping a step for this diff) counts with the passes, as the ready pass counts it (decision lanes-run-no-full-ci-job); a run of only skips exits 2.
 # Exit 1: any fail. Exit 2: any unknown. A read that
@@ -72,22 +72,22 @@ def open_pr_body(_nowindow, top):
     An open pull request with no body gives "", which is still a body. The read is one process and no write; it is bounded."""
     try:
         branch = _nowindow.run(["git", "branch", "--show-current"], capture_output=True, text=True, cwd=top, timeout=30).stdout.strip()
-    except (OSError, ValueError, subprocess.SubprocessError):
-        branch = ""
+    except (OSError, ValueError, subprocess.SubprocessError) as e:  # git did not run: not a detached HEAD, which is a read that ran and found no branch
+        return None, "unknown: git could not be run to read the branch (%s)" % type(e).__name__
     if not branch:
         return None, "the branch is not read (a detached HEAD), so no pull request is found"
     try:
         done = _nowindow.run(["gh", "pr", "list", "--head", branch, "--state", "open", "--limit", "1", "--json", "body"], capture_output=True,
                              encoding="utf-8", errors="replace", cwd=top, timeout=60)
     except (OSError, ValueError, subprocess.SubprocessError) as e:
-        return None, "the open pull request could not be read (%s)" % type(e).__name__
+        return None, "unknown: the open pull request could not be read (%s)" % type(e).__name__
     if done.returncode != 0:
-        return None, "the open pull request could not be read (gh: %s)" % (" ".join(done.stderr.split())[:120] or "exit %d" % done.returncode)
+        return None, "unknown: the open pull request could not be read (gh: %s)" % (" ".join(done.stderr.split())[:120] or "exit %d" % done.returncode)
     try:
         rows = json.loads(done.stdout)
         body = rows[0].get("body") if rows else None
     except (ValueError, AttributeError, IndexError):
-        return None, "the open pull request could not be read (gh printed no list)"
+        return None, "unknown: the open pull request could not be read (gh printed no list)"
     if not rows:
         return None, "no open pull request for branch %s" % branch
     return body or "", ""
@@ -151,7 +151,7 @@ def main(argv):
         body, why = open_pr_body(_nowindow, top)  # only a list that names the records step pays for the read
     if body is None:  # the records step reads the PR body; with none it cannot judge, and the merge tool's ready step (which has the body) is the gate for it
         kept = [c for c in checks if (merge.READY_JOB_PREFIX.match(c).group(2) if merge.READY_JOB_PREFIX.match(c) else c) != merge.RECORDS_STEP]
-        if diff or len(kept) != len(checks):
+        if len(kept) != len(checks):  # the list names the records step: a list that does not has no step to say was not run
             print("not run %s: no PR body (%s)%s" % (merge.RECORDS_STEP, why, "" if diff else "; merge --ready runs it with the body"))
         if not diff and len(kept) != len(checks):
             print_owed_lines(_nowindow, root, top, base)

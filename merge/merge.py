@@ -2894,7 +2894,7 @@ def tracked_pages(wt):
         raise Stop(f"cannot read which generated pages the head tracks, so nothing was pushed {RECORDS_CITE}: {' '.join(out.split())[:200]}")
     return [f for f in out.split() if beyond_records(f)]
 
-def untracked_on_base(wt, base):
+def pages_dropped_by_base(wt, base):
     """-> the generated pages (the records page, the catalog, each concept page) that the head of `wt` tracks, that origin/<base> does not, and that the merge base of the two did: pages the base dropped
     after the lane was cut, sorted. A page the lane itself adds is not one: the base never had it. Neither the ready pass (rebuild_pages) nor a confirm's heal rebuilds a dropped page, since a rebuild would commit a page the
     base no longer has. A read of a tree that fails, and a head with no merge base with the base, raise Stop (nothing was pushed), never an empty answer: an unread base must not read as one that kept the page.
@@ -2944,20 +2944,20 @@ def rebuild_pages(wt, base=None):
     commands only for a kind that ran; the concept pages whose lines the concept write itself dropped, each page as it stood just before that write against the page after it), ([], ran, []) when no run changed a file.
     The tree hash before and after is the proof, as in rebuild_records. The concept write writes only a page whose generated lines changed
     (hook_catalog concept_write_needed), so a store-tip move alone changes no page. Called from draft_step alone: not heal_page, not the ready confirm.
-    `base`: a page the head tracks and origin/<base> does not (untracked_on_base) is not rebuilt: nothing is written or committed for it, and one line each says so. A tree that cannot be read raises Stop.
-    A tracked catalog still writes the records page with its plain run, so a base that dropped the records page alone and keeps the catalog still gets the records page back in that commit: unmeasured, and nobody has met it.
-    Cost: the records run, the catalog run (about 15 s on the PC, Dec 3, 2026) and the concept run (about 14 s), the last two only for a kind the head tracks, and one `git fetch` of origin/roadmap before the concept run; with `base`, two `git ls-tree` reads."""
+    `base`: a page the base dropped (pages_dropped_by_base) is not rebuilt: nothing is written or committed for it, and one line each says so. The generators write every page they find, a dropped one included
+    (the plain run writes the records page too, the concept write every concept page), so each dropped page is put back as the head has it before the records step and the tree compare. A tree that cannot be read, or a page that cannot be put back, raises Stop.
+    Cost: the records run, the catalog run (about 15 s on the PC, Dec 3, 2026) and the concept run (about 14 s), the last two only for a kind the head tracks, and one `git fetch` of origin/roadmap before the concept run; with `base`, the reads of pages_dropped_by_base, and one `git checkout` per dropped page."""
     def tree():
         git(wt, "add", "-A")
         return git(wt, "write-tree")[1]
     before = tree()
-    dropped_by_base = untracked_on_base(wt, base) if base else []
-    for rel in dropped_by_base:
-        say(f"merge: {rel} is not tracked on origin/{base}, so the ready pass does not rebuild it.")
-    ran = [] if RECORDS_PAGE in dropped_by_base else [_GENERATOR]
-    tracked = [f for f in tracked_pages(wt) if f not in dropped_by_base]
+    base_dropped = pages_dropped_by_base(wt, base) if base else []
+    for rel in base_dropped:
+        say(f"merge: {rel} was dropped by origin/{base}, so the ready pass does not rebuild it.")
+    ran = [] if RECORDS_PAGE in base_dropped else [_GENERATOR]
+    tracked = [f for f in tracked_pages(wt) if f not in base_dropped]
     own = head_generator(wt)
-    dropped = []
+    lines_dropped = []
 
     def write(mode, what):
         run_records(wt, mode, what, **({"generator": own} if own else {}))  # the tool's copy is run_records's default: a head with no copy of its own passes nothing extra
@@ -2970,10 +2970,12 @@ def rebuild_pages(wt, base=None):
         held = {f: page_lines(wt, f) for f in concept_pages}  # each page as the write finds it
         write(("--concepts",), "the concept pages")
         ran.append(_CONCEPT_GENERATOR)
-        dropped = [f for f in concept_pages if held[f] - page_lines(wt, f)]
-    if RECORDS_PAGE in dropped_by_base:
-        git(wt, "checkout", "HEAD", "--", RECORDS_PAGE)  # the catalog's plain run writes the records page too: a page the base dropped stays as the head has it
-    else:
+        lines_dropped = [f for f in concept_pages if held[f] - page_lines(wt, f)]
+    for rel in base_dropped:  # a generator writes each page it finds, a dropped one too: it stays as the head has it
+        c, out = git(wt, "checkout", "HEAD", "--", rel)
+        if c:
+            raise Stop(f"cannot put back {rel}, which origin/{base} dropped, so nothing was pushed {RECORDS_CITE}: {' '.join(out.split())[:200]}")
+    if RECORDS_PAGE not in base_dropped:
         rebuild_records(wt)  # the records step is rebuild_records's own, so its call is still the one the draft step made
     after = tree()
     if after == before:
@@ -2981,7 +2983,7 @@ def rebuild_pages(wt, base=None):
     c, out = git(wt, "diff-tree", "--name-only", "-r", before, after)
     if c:
         raise Stop(f"cannot tell which pages the rebuild changed, so nothing was pushed {RECORDS_CITE}: {out}")
-    return out.split(), ran, dropped
+    return out.split(), ran, lines_dropped
 
 def run_records(wt, mode=("--records-only",), what="the records page", generator=None):
     """Run the generator on the worktree in `mode`, nothing else: the records-only mode by default, the plain run `()` (the catalog, and the records page
@@ -6718,19 +6720,26 @@ READY_WAITING_REMEDY = "Fix it on the branch and push; nothing was changed by th
 READY_WAITING_PASS_FMT = "merge: the ready checks pass on {sha}, and the draft run is not finished: not a ready pass."  # no parenthesis: READY_PASS_FMT and READY_PASS_SKIPPED_FMT both need `(checks)`, so no pattern of the ready-mark guard matches it
 
 def ready_checks_while_waiting(root, checks, n, info, base, default):
-    """The ready checks of `checks` (all of merge.readyChecks) on the head of pull request `n` as it stands, run while its draft run is not finished, so a failure shows now and not after the wait. They read no page
-    the step would push and make no push, no ready mark and no lock. The verdict lines print as the ready pass prints them. -> [] when they pass, else the lines of the refusal they raised, for the caller to put before its own:
+    """The ready checks of `checks` (all of merge.readyChecks) on the head of pull request `n`, run while its draft run is not finished, so a failure shows now and not after the wait. On the default base they run on the tree the
+    step would push: the generated pages are rebuilt and committed in the scratch worktree (rebuild_pages, commit_claim), as draft_step does, and never pushed. A stale page on the head then fails no check, since the tool's own page commit
+    cures it, and a failure shown here is one the lane has to fix. A Record-claim head is not rebuilt (draft_step stops it after its checks). They make no push, no ready mark and no lock. The verdict lines print as the ready pass prints them. -> [] when they pass, else the lines of the refusal they raised, for the caller to put before its own:
     a failing check never hides the unfinished run, and the unfinished run never hides a failing check. Another base reads the dry merge of the head into it (open_merge_worktree), as the ready pass does.
     A pass says READY_WAITING_PASS_FMT, never READY_PASS_FMT: the ready-mark guard reads that line as a ready pass for the head (guard_merge `_ready_stood_shas`), and a head whose draft run is not finished has none.
-    Cost: the ready pass's ready checks once (one ci-job run per job, one worktree), with no open-PR clash read and no debt-close lint."""
-    tmp, wt = open_worktree(root, info, base) if default else open_merge_worktree(root, info, base)
-    try:
+    Cost: the ready pass's ready checks once (one ci-job run per job, one worktree), with no open-PR clash read and no debt-close lint, and on the default base the page rebuild (rebuild_pages: its generator runs, unmeasured here)."""
+    tmp = wt = None
+    try:  # the open is inside the try: a conflict with the base is a line to print before the unfinished run's refusal, not a stop that hides it
+        tmp, wt = open_worktree(root, info, base) if default else open_merge_worktree(root, info, base)
+        if default and not head_claim(wt):
+            rebuilt, ran, lines_dropped = rebuild_pages(wt, base)
+            if rebuilt:
+                commit_claim(wt, None, pages=rebuilt, ran=ran, base_ref=f"origin/{base}", dropped=lines_dropped)
         run_ready_checks(wt, n, base, checks, remedy=READY_WAITING_REMEDY, body=info.get("body"), part="checks")  # `part` keeps the pass line unsaid; with no `pre` it changes nothing else
-        say(READY_WAITING_PASS_FMT.format(sha=git(wt, "rev-parse", "--short=9", "HEAD")[1]))
+        say(READY_WAITING_PASS_FMT.format(sha=info["head"][:9]))  # the lane's own head: the scratch page commit is never pushed
     except Stop as e:
         return [str(e)]
     finally:
-        drop_worktree(root, tmp, wt)
+        if wt:
+            drop_worktree(root, tmp, wt)
     return []
 
 def draft_step(root, cfg, n, host, info, merge_main=False):
@@ -6849,7 +6858,7 @@ READY_PAGE_CLEANUP_SECONDS = 10  # the worktree's removal gets its own budget: a
 def ready_page_state(root, n, host):
     """The records page on the head of pull request `n`, read before the pull request is marked ready (decision records-index-at-merge).
     -> "current": the generator changes nothing on the head. "stale": it would. "skip": the rule does not judge this head: the base is not
-    the default branch, the head holds a Record-claim, or the head lacks the base tip (every lack, as draft_step reads one). A head that holds the base tip is never behind a dropped page, so untracked_on_base is not read here.
+    the default branch, the head holds a Record-claim, or the head lacks the base tip (every lack, as draft_step reads one). A head that holds the base tip has the base tip as its merge base, so no page the base dropped after the lane was cut is one of its own, and pages_dropped_by_base is not read here.
     A read that cannot run raises Stop, an unknown ancestry too. Pushes nothing, claims nothing, takes no lock and prints nothing: a caller inside a hook reads only the return."""
     info = host.pr(n)
     base = info["base"]
@@ -6942,7 +6951,7 @@ def proven_head(root, live, base, merges=None, claims=False, until=None, generat
     A read that fails ends the walk at that commit, so the head counts as unproven, never as carried.
     Cost: one `git log` and one `page_only` read per commit walked. Each catalog or concept page commit adds one proof (page_is_generated), and a relayed-yes confirm makes that proof at least four times on the
     same top commit with no cache: the relayed-head check in `main`, `relayed_head_holds` in `confirm`, head_under_claims and this walk, and clean_merges_after adds one more. The total is unmeasured, and so is a proof's
-    time (about 15 s and about 14 s are one write timing each of the catalog run and the concept run, the PC, Dec 3, 2026). A records-only commit is carried by its shape, with no proof: the walk reads its subject and files, never the page's bytes.
+    time (about 15 s and about 14 s are one write timing each of the catalog run and the concept run, the PC, Dec 3, 2026). Without `generated`, a records-only commit is carried by its shape, with no proof: the walk reads its subject and files, never the page's bytes. With it, the records page is proved too (page_only `generated`).
     The repair of a conflict on the records page (heal_page, ruling 22e) is three commits: the base's page, a clean merge of the base, the rebuilt page. A merge
     whose first parent P is a page-only commit, and whose first parent's parent and the base's commit conflict on the page alone, is that shape (repair_shape). It carries only
     when P's page is the base commit's page byte for byte, and the page-only commit just above the merge holds the generator's own page. When the shape does
@@ -7280,7 +7289,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             if resumed and not trailer:
                 claim_sha = info["head"]
                 say(f"merge: resumed. {branch} already holds the claim {resumed}.")
-            no_page = RECORDS_PAGE in untracked_on_base(wt, base)  # the base dropped the page after the lane was cut: a rebuild would commit a page the base no longer has, so the heal owes none
+            no_page = RECORDS_PAGE in pages_dropped_by_base(wt, base)  # the base dropped the page after the lane was cut: a rebuild would commit a page the base no longer has, so the heal owes none
             rebuilt = not no_page and rebuild_records(wt)  # after the claim, whatever the stamp config holds. A page with no claim to ride heals only in the draft step: a page-only push on a ready PR restarts its CI. Under requiredChecks "none" no run is restarted, so it heals here
             heals = heal and not no_page and (no_ci or not lint_lifted) and not (trailer or resumed) and not head_claim(wt)  # a head holding a claim this base does not resume keeps the refusal: a page commit on it would hide the claim. Under a list only a green proof heals: a run a lint PASS lifted is no proof
             if repair and not heals:  # the repair is a heal: where none is made, the conflict refuses with CONFLICT_STOP before any commit or push
