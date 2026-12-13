@@ -421,9 +421,13 @@ workflow_refuse("role-model: Workflow Explore on sonnet with a variable brief is
 # H4: a call whose agentType the scan cannot read is skipped, not judged as general-purpose (guard.py spawn_inputs).
 # A shorthand agentType in a `for (const agentType of [...])` loop of string literals is read from the loop, one spawn per role, and
 # each spawn is judged as a plain spawn is (decision agent-model-cap). The design reviewer runs Sonnet and has no Opus grant (ruling
-# 15:49 CST Dec 12, 2026), so the loop's design-reviewer spawn is refused on opus, while its designer spawn is not.
+# 15:49 CST Dec 12, 2026), so the loop's design-reviewer spawn is refused on opus, while its designer spawn is not. The refusal names
+# the loop's line and the role. The loop starts on line 3, below a two-line template literal, so a count that drops the lines a
+# string holds names line 1 and fails here.
 workflow_refuse("role-model: Workflow designer and design-reviewer on opus in a shorthand agentType loop is denied for the design reviewer",
-                "for (const agentType of ['designer', 'design-reviewer']) agent(`Review the screen.`, {agentType, model: 'opus'});")
+                "const note = `one\ntwo`;\n"
+                "for (const agentType of ['designer', 'design-reviewer']) agent(`Review the screen.`, {agentType, model: 'opus'});",
+                carries="The loop at line 3 of the script binds the role design-reviewer.")
 # The `agentType: role` form binds the key to the loop's variable, so the loop's literal roles are read the same way: refused.
 workflow_refuse("role-model: Workflow agentType: role loop over a literal design-reviewer on opus is denied",
                 "for (const role of ['design-reviewer']) agent(`Review the screen.`, {agentType: role, model: 'opus'});")
