@@ -788,12 +788,50 @@ def _ah_held_refusal_says_alone():
     return True, "the held refusal says the audit-brief command runs alone, in its own call: not chained"
 
 
+def ah_unwritable_flag_holds(folder, cfg, where, flag):
+    """A silent agent whose pause cannot write the flag. The flag is made read-only, so the pause's write is refused (a full
+    or locked disk refuses it the same way) and the flag stays `sent`. The hold still fails closed: a late report does not
+    release it. The folder stays writable, so removing the flag is still allowed; the mode is put back after. Red on the
+    head, whose audit_pause swallows the refused write, so the late report clears the hold. -> why."""
+    mode = os.stat(flag).st_mode & 0o777
+    os.chmod(flag, 0o444)
+    try:
+        try:
+            with open(flag, "a", encoding="utf-8"):
+                pass
+        except OSError:
+            pass
+        else:
+            return "setup: the read-only audit flag accepts a write (running as root?), so no pause write is refused"
+        got = ah_call(folder, cfg, where, "Bash", CA_BASH)
+        why = ov_want(got[0], got[1], "deny", AH_RULE)
+        if why:
+            return "a silent audit agent with an unwritable flag did not hold the session: %s" % why
+        lines = [ah_spawn("t1", AH_SILENT), ah_launch("t1", AH_AGENT, AH_SILENT), ah_result("t1", AH_REPLY, 0)]
+        ah_write_transcript(where, lines)
+        ah_mtime(os.path.join(where, CA_TRANSCRIPT), 0)
+        rewrite = ah_paths(cfg)["rewrite"]
+        if os.path.isfile(rewrite):
+            os.remove(rewrite)
+        got = ah_call(folder, cfg, where, "Bash", CA_BASH)
+        why = ov_want(got[0], got[1], "deny", AH_RULE)
+        if why:
+            return "a late report released the hold after the pause's write to the audit flag was refused: %s" % why
+        if os.path.isfile(rewrite):
+            return "a late report set the rewrite flag after the pause's write to the audit flag was refused"
+        return ""
+    finally:
+        if os.path.isfile(flag):   # a late report that clears the hold removes the flag: nothing is left to restore
+            os.chmod(flag, mode)
+
+
 @ah_timed
 def _ah_silent_agent_pauses():
     """RED: a background audit agent whose own transcript has no write for 11 minutes (past the 600 s silence limit, measured
     from its spawn, which is older still) pauses the hold: the flag reads paused, the next call and an Audit: respawn are
-    refused, and Stop names the override. A late report does not end the pause. Red on the old code, which holds the
-    session until its 20-minute cap."""
+    refused, and Stop names the override. A late report does not end the pause. The same silent agent with a flag that
+    cannot be written still holds after a late report (ah_unwritable_flag_holds). Red on the old code, which holds the
+    session until its 20-minute cap; the unwritable leg is red on the head, where a refused pause write is swallowed."""
     folder, cfg, where, flag, why = ah_agent_setup("silent", AH_SILENT, AH_SILENT)
     if why:
         return False, why
@@ -807,7 +845,18 @@ def _ah_silent_agent_pauses():
     write(os.path.join(where, CA_TRANSCRIPT), "\n".join(lines) + "\n")
     ah_mtime(os.path.join(where, CA_TRANSCRIPT), 0)
     why = ah_paused(folder, cfg, where, flag)
-    return (False, "after a late report the pause did not hold: " + why) if why else (True, "a silent audit agent pauses the hold, and a late report does not end the pause")
+    if why:
+        return False, "after a late report the pause did not hold: " + why
+    folder, cfg, where, flag, why = ah_agent_setup("silent-unwritable", AH_SILENT, AH_SILENT)
+    if why:
+        return False, why
+    why = ah_spawn_held(folder, cfg, where, flag)
+    if why:
+        return False, why
+    why = ah_unwritable_flag_holds(folder, cfg, where, flag)
+    if why:
+        return False, why
+    return True, "a silent audit agent pauses the hold, a late report does not end the pause, and an unwritable flag still holds"
 
 
 @ah_timed
@@ -1023,7 +1072,7 @@ AH_CHECKS = (
      _ah_partial_read_keeps_read_flag),
     ("compaction-audit hold R5: a rewrite that fails open sets no read flag",
      _ah_failopen_rewrite_sets_no_read_flag),
-    ("compaction-audit hold: an audit agent silent for 11 minutes pauses the hold, and a late report does not end it",
+    ("compaction-audit hold: an audit agent silent for 11 minutes pauses the hold, a late report does not end it, and an unwritable flag still holds",
      _ah_silent_agent_pauses),
     ("compaction-audit hold: an audit agent silent for 9 minutes still holds the session, the flag reads sent",
      _ah_quiet_agent_stays_held),
