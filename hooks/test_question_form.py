@@ -2016,13 +2016,46 @@ STEP_RULE_DROPPED = {  # step id: (cause, note)
     "owner-slug": ("owner inside a slug", "The owner-gh-admin-grant step waits on the ruleset change."),
     "shiv-path": ("shiv inside a path", "Read /srv/shivkit/grant-notes.md for the ruleset change."),
     "time-beside-owner": ("a time beside owner with no pick verb", "Lane: none (owner 14:10 CST) for the admin grant."),
+    "apostrophe": ("an apostrophe in owner's and didn't is no quote", "The owner's lane didn't move the admin grant."),
+    "unpaired-double-quote": ("an unpaired double quote is no quote",
+                              'Owner said "keep the admin grant as is on the ruleset change.'),
+    "unpaired-single-quote": ("an unpaired single quote is no quote",
+                              "Owner said 'keep the admin grant as is on the ruleset change."),
+    "shiv-slash-path": ("shiv inside a /shiv/ path, with a date and a verb",
+                        "Copy the grant notes to /srv/shiv/ approved 2026-11-06 for the ruleset change."),
+    "shiv-path-end": ("shiv after a slash, with a date and a verb",
+                      "Copy the grant to /srv/shiv approved 2026-11-06 for the ruleset change."),
 }
-STEP_RULE_KEPT = {  # step id: note, a real ruling the rule must keep
-    "dated-pick": "Owner picked option a on 2026-11-06 to keep the admin grant.",
-    "straight-quote": 'Shiv said "keep the admin grant as is" on the ruleset change.',
-    "curly-quote": "Owner said “keep the admin grant” for the ruleset change.",
-    "ruling-id": "Owner ruling own-1016-a-merge-watch-same-exception covers the admin grant.",
-    "dated-ruling": "Ruling (Dec 12): keep the admin grant as is.",
+# step id: (cause, note), a real ruling the rule must keep. A twin is the same ruling with the shape under test moved to a
+# form the rule already keeps, so it stays kept on any form of the rule.
+STEP_RULE_KEPT = {
+    "dated-pick": ("a dated pick", "Owner picked option a on 2026-11-06 to keep the admin grant."),
+    "straight-quote": ("a straight double quote", 'Shiv said "keep the admin grant as is" on the ruleset change.'),
+    "curly-quote": ("a curly double quote", "Owner said “keep the admin grant” for the ruleset change."),
+    "ruling-id": ("a ruling id", "Owner ruling own-1016-a-merge-watch-same-exception covers the admin grant."),
+    "dated-ruling": ("a dated ruling", "Ruling (Dec 12): keep the admin grant as is."),
+    "time-zone-verb": ("a time and a time zone between owner and the verb",
+                       "Owner 14:10 CST approved option a to keep the admin grant."),
+    "month-day-verb": ("a month and day between owner and the verb",
+                       "Owner Dec 12 approved option a to keep the admin grant."),
+    "note-before-verb": ("a date, a time and zone, then a parenthesised note with the verb in it",
+                         "Owner 14:36 CST Nov 18 (page item 971, answered a): keep the admin grant as is."),
+    "comma-shiv": ("a comma, a date and a time, then a parenthesised note with the verb in it",
+                   "Shiv, Oct 30 12:44 CDT (waiting item 86, pick a): keep the admin grant as is."),
+    "quote-question": ("a double-quoted phrase with a ? inside",
+                       'Owner said "keep the admin grant? yes or no" for the ruleset change.'),
+    "quote-period": ("a double-quoted phrase with a period inside",
+                     'Owner said "keep the admin grant. Keep it as is" for the ruleset change.'),
+    "single-quote-dated": ("a single-quoted phrase beside a date and a time",
+                           "Owner 'go yes' 18:51 CST Dec 7 keeps the admin grant for the ruleset change."),
+    "single-quote-only": ("a single-quoted phrase with no verb or date",
+                          "Owner 'keep the admin grant as is' for the ruleset change."),
+    "note-twin": ("a dated verb after owner, the note after the date",
+                  "Owner answered a on 2026-11-18 (page item 971) to keep the admin grant."),
+    "comma-twin": ("a dated verb after shiv",
+                   "Shiv picked a on Oct 30 12:44 CDT (waiting item 86) to keep the admin grant."),
+    "double-quote-twin": ("a double-quoted phrase beside a date and a time",
+                          'Owner "go yes" 18:51 CST Dec 7 keeps the admin grant for the ruleset change.'),
 }
 
 
@@ -2040,7 +2073,7 @@ def _step_lines(repo_name, steps, statuses=None):
 
 def case_step_rule_drops_a_word_with_no_quote_id_or_date():
     steps = {step_id: note for step_id, (_cause, note) in STEP_RULE_DROPPED.items()}
-    steps["dated-pick"] = STEP_RULE_KEPT["dated-pick"]  # scope: a real ruling in the same repo stays a candidate
+    steps["dated-pick"] = STEP_RULE_KEPT["dated-pick"][1]  # scope: a real ruling in the same repo stays a candidate
     lines = _step_lines("step-rule-drop", steps)
     if lines is None:
         return
@@ -2052,17 +2085,16 @@ def case_step_rule_drops_a_word_with_no_quote_id_or_date():
 
 
 def case_step_rule_keeps_a_dated_quoted_or_id_ruling():
-    lines = _step_lines("step-rule-keep", dict(STEP_RULE_KEPT))
+    lines = _step_lines("step-rule-keep", {step_id: note for step_id, (_cause, note) in STEP_RULE_KEPT.items()})
     if lines is None:
         return
     ids = {line.split(": ", 1)[0] for line in lines}
-    for step_id in sorted(STEP_RULE_KEPT):
-        check("step rule keeps %s: a real ruling with a quote, an id or a dated verb stays a candidate" % step_id,
-              step_id in ids, str(sorted(ids))[:200])
+    for step_id, (cause, _note) in sorted(STEP_RULE_KEPT.items()):
+        check("step rule keeps %s: %s stays a candidate" % (step_id, cause), step_id in ids, str(sorted(ids))[:200])
 
 
 def case_step_line_carries_the_status():
-    note = STEP_RULE_KEPT["dated-pick"]
+    note = STEP_RULE_KEPT["dated-pick"][1]
     lines = _step_lines("step-rule-status", {"gh-grant": note}, statuses={"gh-grant": "blocked"})
     if lines is None:
         return
