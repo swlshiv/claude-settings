@@ -65,14 +65,15 @@ prompt it sends, so rule verification-report-unknown-reads flags a bare claim ab
 ruleset requires no checks", that names no source and that no read backs. A Stop the sample skips sends the newer-two
 prompt with this one check added, and its answer may then set `ok` false for a finding on that rule alone; any other `ok`
 false there is ignored. The reader is swlshiv_precompaction.read_call_texts (agents=True), the one home of what a session
-read. The list is bounded by size (READS_MAX characters, each entry cut to READ_ITEM_MAX), not by a count: the reads that
+read, over the main transcript and the agents' files in its subagents/ folder (Claude Code keeps an agent's records there,
+not in the main transcript; at most SUBAGENT_BYTES_MAX bytes of them, and a file left out makes the list partial). The list is bounded by size (READS_MAX characters, each entry cut to READ_ITEM_MAX), not by a count: the reads that
 share a token with the reply come first, then the newest. A list with a read left out, or with a transcript line that did
 not parse, is partial; the prompt then bars the judge from saying that no read backs a claim, and the correction line says
 the reply named no source. A transcript that cannot be read, or that holds no record that parses, reads unknown: the prompt
 carries no list and no instruction to flag a bare claim, so no note comes of it. When the judge flags a bare claim, the note
 also tells the session to open its next reply with a visible correction line to the owner, not to fix the claim quietly
 (owner, 23:29 CST Dec 12, 2026); a main-claim finding gets no such line. It stays a note and never refuses. Cost: one read
-of the transcript on each Stop with a reply; still one model call per Stop, never two; the prompt grows by the Reads
+of the transcript, and of up to SUBAGENT_BYTES_MAX bytes of the agents' files, on each Stop with a reply; still one model call per Stop, never two; the prompt grows by the Reads
 sentence (READS_SENTENCE, about 720 characters, and 160 more when the list is partial) and at most READS_MAX characters of
 list (unmeasured; the durations on each guard.log line show it); no new process, file or timer.
 
@@ -168,6 +169,9 @@ REPLY_MAX = 12000  # the prompt rides stdin, so no argv cap; the clip bounds cos
 # ride, each cut to READ_ITEM_MAX. Both are unmeasured guesses; the guard.log durations show whether the prompt grew.
 READS_MAX = 3000
 READ_ITEM_MAX = 200
+# Claude Code keeps each agent's records in <session>/subagents/agent-*.jsonl beside the main transcript, not in it. The
+# newest files are read until SUBAGENT_BYTES_MAX bytes are taken; a file left out makes the list partial (unmeasured guess).
+SUBAGENT_BYTES_MAX = 20 * 1024 * 1024
 
 # The gh login clause of output-never-hand-off-doable-step (decision act-in-place): a gh command runs as
 # whichever login is active on the owner's computer.
@@ -386,17 +390,68 @@ def route_rows_block(reply):
         return ""
 
 
+def subagent_records(transcript_path, reader, since=""):
+    """(records, partial): the records of the session's agents (read through `reader`, _transcript.read_transcript_counted), from <transcript without .jsonl>/subagents/agent-*.jsonl,
+    newest file first, until SUBAGENT_BYTES_MAX bytes are taken. A record stamped before `since` (an ISO time: the main
+    session's last compaction) is left out. partial is true when a file was left out for size, did not open, or held a
+    line that did not parse. No folder is no agents: ([], False)."""
+    import glob
+    folder = transcript_path[:-6] if transcript_path.endswith(".jsonl") else transcript_path
+    files = []
+    for path in glob.glob(os.path.join(glob.escape(folder), "subagents", "agent-*.jsonl")):
+        try:
+            files.append((os.path.getmtime(path), os.path.getsize(path), path))
+        except OSError:
+            pass
+    records, partial, taken = [], False, 0
+    for _, size, path in sorted(files, reverse=True):
+        if taken + size > SUBAGENT_BYTES_MAX:
+            partial = True
+            continue
+        try:
+            recs, bad = reader(path)
+        except (OSError, ValueError):
+            partial = True
+            continue
+        taken += size
+        partial = partial or bool(bad)
+        # An agent's own compaction must not clear the main session's reads, so its boundary records are dropped.
+        records += [r for r in recs if r.get("subtype") != "compact_boundary"
+                    and not (since and isinstance(r.get("timestamp"), str) and r["timestamp"] < since)]
+    return records, partial
+
+
+def merge_by_time(records):
+    """`records` in time order: a stable sort on each record's timestamp, a record with none taking the one before it, so
+    the main session's order is kept and an agent's reads fall where they happened."""
+    keyed, last = [], ""
+    for rec in records:
+        stamp = rec.get("timestamp")
+        last = stamp if isinstance(stamp, str) else last
+        keyed.append((last, rec))
+    return [rec for _, rec in sorted(keyed, key=lambda pair: pair[0])]
+
+
+def last_compaction_time(records):
+    """The timestamp of the newest compact_boundary record of `records`, or "" when none carries one."""
+    for rec in reversed(records):
+        if rec.get("type") == "system" and rec.get("subtype") == "compact_boundary":
+            return rec["timestamp"] if isinstance(rec.get("timestamp"), str) else ""
+    return ""
+
+
 def read_list(transcript_path, reply=""):
     """What the session and its agents read since the last compaction, as short lines (a path, a command, a URL, a
     pattern), oldest first, with whether the list is partial: (lines, partial). None when that cannot be read (no path,
     no file, an unreadable file, no record that parses, any error). None is unknown: the prompt then carries no list and
     no instruction to flag a bare claim. The reader is swlshiv_precompaction.read_call_texts (agents=True), the one
-    home of what a session read, over lint/_transcript.read_transcript_counted.
+    home of what a session read, over lint/_transcript.read_transcript_counted, on the main transcript and on the agents'
+    files in its subagents/ folder (subagent_records).
     The list is bounded by size: each entry is cut to READ_ITEM_MAX and a repeat keeps its newest place. The entries that
     share a token with the reply (swlshiv_precompaction.source_tokens: a path, URL, command, hash or record slug) are
     taken first, newest first, then the rest newest first, until READS_MAX characters are full. The list is partial
-    when an entry was left out or a transcript line did not parse. Cost: one read of the transcript on each Stop with a
-    reply. Never raises."""
+    when an entry was left out or a transcript line did not parse. Cost: one read of the transcript, and of up to
+    SUBAGENT_BYTES_MAX bytes of the agents' files, on each Stop with a reply. Never raises."""
     try:
         if not isinstance(transcript_path, str) or not os.path.isfile(transcript_path):
             return None
@@ -408,6 +463,10 @@ def read_list(transcript_path, reply=""):
         records, bad = _transcript.read_transcript_counted(transcript_path)
         if not records:
             return None  # no record parsed at all is unknown, not zero reads
+        agent_records, agents_partial = subagent_records(
+            transcript_path, _transcript.read_transcript_counted, last_compaction_time(records))
+        records = merge_by_time(records + agent_records)
+        bad = bad or agents_partial
         entries, seen = [], set()
         for text in reversed(swlshiv_precompaction.read_call_texts(records, agents=True)):
             line = " ".join(text.split())
