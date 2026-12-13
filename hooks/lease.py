@@ -61,13 +61,11 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 import git_reads  # noqa: E402  the one home of a checkout's git directory read from files (hooks/git_reads.py)
 import own_session  # noqa: E402  the one home of the local id shape (_LOCAL_ID)
 import override  # noqa: E402  the one home of the cloud session id (hooks/override.py, remote_session_id)
+from shared_names import BATCH_HAT, HATS, STANDING_HATS  # noqa: E402  the one home of the hat names
 
 READ_BUDGET_S = 10  # all the git calls of one read, together: a read past it is UNKNOWN, so a guard never hangs on a dead remote
 PUSH_TIMEOUT_S = 30
 REF_PREFIX = "refs/heads/lease/"
-BATCH_HAT = "batch-runner"  # the hat whose lease makes a session a batch runner (merge/merge.py and hooks/guard_merge.py read it)
-STANDING_HATS = ("coordinator", "triage", "consultant")  # the hats whose lease makes a session the standing merge role (ruling own-993-a-standing-leases)
-HATS = (BATCH_HAT, *STANDING_HATS)  # the hats that name a session role: a take of one prints that role's text and brief paths
 TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "project-ops", "templates")  # the one home of role text and briefs
 ROLE_TEXT_FILE = "operating-model.md"
 LOCAL_ENV = "CLAUDE_CODE_SESSION_ID"

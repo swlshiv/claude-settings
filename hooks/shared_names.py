@@ -153,8 +153,8 @@ PRE_MOVE_SETTINGS_REPOS = (GH_DEFAULT_LOGIN + "/claude-settings",)
 TEMPLATE_DIR = "skills/waiting-page"
 
 # The tags a session may carry (decision session-tiers, Tier tags). The roadmap build reads them from live sessions. A
-# guard does not depend on one: a lane is read from its start, its parent session id and its title, and a hat is its
-# lease (decision lease).
+# lane is read from its start, its parent session id and its title, and a hat is its lease (decision lease). The
+# archive guard, merge-confirm and the lane's ready mark (hooks/guard_merge.py) still read tags.
 REPO_TAG = "cs-repo:"
 STEP_TAG = "cs-step:"
 # A topic lane carries TOPIC_TAG; a tier session (batch-runner, triage) carries BUILD_TAG plus its tier; a lane
@@ -245,7 +245,10 @@ LANE_MODEL = "sonnet"
 LANE_BRIEF_MARKER = "Lane brief:"
 BRIEF_MARKDOWN_LEAD = r"[#*_>\s]*"  # a brief line may open with markdown: a heading, bold, a quote
 LANE_BRIEF_LINE_START = re.compile(BRIEF_MARKDOWN_LEAD + re.escape(LANE_BRIEF_MARKER), re.IGNORECASE)
-# A standing session's start prompt opens with this marker, so its create_session is no lane start.
+BATCH_HAT = "batch-runner"  # the hat whose lease makes a session a batch runner (merge/merge.py and hooks/guard_merge.py read it)
+STANDING_HATS = ("coordinator", "triage", "consultant")  # the hats whose lease makes a session the standing merge role (ruling own-993-a-standing-leases)
+HATS = (BATCH_HAT, *STANDING_HATS)  # the hats that name a session role: a take of one prints that role's text and brief paths
+# A standing session's start prompt opens with this marker and then its hat, so its create_session is no lane start.
 STANDING_BRIEF_MARKER = "Standing brief:"
 LANE_SOURCE_HOST = "https://github.com/"
 # The header fields every agent brief carries, in the order rule roles-brief-contents names them. The `## ` headings of
@@ -253,9 +256,17 @@ LANE_SOURCE_HOST = "https://github.com/"
 BRIEF_FIELDS = ("Task", "Files", "Rulings", "Failure classes", "Done-check", "Report cap")
 
 
+def opens_standing_brief(line: str) -> bool:
+    """True when `line` is STANDING_BRIEF_MARKER and then a hat (HATS, a hyphen also read as a space),
+    with the markdown lead a Lane brief line takes. A marker with no hat after it names no standing session."""
+    hats = "|".join(hat.replace("-", "[ -]") for hat in HATS)
+    return bool(re.match(BRIEF_MARKDOWN_LEAD + re.escape(STANDING_BRIEF_MARKER) + BRIEF_MARKDOWN_LEAD
+                         + "(?:" + hats + r")(?![\w-])", line))
+
+
 def is_lane_create_session(tool: str, tool_input: dict[str, Any]) -> bool:
     """True for a create_session call that starts a lane. Every start is a lane start unless its prompt's first
-    non-blank line opens with STANDING_BRIEF_MARKER. A lane signal beats the marker: a title of LANE_TITLE_FORM, or a
+    non-blank line names a standing session (opens_standing_brief). A lane signal beats the marker: a title of LANE_TITLE_FORM, or a
     `Lane brief:` line in the prompt. No tag is read. The one reading, shared by every lane-start check."""
     if tool != CREATE_SESSION_TOOL or not isinstance(tool_input, dict):
         return False
@@ -263,7 +274,7 @@ def is_lane_create_session(tool: str, tool_input: dict[str, Any]) -> bool:
     lines = [line.strip() for line in prompt.splitlines() if line.strip()] if isinstance(prompt, str) else []
     if lane_title_parts(tool_input.get("title")) or any(LANE_BRIEF_LINE_START.match(line) for line in lines):
         return True
-    return not (lines and lines[0].startswith(STANDING_BRIEF_MARKER))
+    return not (lines and opens_standing_brief(lines[0]))
 
 
 def grant_line_holds_words(line: str) -> bool:

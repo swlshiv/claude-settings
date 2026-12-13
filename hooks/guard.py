@@ -470,8 +470,9 @@ Other tools, in `judge` order:
                        after it: a letter or digit, and no `<` (shared_names.grant_line_holds_words). The prompt is
                        the whole brief, the Grant line first. A lane start (shared_names.is_lane_create_session) is every
                        `create_session` call unless its prompt's first non-blank line opens with `Standing brief:`
-                       (STANDING_BRIEF_MARKER); a lane title or a `Lane brief:` line makes it a lane start anyway. No
-                       session tag is read. An override lifts it.
+                       (STANDING_BRIEF_MARKER) and then a standing hat (triage, batch runner, coordinator or
+                       consultant), markdown lead allowed; a lane title or a `Lane brief:` line makes it a lane
+                       start anyway. No session tag is read. An override lifts it.
                        `session_home_keep` skips this tool. (agent-model-cap)
   lane-start-settings  deny. A lane start (as for lane-effort-pin) whose input has no `model` or no `source_url` (a
                        value that is not text, or is empty or only whitespace once stripped, counts as missing), or
@@ -502,11 +503,11 @@ Other tools, in `judge` order:
                        reads its own call, so a read that fails open there fails open here. `bin/lane-start` prints
                        a start from the same constants (hooks/shared_names.py) and runs `lane_start_hits` on it
                        before printing. (agent-model-cap, The lane start in one pass)
-  load-brake           deny. On a local session, a lane-start call, an agent's shell or file write, or a lane
-                       session's own shell or file write, when the machine is busy (lane starts only) or full. A
-                       lane session is one whose own newest get_session record marks a lane (a parent session id or a
-                       lane title) and that holds no hat lease; a hat holder is never braked on its own calls. The
-                       transcript is read only at full. A cloud session skips it. An override lifts it.
+  load-brake           deny. On a local session, a lane-start call, an agent's shell or file write, or a lane's
+                       own shell or file write, when the machine is busy (lane starts only) or full. A lane is one
+                       whose own newest get_session record marks it (a parent session id or a lane title) and that
+                       holds no hat lease; a hat holder is never braked on its own calls. The transcript is read
+                       only at full. A cloud session skips it. An override lifts it.
                        (machine-load-brake)
   workflow-args-shape-check  deny. Text: hooks/guard_workflow_args.py
   brief-checks-answered-claims-match-page
