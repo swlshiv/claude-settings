@@ -1736,12 +1736,15 @@ class ModelNameRed(unittest.TestCase):
 
     def test_new_constant_or_function_holding_a_model_in_a_word_entry_file_is_red(self):
         # A word entry names one scope of its file (FLOOR_WORD in hooks/guard_rule9.py). A new constant or a new function in that
-        # same file that holds a model word is outside the entry, so it is red at its line. Each shape runs at the short and the
-        # full-size state.
+        # same file that holds a model word is outside the entry, so it is red at its line. The entry's own family is no exemption
+        # for another scope: haiku under a new name is red too, so the lookup keys on the scope as well as the family. Each shape
+        # runs at the short and the full-size state.
         entries = (("hooks/guard_rule9.py", "FLOOR_WORD:haiku", "why", "-", "word"),)
         for size, filler in SIZES:
             for body, needle in (("FLOOR_WORD = 'haiku'\nNEW_DEFAULT_MODEL = 'sonnet'\n", "NEW_DEFAULT_MODEL"),
-                                 ("FLOOR_WORD = 'haiku'\n\n\ndef new_fallback():\n    return 'sonnet'\n", "return 'sonnet'")):
+                                 ("FLOOR_WORD = 'haiku'\n\n\ndef new_fallback():\n    return 'sonnet'\n", "return 'sonnet'"),
+                                 ("FLOOR_WORD = 'haiku'\nNEW_FLOOR_MODEL = 'haiku'\n", "NEW_FLOOR_MODEL"),
+                                 ("FLOOR_WORD = 'haiku'\n\n\ndef new_floor():\n    return 'haiku'\n", "return 'haiku'")):
                 with self.subTest(size=size, needle=needle):
                     self.red_at("hooks/guard_rule9.py", py_sized(body, filler), needle, entries=entries)
 
