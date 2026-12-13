@@ -1846,12 +1846,16 @@ def departs_problem(text):
 def reply_input_needed(text):
     """The Input Needed item of a reply, whether the reply is a blockquoted report or plain text, else ''. The one
     reader is hooks/reply_judge.py input_needed_item, which calls input_needed_section for a blockquoted block. An
-    error there leaves the blockquote reader's answer."""
+    error there prints one UNKNOWN line and leaves the blockquote reader's answer. A reply with no "input needed"
+    words has no item, so it reads before reply_judge loads."""
+    if "input needed" not in str(text).casefold():
+        return ""
     try:
         _hooks_on_path()
         from reply_judge import input_needed_item
         return "\n".join(input_needed_item(text) or [])
-    except Exception:
+    except Exception as exc:
+        print_unknown("question-form guard", exc, "the Input Needed item was read as a blockquote only")
         return input_needed_section(text)
 
 
@@ -1914,7 +1918,8 @@ def based_source_problem(records, text):
     import swlshiv_precompaction
     try:
         texts = swlshiv_precompaction.read_call_texts(records)
-    except Exception:
+    except Exception as exc:
+        print_unknown("based-on guard", exc, "a named source passed without a check against the transcript")
         texts = None
     miss = question_form.based_source_hit(section, texts)
     return owner_line("Based-on guard (rule question-form)", "the Input Needed premise has a problem (%s)" % miss) if miss else ""
