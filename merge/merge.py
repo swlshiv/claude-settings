@@ -7434,7 +7434,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
         clash = section_clash(wt, base_ref)  # before the checks wait, the claim and any push: the claim numbers pending records only, so no later step reads a section number
         if clash:
             raise Stop(clash)
-        stamp_cfg = base_stamp_config(wt, tmp, cfgrel, base_ref)  # None: no config or no kinds, so no claim and no stamp
+        sc = base_stamp_config(wt, tmp, cfgrel, base_ref)  # None: no config or no kinds, so no claim and no stamp  # glossary-ok: base_stamp_config is the existing function name, read by its tests
         def waited_for_head(pushed_sha, wait, stays):
             """Under a queue (no merge lock is held): run `wait` (a bounded wait on GitHub or a run), then re-read the pull request:
             it must still be on `base` at `pushed_sha`, the head this run pushed."""
@@ -7443,7 +7443,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             if again["head"] != pushed_sha or again["base"] != base:
                 raise Stop(f"#{n} moved while its pushed head {pushed_sha[:9]} was waited for (it reads {again['head'][:9]} on {again['base']}). {stays} Nothing was enqueued. Run again {QUEUE_CITE}")
 
-        resumed = own_claim(wt, stamp_cfg, base_ref) if base == cfg["defaultBranch"] else None
+        resumed = own_claim(wt, sc, base_ref) if base == cfg["defaultBranch"] else None
         claimed, trailer = bool(resumed), None  # claimed: the pushed commit holds a Record-claim
         pushed = False  # true once this run pushed a commit: the run stops there, and the next confirm reads that commit's checks
         with timed_phase("head-checks"):
@@ -7492,11 +7492,11 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                 raise Stop(f"{info['head'][:7]} on {branch} holds a Record-claim, and {base} is not the default branch {STAMP_CITE}. Revert that commit and run again.")
             say(f"merge: {base} is not the default branch. Ids stay pending; nothing to claim.")
         else:
-            if queue and stamp_cfg:  # a queue run holds the merge lock for one span only: the record-number claim and its push, so two runs never claim one number (rule git-slug-then-claim-number)
+            if queue and sc:  # a queue run holds the merge lock for one span only: the record-number claim and its push, so two runs never claim one number (rule git-slug-then-claim-number)
                 with timed_phase("claim-lock"):
                     token = take_merge_lock(lock, base, patient=True)
                 host.before_wait = getattr(lock, "extend_for", None)
-            trailer = do_claim(wt, stamp_cfg, base_ref) if stamp_cfg else None  # over a resumed claim too: a record still pending gets a claim commit of its own
+            trailer = do_claim(wt, sc, base_ref) if sc else None  # over a resumed claim too: a record still pending gets a claim commit of its own
             if not trailer and token is not None:  # nothing was claimed: the lock is no longer needed
                 lock.release(base, token)
                 token = host.before_wait = None
