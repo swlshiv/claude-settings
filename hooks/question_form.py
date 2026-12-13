@@ -97,7 +97,9 @@ OWNER_STAKES = ("goal", "money", "risk", "rule", "cannot undo")
 # incident (item 92, in the record): a decision reached the owner with no Problem line, no Based on
 # line, and a widening option not marked.
 _STAKES = "|".join(re.escape(s) for s in OWNER_STAKES)
-GOAL_LINE = re.compile(r"^[ \t]*Goal:[ \t]*\S", re.I | re.M)
+# The label is plain (`Goal:`) or bold (`**Goal:**`, `**Goal**:`). The text must follow it, so a bare bold label is no line.
+_GOAL_LABEL = r"(?:Goal:|\*\*Goal:\*\*|\*\*Goal\*\*:)"
+GOAL_LINE = re.compile(r"^[ \t]*" + _GOAL_LABEL + r"[ \t]*\S", re.I | re.M)
 PROBLEM_LABEL = re.compile(r"^[ \t]*Problem\b", re.I | re.M)
 PROBLEM_LINE = re.compile(r"^[ \t]*Problem[ \t]*\((?:%s)\):[ \t]*\S" % _STAKES, re.I | re.M)
 # A Based on line starts `Based on (` or `Based on:`; prose that starts "Based on the log" is not one.
@@ -123,7 +125,7 @@ BASED_MAX = 3
 PLACEHOLDER_SIDE = re.compile(r"<[^<>\n]*>")
 # The text after the label on each form line, for the placeholder check. Real text that holds angle
 # brackets, such as `<Button>`, is no placeholder: only the whole text must be one.
-FORM_LINE_TEXT = (("Goal", re.compile(r"^[ \t]*Goal:[ \t]*([^\n]*)", re.I | re.M)),
+FORM_LINE_TEXT = (("Goal", re.compile(r"^[ \t]*" + _GOAL_LABEL + r"[ \t]*([^\n]*)", re.I | re.M)),
                   ("Problem", re.compile(r"^[ \t]*Problem(?:[ \t]*\([^()\n]*\))?:[ \t]*([^\n]*)", re.I | re.M)),
                   ("Based on", re.compile(r"^[ \t]*Based on[ \t]*\([^()\n]*\):[ \t]*([^\n]*)", re.I | re.M)))
 
@@ -3185,7 +3187,7 @@ def cited_rulings(text, ids) -> list:
     return [i for i in ids if any(_names_id(text, name) for name in _slugs(i))]
 
 
-_LIST_MARK = re.compile(r"^[ \t>]*(?:[-*+]|\d{1,9}[.)])?[ \t]*")
+_LIST_MARK = re.compile(r"^[ \t>]*(?:[-*+][ \t]+|\d{1,9}[.)][ \t]*)?")
 
 
 def is_based_line(line) -> bool:
@@ -3216,10 +3218,38 @@ def offers_options(section) -> bool:
     return len(keys) >= 2
 
 
+def reply_questions(section) -> list:
+    """The questions of a reply's Input Needed item, each as its own text, in order. A Goal line starts a new question
+    when the one before it already holds a Goal line; an option line starts one when its digit prefix differs from the
+    last option's (1a, 1b, then 2a). Lines before the first start stay with the first question, so a single question is
+    one text. Repeated plain keys (a, b, then a, b) start none: the key check refuses those."""
+    plain = reply_lines(section).splitlines()
+    kept = reply_lines(section, keep_bullet=True).splitlines()
+    questions, now, digits, has_goal = [], [], "", False
+    for text, line in zip(plain, kept):
+        match = OPTION_KEY.match(line)
+        key = match.group("key").lower() if match and not (match.group("bullet") and match.group("close") == ":") else ""
+        prefix = re.match(r"\d*", key).group(0)
+        goal = bool(GOAL_LINE.match(text))
+        if now and ((goal and has_goal) or (prefix and digits and prefix != digits)):
+            questions.append("\n".join(now))
+            now, digits, has_goal = [], "", False
+        now.append(text)
+        has_goal = has_goal or goal
+        digits = prefix or digits
+    questions.append("\n".join(now))
+    return questions
+
+
 def reply_form_hit(section):
     """(rule, matched) for the first Goal, Problem or Based on line of a reply's Input Needed item that breaks the
-    form (the lines the box and the page check), else ("", ""). The caller calls it for an item that offers a pick."""
-    return _lines_hit(reply_lines(section))
+    form (the lines the box and the page check), else ("", ""). Each question of the item (reply_questions) is judged
+    on its own. The caller calls it for an item that offers a pick."""
+    for question in reply_questions(section):
+        hit = _lines_hit(question)
+        if hit[0]:
+            return hit
+    return PASS
 
 
 # A `Based on (read)` or `Based on (measured)` line says the session read or measured the premise, so its source must

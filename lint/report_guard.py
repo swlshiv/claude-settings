@@ -1855,16 +1855,24 @@ def reply_input_needed(text):
         return input_needed_section(text)
 
 
+def print_unknown(guard, exc, what):
+    """One stderr line for a check that could not run: UNKNOWN, never a block and never clear. The one home of the
+    line that the Input Needed form checks print."""
+    print("%s: UNKNOWN, the check did not run (%s), so %s." % (guard, type(exc).__name__, what), file=sys.stderr)
+
+
 def reply_offers_a_pick(section):
     """True when an Input Needed item offers a pick: a lettered or numbered option set (section_offers_a_pick) or two
-    distinct option keys, lower case included (question_form.offers_options). An import error reads False."""
+    distinct option keys, lower case included (question_form.offers_options). An import error prints one UNKNOWN
+    line to stderr and reads False."""
     if section_offers_a_pick(section):
         return True
     try:
         _hooks_on_path()
         import question_form
         return question_form.offers_options(section)
-    except Exception:
+    except Exception as exc:
+        print_unknown("question-form guard", exc, "the Input Needed item went unchecked for lower-case option keys")
         return False
 
 
@@ -4522,11 +4530,12 @@ def _stop_hook():
             pick.append(departs_problem(text))
         except Exception:
             pass
-        for check in (form_problem, lambda t: based_source_problem(records, t)):
+        for name, check in (("question-form guard", form_problem),
+                            ("based-on guard", lambda t: based_source_problem(records, t))):
             try:
                 pick.append(check(text))
-            except Exception:
-                pass
+            except Exception as exc:
+                print_unknown(name, exc, "the Input Needed pick went unchecked")
         pick += relay
         try:  # the turn the cannot-claim check reads, with a queued message counted: a peer's ack of this turn's send left out. A pure lane (no owner message) is judged too.
             pick.append(relay_reply_problem(records, last_incoming_index(records, _turn_acks(records, hook), queued=True), text))
@@ -4578,13 +4587,14 @@ def _stop_hook():
             reasons.append(departs)
     except Exception:
         pass
-    for check in (form_problem, lambda t: based_source_problem(records, t)):
+    for name, check in (("question-form guard", form_problem),
+                        ("based-on guard", lambda t: based_source_problem(records, t))):
         try:
             found = check(text)
             if found:
                 reasons.append(found)
-        except Exception:
-            pass
+        except Exception as exc:
+            print_unknown(name, exc, "the Input Needed pick went unchecked")
     if shape_ok:
         try:
             mistake = mistake_problem(text)
