@@ -6226,7 +6226,8 @@ READY_PAGE_FIRST_FMT = ("only the rebuilt records page was pushed, to {branch} a
 # No step prints READY_MERGED_FMT now. It stays as a read-side form: bin/verdict, hooks/guard_merge.py and lint/test_verdict.py read it.
 READY_MERGED_FMT = "merge: {base} is merged into {branch} at {sha}, here only. Nothing is pushed yet."
 READY_CLAIM_STOP_FMT = "{sha} on {branch} holds a Record-claim ({claim}), so the draft step adds no page commit on top of it."  # the head of a Record-claim stop; the stop prints it first, after "merge: "
-READY_LINE_FIELDS = {"sha": r"[0-9a-f]{7,40}", "head": r"[0-9a-f]{7,40}", "dry": r"[0-9a-f]{7,40}", "n": r"\d+", "checks": r"[^)\n]*", "skipped": r"\d+", "base": r"\S+", "branch": r"\S+", "claim": r"[^)\n]*"}
+# `checks` and `claim` hold any text on the line, brackets included (a check name such as "CLAUDE.md size (warns, never fails)" has them): the literal that follows the field ends it.
+READY_LINE_FIELDS = {"sha": r"[0-9a-f]{7,40}", "head": r"[0-9a-f]{7,40}", "dry": r"[0-9a-f]{7,40}", "n": r"\d+", "checks": r"[^\n]*", "skipped": r"\d+", "base": r"\S+", "branch": r"\S+", "claim": r"[^\n]*"}
 
 def ready_line_pattern(fmt):
     """The compiled pattern of one READY_*_FMT template: each {name} field is a named group, the rest is literal."""
