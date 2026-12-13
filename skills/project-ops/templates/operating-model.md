@@ -69,7 +69,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   - Any read over a few files, such as the whole-roadmap review or the reads for an outbox item: one agent per read.
   - Any log or page scan: one agent per scan.
   - The proof for each close, and any other check: one agent per check.
-  - Mundane process work, one agent per task. An agent can run the export, read PR states, and commit and push record files (unmeasured). It also takes the page-copy sync, fetching and counting items, record file edits, handoff upkeep, reply drafts and filings.
+  - Mundane process work, one agent per task. An agent can run the export, read PR states, and commit and push record files. Each of these is unmeasured. It also takes the page-copy sync, fetching and counting items, record file edits, handoff upkeep, reply drafts and filings.
   - Page reads through ArtifactData (get, list, query) go to agents. Page writes go to agents too: each applies a prepared file that Triage decides, pinned to the version read. An agent cannot send a message to a Desktop session (measured by Triage, Dec 11).
   - Unfiled answers: at each wake Triage counts the owner's saved answers with no later `filed` receipt (times parsed, not compared as text) and puts the count in the first line of its turn. Triage splits the filing across agents.
   - Routing audit: after each filing batch, one agent audit lists each saved answer, its owner and the transcript line of the message that carried it.
