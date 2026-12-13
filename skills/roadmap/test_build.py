@@ -5209,35 +5209,58 @@ class SpotCheckRow(UpkeepFixture):
         self.assertEqual(count, 0, out)
         self.assertNotIn("due", detail, "a six-day-old stamp is due:\n" + out)
 
-    def test_untrusted_pack_reads_unknown_even_when_the_stamp_is_old(self):
+    def test_untrusted_pack_is_due_even_when_the_stamp_is_old(self):
         self.plants_file()
         self.stamp(self.stamp_json(self.OLD, packs=(("p1", "found 1 of 2", False),)))
         _, out = self.build_from_main()
-        _, detail = self.row(out, self.ROW)
-        self.assertTrue(detail.startswith("unknown"), "an untrusted pack does not read unknown:\n" + out)
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("due (not trusted: p1)"), "an untrusted pack is not due:\n" + out)
 
-    def test_pack_missing_from_the_stamp_reads_unknown(self):
+    def test_pack_missing_from_the_stamp_is_due(self):
         self.plants_file()
         self.stamp(self.stamp_json(self.OLD, packs=(("p1", "found 2 of 2", True),), count=2))
         _, out = self.build_from_main()
-        _, detail = self.row(out, self.ROW)
-        self.assertTrue(detail.startswith("unknown"), "a pack the run wrote is missing, and the row is not unknown:\n" + out)
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("due (the run wrote 2 packs, the last-run file holds 1)"),
+                        "a pack the run wrote is missing, and the row is not due:\n" + out)
 
-    def test_missing_stamp_reads_unknown(self):
+    def test_missing_stamp_is_due(self):
         self.plants_file()
         _, out = self.build_from_main()
-        _, detail = self.row(out, self.ROW)
-        self.assertTrue(detail.startswith("unknown"), "a missing stamp does not read unknown:\n" + out)
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("due (no last run"), "a missing stamp is not due:\n" + out)
 
-    def test_malformed_stamp_does_not_stop_the_build_and_reads_unknown(self):
+    def test_malformed_stamp_does_not_stop_the_build_and_is_due(self):
         self.plants_file()
         self.stamp('{"commit": "%s", "time": ' % self.COMMIT)  # cut off, as a half-written file is
         self.on_main()
         code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
         self.assertIsNone(crash, "the build crashed on a malformed stamp: %s" % crash)
         self.assertEqual(code, 0, out + err)
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("due (no last run"), "a cut-off stamp is not read as missing:\n" + out)
+
+    def test_stamp_that_parses_but_lacks_a_field_reads_unknown(self):
+        self.plants_file()
+        text = json.loads(self.stamp_json(self.OLD))
+        del text["time"]  # parses, and holds every other field
+        self.stamp(json.dumps(text))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("unknown"), "a stamp without its time does not read unknown:\n" + out)
+
+    def test_the_due_row_prints_the_whole_command_from_origin_main(self):
+        self.plants_file()
+        self.stamp(self.stamp_json(self.OLD))
+        _, out = self.build_from_main()
         _, detail = self.row(out, self.ROW)
-        self.assertTrue(detail.startswith("unknown"), "a malformed stamp does not read unknown:\n" + out)
+        self.assertIn("python3 lint/spot_check_pack.py --since %s --head origin/main --out " % self.COMMIT, detail,
+                      "the due row does not print the whole command from origin/main:\n" + out)
 
     def test_no_plants_file_means_no_row(self):
         """Control: a checkout without the plants file shows no spot-check row, even with a stale stamp."""
