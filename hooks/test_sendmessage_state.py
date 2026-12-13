@@ -503,7 +503,7 @@ def case_model_failures_fail_open_with_no_deny():
 
 def case_model_row_names_the_call():
     # The model-per-role table has one row per model call of this hook; each row's model and effort
-    # must equal what the call uses. Busy judge: decision_watch.MODEL at invoke_model's default effort.
+    # must equal what the call uses.
     # Wording judge: its row's model, and no --effort (the model's default).
     # The busy judge is retired for SendMessage, so its row goes from the table.
     record = os.path.join(os.path.dirname(HERE), "docs", "decisions", "agent-model-cap.md")
