@@ -447,6 +447,9 @@ workflow_refuse("role-model: Workflow design-reviewer in a map on opus, a shorth
                 "['design-reviewer'].map((agentType) => agent(`Review the screen.`, {agentType, model: 'opus'}));")
 workflow_refuse("role-model: Workflow design-reviewer in a map with a bare arrow parameter on opus, a shorthand agentType, is denied",
                 "['design-reviewer'].map(agentType => agent(`Review the screen.`, {agentType, model: 'opus'}));")
+# The `.flatMap` callback is read with the same loop shapes: an async function parameter binds the name, so the design reviewer is refused.
+workflow_refuse("role-model: Workflow design-reviewer in a flatMap with an async function on opus, a shorthand agentType, is denied",
+                "['design-reviewer'].flatMap(async function (agentType) { return agent(`Review the screen.`, {agentType, model: 'opus'}); });")
 # A spread of an object the scan cannot read hides the agentType, so the call is skipped and not judged as general-purpose.
 workflow_allow("role-model: Workflow opus agent() with a spread and no literal agentType is skipped, and allowed",
                "const base = {};\n"
