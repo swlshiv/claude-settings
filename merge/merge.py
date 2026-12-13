@@ -1412,9 +1412,6 @@ APP_CITE = "(decision gh-api-budget, an allowlisted read uses the App's token an
 APP_READS = False  # main() alone turns it on, for its run: a hook or a script that loads this file mints nothing
 APP_ROUTES = re.compile(r"pulls|pulls/\d+/files|issues/comments|issues/\d+/events|commits/[^/]+(?:/(?:check-runs|status|pulls))?|compare/.+")  # fullmatch of a route under the repo; never pulls/{n}
 APP_REFUSED = re.compile(r"HTTP/\d(?:\.\d)? (401|403|429)\b")  # .match: the status line of a `-i` reply
-# GitHub's own number (https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api): "If GitHub takes more than 10 seconds to process
-# an API request, GitHub will terminate the request". It bounds the mint's POST, and its local openssl call too; past it the mint has failed.
-APP_MINT_TIMEOUT = 10
 APP_TOKEN_FLOOR = 25 * 60  # a token with less time than this left is minted again
 _APP_TOKENS = {}  # App folder -> (token, expires epoch), or None after a failed mint, which is not tried again
 _APP_LOCK = threading.Lock()  # reads in threads share one mint
@@ -1430,15 +1427,16 @@ def mint_app_token(app_id, installation_id, key_path):
 
     def part(data):
         return base64.urlsafe_b64encode(data).rstrip(b"=")
+    cut = limits.limit("github-rest-timeout")  # read at the mint, never at import: a tree with no limits file still loads this file
     now = int(time.time())
     claims = {"iat": now - 60, "exp": now + 540, "iss": str(app_id)}  # GitHub refuses a JWT that lives over 10 minutes; iat is back 60 s for clock drift
     signed = part(json.dumps({"alg": "RS256", "typ": "JWT"}).encode()) + b"." + part(json.dumps(claims).encode())
-    c, signature = sh(["openssl", "dgst", "-sha256", "-sign", key_path], input=signed, raw=True, timeout=APP_MINT_TIMEOUT)
+    c, signature = sh(["openssl", "dgst", "-sha256", "-sign", key_path], input=signed, raw=True, timeout=cut)
     if c:
         raise RuntimeError("openssl could not sign with the App key")
     headers = {"Authorization": "Bearer " + (signed + b"." + part(signature)).decode(), "Accept": "application/vnd.github+json", "User-Agent": "claude-merge"}
     request = urllib.request.Request(f"https://api.github.com/app/installations/{int(installation_id)}/access_tokens", method="POST", headers=headers)
-    with urllib.request.urlopen(request, timeout=APP_MINT_TIMEOUT) as reply:
+    with urllib.request.urlopen(request, timeout=cut) as reply:
         made = json.load(reply)
     return made["token"], calendar.timegm(time.strptime(made["expires_at"], "%Y-%m-%dT%H:%M:%SZ"))
 
