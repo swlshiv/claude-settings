@@ -18,8 +18,8 @@ something that changes its work). Spec: docs/decisions/agent-model-cap.md, the S
   store, or a payload with no cwd, allows with one stderr line.
 - A send to a standing session or a reply passes with no model call (the owner's fast loosening of the rule). A reply: the target is the sender of a peer message record in the payload's own transcript, read in process
   (lint/_transcript.peer_sender), no process start. A standing session: the target is the session id of a row of
-  the Standing sessions section of CLAUDE.md on origin/roadmap of the payload's cwd (own_session.roster_record, one
-  local `git cat-file`, never a fetch). That read starts only for a target shaped like a session id, after the
+  a live hat lease on origin of the payload's cwd, as the checkout last fetched it (own_session.lease_roster_rows, one
+  local `git for-each-ref`, never a fetch). That read starts only for a target shaped like a session id, after the
   reply check fails, and only when the payload has a cwd. Any other send, or a read that fails, goes on to the judge.
 - The wording judge reads every other send, by wording only (WORDING_PROMPT). It lives here, not in a
   settings.json prompt hook: a prompt hook sees only the call's JSON, so it cannot read the override
@@ -145,16 +145,15 @@ def reply_target(payload, to):
 
 
 def standing_role_target(payload, to):
-    """True when `to` is the session id of a row of the Standing sessions section on origin/roadmap in the payload's
-    cwd. One local `git cat-file` (own_session.roster_record), started only for a target shaped like a session id and
-    only when the payload has a cwd. Any failure is False: the send goes on to the wording judge."""
+    """True when `to` is the send id of a live hat lease in the payload's cwd (own_session.lease_roster_rows). One local
+    `git for-each-ref`, started only for a target shaped like a session id and only when the payload has a cwd. Any failure
+    is False: the send goes on to the wording judge."""
     cwd = payload.get("cwd")
     try:
         import own_session
         if not (isinstance(cwd, str) and cwd and own_session._ROSTER_ID.fullmatch(to)):
             return False
-        text = own_session.roster_record(cwd)
-        return text is not None and any(sid == to for _role, _title, sid in own_session.roster_rows(text))
+        return any(sid == to for _role, _title, sid in own_session.lease_roster_rows(cwd))
     except Exception:
         return False
 
