@@ -263,7 +263,11 @@ REC_IGN_LANE = os.path.join(RECMORE, "ignore-elsewhere-lane")
 # origin/main hold no page at HEAD; the lanes cut from main, which still tracks it, are the lanes cut before the removal.
 REC_GONE = os.path.join(RECMORE, "gone")
 REC_GONE_LANES = {name: os.path.join(RECMORE, "gone-" + name) for name in (
-    "add-f", "add-fA", "add-f-dot", "staged-force", "before-edit", "rm", "merge", "ignored-add", "ignored-src")}
+    "add-f", "add-fA", "add-f-dot", "staged-force", "before-edit", "rm", "merge", "ignored-add", "ignored-src",
+    "absent", "absent-tracked")}
+# A page no file backs yet: `absent` is cut from origin/main with nothing written, and `absent-tracked` is cut from main,
+# which still tracks the page, with the page removed from disk and nothing staged.
+REC_ADOPT_ABSENT = os.path.join(RECMORE, "adopt-absent")   # the first adoption, cut from main with no page on disk
 
 
 def _build_records_more():
@@ -324,6 +328,11 @@ def _build_records_more():
     need(run(REC_ADOPT_LANE, "ls-tree", "main", "--", "docs/records.md") == ""
          and run(REC_ADOPT_LANE, "diff", "--cached", "--name-only") == "docs/records.md",
          "the adopt lane is not 'base has no page, page staged as new'")
+    run(REC_ADOPT, "worktree", "add", "-q", "-b", "lane-adopt-absent", REC_ADOPT_ABSENT, "main")
+    need(run(REC_ADOPT_ABSENT, "ls-tree", "main", "--", "docs/records.md") == ""
+         and run(REC_ADOPT_ABSENT, "ls-tree", "main", "--", ".gitignore") == ""
+         and not os.path.exists(page(REC_ADOPT_ABSENT)),
+         "the adopt-absent lane is not 'base has no page and no .gitignore, no page on disk'")
 
     make_repo(REC_PLAIN, {"docs/records.md": "hand-written page v0\n", "src/app.py": "x = 1\n"})
     advance(REC_PLAIN, {"docs/records.md": "hand-written page v1\n"}, "refs/remotes/origin/main")
@@ -613,9 +622,9 @@ def _build_records_more():
     need(run(REC_GONE, "show", "origin/main:.gitignore") == "docs/records.md"
          and run_vcs(REC_GONE, "cat-file", "-e", "origin/main:docs/records.md").returncode != 0,
          "the gone fixture is not 'origin/main lists the page in .gitignore and holds no page'")
-    for name in ("add-f", "add-fA", "add-f-dot", "staged-force", "ignored-add", "ignored-src"):
+    for name in ("add-f", "add-fA", "add-f-dot", "staged-force", "ignored-add", "ignored-src", "absent"):
         run(REC_GONE, "worktree", "add", "-q", "-b", "lane-gone-" + name, REC_GONE_LANES[name], "origin/main")
-    for name in ("before-edit", "rm", "merge"):
+    for name in ("before-edit", "rm", "merge", "absent-tracked"):
         run(REC_GONE, "worktree", "add", "-q", "-b", "lane-gone-" + name, REC_GONE_LANES[name], "main")
     for name in ("add-f", "add-fA", "add-f-dot", "staged-force", "ignored-add", "ignored-src", "before-edit"):
         write(page(REC_GONE_LANES[name]), REC_LANE)   # the generator wrote the page: on disk, ignored
@@ -639,10 +648,19 @@ def _build_records_more():
     need(run(REC_GONE_LANES["merge"], "rev-parse", "--verify", "-q", "MERGE_HEAD")
          and run(REC_GONE_LANES["merge"], "ls-files", "--", "docs/records.md") == "",
          "the gone merge lane is not 'a merge of origin/main is in progress and the page is gone'")
+    need(run(REC_GONE_LANES["absent"], "ls-tree", "HEAD", "--", "docs/records.md") == ""
+         and not os.path.exists(page(REC_GONE_LANES["absent"]))
+         and run(REC_GONE_LANES["absent"], "diff", "--cached", "--name-only") == "",
+         "the gone absent lane is not 'no page at HEAD, no page on disk, nothing staged'")
+    os.remove(page(REC_GONE_LANES["absent-tracked"]))   # os.remove, not git rm: the removal stays unstaged
+    need(run(REC_GONE_LANES["absent-tracked"], "ls-files", "--", "docs/records.md") == "docs/records.md"
+         and not os.path.exists(page(REC_GONE_LANES["absent-tracked"]))
+         and run(REC_GONE_LANES["absent-tracked"], "diff", "--cached", "--name-only") == "",
+         "the gone absent-tracked lane is not 'tracks the page, the page removed from disk, nothing staged'")
 
 
 lazy_fixture([REC_DANGLE, REC_NEW, REC_ADOPT, REC_PLAIN, *REC_DANGLE_LANES.values(), REC_NEW_LANE,
-              REC_ADOPT_LANE, *REC_PLAIN_LANES.values(), REC_MOVED, *REC_MOVED_LANES.values(),
+              REC_ADOPT_LANE, REC_ADOPT_ABSENT, *REC_PLAIN_LANES.values(), REC_MOVED, *REC_MOVED_LANES.values(),
               REC_ANC, REC_ANC_LANE, REC_STACK, *REC_STACK_LANES.values(),
               REC_CRISS, *REC_CRISS_LANES.values(), REC_UNREL, REC_UNREL_LANE,
               REC_NOORIGIN, REC_NOORIGIN_LANE, REC_IGN, REC_IGN_LANE,
@@ -989,6 +1007,25 @@ records_allow(REC_GONE_SAYS + "add -f src, with an ignored page on disk", VCS + 
 records_allow(REC_GONE_SAYS + "git rm of the page", COMMIT_X, REC_GONE_LANES["rm"])
 records_allow(REC_GONE_SAYS + "a lane that tracks the page and merges the base that drops it", COMMIT_X,
               REC_GONE_LANES["merge"])
+
+# A forced add of a page no file backs yet, in the same call as a commit. The hook reads the tree before the chain runs, so
+# the generator that would write the page is not on disk when the guard looks. Refused: the generator then add -f, add -f,
+# and add -f . Allowed: add -A and add -f src (no forced add reaches the page), a tracked page removed from disk (its forced
+# add stages the removal), and a first adoption with no ignore line. The last two are the green controls for the new branch.
+records_refuse(REC_GONE_SAYS + "no file on disk yet, generator, then add -f of the page, then commit",
+               GEN + " && " + VCS + " add -f docs/records.md && " + COMMIT_X, REC_GONE_LANES["absent"])
+records_refuse(REC_GONE_SAYS + "no file on disk yet, add -f of the page, then commit",
+               VCS + " add -f docs/records.md && " + COMMIT_X, REC_GONE_LANES["absent"])
+records_refuse(REC_GONE_SAYS + "no file on disk yet, add -f ., then commit", VCS + " add -f . && " + COMMIT_X,
+               REC_GONE_LANES["absent"])
+records_allow(REC_GONE_SAYS + "no file on disk yet, add -A, then commit", ADD_A + " && " + COMMIT_X,
+              REC_GONE_LANES["absent"])
+records_allow(REC_GONE_SAYS + "no file on disk yet, add -f src, then commit", VCS + " add -f src && " + COMMIT_X,
+              REC_GONE_LANES["absent"])
+records_allow(REC_GONE_SAYS + "tracked page removed from disk, add -f of the page, then commit",
+              VCS + " add -f docs/records.md && " + COMMIT_X, REC_GONE_LANES["absent-tracked"])
+records_allow("first adoption with no ignore line, add -f of an absent page, then commit",
+              VCS + " add -f docs/records.md && " + COMMIT_X, REC_ADOPT_ABSENT)
 
 # =========================================================================== 5d. conflict markers
 #
