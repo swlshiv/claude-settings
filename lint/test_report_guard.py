@@ -2754,7 +2754,7 @@ class UnstartedItemsTests(unittest.TestCase):
             (self.DONE + "> **Next** Unstarted: lint-stub waits on the reviewer's answer", "the reviewer's answer"),
             (self.DONE + "> **Next** Unstarted: lint-stub waits on the coordinator's answer", "the coordinator's answer"),
             # Catches: a wait on another party's step or answer is no wait on the owner, even where he is the one it
-            # reaches. Each row names no owner ask, and Input Needed is None.
+            # reaches. Each row names no ask of him, and Input Needed is None.
             (self.DONE + "> **Input Needed** None.\n"
              "> **Next** Unstarted: lane waits for the H3 batch to reach your phone",
              "the batch reaches the owner's phone"),
