@@ -5094,16 +5094,21 @@ def handoff_limit():
     return int(p.stdout.strip().splitlines()[-1])
 
 
-def stop_block(c, tpath, first, second):
+def stop_block(c, tpath, first, second, between=None, stderr=None):
     """PreCompact with the handoff at `first`, then the handoff rewritten to `second`, then the Stop hook. Returns the
-    block reason, or "" when Stop passes."""
+    block reason, or "" when Stop passes. `between(c)`, when given, changes the state after PreCompact and before Stop. A
+    list passed as `stderr` gets Stop's stderr appended."""
     put(c.handoff_path(), first)
     c.run_precompact(tpath)
+    if between is not None:
+        between(c)
     put(c.handoff_path(), second)
     put(os.path.join(c.cfg, "state", "handoff", "%s.rewrite" % c.session_id), "1")
     payload = {"session_id": c.session_id, "transcript_path": tpath, "cwd": c.repo, "hook_event_name": "Stop"}
     p = subprocess.run([sys.executable, READ_CHECK, "--stop"], input=json.dumps(payload), capture_output=True,
                        text=True, env=c.env(), cwd=c.repo)
+    if stderr is not None:
+        stderr.append(p.stderr or "")
     try:
         return json.loads(p.stdout.strip() or "{}").get("reason", "")
     except ValueError:
@@ -5208,6 +5213,49 @@ def case_reworded_quote_is_refused():
         reason = stop_block(c, tpath, first, section_text([quote_line(reworded), KEEP_LINE]))
         check("reworded quote: a rewrite that replaces the owner's words with one changed word is blocked at Stop, naming them",
               WHOLE_QUOTE in reason, "the Stop reason: %r" % reason[:160])
+    finally:
+        c.cleanup()
+
+
+def quote_store_lines(err):
+    """The stderr lines that name the quote store as unreadable."""
+    return [line for line in err.splitlines() if "quote" in line.lower() and UNREADABLE_WORDS.search(line.lower())]
+
+
+def case_unreadable_quote_store_says_so_on_stderr():
+    """A quote store that Stop cannot read says so on stderr. PreCompact stores the owner's quoted spans in the state file;
+    here the quotes field is a number, so Stop reads no quote and would pass a rewrite that drops the quoted line. Stop
+    prints one line that names the quotes as unreadable. Control: with a readable store the same rewrite prints no such
+    line, and Stop blocks the drop, so the silence does not come from a Stop that never judges quotes."""
+    def unreadable_quotes(case):
+        with open(case.state_path(), "r", encoding="utf-8") as f:
+            state = json.load(f)
+        state["quotes"] = 1
+        with open(case.state_path(), "w", encoding="utf-8") as f:
+            json.dump(state, f)
+
+    first = section_text([quote_line(WHOLE_QUOTE), KEEP_LINE])
+    second = section_text([KEEP_LINE])
+    c = Case("quote-store-unreadable")
+    try:
+        tpath = os.path.join(c.root, "transcript.jsonl")
+        write_transcript(tpath, [transcript_line("user", WHOLE_QUOTE)])
+        err = []
+        stop_block(c, tpath, first, second, between=unreadable_quotes, stderr=err)
+        check("unreadable quote store: Stop says on stderr that the quotes are unreadable",
+              bool(quote_store_lines("".join(err))), "stderr: %r" % "".join(err)[-200:])
+    finally:
+        c.cleanup()
+    c = Case("quote-store-readable")
+    try:
+        tpath = os.path.join(c.root, "transcript.jsonl")
+        write_transcript(tpath, [transcript_line("user", WHOLE_QUOTE)])
+        err = []
+        reason = stop_block(c, tpath, first, second, stderr=err)
+        check("quote store control: with a readable store, Stop blocks the drop of the owner's quote",
+              WHOLE_QUOTE in reason, "the Stop reason: %r" % reason[:160])
+        check("quote store control: with a readable store, Stop prints no unreadable-quote line",
+              not quote_store_lines("".join(err)), "stderr: %r" % "".join(err)[-200:])
     finally:
         c.cleanup()
 
@@ -5344,6 +5392,7 @@ def main() -> int:
     case_two_word_owner_quote_is_kept()
     case_owner_quote_past_any_cap_is_kept()
     case_reworded_quote_is_refused()
+    case_unreadable_quote_store_says_so_on_stderr()
     run_goal_order_cases()
 
     if FAILED:
