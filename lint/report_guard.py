@@ -2498,7 +2498,8 @@ def question_problem(records, turn, text, hook):
     meta/page read's. With no such read at all (the key path), it is the send id of the live lease/triage row, else the
     layout's `page-writer` (the ack of a send to either starts no turn). A lease id beats a key of none.
     A key path turn reads the lease row before the extras file (`_triage_send_id`: one local git start, on that path
-    and no other); a lane reads no lease.
+    and no other); a lane reads no lease. With a lease send id the extras file is never read for the writer key,
+    and a send to that id returns before the page read: the Cost lines on the key below are for a turn with none.
     A send to the newest read's writer does not count when its desktop result says queued or undelivered
     (`undelivered_tool_use_ids`). Delivery is not required there: a send with no result still counts.
     A key path writer, lease or key, counts only for a send whose own result shows delivery (`delivered_tool_use_ids`) or a
