@@ -18,7 +18,11 @@ Owner, 2026-10-13 11:20 CDT: the reorient and re-read hooks live in claude-setti
 
 8. **Reorient after /clear or a fork.** SessionStart has the sources `clear` and `fork`, with no previous session id.
    - On `clear`: a SessionEnd hook with reason `clear` writes a pointer, the old session id and the project directory. SessionStart reads the newest pointer for the same directory and names that handoff. A /clear pointer whose session has no handoff names none.
-   - On `fork`: no pointer is read, because a pointer can name an older cleared session. The hook names the newest handoff for the same directory, which is the parent's.
+   - On `fork`: only the parent's handoff is named. No pointer and no directory guess is used. On 2026-12-13 at 11:37 CST the directory guess gave three forks another session's handoff: the parent was recorded under a worktree and the forks started in the main folder.
+   - The parent is the `--resume` (or `-r`) value of the process that started the hook, beside `--fork-session`; its `--session-id`, when present, must be this session's (`fork_parent` in `hooks/swlshiv_precompaction.py`). The payload names no parent, and the fork's transcript is written after SessionStart (measured 2026-12-13, Claude Code 2.1.337). The arguments are never printed (decision `process-args-guard`).
+   - With no such flags (`--continue --fork-session` has none), or on Windows (no `ps`), the parent is unknown and none is named. A fork of a fork inherits from its own parent, so a wrong copy made earlier carries on until that session rewrites it.
+   - Cost: at most 3 `ps` starts per level and 5 levels, at a fork start only; no file written. The cost is stated, not tested.
+   - On `clear` with no pointer, the hook names the newest handoff for the same directory.
    - A session's project directory is recorded each time a handoff hook runs for it (nudge, PreCompact, SessionEnd).
    - With nothing found, it says so. With a handoff named, the hook copies it to the new session's own path (item 19) and tells the session to read that copy and rewrite it whole. If the copy is refused, the session reads the named handoff and rewrites its own from it.
    - At SessionStart reorient, stale pointers and `.dir`, `.reread`, `.audit`, `.rewrite` and `.checkpoint` files are swept after 30 days (`STALE_AGE`, Claude Code's default `cleanupPeriodDays`). A malformed pointer is swept in every directory. A pointer with no handoff is swept only in the current directory. A failed pointer delete is logged.

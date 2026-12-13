@@ -133,6 +133,12 @@ def state_names_path(state, target):
     return False
 
 
+# Stands in for the claude process: runs the hook as its child, passing only the hook's own argument.
+FORK_PARENT = "import subprocess,sys; sys.exit(subprocess.run([sys.executable,sys.argv[1],'--reorient']).returncode)"
+# The hook reads its parent's flags with `ps`, which Windows lacks: a Windows fork has an unknown parent.
+READS_PARENT = os.name != "nt"
+
+
 class Case(object):
     """One temp root with its own repo, config dir and fake `claude` on PATH."""
 
@@ -166,8 +172,13 @@ class Case(object):
         env.update(self.extra_env)
         return env
 
-    def run(self, args, payload):
-        return subprocess.run([sys.executable, MODULE] + args, input=json.dumps(payload),
+    def run(self, args, payload, parent=None):
+        """`parent` starts the hook under a process that carries the fork flags, as Claude Code's does."""
+        cmd = [sys.executable, MODULE] + args
+        if parent:
+            cmd = [sys.executable, "-c", FORK_PARENT, MODULE] + args + [
+                "--resume", parent, "--fork-session", "--session-id", payload["session_id"]]
+        return subprocess.run(cmd, input=json.dumps(payload),
                                capture_output=True, text=True, env=self.env(), cwd=self.repo)
 
     def run_precompact(self, transcript_path):
@@ -1860,6 +1871,8 @@ def case_reorient_survives_undecodable_handoff():
               % vtag, _not_utf8(want) and b"Checked" not in want)
         for mi, mode in enumerate(("compaction, digest ok", "compaction, digest missing", "fork")):
             label = "%s, %s" % (vtag, mode)
+            if mode == "fork" and not READS_PARENT:
+                continue
             c = Case("badbyte%d%d" % (vi, mi))
             try:
                 if mode == "fork":
@@ -1868,10 +1881,9 @@ def case_reorient_survives_undecodable_handoff():
                     os.makedirs(os.path.dirname(old), exist_ok=True)
                     with open(old, "wb") as f:
                         f.write(data)
-                    put(os.path.join(c.cfg, "state", "handoff", other + ".dir"), c.repo)
                     proc = c.run(["--reorient"], {"session_id": c.session_id, "source": "fork",
                                                   "hook_event_name": "SessionStart",
-                                                  "cwd": c.repo})
+                                                  "cwd": c.repo}, parent=other)
                 else:
                     if mode.endswith("digest ok"):
                         write_compaction(c)
@@ -1961,9 +1973,9 @@ def is_old_plus_line(copy, old_bytes, old_id, new_id):
 def case_reorient_copies_the_named_handoff():
     """After /clear or a fork the reorient copies the named handoff to this session's own path, bytes
     whole, then one Inherited line. clear: the SessionEnd pointer names the old session. fork: no
-    pointer; the newest handoff for the dir (the parent's, from its .dir record) is named. The fork
+    pointer and no folder guess; the parent named by the fork flags. The fork
     row is a pin: its red is a mutant of the named-handoff lookup (review F5, a fork copy is made)."""
-    for mode in ("clear", "fork"):
+    for mode in ("clear", "fork") if READS_PARENT else ("clear",):
         c = Case("copy" + mode, extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
         try:
             old_id = "sess-%s-old" % mode
@@ -1971,10 +1983,9 @@ def case_reorient_copies_the_named_handoff():
             if mode == "clear":
                 put(os.path.join(c.cfg, "state", "handoff", "pointers", old_id + ".json"),
                     json.dumps({"session_id": old_id, "cwd": c.repo}))
-            else:
-                put(os.path.join(c.cfg, "state", "handoff", old_id + ".dir"), c.repo)
             proc = c.run(["--reorient"], {"session_id": c.session_id, "source": mode,
-                                          "hook_event_name": "SessionStart", "cwd": c.repo})
+                                          "hook_event_name": "SessionStart", "cwd": c.repo},
+                         parent=old_id if mode == "fork" else None)
             why = "rc=%r stdout=%r stderr=%r" % (proc.returncode, (proc.stdout or "")[-200:],
                                                  (proc.stderr or "")[-200:])
             check("%s: the reorient exits 0" % mode, proc.returncode == 0, why)
@@ -2001,7 +2012,7 @@ def case_reorient_prints_the_copy_command_when_it_cannot_copy():
             put(os.path.join(c.cfg, "state", "handoff", old_id + ".dir"), c.repo)
             if own is not None:
                 put_bytes(handoff_file(c, sid), own)
-            proc = c.run(["--reorient"], {"session_id": sid, "source": "fork",
+            proc = c.run(["--reorient"], {"session_id": sid, "source": "clear",
                                           "hook_event_name": "SessionStart", "cwd": c.repo})
             out = proc.stdout or ""
             why = "rc=%r stdout=%r stderr=%r" % (proc.returncode, out[-200:],
