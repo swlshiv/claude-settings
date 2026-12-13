@@ -25696,7 +25696,8 @@ class ReviewFixAfterMainMerge(ReviewEnv):
     """A fix check after a merge of main (decision pr-review-record). The newest earlier record holds a fix check, so the rule of ReviewFixBase
     refuses every fix check from its head. A lane that merges main into the fixed head has a new head: a merge commit whose second parent is on main,
     and whose first parent is the fixed head or a commit after it, as git's ancestry reads it. A merge with a commit off main is refused, unless
-    that commit is the head of another open pull request: a lane merged into this branch (the lane cases at the end of this class). A plain
+    that commit is the head of another open pull request: a lane merged into this branch (the lane cases at the end of this class), or it
+    descends from the reviewed head (owner ruling, 12:19 CST Dec 13 2026: case p). A plain
     commit on the head is accepted after a PASS fix check. The newest record's fix check must have passed: a fix check after a FAIL one
     is refused, whatever the merge. The parents come from the commit read and the on-main test from the compare read, both scripted by PullsHost."""
 
@@ -25970,6 +25971,37 @@ class ReviewFixAfterMainMerge(ReviewEnv):
         self.assertIn("the open pull requests could not be read", err, "the refusal does not name the failed open pull request read:\n" + err)
         self.assertNotIn(REVIEW_MARKER, out, "a refused fix verifier still printed a record")
         self.assertNotIn("Traceback", err)
+
+    def branch_cut_from_fixed(self, fx):
+        """-> the sha of a merge of the plain commit on the reviewed head and a test branch cut from the reviewed head, as a lane merges its test
+        author's branch back (owner ruling, 12:19 CST Dec 13 2026). The test branch is fx.test_branch. The merge is git's clean merge of its parents,
+        and no pull request heads it: its parents and trees go into fx."""
+        test_branch = self.git_commit(fx.fixed, {"t.txt": "t\n"})
+        merged = self.git_commit(fx.plain, {"t.txt": "t\n"}, test_branch)
+        self.facts(fx, [test_branch, merged])
+        fx.test_branch = test_branch
+        self.assertEqual(fx.parents[merged], [fx.plain, test_branch], "fixture: the merge is not a merge of the plain commit and the test branch")
+        self.assertTrue(self.is_ancestor(fx.fixed, test_branch), "fixture: the test branch is not cut from the reviewed head, so the case tests nothing")
+        self.assertFalse(self.is_ancestor(test_branch, "origin/main"), "fixture: the test branch is on main, so the base check accepts the case")
+        self.assertEqual(self.git_merged(fx.plain, test_branch), (0, fx.trees[merged]), "fixture: git's merge of the plain commit and the test branch is not the merge's tree")
+        return merged
+
+    def test_p_a_fix_verifier_after_a_merge_of_a_branch_cut_from_the_reviewed_head_is_accepted_and_reads_done(self):
+        # Owner ruling, 12:19 CST Dec 13 2026: after a PASS fix check, a merge whose second parent descends from the reviewed head is accepted. The
+        # control is the same merge with the test branch as another open pull request's head, which is accepted today. The case has no such pull
+        # request, so only the descent read can accept it. The first parent is a plain commit, not the reviewed head, so the descent is read.
+        fx = self.real_commits()
+        merged = self.branch_cut_from_fixed(fx)
+        self.assertNotEqual(fx.parents[merged][0], fx.fixed, "fixture: the first parent is the reviewed head, so the descent is not read")
+        rc, out, err = self.fix_from_fixed_head(self.lane_host(fx, merged, pr8_head=fx.test_branch), fixed=fx.fixed, live=merged)
+        self.assertEqual(rc, 0, "control: a fix check after the same merge, with the test branch as another open pull request's head, was refused:\n" + out + err)
+        rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, merged), fixed=fx.fixed, live=merged)
+        self.assertEqual(rc, 0, "a fix check after a merge of a branch cut from the reviewed head was refused:\n" + out + err)
+        self.assertNotIn("Traceback", err)
+        body = posted_body(self, out)
+        self.assertEqual(parse_text(self, body)["head"], merged, "the printed record names the wrong head")
+        self.assertEqual(parse_text(self, body)["fix"], (fx.fixed, *REVIEW_FIX_PASS[1:]), "the printed record lacks the fix check")
+        self.assertEqual(record_state(self, body, head=merged), "done", "the record printed after the fix check does not read done")
 
 class ReviewCleanMainMerge(ReviewEnv):
     """A record stays done when the pull request head is one or more clean merges of main after the record's head (decision pr-review-record).
