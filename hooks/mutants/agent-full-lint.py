@@ -1,4 +1,4 @@
-# Mutant rows for the agent-full-lint rule's LONG suite table (hooks/guard_stream.py: LONG_SUITE_SECONDS, LONG_GUARD_FAMILIES and
+# Mutant rows for the agent-full-lint rule's LONG suite table (hooks/guard_stream.py: LONG_GUARD_FAMILIES and
 # _long_suites, which reads .github/scripts/suite-seconds.json; decision lanes-run-no-full-ci-job). Each row names the subprocess
 # case that kills it. An in-process log check imports the checkout's guard_stream, not the copy under test, so it cannot kill
 # a guard mutant and is not named here.

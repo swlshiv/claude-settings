@@ -226,10 +226,10 @@ AL_SUITE_ALLOWED = (
 )
 
 
-def al_suite_add(name, expected, tool, command, background, carries=(), agent=True, lacks=(), cwd=AL_CWD):
-    """One case on a shell call that runs or names a HEAVY or LONG suite, run from `cwd`. A refused case carries the rule and the
-    fragments its reason must hold, and lacks the fragments it must not hold; an allowed case prints nothing. `agent` False is the
-    session itself, which the rule never judges."""
+def al_suite_add(name, expected, tool, command, background, carries=(), agent=True, lacks=(), cwd=AL_CWD, env=None):
+    """One case on a shell call that runs or names a HEAVY or LONG suite, run from `cwd`, with `env` set on the guard's
+    environment. A refused case carries the rule and the fragments its reason must hold, and lacks the fragments it must not
+    hold; an allowed case prints nothing. `agent` False is the session itself, which the rule never judges."""
     fields = {"command": command}
     if background:
         fields["run_in_background"] = True
@@ -239,7 +239,7 @@ def al_suite_add(name, expected, tool, command, background, carries=(), agent=Tr
     else:
         kind = {"silent": True}
     who = {"agent_id": AGENT_ID_VALUE, "agent_type": "general-purpose"} if agent else {}
-    add(name, expected, tool=tool, cwd=cwd, session=AL_SESSION, **who, **kind, **fields)
+    add(name, expected, tool=tool, cwd=cwd, session=AL_SESSION, env=env, **who, **kind, **fields)
 
 
 for _label, _tool, _command, _background, _carries in AL_SUITE_FORMS:
@@ -372,16 +372,47 @@ al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py under com
              carries=LONG_DRAFT_CARRIES, lacks=("merge queue",), cwd=AL_TABLE_CWD)
 al_suite_add("agent-full-lint: a run of lint/test_ci_job.py with a class under compile-queue run from an agent is allowed", "allow", "Bash",
              "compile-queue run -- python3 lint/test_ci_job.py Steps", False, cwd=AL_TABLE_CWD)
-# A path the guard cannot read a folder for (a variable, a home folder, a substitution, a backtick) names this repo's file, so it is judged.
-# A path into another repo's folder, which holds no suite table, is that repo's file and passes.
+# A path the guard cannot read a folder for (a substitution, a backtick, or a variable other than HOME and PWD) names this repo's
+# file, so it is judged. A path into another repo's folder, which holds no suite table, is that repo's file and passes.
 for _label, _command in (
         ("a $PWD path", "python3 $PWD/lint/test_ci_job.py"),
         ("a $(...) path", 'python3 "$(git rev-parse --show-toplevel)/lint/test_ci_job.py"'),
-        ("a ~ path", "python3 ~/.claude/lint/test_ci_job.py"),
         ("a backtick path", "python3 `pwd`/lint/test_ci_job.py"),
 ):
     al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py by %s from an agent is refused" % _label, "deny", "Bash", _command,
                  False, carries=LONG_DRAFT_CARRIES, lacks=("merge queue",), cwd=AL_TABLE_CWD)
+
+# The home forms, `~` and `$HOME`, are read as the home folder the guard runs under (HOME, or USERPROFILE on Windows). Each case sets
+# both to ALH_HOME, a fixture folder: ALH_TABLED is a repo under it that holds the long-file table, and ALH_PLAIN holds none. The real
+# home may hold no table, so no case reads it.
+ALH_HOME = os.path.join(ROOT, "al-home")
+ALH_TABLED = os.path.join(ALH_HOME, "tabled")
+ALH_PLAIN = os.path.join(ALH_HOME, "plain")
+ALH_ENV = {"HOME": ALH_HOME, "USERPROFILE": ALH_HOME}
+write(os.path.join(ALH_TABLED, ".github", "scripts", "suite-seconds.json"), '{"files": {"lint/test_layout.py": {"s": 96}}}\n')
+write(os.path.join(ALH_PLAIN, "lint", "test_layout.py"), "")
+for _label, _command in (
+        ("a ~ path", "python3 ~/tabled/lint/test_ci_job.py"),
+        ("a $HOME path", "python3 $HOME/tabled/lint/test_ci_job.py"),
+):
+    al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py by %s from an agent is refused" % _label, "deny", "Bash", _command,
+                 False, carries=LONG_DRAFT_CARRIES, lacks=("merge queue",), cwd=AL_TABLE_CWD, env=ALH_ENV)
+# A guard that judges every ~ and $HOME path as this repo's file refuses the plain repo's run too, so these allow cases pin the reading.
+al_suite_add("agent-full-lint: a whole-file run of lint/test_layout.py by a ~ path to a repo with the table from an agent is refused", "deny",
+             "Bash", "python3 ~/tabled/lint/test_layout.py", False, carries=LONG_DRAFT_CARRIES, lacks=("merge queue",), cwd=AL_TABLE_CWD,
+             env=ALH_ENV)
+al_suite_add("agent-full-lint: a whole-file run of lint/test_layout.py by a ~ path to a repo with no table from an agent is allowed", "allow",
+             "Bash", "python3 ~/plain/lint/test_layout.py", False, cwd=AL_TABLE_CWD, env=ALH_ENV)
+al_suite_add("agent-full-lint: a whole-file run of lint/test_layout.py by a $HOME path to a repo with the table from an agent is refused", "deny",
+             "Bash", "python3 $HOME/tabled/lint/test_layout.py", False, carries=LONG_DRAFT_CARRIES, lacks=("merge queue",), cwd=AL_TABLE_CWD,
+             env=ALH_ENV)
+al_suite_add("agent-full-lint: a whole-file run of lint/test_layout.py by a $HOME path to a repo with no table from an agent is allowed", "allow",
+             "Bash", "python3 $HOME/plain/lint/test_layout.py", False, cwd=AL_TABLE_CWD, env=ALH_ENV)
+al_suite_add("agent-full-lint: a whole-file run of lint/test_layout.py by a $PWD path in a repo with no table from an agent is allowed", "allow",
+             "Bash", "python3 $PWD/lint/test_layout.py", False, cwd=ALH_PLAIN, env=ALH_ENV)
+al_suite_add("agent-full-lint: a whole-file run of lint/test_layout.py by a $PWD path in a repo with the table from an agent is refused", "deny",
+             "Bash", "python3 $PWD/lint/test_layout.py", False, carries=LONG_DRAFT_CARRIES, lacks=("merge queue",), cwd=ALH_TABLED,
+             env=ALH_ENV)
 al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py by a path in another repo from an agent is allowed", "allow", "Bash",
              "python3 /other/repo/lint/test_ci_job.py", False, cwd=AL_TABLE_CWD)
 # node reads its flags before the file. A value flag after the file is the file's own argument, so it narrows nothing. The same two flags
