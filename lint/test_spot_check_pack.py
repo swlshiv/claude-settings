@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Pins for lint/spot_check_pack.py, the weekly test spot check. Pack mode writes the packs a reader checks: every added or
 edited test with its nearest tests by shared words, planted pairs whose answers stay in the key file. Score mode reads the
-answers, distrusts a pack whose planted repeat it missed, and writes the stamp.
+answers, distrusts a pack whose planted repeat it missed or that names a planted look-alike, and writes the last-run file.
 
 Each case runs the script on a throwaway git repo under this run's folder. The score cases patch PACK_TOKENS in-process so
 a small fixture fills two packs (setUp checks it). Run: python3 lint/test_spot_check_pack.py
 """
+import contextlib
 import glob
+import io
 import json
 import math
 import os
@@ -16,6 +18,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -163,8 +166,8 @@ def pack_cli(repo, since, out, key=None):
     return run_cli(args)
 
 
-def score_cli(pack_dir, answers, stamp, retry=None):
-    args = ["--score", pack_dir, "--answers", answers, "--last-run", stamp]
+def score_cli(pack_dir, answers, last_run, retry=None):
+    args = ["--score", pack_dir, "--answers", answers, "--last-run", last_run]
     if retry:
         args += ["--retry", retry]
     return run_cli(args)
@@ -484,6 +487,8 @@ RAW_ROWS = (
     ("lint/pack_test.go", 3, "RAW_GO_LINE", ".go"),
     ("lint/test_plus.sh", 2, "++PLUS_LINE_ONE", ".sh"),
 )
+# A Python file the parser cannot read: its added lines go in raw, and a raw plant may stand only on such a Python item.
+RAW_PY = {"lint/test_raw_py.py": "def test_raw_py(:\n    RAW_PY_LINE = 1\n"}
 LEFT_OUT = (
     ("lint/test_blob.sh", "a binary file"),
     ("lint/test_empty.sh", "no line was added (a deletion, a mode change or an empty file)"),
@@ -609,7 +614,13 @@ class PackModeTests(unittest.TestCase):
         for p in packs:
             with self.subTest(pack=p["id"]):
                 plants = p["entry"]["plants"]
-                self.assertEqual(sorted(x["kind"] for x in plants), ["look-alike", "repeat", "repeat"])
+                kinds = [x["kind"] for x in plants]
+                fewer = p["entry"].get("fewer")
+                self.assertIsNotNone(fewer, "the key holds no count of the plants this pack is short of")
+                self.assertEqual(len(plants) + fewer, 3, "the plants and the shortfall of %s do not make the three it takes"
+                                 % p["id"])
+                self.assertLessEqual(kinds.count("repeat"), 2, "a pack takes two repeats")
+                self.assertLessEqual(kinds.count("look-alike"), 1, "a pack takes one look-alike")
                 for x in plants:
                     src = PLANT_BY_ID[x["plant"]]
                     self.assertIn(src["a"]["text"].rstrip(), p["text"], "plant %s: text a is not in the pack" % x["plant"])
@@ -657,7 +668,8 @@ class PackModeTests(unittest.TestCase):
                                      % (tid, sorted(appear[tid])))
 
     def test_a_raw_only_pack_frames_each_pair_as_two_raw_items(self):
-        repo, base = history(self.root, extra=RAW_FILES, tests=False)
+        # With one Python raw item among the others, each plant's two sides are raw items; with no Python raw item, no plant.
+        repo, base = history(self.root, extra={**RAW_FILES, **RAW_PY}, tests=False)
         rc, text = pack_cli(repo, base, self.out)
         self.assertEqual(rc, 0, text)
         packs, _ = load_packs(self.out)
@@ -673,6 +685,16 @@ class PackModeTests(unittest.TestCase):
                 for tid in x["ids"]:
                     with self.subTest(plant=x["plant"], id=tid):
                         self.assertRegex(p["text"], r"(?m)^### %s \[raw\] " % tid, "%s is not a raw item" % tid)
+        # The same raw files without the Python one: no raw item is a Python item, so no pack holds a plant.
+        no_py = os.path.join(self.root, "no-py")
+        repo, base = history(no_py, extra=RAW_FILES, tests=False)
+        rc, text = pack_cli(repo, base, os.path.join(no_py, "packs"))
+        self.assertEqual(rc, 0, text)
+        packs, _ = load_packs(os.path.join(no_py, "packs"))
+        self.assertTrue(packs, "the raw-only fixture without a Python item made no pack")
+        for p in packs:
+            with self.subTest(pack=p["id"]):
+                self.assertEqual(p["entry"]["plants"], [], "a pack with no Python raw item holds a planted pair")
 
     def test_an_unreadable_commit_stops_with_exit_2_and_no_pack(self):
         repo, _ = history(self.root)
@@ -707,6 +729,86 @@ class PackModeTests(unittest.TestCase):
                     self.assertIn("unknown:", text)
                     self.assertIn("apart from the packs folder", text, "the key folder is not refused before the commit")
                     self.assertEqual(glob.glob(os.path.join(self.out, "pack-*.md")), [])
+
+    def test_a_key_folder_one_level_above_the_packs_stops_with_exit_2(self):
+        repo, base = history(self.root)
+        keys = os.path.join(self.root, "keys")
+        out = os.path.join(keys, "packs")
+        rc, text = pack_cli(repo, base, out, key=keys)
+        self.assertEqual(rc, 2, text)
+        self.assertIn("unknown:", text)
+        self.assertIn("apart from the packs folder", text)
+        self.assertFalse(os.path.exists(os.path.join(keys, "key.json")), "the key was written into the packs' parent")
+        self.assertEqual(glob.glob(os.path.join(out, "pack-*.md")), [])
+
+    def test_a_rerun_into_a_folder_with_old_packs_stops_with_exit_2(self):
+        repo, base = history(self.root)
+        rc, text = pack_cli(repo, base, self.out)
+        self.assertEqual(rc, 0, text)
+        old = sorted(glob.glob(os.path.join(self.out, "pack-*.md")))
+        self.assertTrue(old, "the first run made no pack")
+        before = [read_text(p) for p in old]
+        rc, text = pack_cli(repo, base, self.out)
+        self.assertEqual(rc, 2, text)
+        self.assertIn("an earlier run is still there", text)
+        self.assertEqual([read_text(p) for p in old], before, "the rerun changed the packs of the first run")
+
+    def test_nothing_is_written_before_a_lost_target_stops_with_exit_2(self):
+        repo, base = history(self.root)
+        real_split = spot_check_pack.split_packs
+
+        def leave_one_target_out(blocks, want, plants):
+            packs, oversize = real_split(blocks, want, plants)
+            pack_blocks, chosen = packs[0]
+            last = [b for b in pack_blocks if "target" in b][-1]
+            packs[0] = ([b for b in pack_blocks if b is not last], chosen)
+            return packs, oversize
+
+        sink = io.StringIO()
+        with mock.patch.object(spot_check_pack, "split_packs", leave_one_target_out), contextlib.redirect_stdout(sink):
+            rc = spot_check_pack.main(["--repo", repo, "--since", base, "--out", self.out])
+        text = sink.getvalue()
+        self.assertEqual(rc, 2, text)
+        self.assertIn("left out of every pack", text)
+        self.assertEqual(glob.glob(os.path.join(self.out, "pack-*.md")), [], "a pack was written before the stop")
+        self.assertFalse(os.path.exists(os.path.join(key_folder(self.out), "key.json")), "the key was written before the stop")
+
+    def test_a_raw_plant_stands_only_on_a_python_raw_item(self):
+        # A raw item of a non-Python file names "no case splitter for <ext> files"; the Python file's item names the parser's
+        # failure instead. A plant is Python code, so both of its raw sides must take the Python file's item.
+        repo, base = history(self.root, extra={**RAW_FILES, **RAW_PY}, tests=False)
+        rc, text = pack_cli(repo, base, self.out)
+        self.assertEqual(rc, 0, text)
+        packs, _ = load_packs(self.out)
+        self.assertTrue(any(p["entry"]["plants"] for p in packs), "the fixture holds no planted pair")
+        for p in packs:
+            for x in p["entry"]["plants"]:
+                for tid in x["ids"]:
+                    with self.subTest(pack=p["id"], plant=x["plant"], id=tid):
+                        m = re.search(r"(?m)^### %s \[raw\] added lines, (.*); no old twins$" % tid, p["text"])
+                        self.assertIsNotNone(m, "%s is not a raw item" % tid)
+                        self.assertNotIn("no case splitter", m.group(1), "a plant stands on a raw item of another language")
+
+    def test_no_two_plants_of_a_pack_share_a_frame_row(self):
+        # One new test with one neighbour gives one frame, so the pack takes one plant. Three are wanted: the key says the
+        # pack is two short, and no second plant stands on the frame the first one took.
+        root = os.path.join(self.root, "one-frame")
+        repo = new_repo(root)
+        old = ("test_quokka_old", method_text("test_quokka_old", "quokka"))
+        new = ("test_quokka_new", method_text("test_quokka_new", "quokka"))
+        commit(repo, {"lint/test_one.py": ranking_file(DISTRACTORS + [old]), PLANTS_PATH: json.dumps(PLANT_DOC, indent=1)},
+               "Base: distractors and one old test")
+        base = git(repo, "rev-parse", "HEAD").strip()
+        commit(repo, {"lint/test_one.py": ranking_file(DISTRACTORS + [old, new])},
+               "Add one new test that shares a word with the old one")
+        out = os.path.join(root, "packs")
+        rc, text = pack_cli(repo, base, out)
+        self.assertEqual(rc, 0, text)
+        packs, _ = load_packs(out)
+        self.assertEqual(len(packs), 1, "the fixture is not one pack")
+        entry = packs[0]["entry"]
+        self.assertEqual(len(entry["plants"]), 1, "%d plants share the one frame: %s" % (len(entry["plants"]), entry["plants"]))
+        self.assertEqual(entry["fewer"], 2, "the pack is not two plants short of its three")
 
 
 # ---- score mode -----------------------------------------------------------------------------------------------------
@@ -763,10 +865,12 @@ class ScoreModeTests(unittest.TestCase):
         self.assertEqual(rc, 0, text)
         for pid, entry in read_json(os.path.join(key_folder(out), "key.json"))["packs"].items():
             write_answer(answers, pid, repeat_pairs(entry))
-        stamp = os.path.join(root, "stamp.json")
-        rc, text = score_cli(key_folder(out), answers, stamp)
+        # No --last-run: the file lands in the key folder, the same from any checkout.
+        last_run = os.path.join(key_folder(out), "last-run.json")
+        rc, text = run_cli(["--score", key_folder(out), "--answers", answers])
+        self.assertTrue(os.path.isfile(last_run), "no last-run file in the key folder:\n" + text)
         self.assertEqual(rc, 0, text)
-        self.assertEqual(read_json(stamp)["commit"], head, text)
+        self.assertEqual(read_json(last_run)["commit"], head, text)
 
     def test_a_second_read_that_finds_the_repeat_trusts_the_pack(self):
         self.answer_all(self.answers, lambda pid: pid != self.second)
@@ -837,6 +941,24 @@ class ScoreModeTests(unittest.TestCase):
                 % "  <->  ".join([self.key["packs"]["pack-02"]["locations"][i] for i in ("T105", "T106")])):
             with self.subTest(line=want.split(":")[0]):
                 self.assertIn(want, text.splitlines(), "the printed claims do not carry the read and the trust")
+
+    def test_a_reading_that_names_a_planted_look_alike_distrusts_its_pack(self):
+        # pack-01's reader names both repeats and its planted look-alike; pack-02's reader names only its two repeats.
+        look = [p["ids"] for p in self.key["packs"]["pack-01"]["plants"] if p["kind"] == "look-alike"][0]
+        write_answer(self.answers, "pack-01", repeat_pairs(self.key["packs"]["pack-01"]) + [look])
+        write_answer(self.answers, self.second, repeat_pairs(self.key["packs"][self.second]))
+        rc, text = score_cli(self.keydir, self.answers, self.stamp)
+        self.assertEqual(rc, 1, text)
+        trusted = dict((pid, p["trusted"]) for pid, p in self.by_pack().items())
+        self.assertEqual(trusted, {"pack-01": False, self.second: True}, text)
+
+    def test_a_reader_that_names_every_pair_never_passes(self):
+        for pid, entry in self.key["packs"].items():
+            everything = repeat_pairs(entry) + [p["ids"] for p in entry["plants"] if p["kind"] == "look-alike"]
+            write_answer(self.answers, pid, everything)
+        rc, text = score_cli(self.keydir, self.answers, self.stamp)
+        self.assertEqual(rc, 1, text)
+        self.assertEqual([p["trusted"] for p in read_json(self.stamp)["packs"]], [False] * len(self.key["packs"]), text)
 
 
 # ---- ranking --------------------------------------------------------------------------------------------------------
@@ -978,29 +1100,37 @@ class CaseSplitTests(unittest.TestCase):
 # ---- the frame measure ----------------------------------------------------------------------------------------------------
 
 FRAME_SCRIPT = os.path.join(HERE, "spot_check_frame_measure.py")
-FRAME_BLOCKS = 30
-FRAME_AT = (0, 5, 10, 15, 20, 25)  # the places of the planted pairs in a fixture pack, spread evenly through it
+FRAME_BLOCKS = 60  # at 30 blocks the shared-neighbours field did not clear the corrected threshold
+FRAME_AT = (0, 10, 20, 30, 40, 50)  # the places of the planted pairs in a fixture pack, spread evenly through it
 
 
-def frame_fixture(root, plant_nb, real_nb):
+def frame_fixture(root, plant_nb, real_nb, shared=False):
     """(packs folder, key folder) for the frame measure: one pack of FRAME_BLOCKS test blocks with the same code, each in a
     group of its own. The planted pairs (places FRAME_AT) list plant_nb neighbours, the other blocks real_nb. A neighbour is a
-    filler id with a group of its own, shown above, so the neighbour list is the one thing that tells the two apart."""
+    filler id with a group of its own, shown above, so the neighbour list is the one thing that tells the two apart. With
+    shared=True a planted block lists the neighbours of the block below it, so the two blocks share them: the shared field
+    of the frame then tells the plants from the real blocks."""
     packs, keys = os.path.join(root, "packs"), os.path.join(root, "packs-key")
     os.makedirs(packs)
     os.makedirs(keys)
-    lines, plants, filler = ["# Pack pack-01", ""], [], 101
+    lists, filler = {}, 101
+    for i in range(FRAME_BLOCKS):
+        if shared and i in FRAME_AT:
+            continue
+        lists[i] = ["T%03d" % (filler + k) for k in range(plant_nb if i in FRAME_AT else real_nb)]
+        filler += len(lists[i])
+    if shared:
+        for i in FRAME_AT:
+            lists[i] = lists[i + 1]
+    lines, plants = ["# Pack pack-01", ""], []
     for i in range(FRAME_BLOCKS):
         tid = "T%03d" % (i + 1)
         lines += ["### %s [new] group G%02d" % (tid, i + 1), "```", "x = 1", "```", "",
                   "Nearest to %s, most alike first:" % tid, ""]
-        listed = []
-        for _ in range(plant_nb if i in FRAME_AT else real_nb):
-            listed.append("T%03d" % filler)
-            lines += ["### %s [old] group G%03d (shown above)" % (listed[-1], filler), ""]
-            filler += 1
+        for fid in lists[i]:
+            lines += ["### %s [old] group G%03d (shown above)" % (fid, int(fid[1:])), ""]
         if i in FRAME_AT:
-            plants.append({"plant": "plant-%02d" % (i + 1), "kind": "repeat", "ids": [tid, listed[0]], "framed": True})
+            plants.append({"plant": "plant-%02d" % (i + 1), "kind": "repeat", "ids": [tid, lists[i][0]], "framed": True})
     with open(os.path.join(packs, "pack-01.md"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     key = {"since": "a" * 40, "head": "b" * 40, "packs": {"pack-01": {"tokens": 1, "locations": {}, "plants": plants}}}
@@ -1031,6 +1161,14 @@ class FrameMeasureTests(unittest.TestCase):
         self.assertNotIn("Traceback", text, text)
         self.assertEqual(rc, 0, text)
         self.assertIn("no single-field rule picks plants better than their share", text, text)
+
+    def test_neighbours_the_blocks_beside_it_list_too_pick_plants_exit_1(self):
+        packs, keys = frame_fixture(self.root, plant_nb=5, real_nb=5, shared=True)
+        rc, text = frame_cli(packs, keys)
+        self.assertNotIn("Traceback", text, text)
+        self.assertIn("neighbours the blocks above and below list too", text, text)
+        self.assertEqual(rc, 1, text)
+        self.assertIn("pick plants out better than their share", text, text)
 
     def test_a_neighbour_list_ends_at_a_raw_item(self):
         # A function-level import: a module-level one would fail every case in this file on a commit with no such module.
