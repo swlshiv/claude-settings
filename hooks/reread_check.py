@@ -1271,6 +1271,8 @@ def main():
             else:
                 note_plan_copy_read(payload)
         elif "--stop" in args:
+            if from_agent(payload):
+                return 0   # an agent's Stop shares its parent's session_id and flags: the parent's orders are not its own
             if (not payload.get("stop_hook_active") and os.path.isfile(flag)
                     and os.path.isfile(ph.handoff_path(sid))):
                 print(json.dumps({"decision": "block", "reason": (
@@ -1278,7 +1280,7 @@ def main():
                     "now, then continue. (decision precompact-handoff)" % ph.handoff_path(sid))}))
             elif not payload.get("stop_hook_active") and audit_pending(payload):
                 print(json.dumps({"decision": "block", "reason": audit_reason(ph.handoff_path(sid))}))
-            elif not from_agent(payload):
+            else:
                 # A sent audit: the turn may end while its agent runs (its end wakes the session). A report or an end
                 # notice opens the hold and the rewrite check below judges the rewrite; a denied spawn owes the audit again.
                 state, handoff, _opens = audit_held(payload)

@@ -146,12 +146,17 @@ def earlier_texts(transcript, handoff):
     return out
 
 
+def inherited_ids(text):
+    """The session ids that `text` says it was copied from, once each, in order."""
+    return list(dict.fromkeys(INHERITED.findall(text)))
+
+
 def inherited_texts(texts, current, handoff_path_of):
     """[(`I<id>`, text)] for each handoff that the current handoff or an earlier version says it was copied from, when
     that file still exists. `handoff_path_of` maps a session id to its handoff path."""
     ids = []
     for _label, text in [("", current)] + list(texts):
-        for sid in INHERITED.findall(text):
+        for sid in inherited_ids(text):
             if sid not in ids:
                 ids.append(sid)
     out = []
@@ -220,16 +225,23 @@ def _paste_cut(text, n):
     return "\n".join(out)
 
 
-def owner_quotes(transcript, handoff_text):
+def owner_quotes(transcript, handoff_text, parents=()):
     """[(span, line)] for each double-quoted span of 3 or more words on a line of `handoff_text` that reads, folded, as a
-    run of one of the owner's messages in `transcript` (owner_messages): the lines of the handoff that quote him. The
-    rewrite check keeps each one. Raises OSError when the transcript cannot be read."""
+    run of one of the owner's messages in `transcript` (owner_messages) or in a transcript of `parents` (the sessions this
+    handoff was copied from, after /clear or a fork): the lines of the handoff that quote him. The rewrite check keeps
+    each one. Raises OSError when `transcript` cannot be read; a parent that cannot be read is skipped, with a stderr line."""
     import reread_check   # the one fold of quotes, dashes and white space
     found = [(m.group(1), line) for line in handoff_text.splitlines() for m in _QUOTED.finditer(line)
              if len(m.group(1).split()) >= 3]
     if not found:
         return []
-    said = reread_check.fold("\n".join(text for _n, _when, _kind, text in owner_messages(transcript)))
+    said = "\n".join(text for _n, _when, _kind, text in owner_messages(transcript))
+    for parent in parents:
+        try:
+            said += "\n" + "\n".join(text for _n, _when, _kind, text in owner_messages(parent))
+        except OSError as e:
+            sys.stderr.write("handoff_extract: a parent transcript cannot be read, so its quotes go unstored: %s\n" % e)
+    said = reread_check.fold(said)
     return [(span, line) for span, line in found if reread_check.fold(span) in said]
 
 
