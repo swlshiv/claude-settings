@@ -1628,7 +1628,7 @@ class ModCopies(unittest.TestCase):
 
 
 class SettingsCopies(unittest.TestCase):
-    """settings.json env cannot be read by a judge; its copy of the sub-agent model is compared with its row."""
+    """settings.json env cannot be read by a judge; its copy of the agent model is compared with its row."""
     ROW = "| `CLAUDE_CODE_SUBAGENT_MODEL` | sonnet | n/a |"
 
     def run_env(self, model):
