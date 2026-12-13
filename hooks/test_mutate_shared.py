@@ -2372,6 +2372,11 @@ class PrintSawTests(unittest.TestCase):
         last = self.printed(["line a", "line b"])[-1].strip()
         self.assertEqual(last, "saw: total: 2", "the uncut list does not end with its total")
 
+    def test_empty_list_prints_nothing(self):
+        # No line to show and no count to give: the empty list prints no `saw:` line at all.
+        out = self.printed([])
+        self.assertEqual(out, [], "print_saw prints a line for an empty list: %r" % out)
+
 
 if __name__ == "__main__":
     unittest.main()

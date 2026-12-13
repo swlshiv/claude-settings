@@ -286,9 +286,13 @@ def diagnostic_lines(output: str) -> list:
 
 
 def print_saw(lines) -> None:
-    """Print the first WRONG_CAUSE_LINES_SHOWN of `lines` as `saw:` lines, then a count of the rest."""
+    """Print the first WRONG_CAUSE_LINES_SHOWN of `lines` as `saw:` lines, then the list's total line. An empty list
+    prints nothing: it has no line to show and no count to give."""
     from cut_list import render
-    for line in render([l.strip() for l in lines], WRONG_CAUSE_LINES_SHOWN):
+    shown = [l.strip() for l in lines]
+    if not shown:
+        return
+    for line in render(shown, WRONG_CAUSE_LINES_SHOWN):
         print("            saw: %s" % line, flush=True)
 
 
