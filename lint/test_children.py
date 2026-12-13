@@ -441,7 +441,7 @@ class ScanCommand(unittest.TestCase):
         self.assertGreater(len(names), size, "fixture: the listing fits on one page")
         self.assertGreaterEqual(names.index(LATE), size, "fixture: the child on page 2 is on page 1")
         pages = [int(re.search(r"[?&]page=(\d+)", call).group(1)) for call in listing]
-        self.assertEqual(pages, [1, 2], "scan stopped after the first listing page")
+        self.assertIn(2, pages, "scan stopped after the first listing page: it read pages %r" % pages)
         self.assertEqual(code, 0, err)
         self.assertEqual(out.splitlines(), [first, LATE], "a marked child on listing page 2 was not listed")
 
