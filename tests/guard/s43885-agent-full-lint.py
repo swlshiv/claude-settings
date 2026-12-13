@@ -281,7 +281,6 @@ al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py from the 
 AL_NO_CASE_CARRIES = ("is a whole-file run", "takes no class or case name")
 AL_NO_CASE_FILES = (
     ("sh lint/test_sim_test.sh", "lint/test_sim_test.sh"),
-    ("sh merge/test_install_from_main.sh", "merge/test_install_from_main.sh"),
     ("python3 hooks/test_checks_never_raise.py", "hooks/test_checks_never_raise.py"),
     ("python3 hooks/test_wrappers.py", "hooks/test_wrappers.py"),
     ("python3 hooks/test_stall_watch.py", "hooks/test_stall_watch.py"),
@@ -296,6 +295,9 @@ for _run, _path in AL_NO_CASE_FILES:
     for _word in ("caseX", "--list"):
         al_suite_add("agent-full-lint: a run of %s with %s from an agent is refused" % (_path, _word), "deny", "Bash",
                      "%s %s" % (_run, _word), False, carries=AL_NO_CASE_CARRIES, cwd=AL_TABLE_CWD)
+# merge/test_install_from_main.sh takes case names (WANT="$*"), so a case name after it is a narrowing, not a whole-file run.
+al_suite_add("agent-full-lint: a run of merge/test_install_from_main.sh with a case name from an agent is allowed", "allow",
+             "Bash", "sh merge/test_install_from_main.sh case5", False, cwd=AL_TABLE_CWD)
 
 # A narrowing flag a file marked cases false names (`flags`) narrows its run, and --help on a unittest file only prints help.
 # A node whole-file run is refused, since page.test.mjs takes no case name.
