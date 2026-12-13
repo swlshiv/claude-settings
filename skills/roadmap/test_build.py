@@ -1792,7 +1792,6 @@ class StaleInProgress(UpkeepFixture):
         title = shared_names.lane_title("c1", "fixture lane")
         rows = {
             "this repo's source keeps c1 live": (self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1"), ["c2"]),
-            "no source leaves c1 listed": (session_row("session_test01", "SESSION_STATUS_RUNNING", title=title), ["c1", "c2"]),
             "another repo's source leaves c1 listed": (session_row("session_test01", "SESSION_STATUS_RUNNING", title=title,
                                                                    sources=["other/repo"]), ["c1", "c2"]),
         }
@@ -1801,6 +1800,12 @@ class StaleInProgress(UpkeepFixture):
                 self.publish(sessions=[row])
                 count, entries = self.stale(self.out_with_live(expect=(1,)))
                 self.assertEqual((count, sorted(self.listed_ids(entries))), (len(listed), listed))
+        # A lane with no source cannot be told, so the row reads one unknown entry, never the steps listed (the stricter claim
+        # of test_lane_title_with_no_source_reads_the_steps_unknown_never_stalled).
+        with self.subTest("no source reads the row unknown"):
+            self.publish(sessions=[session_row("session_test01", "SESSION_STATUS_RUNNING", title=title)])
+            count, detail = self.stale(self.out_with_live(expect=(0, 1)))
+            self.assertEqual((count, detail[:9]), (1, "unknown ("), "a lane with no source lists its steps stale: %r" % detail)
         git(self.repo, "remote", "remove", "origin")
         self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1")])
         self.assertEqual(self.stale(self.out_with_live()),
@@ -2070,11 +2075,34 @@ class StalledItem(UpkeepFixture):
     """A waiting-page item whose answer went to a lane that is gone. An open item (status not closed) whose `lane`
     is set and not live prints `stalled step: item <n> (lane <slug>: re-route, close or resume)` and the build exits
     1. A slug lane is live when an open pull's branch is the lane or lane/<slug>, or a live session in this repo
-    carries cs-step:<slug> or cs-topic:<slug>. A tier lane such as batch-runner is live when a live session in this repo carries
-    cs-build:<tier>. A row with no lane key reads the items unknown and exits 0."""
+    carries cs-step:<slug> or cs-topic:<slug>. A tier lane such as batch-runner is live when a live hat lease on this repo's
+    origin holds it (hooks/lease.py). A row with no lane key reads the items unknown and exits 0."""
+
+    EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
     def item_lines(self, out):
         return re.findall(r"^stalled step: item \d+ \(.*$", out, re.M)
+
+    def origin_bare(self, name):
+        """A bare repo under the case's folder that stands for an origin. The fixture's origin URL still names GitHub, which
+        github_slug reads, so origin_here rewrites only the transport: no case reaches a real remote."""
+        bare = pathlib.Path(self.tmp.name) / (name + ".git")
+        git(pathlib.Path(self.tmp.name), "init", "-q", "--bare", str(bare))
+        return bare
+
+    def origin_here(self, bare):
+        """Send this checkout's origin fetches and lease reads to `bare`."""
+        git(self.repo, "config", "url.%s.insteadOf" % bare.as_uri(), "git@github.com:%s.git" % self.SLUG)
+
+    def take_hat(self, bare, hat, released=False):
+        """A standing lease for `hat` on `bare`: refs/heads/lease/<hat>, a commit with the empty tree and the record lines
+        hooks/lease.py reads (lease, holder, repo, taken). `released` adds the `expires: 0` line a give back writes. The ref
+        is set inside the bare, never on main."""
+        message = "lease %s\nholder: session_test01\nrepo: %s\ntaken: 1\nroster: fixture" % (hat, self.SLUG)
+        if released:
+            message += "\nexpires: 0\nreleased: 1\nby: fixture"
+        sha = git(bare, "commit-tree", self.EMPTY_TREE, "-m", message).strip()
+        git(bare, "update-ref", "refs/heads/lease/" + hat, sha)
 
     def test_open_item_on_a_lane_that_is_gone_is_stalled(self):
         self.publish(sessions=[], items=[self.item(12, status="open", lane="x")])
@@ -2094,13 +2122,16 @@ class StalledItem(UpkeepFixture):
         self.assertEqual(self.item_lines(out), ["stalled step: item 13 (lane y: re-route, close or resume)"])
         self.assertEqual(self.code, 1, "a stalled item must exit 1")
 
-    def test_live_session_with_the_tier_tag_clears_the_tier_lane(self):
-        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-build:batch-runner")],
+    def test_live_hat_lease_clears_the_tier_lane(self):
+        bare = self.origin_bare("origin")
+        self.take_hat(bare, "batch-runner")
+        self.origin_here(bare)
+        self.publish(sessions=[],
                      items=[self.item(12, status="open", lane="batch-runner"),
                             self.item(13, status="open", lane="y")])  # control: lane y has no work
         page, out = self.build_from_main("--live", str(self.live), expect=(0, 1))
         stalled = self.stalled_block(page)
-        self.assertEqual(stalled["items"], [{"n": 13, "lane": "y"}], "only item 13 is stalled: batch-runner is live")
+        self.assertEqual(stalled["items"], [{"n": 13, "lane": "y"}], "only item 13 is stalled: the batch-runner lease holds")
         self.assertEqual(self.item_lines(out), ["stalled step: item 13 (lane y: re-route, close or resume)"])
         self.assertEqual(self.code, 1, "a stalled item must exit 1")
 
@@ -2132,23 +2163,26 @@ class StalledItem(UpkeepFixture):
         self.assertEqual(self.item_lines(out), ["stalled step: item 13 (lane y: re-route, close or resume)"])
         self.assertEqual(self.code, 1, "a stalled item must exit 1")
 
-    def test_archived_tier_session_does_not_keep_the_tier_lane_live(self):
-        archived = self.session_in_repo("session_test01", "SESSION_STATUS_ARCHIVED", "cs-build:batch-runner")
-        self.publish(sessions=[archived], items=[self.item(12, status="open", lane="batch-runner")])
+    def test_released_hat_lease_does_not_keep_the_tier_lane_live(self):
+        bare = self.origin_bare("origin")
+        self.take_hat(bare, "batch-runner", released=True)
+        self.origin_here(bare)
+        self.publish(sessions=[], items=[self.item(12, status="open", lane="batch-runner")])
         page, out = self.build_from_main("--live", str(self.live), expect=(0, 1))
         stalled = self.stalled_block(page)
         self.assertIsNotNone(stalled["items"], "the live read is known, so the items list is a list")
-        self.assertEqual(stalled["items"], [{"n": 12, "lane": "batch-runner"}], "an archived session keeps no lane live")
+        self.assertEqual(stalled["items"], [{"n": 12, "lane": "batch-runner"}], "a released lease keeps no lane live")
         self.assertEqual(self.item_lines(out), ["stalled step: item 12 (lane batch-runner: re-route, close or resume)"])
         self.assertEqual(self.code, 1, "a stalled item must exit 1")
 
-    def test_tier_session_of_another_repo_does_not_keep_the_tier_lane_live(self):
-        other = session_row("session_test02", "SESSION_STATUS_RUNNING", "cs-repo:owner/other-repo", "cs-build:batch-runner")
-        self.publish(sessions=[other], items=[self.item(12, status="open", lane="batch-runner")])
+    def test_hat_lease_on_another_repos_origin_does_not_keep_the_tier_lane_live(self):
+        self.take_hat(self.origin_bare("other"), "batch-runner")  # another repo's origin holds the lease
+        self.origin_here(self.origin_bare("origin"))  # this repo's origin holds none
+        self.publish(sessions=[], items=[self.item(12, status="open", lane="batch-runner")])
         page, out = self.build_from_main("--live", str(self.live), expect=(0, 1))
         stalled = self.stalled_block(page)
         self.assertIsNotNone(stalled["items"], "the live read is known, so the items list is a list")
-        self.assertEqual(stalled["items"], [{"n": 12, "lane": "batch-runner"}], "a session of another repo keeps no lane live")
+        self.assertEqual(stalled["items"], [{"n": 12, "lane": "batch-runner"}], "a lease on another repo's origin keeps no lane live")
         self.assertEqual(self.item_lines(out), ["stalled step: item 12 (lane batch-runner: re-route, close or resume)"])
         self.assertEqual(self.code, 1, "a stalled item must exit 1")
 
@@ -6157,6 +6191,13 @@ class IdleLanes(UpkeepFixture):
 
     # The joint line for one lane: its stale draft PRs to close, the branches to archive, then the lane's session id.
     JOINT = "joint (close #%d; archive archive/%s; archive lane %s)"
+    # The steps whose lanes carry their handoff on the record branch, so a lane on one of them reads clear. A case that
+    # wants a held lane uses another step, such as c4, which has no handoff.
+    HANDED = ("c1", "c2", "c3")
+
+    def setUp(self):
+        super().setUp()
+        self.commit_handoff(*self.HANDED)
 
     def lane(self, sid, step, bucket=BUCKET_COMPLETED, status="SESSION_STATUS_IDLE", idle_since=_ABSENT,
              unarchived=_ABSENT, tags=()):
@@ -6215,14 +6256,16 @@ class IdleLanes(UpkeepFixture):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "steps " + ", ".join(sorted(steps)))
 
-    def commit_handoff(self, slug):
-        """The lane's handoff file on the record branch, at the path the archive-ready check reads. Leaves HEAD on roadmap."""
+    def commit_handoff(self, *slugs):
+        """The handoff files of the lanes whose title slugs are `slugs`, on the record branch, at the path the lanes-to-archive
+        read checks (build.IDLE_HANDOFF). Leaves HEAD on roadmap."""
         git(self.repo, "checkout", "-q", "roadmap")
-        path = self.repo / (build.IDLE_HANDOFF % slug)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("# %s\n" % slug, encoding="utf-8")
+        for slug in slugs:
+            path = self.repo / (build.IDLE_HANDOFF % slug)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("# %s\n" % slug, encoding="utf-8")
         git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-q", "-m", "handoff " + slug)
+        git(self.repo, "commit", "-q", "-m", "handoff " + ", ".join(slugs))
 
     def trailer_on_main(self, sid):
         """A commit on main whose last paragraph is `Step: <sid>`, so the step reads as merged there. Leaves HEAD on
@@ -6251,9 +6294,11 @@ class IdleLanes(UpkeepFixture):
         fn = getattr(build, "idle_lanes", None)
         if fn is None:
             self.fail("build.idle_lanes is absent: no function names the lanes to archive")
+        source, why = build.record_source(self.repo, "roadmap")
+        self.assertIsNotNone(source, why)
         steps, marks = self.steps_and_marks()
         work = build.live_work(str(self.live), steps, self.SLUG)
-        return fn(work, steps, marks, self.SLUG, self.repo)
+        return fn(work, steps, marks, self.SLUG, self.repo, record_ref=source.ref)
 
     @staticmethod
     def ids(entries):
@@ -6477,8 +6522,10 @@ class IdleLanes(UpkeepFixture):
         self.assertEqual(self.archive(), (0, []))
 
     def test_thirty_two_idle_lanes_are_all_listed_in_sorted_order(self):
-        self.land({"L%02d" % n: {"status": "done", "order": n} for n in range(1, 33)})
-        self.publish(sessions=[self.lane("session_%02d" % n, "L%02d" % n) for n in range(1, 33)])
+        # Step ids are lower case: a lane's title slug (LANE_SLUG_PATTERN) names its step, so an upper-case id titles no lane.
+        self.land({"l%02d" % n: {"status": "done", "order": n} for n in range(1, 33)})
+        self.commit_handoff(*("l%02d" % n for n in range(1, 33)))
+        self.publish(sessions=[self.lane("session_%02d" % n, "l%02d" % n) for n in range(1, 33)])
         count, entries = self.archive()
         self.assertEqual(count, 32)
         self.assertEqual(self.ids(entries), sorted("session_%02d" % n for n in range(1, 33)))
@@ -6488,6 +6535,7 @@ class IdleLanes(UpkeepFixture):
         # session_a is the listed control.
         self.land({"c1": {"status": "done", "order": 1}})
         self.trailer_on_main("ghost")
+        self.commit_handoff("ghost")
         self.publish(sessions=[self.lane("session_orphan", "ghost"), self.lane("session_a", "c1")])
         entries = self.reported()
         self.assertEqual(self.line_for(entries, "session_a"), "session_a (c1; topic -)", entries)
@@ -6525,6 +6573,7 @@ class IdleLanes(UpkeepFixture):
         # proof here, so the lane is listed. session_a is the listed control.
         self.land({"c1": {"status": "done", "order": 1}})
         self.trailer_on_main("ghost")
+        self.commit_handoff("ghost")
         other = session_row("session_orphan", "SESSION_STATUS_IDLE", title=shared_names.lane_title("ghost", ""),
                             sources=[self.SLUG, "owner/other"], status_bucket=BUCKET_COMPLETED)
         self.publish(sessions=[other, self.lane("session_a", "c1")])
@@ -6787,61 +6836,60 @@ class IdleLanes(UpkeepFixture):
         self.assertEqual(self.ids(build.idle_lanes_report(self.repo, str(self.live))), ["session_a", "session_b"],
                          "the merge tool's read lists the same lanes")
 
-    def test_page_row_carries_hold_for_a_tagged_lane_whose_handoff_is_not_on_the_record_branch(self):
-        # The untagged lane is the control: its entry reads as it does today. The tagged lane's handoff is not on the
-        # record branch, so its entry carries the HOLD flag that merge --idle-lanes prints.
-        self.land({"c1": {"status": "done", "order": 1}, "c2": {"status": "done", "order": 2}})
-        self.publish(sessions=[self.lane("session_t", "c1", tags=("cs-archive-ready:alpha",)),
-                               self.lane("session_u", "c2")])
+    def test_page_row_carries_hold_for_a_lane_whose_handoff_is_not_on_the_record_branch(self):
+        # The lane on c2 has its handoff on the record branch: its entry reads as it does today. The lane on c4 has none,
+        # so its entry carries the HOLD flag that merge --idle-lanes prints.
+        self.land({"c2": {"status": "done", "order": 2}, "c4": {"status": "done", "order": 4}})
+        self.publish(sessions=[self.lane("session_t", "c4"), self.lane("session_u", "c2")])
         _, entries = self.archive()
         self.assertEqual(self.ids(entries), ["session_t", "session_u"], entries)
         self.assertIn("session_u (c2; topic -)", entries)
         held = [entry for entry in entries if entry.startswith("session_t ")]
         self.assertEqual(len(held), 1, entries)
-        self.assertIn("HOLD: handoff alpha is not on the record branch", held[0])
+        self.assertIn("HOLD: handoff c4 is not on the record branch", held[0])
 
     JOINT_PAIR = {"c1": {"status": "done", "order": 1}, "c2": {"status": "done", "order": 2}}
 
-    def publish_joint_pair(self, tag):
-        """session_t on c1 carrying `tag`, and the untagged control session_u on c2, each held only by a stale draft.
-        A case lands JOINT_PAIR first."""
-        self.publish(sessions=[self.idle_lane("session_t", "c1", tags=(tag,)), self.idle_lane("session_u", "c2")],
-                     pulls=[self.stale_pull(101, "lane/c1"), self.stale_pull(102, "lane/c2")])
+    def publish_joint_pair(self, first):
+        """session_t on step `first` and session_u on c2, each held only by a stale draft on its lane/<step> branch. A case
+        lands the steps first."""
+        self.publish(sessions=[self.idle_lane("session_t", first), self.idle_lane("session_u", "c2")],
+                     pulls=[self.stale_pull(101, "lane/" + first), self.stale_pull(102, "lane/c2")])
 
-    def test_joint_lane_tagged_archive_ready_with_no_handoff_on_the_record_branch_is_held(self):
-        # The control joint line reads as it does with no tag. The tagged lane's joint line takes the same HOLD flag a
-        # plain lane's entry takes when its handoff is not on the record branch.
-        self.land(self.JOINT_PAIR)
-        self.publish_joint_pair("cs-archive-ready:alpha")
+    def test_joint_lane_with_no_handoff_on_the_record_branch_is_held(self):
+        # The control joint line reads as it does with its handoff on the record branch. The lane on c4 has none, so its
+        # joint line takes the HOLD flag a plain lane's entry takes.
+        self.land({"c2": {"status": "done", "order": 2}, "c4": {"status": "done", "order": 4}})
+        self.publish_joint_pair("c4")
         self.assertEqual(self.reported(), sorted([
-            self.JOINT % (101, "lane/c1", "session_t") + " HOLD: handoff alpha is not on the record branch",
+            self.JOINT % (101, "lane/c4", "session_t") + " HOLD: handoff c4 is not on the record branch",
             self.JOINT % (102, "lane/c2", "session_u")]),
-            "a joint lane tagged cs-archive-ready with no handoff on the record branch lost its HOLD flag")
+            "a joint lane with no handoff on the record branch lost its HOLD flag")
 
-    def test_joint_lane_tagged_archive_ready_with_its_handoff_on_the_record_branch_keeps_the_plain_joint_line(self):
-        # The handoff is on the record branch, so the check passes and the joint line reads as it does with no tag.
+    def test_joint_lane_with_its_handoff_on_the_record_branch_keeps_the_plain_joint_line(self):
+        # c1 and c2 carry their handoffs from setUp, so the check passes and both joint lines read as plain joint lines.
         self.land(self.JOINT_PAIR)
-        self.commit_handoff("alpha")
         listed = subprocess.run(["git", "-C", str(self.repo), "ls-tree", "-r", "--name-only", "roadmap"],
                                 capture_output=True, text=True).stdout.splitlines()
-        self.assertIn(build.IDLE_HANDOFF % "alpha", listed, "scope: the handoff is not on the record branch")
-        self.publish_joint_pair("cs-archive-ready:alpha")
+        self.assertIn(build.IDLE_HANDOFF % "c1", listed, "scope: the handoff is not on the record branch")
+        self.publish_joint_pair("c1")
         self.assertEqual(self.reported(), sorted([
             self.JOINT % (101, "lane/c1", "session_t"),
             self.JOINT % (102, "lane/c2", "session_u")]),
             "a joint lane whose handoff is on the record branch did not keep the plain joint line")
 
-    def test_joint_lane_tagged_archive_ready_with_a_bad_slug_reads_unknown_not_joint(self):
-        # Each slug is one a plain lane reads unknown: empty, a `/`, `..`, a line break. Each reads session_t unknown,
-        # not its joint line; the untagged control joint line still prints.
+    def test_joint_lane_with_a_bad_title_slug_is_no_lane_and_no_joint_line(self):
+        # A title slug is lower-case words joined by single hyphens (LANE_SLUG_PATTERN), so a bad slug titles no lane: the
+        # row prints no line for it, joint or plain. The untagged control joint line still prints.
         self.land(self.JOINT_PAIR)
         for slug in ("", "a/b", "..", "a\nb"):
             with self.subTest(slug=slug):
-                self.publish_joint_pair("cs-archive-ready:" + slug)
-                self.assertEqual(self.reported(), sorted([
-                    "unknown (archive slug %r is not a plain name; lane session_t)" % slug,
-                    self.JOINT % (102, "lane/c2", "session_u")]),
-                    "a joint lane tagged cs-archive-ready with slug %r printed its joint line, not unknown" % slug)
+                untitled = self.idle_lane("session_t", "c1")
+                untitled["title"] = "Lane %s:" % slug
+                self.publish(sessions=[untitled, self.idle_lane("session_u", "c2")],
+                             pulls=[self.stale_pull(102, "lane/c2")])
+                self.assertEqual(self.reported(), [self.JOINT % (102, "lane/c2", "session_u")],
+                                 "a title with slug %r named a lane of its own" % slug)
 
     def test_completed_lane_with_a_doing_step_under_it_is_held_not_archived(self):
         # c1 is the lane's own step, landed. c2 is still doing and names this lane, so nothing else owns it: the lane reads
@@ -6878,6 +6926,7 @@ class IdleLanes(UpkeepFixture):
         # step id, not by order. session_b is the listed control.
         self.land({"c1": {"status": "done", "order": 1}, "c2": {"status": "doing", "order": 3, "lane": "session_a"},
                    "c3": {"status": "doing", "order": 2, "lane": "session_a"}, "c4": {"status": "done", "order": 4}})
+        self.commit_handoff("c4")  # session_b's lane, the listed control
         self.publish(sessions=[self.lane("session_a", "c1"), self.lane("session_b", "c4")])
         steps, marks = self.steps_and_marks()
         self.assertEqual([k for k in sorted(steps) if steps[k].get("lane") == "session_a" and k not in marks], ["c2", "c3"],
@@ -6927,6 +6976,7 @@ class IdleLanes(UpkeepFixture):
                    "c5": {"status": "doing", "order": 5, "lane": "session_pull"},
                    "c6": {"status": "doing", "order": 6, "lane": "session_item"},
                    "c7": {"status": "done", "order": 7}})
+        self.commit_handoff("c7")  # session_b's lane, the listed control
         self.publish(sessions=[self.lane("session_own", "c1"), self.lane("session_pull", "c2"),
                                self.lane("session_item", "c3"), self.lane("session_b", "c7")],
                      pulls=[{"number": 61, "title": "lane c2", "branch": "lane/c2"}],
@@ -7069,10 +7119,11 @@ class IdleLanes(UpkeepFixture):
 
     def test_thirty_two_stale_draft_lanes_each_get_one_joint_line_in_sorted_order(self):
         # The full-size case: the row a long idle backlog reads, one joint line per lane.
-        self.land({"L%02d" % n: {"status": "done", "order": n} for n in range(1, 33)})
-        self.publish(sessions=[self.idle_lane("session_%02d" % n, "L%02d" % n) for n in range(1, 33)],
-                     pulls=[self.stale_pull(200 + n, "lane/L%02d" % n) for n in range(1, 33)])
-        self.assertEqual(self.reported(), sorted(self.JOINT % (200 + n, "lane/L%02d" % n, "session_%02d" % n)
+        self.land({"l%02d" % n: {"status": "done", "order": n} for n in range(1, 33)})
+        self.commit_handoff(*("l%02d" % n for n in range(1, 33)))
+        self.publish(sessions=[self.idle_lane("session_%02d" % n, "l%02d" % n) for n in range(1, 33)],
+                     pulls=[self.stale_pull(200 + n, "lane/l%02d" % n) for n in range(1, 33)])
+        self.assertEqual(self.reported(), sorted(self.JOINT % (200 + n, "lane/l%02d" % n, "session_%02d" % n)
                                                  for n in range(1, 33)))
 
     def test_a_stale_draft_the_batch_runner_holds_gets_no_joint_line(self):
@@ -7279,9 +7330,18 @@ class IdleLanes(UpkeepFixture):
                 self.assertEqual(self.joint_for(entries, "session_b"), [],
                                  "a lane whose unarchived_epoch is %s printed a joint line" % label)
 
-    def test_a_lane_with_a_doing_step_among_its_tags_gets_no_joint_line(self):
-        # Design stop (Input Needed): a lane title names one slug, so a lane with a second doing step has no title form yet.
-        self.fail("design stop: the multi-step lane case has no title form; see Input Needed")
+    def test_a_lane_whose_step_cannot_be_told_reads_unknown_and_no_joint_line(self):
+        # A session that names a parent but whose title opens with no lane form has no step to tell. Its entry reads unknown,
+        # never a clear or a joint line. The lane on c1 is the told control: its plain line still prints.
+        self.land({"c1": {"status": "done", "order": 1}})
+        untitled = session_row("session_x", "SESSION_STATUS_IDLE", sources=[self.SLUG], status_bucket=BUCKET_COMPLETED)
+        untitled["parent_session_id"] = "session_parent"
+        self.publish(sessions=[untitled, self.idle_lane("session_a", "c1")])
+        entries = self.reported()
+        self.assertEqual(self.line_for(entries, "session_a"), "session_a (c1; topic -)", entries)
+        unknown = self.line_for(entries, "session_x")
+        self.assertTrue(unknown.startswith("unknown (") and "cannot be told" in unknown, entries)
+        self.assertFalse([e for e in entries if e.startswith("session_x ")], entries)
 
     def test_a_doing_step_under_the_lane_holds_it_and_prints_no_joint_line(self):
         self.land({"c1": {"status": "done", "order": 1}, "c2": {"status": "done", "order": 2},
@@ -7372,6 +7432,7 @@ class IdleLanes(UpkeepFixture):
         # lane of landed steps is, and the stale draft on lane/ghost gives the joint line. session_a is the control.
         self.land({"c1": {"status": "done", "order": 1}})
         self.trailer_on_main("ghost")
+        self.commit_handoff("ghost")
         self.publish(sessions=[self.idle_lane("session_g", "ghost"), self.idle_lane("session_a", "c1")],
                      pulls=[self.stale_pull(101, "lane/ghost"), self.stale_pull(102, "lane/c1")])
         steps, _marks = self.steps_and_marks()
@@ -7401,17 +7462,25 @@ class IdleLanes(UpkeepFixture):
             joint = self.reported()
         self.assertEqual(joint, [self.JOINT % (101, "lane/c1", "session_a")], "control: the joint lane printed no joint line")
         self.assertEqual(self.tree(), before, "the joint read wrote or changed a file")
-        joint_starts = len(starts)
+        joint_argv = [args[0] for args in starts]
         self.publish(sessions=[self.idle_lane("session_a", "c1", idle_since=_ABSENT)],
                      pulls=[self.stale_pull(101, "lane/c1")])
         starts.clear()
         with mock.patch.object(build._nowindow, "run", side_effect=counted):
             plain = self.reported()
+        plain_argv = [args[0] for args in starts]
         self.assertEqual(plain, [], "scope: the lane with no idle_since is not joint and prints nothing")
-        self.assertEqual(joint_starts, len(starts), "the joint decision starts %d process(es) of its own" % (joint_starts - len(starts)))
+        # The one process the joint decision adds is the batched cat-file that reads the lane's handoff, the check a listed
+        # lane takes like a plain one. Nothing else differs between the two reads.
+        self.assertEqual(len(joint_argv), len(plain_argv) + 1,
+                         "the joint decision starts %d process(es) of its own" % (len(joint_argv) - len(plain_argv)))
+        self.assertEqual(sum("cat-file" in argv for argv in joint_argv) - sum("cat-file" in argv for argv in plain_argv), 1,
+                         "the one extra process is not the handoff's cat-file")
         self.publish(sessions=[self.idle_lane("session_a", "c1")], pulls=[self.stale_pull(101, "lane/c1")])
         steps, marks = self.steps_and_marks()
         work = build.live_work(str(self.live), steps, self.SLUG)
+        source, why = build.record_source(self.repo, "roadmap")
+        self.assertIsNotNone(source, why)
         opened = []
         real_open = io.open
 
@@ -7421,7 +7490,7 @@ class IdleLanes(UpkeepFixture):
             return real_open(file, *args, **kwargs)
 
         with mock.patch("io.open", side_effect=recorded), mock.patch("builtins.open", side_effect=recorded):
-            decided = build.idle_lanes(work, steps, marks, self.SLUG, self.repo)
+            decided = build.idle_lanes(work, steps, marks, self.SLUG, self.repo, record_ref=source.ref)
         self.assertEqual(decided, [self.JOINT % (101, "lane/c1", "session_a")],
                          "control: the decision on the built work printed no joint line")
         self.assertEqual(opened, [], "the joint decision opened %r" % (opened,))
