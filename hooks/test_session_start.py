@@ -555,12 +555,16 @@ class SessionStartMergeRoleTests(unittest.TestCase):
 
     @staticmethod
     def runner_subject_only(sentence):
-        """True when the words before the verb `runs` name the batch runner tag and no other session kind."""
+        """True when the words before the verb `runs` name the batch runner by its roster row or its lease, with no session
+        tag and no other session kind. A session tag names no one: session tags are retired."""
         verb = re.search(r"\bruns?\b", sentence)
         if verb is None:
             return False
         subject = sentence[:verb.start()]
-        return "cs-build:batch-runner" in subject and len(SessionStartMergeRoleTests.SESSION_KIND.findall(subject)) == 1
+        names_runner = re.search(r"batch[ -]runner", subject, re.IGNORECASE) is not None
+        by_roster_or_lease = re.search(r"\b(?:roster|lease)\b", subject, re.IGNORECASE) is not None
+        return (names_runner and by_roster_or_lease and "cs-build:" not in subject
+                and len(SessionStartMergeRoleTests.SESSION_KIND.findall(subject)) == 1)
 
     @staticmethod
     def idle_lanes_sentences(line):
@@ -787,13 +791,17 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         found = self.idle_lanes_sentences(hook_role_line())
         self.assertEqual(len(found), 1, "expected one sentence naming merge --idle-lanes, found %d: %r" % (len(found), found))
 
-    def test_the_idle_lanes_sentence_names_the_batch_runner_tag(self):
+    def test_the_idle_lanes_sentence_names_the_batch_runner_by_the_roster_or_lease(self):
         sentence = self.idle_lanes_sentence()
-        self.assertIn("cs-build:batch-runner", sentence, "the idle-lanes sentence names no cs-build:batch-runner tag: %r" % sentence)
+        self.assertNotIn("cs-build:", sentence, "the idle-lanes sentence names a session tag: %r" % sentence)
+        self.assertRegex(sentence, r"batch[ -]runner", "the idle-lanes sentence does not name the batch runner: %r" % sentence)
+        self.assertRegex(sentence, r"\b(?:roster|lease)\b",
+                         "the idle-lanes sentence names the batch runner by no roster row or lease: %r" % sentence)
 
-    def test_the_idle_lanes_sentence_has_the_batch_runner_tag_as_its_only_subject(self):
+    def test_the_idle_lanes_sentence_has_the_batch_runner_as_its_only_subject(self):
         sentence = self.idle_lanes_sentence()
-        self.assertTrue(self.runner_subject_only(sentence), "the words before `runs` do not name only the batch runner tag: %r" % sentence)
+        self.assertTrue(self.runner_subject_only(sentence),
+                        "the words before `runs` do not name only the batch runner: %r" % sentence)
 
     def test_the_idle_lanes_sentence_does_not_name_the_coordinator(self):
         sentence = self.idle_lanes_sentence()
@@ -875,12 +883,17 @@ class SessionStartMergeRoleTests(unittest.TestCase):
                          "archive before get_session with no after is read as in order")
 
     def test_the_runner_subject_helper_passes_one_runner_subject_and_rejects_a_second_one(self):
-        self.assertTrue(self.runner_subject_only("A session tagged cs-build:batch-runner, and no other, runs `x`."),
+        self.assertTrue(self.runner_subject_only("The session holding the batch-runner lease, and no other, runs `x`."),
                         "the one batch runner subject is rejected")
-        self.assertFalse(self.runner_subject_only("A session tagged cs-build:batch-runner, and any session, runs `x`."),
+        self.assertFalse(self.runner_subject_only("The session holding the batch-runner lease, and any session, runs `x`."),
                          "a second session subject is accepted")
-        self.assertFalse(self.runner_subject_only("A session tagged cs-build:batch-runner, and a solo session does too, runs `x`."),
-                         "a solo session subject is accepted")
+        self.assertFalse(
+            self.runner_subject_only("The session holding the batch-runner lease, and a solo session does too, runs `x`."),
+            "a solo session subject is accepted")
+        self.assertFalse(self.runner_subject_only("The batch-runner session lease, tagged cs-build:batch-runner, runs `x`."),
+                         "a session tag is accepted as the batch runner subject")
+        self.assertFalse(self.runner_subject_only("The session holding the triage lease, and no other, runs `x`."),
+                         "a subject that names no batch runner is accepted")
 
 
 # The SessionStart roster block (decision lease). Its rows are the live hat leases on origin, refs/heads/lease/<hat>. The start

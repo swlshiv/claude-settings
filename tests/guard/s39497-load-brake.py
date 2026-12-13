@@ -413,6 +413,11 @@ def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own
             body = {"tool_name": tool, "tool_input": {
                 k: v.replace("{cwd}", dirs["cwd"]) if isinstance(v, str) else v
                 for k, v in given.items()}}
+        if cwd is not None:
+            # A lease fixture (tests/guard/s13410-local-role.py) is built by its first named path. Only a case dict
+            # builds it (materialize_for), and these runs take no case dict, so a run under GUARD_FAMILY=load-brake
+            # would name a folder that is never built.
+            materialize(cwd)
         body["cwd"] = dirs["cwd"] if cwd is None else cwd
         body["session_id"] = "lb-" + os.path.basename(run)
         if mode is not None:
@@ -1990,15 +1995,20 @@ lb_add("Windows: no start call on the live judge makes a GetSystemTimes call", l
 
 # A LANE SESSION (decision machine-load-brake). A lane session's own shell or file write is refused at a full machine,
 # as an agent's is, so a lane its orchestrator leaves waiting stops writing. The session's own id is
-# CLAUDE_CODE_REMOTE_SESSION_ID (cse_<x>, read as session_<x>). Its own get_session record in the transcript must tag
-# cs-build:lane, with no other cs-build: tier tag, and no set_session_tags naming it may follow that record. Any other
-# session, a cloud session, a session with no own id, and any read error passes. A session with an own id reads the
-# load once, and opens its transcript only when the reading is full.
-LB_LANE_TAGS = ["cs-build:lane", "cs-repo:o/r"]
-LB_LANE = role_call("g1", LB_LANE_TAGS)   # the lane's own record, as its transcript holds it
-# The same lane record with no tags key: a lane is read from its parent id and its title.
-LB_LANE_KEYLESS = [role_use("g1", GET_SESSION), role_result("g1", json.dumps(
-    {"ccr": {"id": ROLE_OWN, "title": "a lane session", "parent_session_id": "session_PARENT01"}}))]
+# CLAUDE_CODE_REMOTE_SESSION_ID (cse_<x>, read as session_<x>). Its own get_session record in the transcript marks a lane
+# by a parent_session_id, or by a title that opens `Lane <slug>:`, and it carries no tags key: session tags are retired,
+# so a tag marks nothing. A session that holds a hat lease is no lane (the cases after this block). A cloud session is
+# not braked as a lane, and reads no lease. Any other session, a session with no own id, and any read error passes. A
+# session with an own id reads the load once, and opens its transcript only when the reading is full.
+def lb_record(tool_id, ccr, session=ROLE_OWN):
+    """One paired get_session call whose record holds the keys of `ccr` (a parent id, a title, or tags), for `session`."""
+    return [role_use(tool_id, GET_SESSION), role_result(tool_id, json.dumps({"ccr": dict(ccr, id=session)}))]
+
+
+LB_PARENT = "session_PARENT01"
+LB_LANE_TITLE = "Lane tag-readers-tests: the load brake"
+LB_LANE = lb_record("g1", {"parent_session_id": LB_PARENT})   # a lane by its parent id, no tags key
+LB_LANE_BY_TITLE = lb_record("g1", {"title": LB_LANE_TITLE})  # a lane by its title, no parent id, no tags key
 LB_OWN = ROLE_ENV                          # the env that names it: CLAUDE_CODE_REMOTE_SESSION_ID=cse_ROLEOWN01
 # The refusal tells the lane to end its turn and send the reading to its parent.
 LB_LANE_REMEDY = (re.compile(r"end your turn", re.I), re.compile(r"send_message", re.I),
@@ -2102,12 +2112,15 @@ def lb_lane_refusal_quiet_check():
     return check
 
 
-def lb_lane_quiet_check(own_env=None, remote=None):
-    """A call that no lane check reaches, at a full reading: it is allowed, the reader runs no time, the transcript is
-    not opened, and no file is written."""
+def lb_lane_quiet_check(own_env=None, remote=None, reading=None, cwd=None):
+    """A call that no lane check reaches: it is allowed, the reader runs no time, the transcript is not opened, no file
+    is written, and no lease is read (no `git ls-remote` starts). `reading` is all high unless given. `cwd` is the payload's
+    checkout, a lease fixture or None for the run's empty folder."""
+    reading = LB_ALL_HIGH if reading is None else reading
+
     def check():
-        got, reason, side = lb_run("Bash", {"mode": "judge", "reading": LB_ALL_HIGH}, LB_LANE_BASH, own_env=own_env,
-                                   transcript=LB_LANE, spy=True, remote=remote)
+        got, reason, side = lb_run("Bash", {"mode": "judge", "reading": reading}, LB_LANE_BASH, own_env=own_env,
+                                   transcript=LB_LANE, spy=True, remote=remote, cwd=cwd)
         if got == "error":
             return False, reason
         if got != "allow":
@@ -2118,7 +2131,10 @@ def lb_lane_quiet_check(own_env=None, remote=None):
             return False, "the transcript was opened %d time(s), want none" % side["opened"]
         if side["files"]:
             return False, "an allowed call wrote %d file(s)" % len(side["files"])
-        return True, "allow, no read, the transcript is not opened"
+        leases = [started for started in side["children"] if "ls-remote" in started]
+        if leases:
+            return False, "a lease was read (git ls-remote started): %s" % leases[0][:80]
+        return True, "allow, no read, the transcript is not opened, no lease read"
     return check
 
 
@@ -2178,22 +2194,30 @@ lb_add("a lane session's agent Bash (agent_id set), memory 97.2%: full, refused 
        lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + (LB_STOP_AGENT,), tool_input=LB_LANE_BASH,
                          agent=LB_AGENT, own_env=LB_OWN, transcript=LB_LANE))
 
-# A record that is no lane's: another tier tag, or a parent with no tier tag. At a full machine it is allowed.
+# A record that names no lane: a tier tag alone, with no parent id and no title, or no tag and no parent either. A tag
+# marks nothing, so at a full machine each is allowed.
 for _say, _lines in (
-        ("a coordinator record", role_call("g1", ["cs-build:coordinator", "cs-repo:o/r"])),
-        ("a triage record, with its parent", role_call("g1", ["cs-build:triage", "cs-repo:o/r"])),
-        ("a batch-runner record, with its parent", role_call("g1", ["cs-build:batch-runner", "cs-repo:o/r"])),
-        ("a record with cs-build:lane and cs-build:coordinator", role_call(
-            "g1", ["cs-build:lane", "cs-build:coordinator", "cs-repo:o/r"])),
-        ("a record with a parent and no cs-build tag", role_call("g1", ["cs-repo:o/r"]))):
+        ("a lane tag alone", lb_record("g1", {"tags": ["cs-build:lane", "cs-repo:o/r"]})),
+        ("a coordinator tag alone", lb_record("g1", {"tags": ["cs-build:coordinator", "cs-repo:o/r"]})),
+        ("a triage tag alone", lb_record("g1", {"tags": ["cs-build:triage", "cs-repo:o/r"]})),
+        ("a batch-runner tag alone", lb_record("g1", {"tags": ["cs-build:batch-runner", "cs-repo:o/r"]})),
+        ("a record with no parent, no title and no tags", lb_record("g1", {}))):
     lb_add("own record is %s, memory 97.2%%: full, allowed, the reader runs once" % _say,
            lb_decision_check("Bash", LB_FULL_READING, "allow", tool_input=LB_LANE_BASH, own_env=LB_OWN,
                              transcript=_lines))
+# A parent id or a lane title still makes a lane when the record also carries a tier tag: the tag exempts nothing.
+lb_add("own record is a lane by its parent id, with a coordinator tag too, memory 97.2%: full, refused, the tag exempts nothing",
+       lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
+                         own_env=LB_OWN, transcript=lb_record("g1", {"parent_session_id": LB_PARENT,
+                                                                     "tags": ["cs-build:coordinator", "cs-repo:o/r"]})))
+lb_add("own record is a lane by its title, no parent id, memory 97.2%: full, refused with the lane remedy",
+       lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
+                         own_env=LB_OWN, transcript=LB_LANE_BY_TITLE))
 
-# set_session_tags: a lane that tags its own record after it is no longer a lane. Tagging another session leaves it one.
-lb_add("a lane session that tags its own record after it, memory 97.2%: full, allowed, the reader runs once",
-       lb_decision_check("Bash", LB_FULL_READING, "allow", tool_input=LB_LANE_BASH, own_env=LB_OWN,
-                         transcript=LB_LANE + role_tag_call("t1")))
+# Session tags are retired: a tag call on a lane's own record changes no lane, so the lane stays one.
+lb_add("a lane session that tags its own record after it, memory 97.2%: full, refused, a tag call changes no lane",
+       lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
+                         own_env=LB_OWN, transcript=LB_LANE + role_tag_call("t1")))
 lb_add("a lane session whose record is tagged on another session after it, memory 97.2%: full, refused",
        lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
                          own_env=LB_OWN, transcript=LB_LANE + role_tag_call("t1", session=ROLE_OTHER)))
@@ -2201,7 +2225,7 @@ lb_add("a lane session whose record is tagged on another session after it, memor
 # No own record, or a transcript that cannot be read, is no lane: allowed at full, and the reader still runs once.
 lb_add("a lane record for another session only, memory 97.2%: full, allowed, the reader runs once",
        lb_decision_check("Bash", LB_FULL_READING, "allow", tool_input=LB_LANE_BASH, own_env=LB_OWN,
-                         transcript=role_call("g1", LB_LANE_TAGS, session=ROLE_OTHER)))
+                         transcript=lb_record("g1", {"parent_session_id": LB_PARENT}, session=ROLE_OTHER)))
 lb_add("the transcript file is missing, memory 97.2%: full, allowed, the reader runs once",
        lb_decision_check("Bash", LB_FULL_READING, "allow", tool_input=LB_LANE_BASH, own_env=LB_OWN,
                          transcript=LB_MISSING))
@@ -2211,29 +2235,27 @@ lb_add("the transcript is a folder, memory 97.2%: full, allowed, the reader runs
 lb_add("an empty transcript, memory 97.2%: full, allowed, the reader runs once",
        lb_decision_check("Bash", LB_FULL_READING, "allow", tool_input=LB_LANE_BASH, own_env=LB_OWN, transcript=[]))
 
-# The newest own record decides: a lane that later becomes a coordinator is allowed, and the reverse is refused.
-lb_add("a lane record, then a coordinator record, memory 97.2%: full, allowed, the newest record decides",
+# The newest own record decides: a lane that later holds a record that names no lane is allowed, and the reverse is refused.
+lb_add("a lane record, then a record with a coordinator tag alone, memory 97.2%: full, allowed, the newest record decides",
        lb_decision_check("Bash", LB_FULL_READING, "allow", tool_input=LB_LANE_BASH, own_env=LB_OWN,
-                         transcript=LB_LANE + role_call("g2", ["cs-build:coordinator", "cs-repo:o/r"])))
-lb_add("a coordinator record, then a lane record, memory 97.2%: full, refused, the newest record decides",
+                         transcript=LB_LANE + lb_record("g2", {"tags": ["cs-build:coordinator", "cs-repo:o/r"]})))
+lb_add("a record with a coordinator tag alone, then a lane record, memory 97.2%: full, refused, the newest record decides",
        lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
-                         own_env=LB_OWN, transcript=role_call("g1", ["cs-build:coordinator", "cs-repo:o/r"])
-                         + role_call("g2", LB_LANE_TAGS)))
+                         own_env=LB_OWN, transcript=lb_record("g1", {"tags": ["cs-build:coordinator", "cs-repo:o/r"]})
+                         + lb_record("g2", {"parent_session_id": LB_PARENT})))
 lb_add("a lane record at the end of a 400-line transcript, memory 97.2%: full, refused, names the memory",
        lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
                          own_env=LB_OWN, transcript=LB_LONG + LB_LANE))
 
-# No lane check reaches these calls: no own id, or an own id in another shape. A cloud session is a lane when its record
-# names a lane and it holds no hat lease (the three cases after this block).
-lb_add("CLAUDE_CODE_REMOTE=true with a lane record and no hat lease, memory 97.2%: refused with the lane remedy",
-       lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
-                         own_env=LB_OWN, remote="true", cwd=LT_FREE, transcript=LB_LANE))
-lb_add("CLAUDE_CODE_REMOTE=true with a keyless lane record and no hat lease, memory 97.2%: refused with the lane remedy",
-       lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
-                         own_env=LB_OWN, remote="true", cwd=LT_FREE, transcript=LB_LANE_KEYLESS))
-lb_add("CLAUDE_CODE_REMOTE=true with a lane record that holds the triage lease, memory 97.2%: allowed",
-       lb_decision_check("Bash", LB_FULL_READING, "allow", tool_input=LB_LANE_BASH, own_env=LB_OWN, remote="true",
-                         cwd=LT_HELD_CLOUD, transcript=LB_LANE, reads=None))
+# A CLOUD SESSION is not braked as a lane, and reads no lease: lane_session_hit returns before it reads the record or the
+# lease when is_cloud() holds. Its shell is judged as any cloud shell is, at any reading, with or without a hat lease.
+lb_add("CLAUDE_CODE_REMOTE=true with a lane record, memory 99%: allowed, the reader runs 0 times, transcript not opened, "
+       "no lease read", lb_lane_quiet_check(own_env=LB_OWN, remote="true", cwd=LT_FREE))
+lb_add("CLAUDE_CODE_REMOTE=true with a lane record and no hat lease, memory 97.2%: allowed, the reader runs 0 times, "
+       "no lease read", lb_lane_quiet_check(own_env=LB_OWN, remote="true", reading=LB_FULL_READING, cwd=LT_FREE))
+lb_add("CLAUDE_CODE_REMOTE=true with a lane record that holds the triage lease, memory 97.2%: allowed, the reader runs 0 "
+       "times, no lease read", lb_lane_quiet_check(own_env=LB_OWN, remote="true", reading=LB_FULL_READING,
+                                                  cwd=LT_HELD_CLOUD))
 lb_add("a lane record and no own id, memory 99%: allowed, the reader runs 0 times, transcript not opened",
        lb_lane_quiet_check(own_env=None))
 lb_add("a lane record and an own id in another shape (xyz), memory 99%: allowed, the reader runs 0 times, "
