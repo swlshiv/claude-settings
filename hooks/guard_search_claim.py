@@ -500,6 +500,12 @@ def added_refuter_lines(top, ref, path, plan, others):
                 new = handle.read()
         except FileNotFoundError:
             return []  # a plan the commit deletes adds no line; any other read error reaches the caller's one stderr line
+        except OSError as error:
+            # Opening a folder (or a link to one) raises IsADirectoryError on POSIX but PermissionError on Windows: name the cause
+            # the same on both, so the stderr line does not depend on the platform.
+            if os.path.isdir(os.path.join(top, path)):
+                raise IsADirectoryError("the plan is a folder, not a file: %s" % path) from error
+            raise
     found = refuter_claims(plan, new)
     if not found:
         return []
