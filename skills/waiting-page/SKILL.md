@@ -219,7 +219,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   session read the answer) and `filed` (ISO time it moved the answer to `home`). Write both as ISO UTC with a
   trailing `Z`: the `--unread` check reads a time with no zone in the host's zone. The page shows
   them on the answered card. In a tier (an item answered on the open page), with no record the card says
-  "Sent" and the save time, with a filled tick once `filed`. In the Sent section, the two read "Filing pending, sent" and "Filed in <home>". With only
+  "Sent" and the save time, with a filled tick once `filed`, in a tier and in the Sent section. With only
   `read`, the card also says "Read by <owner>" and the time.
 - `asks/<id>`: one per ask typed in the sheet the page's Ask button opens, and one per reply the owner writes under an answer, never an item. The owner stacks asks with Add to list (nothing is
   written), then one Send writes every stacked ask and the typed box. The page writes `id` (the key,
@@ -263,9 +263,8 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     the 22px slot. The page never fetches a URL; any other value keeps the letter.
 
 The page hides an item with status `closed`, except an arbiter ruling (see `arbiter` above). It shows an item as answered when
-`answers/<id>` exists: a green edge and the badge "Filing pending, sent" or "Filed
-in <home>" in the Sent section (see `rank` above), never "waited". An item answered on the open page goes where `SENT_MOVE` says (see "Sent" above); while it keeps its tier it
-carries the badge "Sent". It stays on the page until the page writer closes the item.
+`answers/<id>` exists: a green edge and the badge "Sent" with the send time, never "waited". An item answered on the open page goes where `SENT_MOVE` says (see "Sent" above); while it keeps its tier it
+keeps that badge. It stays on the page until the page writer closes the item.
 
 ## The writer
 

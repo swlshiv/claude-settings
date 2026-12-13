@@ -2568,7 +2568,7 @@ function buildCard(it) {
   const num = h("span", { class: "num", "aria-label": "No. " + it.n + ", " + (it.kind === "decision" ? "decision" : "task") + ", from " + it.owner, title: "Item number: the stable number you answer by; not a database id. From " + it.owner }, "No. " + it.n);
   const top = h("div", { class: "top" }, num,
     byWait ? h("span", { class: "ans" }, h("span", { class: "t" }, "Sent" + (fmt(lastOf(it).at) ? " " + fmt(lastOf(it).at) : "")))
-    : saved ? h("span", { class: "ans" + (rc.filed ? " filed" : "") }, !sunk ? "Sent " : rc.filed ? "Filed in " + it.home + " " : "Filing pending, sent ", h("span", { class: "t" }, fmt(sunk && rc.filed ? rc.filed : savedOf(it).at))) : h("span", {}, waited(it.added)));
+    : saved ? h("span", { class: "ans" + (rc.filed ? " filed" : "") }, "Sent ", h("span", { class: "t" }, fmt(savedOf(it).at))) : h("span", {}, waited(it.added)));
   // The stake leads the age: what waits on this, or the deadline.
   if (!saved && it.holds) top.lastChild.before(h("span", { class: "stake holds" }, glyph("holds"), h("span", {}, it.holds)));
   if (!saved && it.by && validT(it.by)) {
