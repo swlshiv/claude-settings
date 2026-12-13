@@ -3826,7 +3826,7 @@ class PickGuardTests(unittest.TestCase):
         with open(os.path.join(self.repo, ".claude", "layout-extras.json"), "w") as f:
             json.dump({"kinds": {}, "waiting-page": self.PAGE}, f)
 
-    def verdict(self, reply, calls=(), landed=False, repo=None, block=()):
+    def verdict(self, reply, calls=(), landed=False, repo=None, block=(), extra=(), boundary=False):
         records = [human("decide")]
         if landed:
             records.append(tool_use_msg("Bash", {"command": "git commit -m x"}))
@@ -3834,6 +3834,9 @@ class PickGuardTests(unittest.TestCase):
             rec = tool_use_msg(name, inp)
             rec["isSidechain"] = side
             records.append(rec)
+        records += list(extra)
+        if boundary:
+            records.append(compact_boundary())
         records.append(assistant_text(reply))
         path = write_transcript(records, self.tmp.name)
         hook = {"hook_event_name": "Stop", "transcript_path": path, "stop_hook_active": False,
@@ -4199,6 +4202,159 @@ class PickGuardTests(unittest.TestCase):
                     self.assertIsNone(self.verdict(reply, [("AskUserQuestion", {}, False)], landed=landed, repo=bare))
 
 
+    # The form cases (rule question-form): the Stop hook reads the Input Needed item of a report, quoted, bulleted or
+    # plain, on the unlanded and the landed turn. The page write and the Departs from line keep the other checks quiet.
+    OPTIONS = ["A (my pick): fold the guard", "B: add a second hook", DEPARTS_LINE]
+
+    def item_report(self, lines, quote="> "):
+        """A report whose Input Needed item holds `lines`: the first line follows the label, the rest stand as lines.
+        `quote` is "> " for a blockquote and "" for a plain report."""
+        out = [quote + "**Done** OTHER read the code", quote + "**Input Needed** " + lines[0]]
+        out += [quote + line for line in lines[1:]]
+        return "\n".join(out + [quote + "**Next** wait"])
+
+    def test_fm_red_form_line_missing_or_out_of_order_blocks(self):
+        # Catches: a pick whose Goal, Problem or Based on line is missing, or out of order, reaching the owner.
+        goal, problem, based = PICK_FORM_LINES
+        misses = (("no Goal line", [problem, based]), ("no Problem line", [goal, based]),
+                  ("no Based on line", [goal, problem]), ("lines out of order", [goal, based, problem]))
+        for quote in ("> ", ""):
+            for landed in (False, True):
+                for miss, form in misses:
+                    with self.subTest(quote=quote, landed=landed, miss=miss):
+                        out = self.verdict(self.item_report(["Two ways:"] + form + self.OPTIONS, quote),
+                                           [self.page_set()], landed=landed)
+                        self.assertIsNotNone(out, "the pick passed with %s" % miss)
+                        self.assertEqual(out["decision"], "block")
+                        self.assertIn("Question-form guard", out["reason"])
+                        self.assertIn(miss, out["reason"])
+
+    def test_fm_red_bulleted_form_line_is_read(self):
+        # Catches: a bulleted Goal and Problem read as missing, so the refusal names "no Goal line" for a form that has one.
+        goal, problem, _ = PICK_FORM_LINES
+        for landed in (False, True):
+            with self.subTest(landed=landed):
+                out = self.verdict(self.item_report(["Two ways:", "- " + goal, "- " + problem] + self.OPTIONS),
+                                   [self.page_set()], landed=landed)
+                self.assertIsNotNone(out, "a pick with bulleted Goal and Problem lines passed with no Based on line")
+                self.assertIn("no Based on line", out["reason"])
+                self.assertNotIn("no Goal line", out["reason"])
+
+    def test_fm_red_lower_case_keys_offer_a_pick(self):
+        # Catches: two lower-case option keys read as no pick, so the form check never reaches the item.
+        lines = ["Keep the caps?", "a) about 2x", "b) under 80%", self.OPTIONS[2]]
+        for landed in (False, True):
+            with self.subTest(landed=landed):
+                out = self.verdict(self.item_report(lines), [self.page_set()], landed=landed)
+                self.assertIsNotNone(out, "lower-case option keys passed as no pick")
+                self.assertIn("Question-form guard", out["reason"])
+
+    def test_fm_green_complete_form_passes(self):
+        # Catches: a complete form, quoted, bulleted or plain, refused by the form check. A control: it passes with or without the check.
+        for quote, bullet in (("> ", ""), ("> ", "- "), ("", "")):
+            for landed in (False, True):
+                if landed and not quote:
+                    continue  # a landed turn's report must be a blockquote (the report-shape guard)
+                with self.subTest(quote=quote, bullet=bullet, landed=landed):
+                    lines = ["Two ways:"] + [bullet + line for line in PICK_FORM_LINES] + self.OPTIONS
+                    out = self.verdict(self.item_report(lines, quote), [self.page_set()], landed=landed)
+                    self.assertIsNone(out, "a complete form was refused: %r" % (out,))
+
+    def test_fm_green_one_key_is_no_pick(self):
+        # Catches: one option key offering a pick to the form check. A control: it passes with or without the check. The key rules sit in
+        # hooks/test_question_form.py (offers_options), since a list item with a colon is a pick by section_offers_a_pick.
+        out = self.verdict(self.item_report(["Keep the caps?", "a) about 2x"]), [self.page_set()])
+        self.assertNotIn("Question-form guard", (out or {}).get("reason", ""), "one option key was taken for a pick")
+
+    def test_fm_green_no_pick_is_not_judged(self):
+        # Catches: the form check run on an item that offers no pick. A control: it passes with or without the check.
+        out = self.verdict(self.item_report(["Is the cap 2x?"]), [self.page_set()])
+        self.assertNotIn("Question-form guard", (out or {}).get("reason", ""))
+
+    def test_bs_red_named_nothing_blocks(self):
+        # Catches: a Based on (measured) line that names no source, quoted or plain, on either turn.
+        goal, problem, _ = PICK_FORM_LINES
+        lines = ["Two ways:", goal, problem, "Based on (measured): the lint job passed"] + self.OPTIONS
+        for quote in ("> ", ""):
+            for landed in (False, True):
+                with self.subTest(quote=quote, landed=landed):
+                    out = self.verdict(self.item_report(lines, quote), [self.page_set()], landed=landed)
+                    self.assertIsNotNone(out, "a premise that names no source passed")
+                    self.assertIn("Based-on guard", out["reason"])
+                    self.assertIn("names no source", out["reason"])
+
+    def test_bs_red_unread_source_blocks(self):
+        # Catches: a Based on (read) source that no read of this session holds: no read, a sidechain read, a failed
+        # read, a writing shell, and a read from before the compaction boundary.
+        goal, problem, _ = PICK_FORM_LINES
+        lines = ["Two ways:", goal, problem,
+                 "Based on (read): the report guard reads the Input Needed item (hooks/guard.py:120)"] + self.OPTIONS
+        failed = [tool_use_msg("Read", {"file_path": "hooks/guard.py"}, id_="tu_fail"),
+                  tool_result_msg(tool_use_id="tu_fail", is_error=True)]
+        cases = (("no read", {"calls": [self.page_set()]}),
+                 ("sidechain read", {"calls": [self.page_set(), ("Read", {"file_path": "hooks/guard.py"}, True)]}),
+                 ("failed read", {"calls": [self.page_set()], "extra": failed}),
+                 ("writing shell", {"calls": [self.page_set(), ("Bash", {"command": "sed -i s/a/b/ hooks/guard.py"}, False)]}),
+                 ("read before compaction", {"calls": [self.page_set(), ("Read", {"file_path": "hooks/guard.py"}, False)],
+                                             "boundary": True}))
+        for name, kwargs in cases:
+            with self.subTest(case=name):
+                out = self.verdict(self.item_report(lines), **kwargs)
+                self.assertIsNotNone(out, "a source this session did not read passed: %s" % name)
+                self.assertIn("names a source this session has not read", out["reason"])
+
+    def test_bs_green_read_source_passes(self):
+        # Catches: a source that a read of this session holds refused, by a Read or a Bash read, or by a run id. A control: it passes with or without the check.
+        goal, problem, _ = PICK_FORM_LINES
+        read_lines = ["Two ways:", goal, problem,
+                      "Based on (read): the report guard reads the Input Needed item (hooks/guard.py:120)"] + self.OPTIONS
+        run_lines = ["Two ways:", goal, problem, "Based on (measured): the lint job passed (run 123456)"] + self.OPTIONS
+        rows = ((read_lines, [self.page_set(), ("Read", {"file_path": "hooks/guard.py"}, False)]),
+                (read_lines, [self.page_set(), ("Bash", {"command": "cat hooks/guard.py"}, False)]),
+                (run_lines, [self.page_set(), ("Bash", {"command": "gh run view 123456"}, False)]))
+        for lines, calls in rows:
+            with self.subTest(calls=calls[1][0]):
+                out = self.verdict(self.item_report(lines), calls)
+                self.assertNotIn("Based-on guard", (out or {}).get("reason", ""), "a read source was refused")
+
+    def test_bs_green_unchecked_kinds_pass(self):
+        # Catches: an assumed, notes or ruling premise with no source refused. The source check reads only read and measured. A control: it passes with or without the check.
+        goal, problem, _ = PICK_FORM_LINES
+        for kind in ("assumed", "notes", "ruling"):
+            with self.subTest(kind=kind):
+                lines = ["Two ways:", goal, problem, "Based on (%s): the lint job passed" % kind] + self.OPTIONS
+                out = self.verdict(self.item_report(lines), [self.page_set()])
+                self.assertNotIn("Based-on guard", (out or {}).get("reason", ""), "a %s premise was refused" % kind)
+
+    def test_bs_red_applies_with_no_pick(self):
+        # Catches: a measured premise with no source passed because the item offers no pick.
+        out = self.verdict(self.item_report(["Is the cap 2x?", "Based on (measured): the lint job passed"]),
+                           [self.page_set()])
+        self.assertIsNotNone(out, "a premise that names no source passed on an item with no pick")
+        self.assertIn("Based-on guard", out["reason"])
+
+    def test_bs_unreadable_transcript_reads_unknown(self):
+        # Catches: a named source refused when the transcript cannot be read, or a line with no source passed.
+        # In-process: the Stop hook refuses an unreadable transcript before this check runs.
+        RG._hooks_on_path()
+        import swlshiv_precompaction
+        goal, problem, _ = PICK_FORM_LINES
+        named = self.item_report(["Two ways:", goal, problem,
+                                  "Based on (read): the report guard reads the Input Needed item (hooks/guard.py:120)"]
+                                 + self.OPTIONS)
+        bare = self.item_report(["Two ways:", goal, problem, "Based on (measured): the lint job passed"] + self.OPTIONS)
+        original = swlshiv_precompaction.read_call_texts
+
+        def unreadable(records, skip=None):
+            raise OSError("the transcript cannot be read")
+        swlshiv_precompaction.read_call_texts = unreadable
+        try:
+            self.assertEqual(RG.based_source_problem([], named), "", "a named source was refused with reads unknown")
+            self.assertIn("names no source", RG.based_source_problem([], bare))
+        finally:
+            swlshiv_precompaction.read_call_texts = original
+
+
 import itertools
 _CALL_IDS = itertools.count(1)
 
@@ -4246,6 +4402,7 @@ class SameTurnWriter:
         return self.call("ArtifactData", {"action": "get", "collection": collection, "doc_id": doc_id,
                                           "url": self.PAGE},
                          result=json.dumps({"writer": writer, "url": self.PAGE}))
+
 
 
 class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
