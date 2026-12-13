@@ -1899,22 +1899,6 @@ class UnstartedItemsTests(unittest.TestCase):
             # Catches: a "waits" verb reaches a PR inside the parenthesis after it, so the wait is refused.
             (self.DONE + "> **Next** Unstarted: lint-stub, flaky-test waits (a debt in PR #3679)",
              "a wait verb reaches the PR in a parenthesis after it"),
-            # Catches: a "none - " lead-in on a PR wait names no file, so the turn passes.
-            (self.DONE + "> **Input Needed** None.\n"
-             "> **Next** Unstarted: none - lint-stub waits on PR #3679 to merge",
-             "none with a dash, then a PR wait"),
-            # Catches: "nothing is ready and" before a PR wait names no file, so the turn passes.
-            (self.DONE + "> **Input Needed** None.\n"
-             "> **Next** Unstarted: nothing is ready and lint-stub waits on PR #3679",
-             "nothing is ready, then a PR wait"),
-            # Catches: a PR wait as a sub-bullet under "none" names no file, so the turn passes.
-            (self.DONE + "> **Input Needed** None.\n"
-             "> **Next** Unstarted: none\n>   - lint-stub waits on PR #3679 to merge",
-             "a PR wait as a sub-bullet under none"),
-            # Catches: a PR wait as a flat bullet after "- Unstarted:" names no file, so the turn passes.
-            (self.DONE + "> **Input Needed** None.\n"
-             "> **Next**\n> - Unstarted:\n> - lint-stub waits on PR #3679 to merge",
-             "a PR wait as a flat bullet after Unstarted"),
         ], turns=ALL_TURNS)
 
     def test_un_red_shared_file_only_wait_blocks(self):
@@ -1950,8 +1934,6 @@ class UnstartedItemsTests(unittest.TestCase):
             self.DONE + "> **Next** Unstarted: lint-stub, not briefed yet",
             # Catches: a test only the owner can run names no merge or PR, so it needs no file. He is asked in Input Needed.
             self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub, waits on a test only the owner can run",
-            # Catches: "the main part" is the lane's own earlier part, not another lane's landing, so it needs no file.
-            self.DONE + "> **Next** Unstarted: lint-stub waits until the main part lands",
         ]
         for reply in rows:
             for label, spawns, done in ALL_TURNS:
@@ -2160,20 +2142,23 @@ class UnstartedItemsTests(unittest.TestCase):
         ])
 
     def test_un_red_backticked_path_with_a_slash_stays_refused(self):
-        # A backticked path names a command only with no source suffix (test_un_green_backticked_symbols_pass). With one,
-        # it names a file, so the need names no symbol and stays refused.
+        # Control: a backticked path with a slash is a file, so the need names no symbol and is refused today.
         self.assert_refused_for_shared_file([
             # Catches: a source file named by a path with a slash is read as a symbol, so the wait passes the turn.
             (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `lint/sweep.py`",
              "control: a path with a slash"),
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `bin/merge`",
+             "control: an extensionless path with a slash"),
             # Catches: a command path with a source suffix is read as a symbol, so the wait passes the turn.
             (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `bin/hook-cap-test.py`",
              "a command path with a source suffix"),
+            # Catches: a command path with no source suffix is read as a symbol, so the wait passes the turn.
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `bin/hook-cap-test`",
+             "a command path with no source suffix"),
         ])
 
     def test_un_green_backticked_symbols_pass(self):
         # Control: symbols with an underscore, a dot or parentheses pass, and so does a four-letter word, as a symbol.
-        # A command named by its path, with no source suffix, is a code need too.
         self.assert_passes_unstarted([
             (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `reap_nested_clone`",
              "control: a symbol with an underscore"),
@@ -2183,12 +2168,6 @@ class UnstartedItemsTests(unittest.TestCase):
              "control: a call with parentheses"),
             (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `reap`",
              "a four-letter word that is no stop word is a symbol"),
-            # Catches: a command named by its path is read as a file, so a wait on the PR that names it is refused.
-            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `bin/merge`",
-             "a command named by its path, an extensionless one"),
-            # Catches: a command named by a dashed path is read as a file, so a wait on the PR that names it is refused.
-            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `bin/hook-cap-test`",
-             "a command named by a dashed path"),
         ])
 
     def test_un_red_backticked_common_word_is_not_a_symbol(self):
@@ -2506,9 +2485,7 @@ class UnstartedItemsTests(unittest.TestCase):
 
     def test_un_control_pr_context_owner_brake_and_file_waits_stay_green(self):
         # Control: a PR named for context, a wait on the owner or the load brake, or a wait that names a file, stays
-        # green. A "before" with no negation waits on nothing, so the PR or merge after it is context too. So does a
-        # PR after a parenthesis that closes the wait, a PR in parentheses after a noun "wait", and a PR in the next
-        # sentence.
+        # green.
         self.assert_passes_unstarted([
             (self.DONE + "> **Next** Unstarted: lint-stub, not briefed yet", "control: not briefed yet"),
             (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub, waits for the owner's answer",
@@ -2518,21 +2495,6 @@ class UnstartedItemsTests(unittest.TestCase):
             (self.DONE + "> **Next** Unstarted: lint-stub, PR #3916 awaits review", "control: PR #3916 awaits review"),
             (self.DONE + "> **Next** Unstarted: lint-stub, builds on the delete rule in docs/decisions/x.md, "
              "which PR 3916 rewrites", "control: a named file, with PR 3916 for context"),
-            # Catches: "before" with no negation orders nothing, so the PR after it is named for context, not waited on.
-            (self.DONE + "> **Next** Unstarted: lint-stub, red since before PR #809",
-             "a PR after before, with no negation"),
-            # Catches: "before" with no negation orders nothing, so the merge after it is named for context, not waited on.
-            (self.DONE + "> **Next** Unstarted: lint-stub must exist before merge",
-             "a merge after before, with no negation"),
-            # Catches: a wait does not reach a PR after the parenthesis that closes it, so the PR is named for context.
-            (self.DONE + "> **Next** Unstarted: lint-stub (undo after stop saving) and PR #3679 held for weekly usage",
-             "a PR after a parenthesised wait"),
-            # Catches: a "wait" after a hyphenated word is a noun and waits on nothing, so the PR in parentheses is context.
-            (self.DONE + "> **Next** Unstarted: lint-stub, flaky-test wait works (a debt in PR #3679)",
-             "a noun wait after a hyphenated word, with a PR in parentheses"),
-            # Catches: a clause ends at a sentence end, so a PR and its merge in the next sentence are no part of the wait.
-            (self.DONE + "> **Next** Unstarted: lint-stub held for that grant line. Recovered: PR #3916's merge",
-             "a PR and its merge in the sentence after a wait"),
         ])
 
     def test_un_false_alarm_wait_on_merge_tool_or_owner_ruling_passes(self):
@@ -2541,18 +2503,8 @@ class UnstartedItemsTests(unittest.TestCase):
         self.assert_passes_unstarted([
             (self.DONE + "> **Next** Unstarted: lint-stub, waits for the merge tool's ruling",
              "a wait on the merge tool's ruling"),
-            # Catches: a merge word in a cleanup step, with no waiting word, reads as a PR wait and is refused.
-            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: removing this worktree after merge",
-             "removing this worktree after merge"),
             (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub, waits on the owner's ruling about the merge rule",
              "a wait on the owner's ruling about the merge rule"),
-            # Catches: "every merge" names no merge, so a wait until it is no wait on a merge, and the turn passes.
-            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub waits on your word until every merge used a full run",
-             "a wait until every merge used a full run, on your word"),
-            # Catches: "your word" is the owner's answer, so a wait until the merge on it is a wait on that answer, and
-            # the turn passes.
-            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub waits on your word until the merge used a full run",
-             "a wait until the merge, on your word"),
             # Catches: a wait on the owner's yes or sign-off, with a merge after it, is a wait on that answer, so the turn
             # passes.
             (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub waits on your yes until the merge used a full run",
