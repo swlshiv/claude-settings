@@ -84,7 +84,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   prompts. Each made the Stop check demand a filing item: a chore, not a false grant.
   Cost: at most one transcript tail read per prompt, in `capture`. A prompt that starts with a
   MACHINE_TAGS entry, or is a bash-input echo, reads none. An app-led prompt is judged by the words behind its
-  block, so one with typed words that pass those skips reads once. An ordinary typed prompt opens the transcript once,
+  block, so one with typed words that pass those skips reads at most once. An ordinary typed prompt opens the transcript once,
   and a tag or echo skip opens none: `case_early_skips_read_no_transcript` in `hooks/test_feedback_inbox.py` pins both.
   The read is `override._tail_scan`, which opens the file at most once and reads its last 1 MiB. It gives the prompt
   records and the offset of the last `user` or `assistant` record. `override._tail_prompts` returns the first of

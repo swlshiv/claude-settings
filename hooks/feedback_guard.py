@@ -986,7 +986,7 @@ class Pages:
             self.queued = _transcript.queued_tool_use_ids(self.records, errored) if undelivered else set()
             self.delivered = _transcript.delivered_tool_use_ids(self.records) if undelivered else set()
             for i, rec in enumerate(self.records):
-                text = _owner_words(rec, MACHINE_TAGS)
+                text = _owner_typed(rec, MACHINE_TAGS)
                 if text is not None:
                     self.owners.append((i, norm(text)))
         return not self.unread
@@ -1962,7 +1962,7 @@ def export_check(cwd, transcript_path, session_id):
     return (None, None) if int(out or 0) >= newest else (EXPORT_REASON % (branch, folder), None)
 
 
-def _owner_words(rec, notice_tags=()):
+def _owner_typed(rec, notice_tags=()):
     """The one read of an owner record's words here: _transcript.owner_text less the app blocks and view element ahead
     of the typed words. When what is left is nothing or is not typed (BEHIND_BLOCK_HEADS), the record is read whole, so
     its app block still marks it a notice."""
@@ -1977,7 +1977,7 @@ def _owner_words(rec, notice_tags=()):
 
 def _turn_text(rec):
     """The text of a user record or queued owner message, or "" for any other record."""
-    text = _owner_words(rec)
+    text = _owner_typed(rec)
     if text is None and _transcript.is_incoming(rec):  # a peer message starts a turn too
         content = (rec.get("message") or {}).get("content")
         text = content if isinstance(content, str) else "\n".join(
@@ -1988,7 +1988,7 @@ def _turn_text(rec):
 def _is_notice(rec):
     """True for a message record whose text starts with a machine tag (MACHINE_TAGS): a system reminder, a task
     notification, a hand-back or a framed peer message."""
-    return ((_owner_words(rec) is not None or _transcript.is_incoming(rec))
+    return ((_owner_typed(rec) is not None or _transcript.is_incoming(rec))
             and _turn_text(rec).strip().startswith(tuple(MACHINE_TAGS)))
 
 
@@ -1998,7 +1998,7 @@ def _turn_records(records):
     queued owner message or an unframed peer message. A notice and a tool result start none."""
     start = None
     for i, rec in enumerate(records):
-        if (_owner_words(rec) is not None or _transcript.is_incoming(rec)) and not _is_notice(rec):
+        if (_owner_typed(rec) is not None or _transcript.is_incoming(rec)) and not _is_notice(rec):
             start = i
     if start is None:
         return [], []
