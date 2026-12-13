@@ -37,7 +37,7 @@ record-writing, and the owner will measure cost and quality. Writing prose and r
 | design-reviewer (`agents/design-reviewer.md`) | sonnet, the owner's items 756 and 776 a (Nov 13, 2026: "for design reviewer move it to sonnet high"); at 15:49 CST Dec 12, 2026 he called the line "The design reviewer runs Opus" stale (coordinator-relayed) | high |
 | refuter (`agents/refuter.md`) | opus, the owner's ruling of 2026-11-06 12:43 CST, waiting-page item 279, pick d (decision `plan-refuter`) | high |
 | general-purpose, `claude` | sonnet, pinned in its agent file | model default |
-| measurement probe (a short `claude -p` run under the standing grant in `.claude/CLAUDE.md`) | haiku, set in the call | none |
+| measurement probe (a short `claude -p` run under the standing grant in `.claude/CLAUDE.md`) | haiku, set in the call | none set: the call passes no effort |
 | main session | unset, account default | model default |
 | `fallbackModel` | sonnet | n/a |
 | `advisorModel` | opus | n/a |

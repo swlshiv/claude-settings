@@ -214,11 +214,15 @@ SCRIPT_LOOP_CALL = r"\[((?:\s*\x00\d+\x00\s*,?)*)\s*\]\s*\.\s*(?:map|forEach|fla
 def script_loop_hits(script: str, name: str):
     """[(role, line)] of the string literals that a `for (const NAME of ['a', 'b'])` loop, or a `['a', 'b'].map((NAME) => ...)` or `.forEach`
     call, of the script binds to NAME, each with the 1-based script line its loop starts on; None when no such loop holds only plain string
-    literals (a variable list, a template or a spread is no literal). With two such loops, the hits of both."""
+    literals (a variable list, a template or a spread is no literal). With two such loops that bind NAME, None: a call cannot be
+    paired with its own loop from the text, so the hits of both would judge each call by the other's roles."""
     text, strings = mask_script(script)
     found = []
-    for loop in sorted(list(re.finditer(SCRIPT_LOOP % re.escape(name), text)) + list(re.finditer(SCRIPT_LOOP_CALL % re.escape(name), text)),
-                       key=lambda hit: hit.start()):
+    loops = sorted(list(re.finditer(SCRIPT_LOOP % re.escape(name), text)) + list(re.finditer(SCRIPT_LOOP_CALL % re.escape(name), text)),
+                   key=lambda hit: hit.start())
+    if len(loops) > 1:
+        return None
+    for loop in loops:
         items = re.findall(r"\x00(\d+)\x00", loop.group(1))
         if not items or not all(isinstance(strings[int(k)], str) for k in items):
             return None

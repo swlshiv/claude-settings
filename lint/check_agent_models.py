@@ -1203,6 +1203,9 @@ def settings_name_problems(rows, text, entries):
 # model word inside a hyphenated slug (`haiku-prompt-hooks`) is no model name, and a code span of typed words (`opus builders 2h`) is the owner's
 # own wording, not a statement.
 PROSE_KIND_NOUNS = ("judge", "session", "agent", "call", "advisor")  # the subjects that are no row's name: a judge, a session, an agent
+# The catch-all agent's name (agents/claude.md) is the product's own name in prose: `Claude runs Opus 4.6 on the benchmark` names no role.
+# The table's `general-purpose, claude` row still reaches the prose through its first word.
+PROSE_BARE_NAMES_OUT = ("claude",)
 
 
 def prose_role_names():
@@ -1220,7 +1223,7 @@ def prose_role_names():
         pass
     for name in names + list(PROSE_KIND_NOUNS):
         name = name.strip()
-        if len(name) < 3 or "_" in name or "model" in name.lower() or name.lower() in MODEL_FAMILIES:
+        if len(name) < 3 or "_" in name or "model" in name.lower() or name.lower() in MODEL_FAMILIES or name.lower() in PROSE_BARE_NAMES_OUT:
             continue
         words = re.split(r"[\s-]+", name)
         for spelled in [words] + ([words[:-1]] if len(words) > 1 and words[-1].lower() == "session" else []):  # `arbiter session` is said `the arbiter`
