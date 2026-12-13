@@ -1,0 +1,1 @@
+- local-lane-brake-needs-remote-id: the load brake reads a local lane only when `CLAUDE_CODE_REMOTE_SESSION_ID` is set (`lane_session_hit`, hooks/guard_load_brake.py). Whether a Remote Control lane on the Mac sets it is unmeasured. Decision: machine-load-brake (the load brake).

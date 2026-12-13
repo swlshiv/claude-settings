@@ -152,8 +152,9 @@ SETTINGS_REPO = SETTINGS_ORG + "/claude-settings"
 PRE_MOVE_SETTINGS_REPOS = (GH_DEFAULT_LOGIN + "/claude-settings",)
 TEMPLATE_DIR = "skills/waiting-page"
 
-# The tags a session carries (decision session-tiers, Tier tags). The roadmap build reads them from live sessions and
-# the guard's rule lane-repo-tag checks them on a lane `create_session`, so both name the same strings.
+# The tag strings (decision session-tiers, Tier tags). hooks/guard_merge.py, the roadmap build and the lane start
+# rules still read them, so they name the same ones. hooks/guard_load_brake.py and lint/report_guard.py judge no session
+# by a tag: a lane is is_lane_record, and a hat is its lease (decision lease).
 REPO_TAG = "cs-repo:"
 STEP_TAG = "cs-step:"
 # A topic lane carries TOPIC_TAG; a tier session (batch-runner, triage) carries BUILD_TAG plus its tier; a lane
@@ -164,9 +165,6 @@ LANE_TAG = BUILD_TAG + "lane"
 # A lane that wrote its handoff carries ARCHIVE_READY_TAG plus the handoff's slug; the lanes-to-archive list checks that
 # roadmap/outbox/<slug>-handoff.md is on the record branch before the lane is archived.
 ARCHIVE_READY_TAG = "cs-archive-ready:"
-# The consultant is owner-facing: its questions go to the owner, never to a parent, so it carries no lane duty even
-# when its record names a parent id.
-CONSULTANT_TAG = BUILD_TAG + "consultant"
 # A lane start's title opens with LANE_TITLE_FORM, so the owner's sidebar shows which branch a lane runs (rule
 # lane-title-slug). The check's pattern is cut from the form, so the form the remedy prints and the opening the
 # guard accepts cannot differ: the text round the placeholder is kept literal, and the placeholder reads a branch
@@ -185,6 +183,15 @@ def is_lane_record(record: dict[str, Any]) -> bool:
     hooks/guard_load_brake.py and lint/report_guard.py."""
     parent, title = record.get("parent_session_id"), record.get("title")
     return bool(isinstance(parent, str) and parent) or bool(isinstance(title, str) and LANE_TITLE_OPENING.match(title))
+
+
+def transcript_holds_take(transcript_path, hat: str) -> bool:
+    """True when a line of the transcript holds `take <hat>`, in any case: the text of a hat's start step. A raw read, no
+    JSON parse. It only gates a lease read; the lease is the proof. Read by hooks/swlshiv_precompaction.py and
+    lint/report_guard.py."""
+    step = "take " + hat
+    with open(transcript_path, "r", encoding="utf-8") as f:
+        return any(step in line.casefold() for line in f)
 
 
 # A lane start prompt opens with `Grant: <owner words>, <time>`; the guard reads the line by this marker (rules

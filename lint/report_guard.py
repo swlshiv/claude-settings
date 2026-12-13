@@ -52,8 +52,9 @@ repo with no waiting page gets a systemMessage and no block, unless the session 
 does not wait for a git write: the reply's labels are what it reads. Cost: no file written. Reads: the
 transcript this hook already holds. Only on a turn that asks with no send to the writer: the
 own-record import (hooks/own_session.py) and one more transcript read, in a session with a remote id. A record that
-marks a lane adds a consultant lease read, up to 3 a Stop (this check, its acks and the review-record check), and
-the page writer proof one triage lease read, each at most 4 git starts inside 10 s. A lane
+marks a lane adds one raw transcript read for `take consultant` and, only when it is there, one consultant lease read,
+both at most once a Stop (this check, its acks and the review-record check share them). The page writer proof is one
+triage lease read. Each lease read is at most 4 git starts inside 10 s. A lane
 reads no layout; an owner-facing turn with no counted send reads the extras file for the writer key first, when the transcript has no meta/page read, then for the page; a send to the key writer returns after the first read (`decisions-reach-a-clickable-pick`).
 A reply that holds Input Needed or a prose line ending in `?` also gets the past-ruling check (one Sonnet call, rule
 `past-ruling`, or the Unvetted remedy) and the option-key check (rule `question-keys`), both from hooks/question_form.py.
@@ -191,13 +192,14 @@ record) and never the live head; a record live_review_state reads open or held i
 remedy as a missing record, with the post as a new comment), not as a missing record; it names the CI line as the cause only when text follows that line before the first `---` line. merge/merge.py is loaded by hooks/guard_merge.py merge_module: beside the hooks' real path (the installed symlink), then in the
 checkout the global rules file names (the copied cloud layout); a tool it cannot load is UNKNOWN. Reads: `gh api` REST only, two per claimed PR
 (the PR, then its issue comments, every page); a Stop with no claim, or in an owner-facing session, reads nothing. A failed read, or an error in the check, never
-blocks: it adds a systemMessage that says UNKNOWN. Cost: 2 gh reads per claimed PR in a lane Stop, one consultant lease read, plus the guard_merge and merge module imports; no file,
+blocks: it adds a systemMessage that says UNKNOWN. Cost: 2 gh reads per claimed PR in a lane Stop, the lane proof's reads above, plus the guard_merge and merge module imports; no file,
 process kept or timer. A stale record adds the clean-merge read (merge/merge.py clean_merges_after): one commit read and one compare per merge
 commit, local git starts, and at most one `git fetch origin`, all inside the review check's REVIEW_CHECK_BUDGET. A records-page commit in the walk adds one
 temporary worktree, one `git show` and one run of the records generator, once per such commit. A stop_hook_active rewrite is not checked.
 """
 import bisect
 import datetime
+import functools
 import json
 import os
 import re
@@ -274,7 +276,7 @@ def _hooks_on_path():
 
 
 _hooks_on_path()
-from shared_names import CI_CHECKIN_TOOLS, LANE_TAG, checkin_tool, is_lane_record  # noqa: E402,F401  the one home of the lane-record and check-in names, shared with hooks/guard_load_brake.py (lane record) and hooks/stall_watch.py (check-in); lint/test_report_guard_stamped.py reads LANE_TAG here to tell which copy was imported
+from shared_names import CI_CHECKIN_TOOLS, LANE_TAG, checkin_tool, is_lane_record, transcript_holds_take  # noqa: E402,F401  the one home of the lane-record and check-in names, shared with hooks/guard_load_brake.py (lane record) and hooks/stall_watch.py (check-in); lint/test_report_guard_stamped.py reads LANE_TAG here to tell which copy was imported
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
 from shared_names import MACHINE_TAGS, NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check reads the task notice and the side-sessions-event frame from them, and the turn start reads a queued notice by them
 
@@ -2134,18 +2136,27 @@ def mistake_problem(text):
     return MISTAKE_REASON % repr(clause[:80])
 
 
+@functools.lru_cache(maxsize=None)
+def _holds_consultant_lease(transcript, own_id, cwd):
+    """True when `own_id` holds the live lease/consultant on the origin of the checkout at `cwd`. The lease is read only
+    for a transcript that holds `take consultant`. A failed lease read is False. Cost: one raw transcript read, then at
+    most one lease read (guard_merge._lease_proves, at most 4 git starts), both once per process."""
+    if not transcript_holds_take(transcript, "consultant"):
+        return False
+    from guard_merge import _lease_proves
+    return _lease_proves("consultant", own_id, cwd)
+
+
 def _own_lane_read(hook, own_id):
     """(is_lane, parent id): this session's own get_session record in the Stop hook's transcript. A lane record names a
     parent_session_id or a lane title (shared_names.is_lane_record). The holder of the consultant hat lease is owner
     facing, whatever its record names. No record reads as owner-facing. A failed lease read proves nothing, so the
-    record's lane marks stand. Cost: one transcript read; for a lane record, one lease read (guard_merge._lease_proves,
-    at most 4 git starts)."""
+    record's lane marks stand. Cost: one transcript read; for a lane record, the reads of _holds_consultant_lease."""
     import own_session
     _tags, _tagged_after, record = own_session.own_record(hook.get("transcript_path"), own_id)
     if record is None or not is_lane_record(record):
         return False, None
-    from guard_merge import _lease_proves
-    if _lease_proves("consultant", own_id, hook.get("cwd")):
+    if _holds_consultant_lease(hook.get("transcript_path"), own_id, hook.get("cwd")):
         return False, None
     parent = record.get("parent_session_id")
     return True, parent if isinstance(parent, str) and parent else None
