@@ -70,7 +70,8 @@ never named.
 
 `stale_pages.py` reads the same test (`asks_back`) for `--unread` (`answer-needs-reply`) and for
 `--close-batch`. The close does not use that test: it requires a reply for every answer that holds a
-note (not the legacy note, not a park), for every pick and for a task done or not. Owner, 13:09 CST
+note (not the legacy note, not a park), for every pick and for a task done or not. A reply on the item
+newer than the answer is that reply (`reply_newer_than`), so the close then needs no `--reply`. Owner, 13:09 CST
 Dec 13: "My problem was that on questions I'd pick an answer and answer the question but in the comments
 area i'd have a follow up comment/question id want answered to and we'd end up losing it, that's the
 whole gripe".

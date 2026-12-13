@@ -168,7 +168,7 @@ answers/<id>, with `"pinned"` true or false beside `writes`. A write carries `if
 the fetched wrapper's `version`, else none (--receipt names the receipt already stored). With the item or answer (or a named receipt) unpinned, the first line
 on stderr is `unpinned: <docs>` and `pinned` is false; the payload still prints. Exit 0.
 Exit 2 with one `unknown:` line and no payload when the item is open and routed, awaiting a done report, and --done is not passed (`item waits for a done report`): it has `waits`, or a non-empty `lane` and a `lastAnswer.at` equal to the answer's `at`. An open item with `lane` and a plain pick (no matching `lastAnswer`) closes without --done, and the helper then prints `notify-lane <slug>` on stderr and `"notify": "<slug>"` in the payload: the closer messages that lane. Also when a file cannot be read, the ids differ, the answer has no readable `at`, or the answer holds a
-note (not the legacy note, not a park), whatever the pick and `done`, and --reply has no text. Also when the answer's `at` is before the item's `lastAnswer.at`: a later answer holds the item.
+note (not the legacy note, not a park), whatever the pick and `done`, --reply has no text and the item holds no reply newer than the answer. Also when the answer's `at` is before the item's `lastAnswer.at`: a later answer holds the item.
 --delivered-to names the lane address a message went to, and --msg that message's id: the receipt gets a `delivered` entry
 {addr, msg, at: --now} after the entries of the --receipt file, which are always kept (the write is a set, so without --receipt they are lost).
 Exit 2 too when one of the two flags has no partner or no text, or the receipt's `delivered` is not a list. Cost: one python process, reads up to 3 files, writes none, starts no git, no timer.
@@ -1252,7 +1252,7 @@ LEGACY_NOTE = "accepted pick"  # page.html LEGACY_NOTE: the note an old pick car
 
 def carries_note(answer):
     """True when the saved answer holds the owner's own words: a note with text, not the legacy one, on an answer that is not a park. A close of such
-    an answer needs a written reply, whatever the pick (SKILL.md, "Route and close")."""
+    an answer needs a written reply, whatever the pick: --reply, or a reply newer than the answer on the item (SKILL.md, "Route and close")."""
     note = answer.get("note")
     return has_text(note) and note != LEGACY_NOTE and answer.get("act") != "park"
 
@@ -1380,7 +1380,7 @@ def close_batch_mode(argv):
     if args.reply_batch and not has_text(reply):
         print("unknown: the reply batch of %s needs a written reply (--reply <text>)" % doc_id)
         return 2
-    if carries_note(answer) and not has_text(reply):
+    if carries_note(answer) and not has_text(reply) and not reply_newer_than(item, parse_utc(answer.get("at"))):
         print("unknown: the answer of %s carries a note: it needs a written reply (--reply <text>)" % doc_id)
         return 2
     sending = args.delivered_to is not None or args.msg is not None
