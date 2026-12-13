@@ -75,6 +75,9 @@ for _name in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_COD
 # The config folder is one that does not exist, under this run's folder: no session record is read, as on CI, and the real
 # ~/.claude is never read. A case that needs a record sets its own folder.
 os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(run_folder(), "config")
+# The App folder (key.pem, app.json) is one that does not exist, under this run's folder: no App key is read and no App token is minted, and no
+# child run reads the owner's key. A case that needs the App sets its own folder (AppFixture).
+os.environ["CLAUDE_MERGE_APP_DIR"] = os.path.join(run_folder(), "app-none")
 
 def windows_slice(x):
     """Mark a test or a leaf class as Windows-specific. MERGE_TESTS=windows-slice runs only these.
@@ -623,6 +626,9 @@ class Env(unittest.TestCase):
         self.addCleanup(sweep_patch.stop)
         self.claim_fired = [False]  # one claim per run: reset by run_merge
         self.claim_push_fires_on_claim()
+        app_flag = unittest.mock.patch.object(merge, "APP_READS", False, create=True)  # main turns App reads on for its run; a case starts with them off, and the flag goes back at cleanup
+        app_flag.start()
+        self.addCleanup(app_flag.stop)
 
     def new_repos(self):
         """A new origin and two clones in a new folder of this run, with the host and the lock on them. setUp makes the first; a case
@@ -5478,7 +5484,7 @@ class GhHalf(Env):
         p = pathlib.Path(self.state, "calls.log")
         return p.read_text() if p.exists() else ""  # a case that makes no gh call leaves no log
 
-    def gh_host(self, required=("checks",), pause=None, ignore=None, minute=60):
+    def gh_host(self, required=("checks",), pause=None, ignore=None, minute=60, repo=None):
         def tick(s):
             self.ticks += 1
             self.paused.append(s)
@@ -5489,7 +5495,7 @@ class GhHalf(Env):
                 self.at_pause.append((s, self.now, cur[1] if cur else None))
             if pause:
                 pause()
-        return merge.Host(required if required in ("protection", "none", "first-proof") else list(required), "main", minute=minute, now=lambda: self.now, pause=tick, ignore=ignore)
+        return merge.Host(required if required in ("protection", "none", "first-proof") else list(required), "main", minute=minute, now=lambda: self.now, pause=tick, ignore=ignore, repo=repo)
 
     def go(self, **kw):
         return self.run_merge("7", "--confirm", host=self.gh_host(**kw))
@@ -35538,13 +35544,19 @@ class GhApiBudget(Env):
     def call_count(self):
         return len([l for l in self.calls().splitlines() if l.strip()])
 
-    def gh_api_argv(self):
-        """Spies on merge.sh, the seam every gh call passes through. -> the argv of each `gh api` call, in order."""
+    def gh_api_argv(self, app=None):
+        """Spies on merge.sh, the seam every gh call passes through. -> the argv of each `gh api` call, in order. Each argv is a CallArgv: its `token`
+        is the GH_TOKEN the call was sent with, None for the owner's login. With `app` (an AppFixture), a call that carries an App token is answered by
+        the fixture, and never reaches the fake gh."""
         seen, real = [], merge.sh
 
         def spy(args, *a, **k):
             if list(args[:2]) == ["gh", "api"]:
-                seen.append(list(args))
+                argv = CallArgv(args)
+                argv.token = (k.get("env") or {}).get("GH_TOKEN")
+                seen.append(argv)
+                if app is not None and is_app_token(argv.token):
+                    return app.answer(argv)
             return real(args, *a, **k)
         patch = unittest.mock.patch.object(merge, "sh", spy)
         patch.start()
@@ -35732,6 +35744,329 @@ class GhApiBudget(Env):
         refusal = refusal_of(lambda: h.pages("pulls", fields={"state": "open"}, **bulk_kw()))
         self.assertIsNone(refusal, "a bulk read was refused after a reply with no budget header, so the old budget was kept: " + str(refusal))
         self.assertEqual(self.call_count(), before + 1, "the bulk read after a reply with no budget header was not sent")
+
+
+# ---- The App token on allowlisted reads: a GET through Host.api, on the routes the App may read, sent with a token minted from the App's key. A case
+# turns the App on with an AppFixture (its own folder, the fake mint, a synthetic clock, the replies GitHub gives an App call). The owner's calls go to the
+# fake gh as before, and the spy in GhApiBudget.gh_api_argv records which token each call carried.
+APP_TOKEN_PREFIX = "ghs_test_"  # every token the fake mint returns starts so: the spy reads an App call by it
+APP_CLOCK = [1900000000]  # the synthetic clock's base. Each AppFixture takes a base 100000 s on, so a token an earlier case cached has expired by then
+APP_REPO = "o/r"  # the repo the App cases name; app.json lists it
+BAD_CREDENTIALS = '{"message":"Bad credentials","documentation_url":"https://docs.github.com/rest","status":"401"}gh: Bad credentials (HTTP 401)'
+
+def is_app_token(token):
+    return bool(token) and token.startswith(APP_TOKEN_PREFIX)
+
+class CallArgv(list):
+    """One gh api call's argv. `token` is the GH_TOKEN the call was sent with, None for the owner's login."""
+    token = None
+
+def route_rel(argv):
+    """The route under repos/<owner>/<name>/ of one gh api call, '' for the repo itself."""
+    parts = argv[2].split("/", 3)
+    return parts[3] if len(parts) > 3 else ""
+
+def printed_lines(buf):
+    return [l for l in buf.getvalue().splitlines() if l.strip()]
+
+class AppFixture:
+    """One case's App. It owns a folder of its own (key.pem and app.json), fakes the mint and the clock every App call reads (time.time), and gives the
+    replies GitHub gives an App call (`answer`). `start` patches the seams, and clears the owner's token variables, so the owner's calls run as they do on
+    a machine with no App. Every patch stops at cleanup."""
+
+    def __init__(self, test, repos=(APP_REPO,)):
+        self.test, self.repos = test, repos
+        self.dir = os.path.join(test.t, "app")
+        self.minted = []  # (app_id, installation_id, key_path) of each mint call
+        self.tokens = []  # the token each successful mint returned, in order
+        self.mint_error = None  # an exception the mint raises, when set
+        self.headers = {"X_Ratelimit_Remaining": 4999, "X_Ratelimit_Limit": 5000, "X_Ratelimit_Reset": RESET_EPOCH}  # the budget each App reply names
+        self.status = {}  # route -> the HTTP status an App GET of it answers; 200 unless set
+        self.pages = {}  # route -> the JSON text of each page of a list read, page 1 first
+        APP_CLOCK[0] += 100000
+        self.clock = [APP_CLOCK[0]]
+
+    def write(self, key=True, app_json=True):
+        os.makedirs(self.dir, exist_ok=True)
+        if key:
+            with open(os.path.join(self.dir, "key.pem"), "w", encoding="utf-8") as f:
+                f.write("not a key: the mint is faked, so no case reads this file as one\n")
+        if app_json:
+            with open(os.path.join(self.dir, "app.json"), "w", encoding="utf-8") as f:
+                json.dump({"app_id": 4242, "installation_id": 77, "repos": list(self.repos)}, f)
+
+    def mint(self, app_id, installation_id, key_path):
+        self.minted.append((app_id, installation_id, key_path))
+        if self.mint_error is not None:
+            raise self.mint_error
+        token = f"{APP_TOKEN_PREFIX}{self.clock[0]}_{len(self.tokens) + 1}"
+        self.tokens.append(token)
+        return token, self.clock[0] + 3600  # good for an hour from the clock now
+
+    def answer(self, argv):
+        """-> (rc, out) of one App call, as `gh api -i` prints it: the header block, the body, and gh's own error line on a failure."""
+        rel = route_rel(argv)
+        code = self.status.get(rel, 200)
+        if code >= 400:
+            text = {401: BAD_CREDENTIALS, 403: PLAIN_403_API, 404: NOT_FOUND}[code]
+            return 1, gh_i(code, text)
+        headers = dict(self.headers)
+        pages = self.pages.get(rel)
+        page = next((int(a.split("=", 1)[1]) for a in argv if a.startswith("page=")), 1)
+        body = pages[page - 1] if pages and page <= len(pages) else "[]"
+        if pages and page < len(pages):
+            headers["Link"] = f'<https://api.github.com/repositories/1/{rel}?page={page + 1}>; rel="next"'
+        return 0, gh_i(200, body, **headers)
+
+    def start(self):
+        env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "GH_REPO")}
+        env["CLAUDE_MERGE_APP_DIR"] = self.dir
+        for p in (unittest.mock.patch.dict(os.environ, env, clear=True),
+                  unittest.mock.patch.object(merge, "mint_app_token", self.mint, create=True),
+                  unittest.mock.patch.object(merge, "APP_READS", True, create=True),
+                  unittest.mock.patch("time.time", lambda: self.clock[0])):
+            p.start()
+            self.test.addCleanup(p.stop)
+
+class AppTokenReads(Env):
+    """The App token on the reads the App may send, and what the App does not carry: a refused App read sent again as the owner, the mint's failure,
+    the token's life in the process, and the budget each identity's reads are judged by. The owner's calls run through the fake gh; the App's calls are
+    answered by the case's AppFixture."""
+    set, calls, gh_host, gh_state = GhHalf.set, GhHalf.calls, GhHalf.gh_host, GhHalf.gh_state
+    gh_api_argv = GhApiBudget.gh_api_argv
+
+    def setUp(self):
+        super().setUp()
+        gh_case_setup(self)
+
+    def app(self, repos=(APP_REPO,)):
+        app = AppFixture(self, repos)
+        app.write()
+        app.start()
+        return app
+
+    def new_host(self, repo=APP_REPO):
+        return self.gh_host(repo=repo)
+
+    def test_an_allowlisted_get_carries_the_app_token_minted_from_app_json(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host()
+        c, out = h.api("pulls/7/files")
+        self.assertEqual(len(app.minted), 1, f"the read of pulls/7/files made {len(app.minted)} mint calls, want 1")
+        self.assertEqual(app.minted[0][:2], (4242, 77), "the mint did not get the app_id and installation_id of app.json: " + repr(app.minted[0]))
+        self.assertEqual(os.path.dirname(app.minted[0][2]), app.dir, "the mint did not get a key path in the App folder: " + repr(app.minted[0][2]))
+        self.assertEqual(os.path.basename(app.minted[0][2]), "key.pem", "the mint did not get the key.pem path: " + repr(app.minted[0][2]))
+        self.assertEqual(c, 0, out)
+        self.assertEqual(sent[-1].token, app.tokens[0], "the read of pulls/7/files was not sent with the App token it minted: sent with " + repr(sent[-1].token))
+
+    def test_every_allowlisted_route_carries_the_app_token(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host()
+        sha = sha_of(7)
+        routes = ("pulls/7/files", "issues/comments", "issues/7/events", f"commits/{sha}", f"commits/{sha}/check-runs",
+                  f"commits/{sha}/status", f"commits/{sha}/pulls", "compare/main...feat")
+        for rel in routes:
+            with self.subTest(route=rel):
+                h.api(rel)
+                self.assertTrue(is_app_token(sent[-1].token), f"the read of {rel} was sent with {sent[-1].token!r}, not an App token")
+
+    def test_a_pages_list_read_carries_the_app_token_on_every_page(self):
+        app = self.app()
+        app.pages["pulls"] = [json.dumps([{"number": 1}]), json.dumps([{"number": 2}])]
+        sent = self.gh_api_argv(app=app)
+        rows = self.new_host().pages("pulls", fields={"state": "open"})
+        reads = [a for a in sent if route_rel(a) == "pulls"]
+        self.assertEqual(len(reads), 2, f"the list read made {len(reads)} calls, want one per page of the App's two pages")
+        self.assertEqual([is_app_token(a.token) for a in reads], [True, True], f"a page of the list read was sent without the App token: {[a.token for a in reads]}")
+        self.assertEqual([r["number"] for r in rows], [1, 2], "the list read did not return every page: " + repr(rows))
+
+    def test_a_route_outside_the_allowlist_never_carries_the_app_token(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host()
+        h.api("pulls/7/files")  # the App is on: an allowlisted read carries its token, so the refusals below are not for want of the App
+        self.assertTrue(is_app_token(sent[-1].token), "scope: the App read of pulls/7/files was sent with " + repr(sent[-1].token))
+        refused = (("GET", "pulls/7", {}), ("GET", "pulls/7/commits", {}), ("GET", "", {}), ("GET", "rules/branches/main", {}),
+                   ("GET", "branches/main/protection", {}), ("PATCH", "pulls/7", {"fields": {"state": "open"}}),
+                   ("POST", "issues/7/comments", {"body": {"body": "x"}}))
+        for method, rel, kw in refused:
+            with self.subTest(method=method, route=rel):
+                h.api(rel, method=method, **kw)
+                self.assertIsNone(sent[-1].token, f"{method} {rel or '(repo)'} was sent with an App token, and it is not on the App's allowlist")
+
+    def test_a_read_inside_shared_deadline_carries_no_app_token(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host()
+        h.api("pulls/7/files")
+        self.assertTrue(is_app_token(sent[-1].token), "scope: the App read of pulls/7/files was sent with " + repr(sent[-1].token))
+        with merge.shared_deadline(120):
+            h.api("issues/comments")
+        self.assertIsNone(sent[-1].token, "a read inside shared_deadline was sent with an App token: " + repr(sent[-1].token))
+
+    def test_a_read_given_its_own_token_keeps_that_token_and_mints_nothing(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host()
+        h.api("pulls/7/files")
+        self.assertTrue(is_app_token(sent[-1].token), "scope: the App read of pulls/7/files was sent with " + repr(sent[-1].token))
+        h.api("issues/comments", token="ghp_given_by_caller")
+        self.assertEqual(sent[-1].token, "ghp_given_by_caller", "a read given its own token was sent with " + repr(sent[-1].token))
+        self.assertEqual(len(app.minted), 1, f"a read given its own token minted an App token: {len(app.minted)} mints in all, want 1")
+
+    def test_a_repo_outside_app_json_gets_no_app_token(self):
+        app = self.app(repos=("o/r",))
+        sent = self.gh_api_argv(app=app)
+        self.new_host(repo="o/r").api("pulls/7/files")
+        self.assertTrue(is_app_token(sent[-1].token), "scope: a read of o/r, which app.json lists, was sent with " + repr(sent[-1].token))
+        self.new_host(repo="o/other").api("pulls/7/files")
+        self.assertIsNone(sent[-1].token, "a read of o/other, which app.json does not list, was sent with an App token")
+
+    def test_the_repo_comes_from_the_origin_remote_when_the_host_names_none(self):
+        app = self.app(repos=("o/r",))
+        sent = self.gh_api_argv(app=app)
+        listed, elsewhere = os.path.join(self.t, "listed-clone"), os.path.join(self.t, "elsewhere-clone")
+        for path, url in ((listed, "https://github.com/o/r.git"), (elsewhere, "https://github.com/o/other.git")):
+            os.makedirs(path)
+            sh(path, "git", "init", "-q")
+            sh(path, "git", "remote", "add", "origin", url)
+        merge.Host(cwd=listed).api("pulls/7/files")
+        self.assertTrue(is_app_token(sent[-1].token), "a Host with no repo, in a clone whose origin is o/r, was not sent the App token: " + repr(sent[-1].token))
+        merge.Host(cwd=elsewhere).api("pulls/7/files")
+        self.assertIsNone(sent[-1].token, "a clone whose origin is o/other was sent an App token, and app.json lists o/r only")
+
+    def test_no_app_folder_key_or_app_json_means_no_token_and_no_line(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        self.new_host().api("pulls/7/files")
+        self.assertTrue(is_app_token(sent[-1].token), "scope: the App read was sent with " + repr(sent[-1].token))
+        losses = (("no App folder", lambda: shutil.rmtree(app.dir)),
+                  ("no key.pem", lambda: os.remove(os.path.join(app.dir, "key.pem"))),
+                  ("no app.json", lambda: os.remove(os.path.join(app.dir, "app.json"))))
+        for label, lose in losses:
+            with self.subTest(case=label):
+                app.write()
+                lose()
+                app.clock[0] += 2 * 3600  # the token minted above has expired: only a mint could give the next read an App token
+                minted, buf = len(app.minted), io.StringIO()
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                    self.new_host().api("pulls/7/files")
+                self.assertIsNone(sent[-1].token, f"{label}: the read was sent with {sent[-1].token!r}")
+                self.assertEqual(len(app.minted), minted, f"{label}: the read minted a token")
+                self.assertEqual(printed_lines(buf), [], f"{label}: the read printed a line")
+
+    def test_a_bare_host_with_app_reads_off_never_mints(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        self.new_host().api("pulls/7/files")
+        self.assertTrue(is_app_token(sent[-1].token), "scope: the App read was sent with " + repr(sent[-1].token))
+        app.clock[0] += 2 * 3600  # the token has expired, so only a mint could give the next read an App token
+        with unittest.mock.patch.object(merge, "APP_READS", False):
+            self.new_host().api("pulls/7/files")
+        self.assertEqual(len(app.minted), 1, f"a Host with App reads off minted a token: {len(app.minted)} mints in all, want 1")
+        self.assertIsNone(sent[-1].token, "a Host with App reads off was sent an App token: " + repr(sent[-1].token))
+
+    def test_main_turns_app_reads_on_for_its_run(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        with unittest.mock.patch.object(merge, "APP_READS", False):  # the flag is off: main, not the case, must turn it on
+            rc, out, err = self.run_args("--audit-prs", host=self.new_host())
+        reads = [a for a in sent if route_rel(a) == "pulls"]
+        self.assertTrue(reads, "the audit read no pull request list, so it shows nothing about the flag: " + out + err)
+        self.assertTrue(is_app_token(reads[0].token), "the audit's pull request list was sent with " + repr(reads[0].token) + ": main did not turn App reads on")
+
+    def test_one_mint_serves_every_read_until_25_minutes_remain(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        h, other = self.new_host(), self.new_host()
+        h.api("pulls/7/files")
+        self.assertEqual(len(app.minted), 1, f"the first App read made {len(app.minted)} mint calls, want 1")
+        other.api("issues/comments")  # a second Host in the same process
+        self.assertEqual(len(app.minted), 1, "a second Host in the same process minted again, with an hour left on the token")
+        self.assertEqual(sent[-1].token, app.tokens[0], "the second Host was not sent the token the first minted")
+        app.clock[0] += 20 * 60  # 40 minutes remain
+        other.api("issues/7/events")
+        self.assertEqual(len(app.minted), 1, "the token was minted again with 40 minutes left, and the rule is under 25 minutes")
+        app.clock[0] += 25 * 60  # 15 minutes remain
+        other.api("compare/main...feat")
+        self.assertEqual(len(app.minted), 2, f"the token was not minted again with 15 minutes left: {len(app.minted)} mints in all, want 2")
+        self.assertEqual(sent[-1].token, app.tokens[1], "the read after the re-mint was not sent with the new token")
+
+    def test_a_mint_failure_prints_one_line_and_the_reads_go_on_as_the_owner(self):
+        app = self.app()
+        app.mint_error = RuntimeError("the App key was refused")
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host()
+        results, buf = [], io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            for state in ("open", "closed", "all"):
+                results.append(h.api("pulls", fields={"state": state}))
+        self.assertEqual(len(app.minted), 1, f"the failed mint was tried {len(app.minted)} times in one run, want once")
+        self.assertEqual([c for c, _ in results], [0, 0, 0], "a read failed or stopped after the mint failed: " + repr([o[:80] for _, o in results]))
+        self.assertEqual([a.token for a in sent], [None, None, None], "a read after the failed mint was sent with a token: " + repr([a.token for a in sent]))
+        lines = printed_lines(buf)
+        self.assertEqual(len(lines), 1, f"the failed mint printed {len(lines)} lines, want one: {lines}")
+
+    def test_an_app_401_or_403_is_sent_again_with_no_token_and_one_line_names_the_route(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host()
+        for code, state in ((403, "open"), (401, "closed")):
+            with self.subTest(status=code):
+                app.status = {"pulls": code}
+                before, buf = len(sent), io.StringIO()
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                    c, out = h.api("pulls", fields={"state": state})
+                again = sent[before:]
+                self.assertEqual([is_app_token(a.token) for a in again], [True, False],
+                                 f"an App {code} was not sent again with no token: {[a.token for a in again]}")
+                self.assertEqual(c, 0, f"the owner's read of pulls, sent again after an App {code}, failed: {out[:120]}")
+                lines = printed_lines(buf)
+                self.assertEqual(len(lines), 1, f"an App {code} printed {len(lines)} lines, want one naming the route: {lines}")
+                self.assertIn("pulls", lines[0], f"the line does not name the route: {lines[0]}")
+
+    def test_an_app_404_is_not_sent_again(self):
+        app = self.app()
+        sha = sha_of(7)
+        app.status = {f"commits/{sha}/status": 404}
+        sent = self.gh_api_argv(app=app)
+        c, out = self.new_host().api(f"commits/{sha}/status")
+        reads = [a for a in sent if route_rel(a) == f"commits/{sha}/status"]
+        self.assertTrue(reads and is_app_token(reads[0].token), "the App read of the status was not sent with the App token: " + repr([a.token for a in reads]))
+        self.assertEqual(len(reads), 1, f"an App read answered 404 was sent {len(reads)} times, want once")
+        self.assertNotEqual(c, 0, "a 404 was answered as a success: " + out[:120])
+
+    def test_a_bulk_read_is_refused_only_by_the_budget_of_the_identity_that_sends_it(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        self.set(ratelimit={"remaining": 4999, "limit": 5000, "reset": RESET_EPOCH})  # the owner's replies name 4999 of 5000
+        h = self.new_host()
+        h.api("pulls/7")  # the owner's reply: 4999 of 5000
+        app.headers = dict(app.headers, X_Ratelimit_Remaining=100)  # the App's replies name 100 of 5000
+        h.api("pulls/7/files")  # an App read, not bulk: sent, and its reply names the App's budget
+        refusal = refusal_of(lambda: h.pages("pulls", fields={"state": "open"}, **bulk_kw()))
+        self.assertIsNotNone(refusal, "a bulk read sent as the App, at 100 of 5000, went out: it was judged by the owner's budget of 4999")
+        self.assertIn("100", refusal, "the refusal does not name the App's 100 calls left: " + str(refusal))
+        before = len(sent)
+        owner_refusal = refusal_of(lambda: h.api("", bulk=True))  # control: green on the old code. The owner's bulk read is judged by the owner's 4999
+        self.assertIsNone(owner_refusal, "an owner bulk read at 4999 of 5000 was refused on the App's budget: " + str(owner_refusal))
+        self.assertEqual(len(sent) - before, 1, "the owner's bulk read was not sent")
+
+    def test_a_write_below_the_floor_never_refuses_an_app_bulk_read(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host()
+        h.api("pulls/7/files")  # the App's reply names 4999 of 5000
+        self.set(ratelimit={"remaining": 5, "limit": 5000, "reset": RESET_EPOCH})  # from here the owner's replies name 5 of 5000
+        h.api("issues/7/comments", method="POST", body={"body": "x"})  # a write, sent as the owner: its reply names 5 of 5000
+        before = len(sent)
+        refusal = refusal_of(lambda: h.pages("pulls", fields={"state": "open"}, **bulk_kw()))
+        self.assertIsNone(refusal, "a bulk App read was refused on the budget a write named, 5 of 5000: " + str(refusal))
+        self.assertTrue(len(sent) > before and is_app_token(sent[before].token), "the bulk App read was not sent with the App token")
+        owner_refusal = refusal_of(lambda: h.api("", bulk=True))  # control: an owner bulk read is judged by the write's budget, so it is refused
+        self.assertIsNotNone(owner_refusal, "control: an owner bulk read at 5 of 5000 was not refused, so the write's budget never reached the owner's reads")
 
 
 class AuditPrs(Env):
