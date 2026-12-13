@@ -64,7 +64,8 @@ LINT_FAMILY = read_lint_family(MERGE_CONFIG)
 # The shard count of each split suite: the one home of the counts. A family is its base job and `<base>-2` to `<base>-<n>`, one job
 # per shard, each full step carrying its shard value (`<VAR>: <i>/<n>`, i = 1..n). Adding a shard means bumping its count here and
 # adding the job: ShardFamilies fails until checks.yml holds both.
-SHARD_COUNTS = {"checks-windows-merge": 10, "checks-windows-guard": 5, "checks-guard": 4, "checks-install-checkout": 3, "shell-macos": 2}
+SHARD_COUNTS = {"checks-windows-merge": 10, "checks-windows-guard": 5, "checks-guard": 4, "checks-install-checkout": 3, "shell-macos": 2,
+                "checks-merge-git": 2}
 
 
 def family(base):
@@ -281,7 +282,6 @@ LINUX_SUITES = {
     "bash githooks/main-ref/test_hook.sh": (LINUX_CODE, "bash"),
     "node --test testing/skip-locally-fail-in-ci.test.mjs": (LINUX_CODE, "bash"),
     "python3 merge/test_launch.py": (LINUX_CODE, None),
-    "python3 merge/test_merge.py": (LINUX_CODE, None),
     "python3 merge/test_cmd.py": (LINUX_CODE, None),
     "python3 merge/test_repaired_merges.py": (LINUX_CODE, None),
     "python3 merge/test_lane_lint.py": (LINUX_CODE, None),
@@ -293,6 +293,11 @@ LINUX_SUITES = {
     "sh hooks/test_cloud_setup.sh": (LINUX_CODE, None),
     "bash .github/scripts/mod-tests.sh": (LINUX_MODS, "bash"),
 }
+# The Linux merge suite runs in a shard family (SHARD_COUNTS, one job per shard, MERGE_SHARD=i/n), so it is no single-job row above.
+# Each shard job's step keeps the row's `if:` and `shell:`, and its own shard value, in shard order.
+LINUX_MERGE_CMD = "python3 merge/test_merge.py"
+LINUX_MERGE_JOBS = family("checks-merge-git")
+LINUX_SHARDED = {LINUX_MERGE_CMD: (LINUX_CODE, None, LINUX_MERGE_JOBS, "MERGE_SHARD")}  # cmd: (if, shell, shard jobs, shard variable)
 
 # The macOS split. R61 (owner pick b, 15:29 CST Nov 12): checks-macos runs one mac-tagged slice of the guard suite
 # (GUARD_TESTS=macos-slice, no GUARD_SHARD), and no other macOS job runs the guard suite.
@@ -1530,6 +1535,13 @@ def linux_split_problems(text):
             problems.append(f"{cmd!r} runs {len(homes)} times in {LINUX_SPLIT}: {[j for j, _ in homes]}")
         else:
             problems += pin_problems(homes[0][0], homes[0][1], cmd, want_if, want_shell, keep_running=True)
+    for cmd, (want_if, want_shell, shard_jobs, var) in LINUX_SHARDED.items():
+        for index, job in enumerate(shard_jobs, 1):
+            steps = [st for st in step_blocks(job_block(text, job) or "") if cmd in run_lines(st)]
+            if len(steps) != 1:
+                problems.append(f"{job}: {cmd!r} runs {len(steps)} times, want once (shard {index} of {len(shard_jobs)})")
+            else:
+                problems += pin_problems(job, steps[0], cmd, want_if, want_shell, want_env={var: f"{index}/{len(shard_jobs)}"}, keep_running=True)
     return problems
 
 
@@ -4510,6 +4522,7 @@ INSTALL_VAR = "INSTALL_SRC_SHARD"
 # (suite, its step's run line, its shard variable, the family of jobs that must hold its shards)
 SHARD_SUITES = (
     ("windows merge", MERGE_CMD, MERGE_VAR, WINDOWS_MERGE_JOBS),
+    ("linux merge", LINUX_MERGE_CMD, MERGE_VAR, LINUX_MERGE_JOBS),
     ("windows guard", GUARD_CMD, GUARD_VAR, WINDOWS_GUARD_JOBS),
     ("linux guard", LINUX_GUARD, GUARD_VAR, LINUX_GUARD_JOBS),
     ("install checkout-detection", INSTALL_CMD, INSTALL_VAR, INSTALL_JOBS),
