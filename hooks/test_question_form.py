@@ -177,8 +177,13 @@ def task_item(steps, **over):
     return item
 
 
-def chat_box(options=None, **over):
-    """A chat box with the same form lines. Options default to test_call_judge.good_options()."""
+def chat_box(options=None, recommended=True, **over):
+    """A chat box with the same form lines. Options default to test_call_judge.good_options(). A box whose options name
+    none as recommended gets (Recommended) on the first label, since the recommendation rule (chat_recommendation_miss)
+    judges every chat box. `recommended=False` leaves the labels as given, for the case that tests the rule itself."""
+    if options is not None and recommended and not any("recommend" in o.get("label", "").lower() for o in options):
+        options = [dict(o) for o in options]
+        options[0]["label"] = options[0]["label"] + " (Recommended)"
     return tcj.good_box(options=options, **{k: v for k, v in over.items() if k in LINE_KEYS})
 
 
@@ -5850,10 +5855,89 @@ def case_closed_item_without_reply_stays_unjudged():
     check("reply control: a closed item with no reply is not judged", got == [], got)
 
 
+# ------------------------------------------------------------------ two checks code runs before the question judge's model call
+#
+# Owner, 23:58 CST Dec 12, 2026 (decision question-reviewer-agent-hook, option a): a bare "item N" or "feature N" pointer,
+# and a chat box with no recommendation word, are refused by code with no model call. A page decision or task is judged for a
+# bare pointer only when its set is added on or after 00:00 CST Dec 13 (POINTER_FROM); the owner reads its context, why,
+# steps and options, never its lastAnswer. A Based on or Page item line is exempt.
+
+PAST_CUTOFF = "2026-12-13T00:01:00-06:00"  # 00:01 CST Dec 13, after POINTER_FROM
+BEFORE_CUTOFF = "2026-12-12T23:59:00-06:00"  # 23:59 CST Dec 12, before it
+BARE_LINE = "See item 92 for the ruling it rests on."
+GLOSSED_LINE = "See item 92 (the form ruling) for the ruling it rests on."
+CHAT_PLAIN_OPTIONS = [{"label": "Ship it", "description": "Gain: the change lands today. Lose: nobody reads it first."},
+                      {"label": "Hold it", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later."}]
+
+
+def placed_page(tail="", **over):
+    """A waiting-page decision with a rank, its rankWhy and a home, so item-placed judges it and passes it. `over` sets fields."""
+    return page_item(tail=tail, home=PLACED_HOME, rank=3, rankWhy="Blocks the release.", **over)
+
+
+def case_chat_bare_pointer_is_refused_with_no_gloss():
+    # The pointer sits inside the Goal line, which the form reads, so the box stays well formed around it.
+    chat("a bare item pointer in the question, 'See item 92 for the ruling', is refused as a form miss",
+         chat_box(goal=tcj.GOAL_LINE + " " + BARE_LINE), (FORM_RULE, "item 92"))
+    chat("control: the same pointer with a gloss after the number passes",
+         chat_box(goal=tcj.GOAL_LINE + " " + GLOSSED_LINE), None)
+    box = chat_box()
+    box["questions"][0]["options"][1]["description"] = box["questions"][0]["options"][1]["description"].replace(
+        "Gain: a reviewer reads it first.", "Gain: a reviewer reads it first, as item 92 says.")
+    chat("a bare item pointer in an option's description is refused as a form miss", box, (FORM_RULE, "item 92"))
+
+
+def case_chat_box_with_no_recommendation_is_refused():
+    chat("a chat box with no option labelled Recommended is refused, naming the missing recommendation",
+         chat_box(options=CHAT_PLAIN_OPTIONS, recommended=False), (FORM_RULE, "no option is recommended"))
+    chat("control: the same options with (Recommended) on the first label pass",
+         chat_box(options=CHAT_PLAIN_OPTIONS), None)
+    chat("a question that says recommend passes with no (Recommended) label, as chat_recommendation_miss reads the question too",
+         chat_box(goal=tcj.GOAL_LINE + " We recommend the first option.", options=CHAT_PLAIN_OPTIONS, recommended=False), None)
+
+
+def case_page_bare_pointer_on_an_open_decision_added_after_the_cutoff_is_refused():
+    page("an open decision added after the cutoff, with a bare item pointer in its context, is refused", "set",
+         entry_of(placed_page(tail="\n" + BARE_LINE, added=PAST_CUTOFF)), (FORM_RULE, "item 92"))
+    page("the same decision added before the cutoff passes, as the rebuild of old items does", "set",
+         entry_of(placed_page(tail="\n" + BARE_LINE, added=BEFORE_CUTOFF)), None)
+    page("control: an open decision after the cutoff with the pointer glossed passes", "set",
+         entry_of(placed_page(tail="\n" + GLOSSED_LINE, added=PAST_CUTOFF)), None)
+
+
+def case_page_pointer_exemptions_and_fields_read():
+    cited = "Based on (measured): item 1122 showed the merge refused at 03:04 CDT."
+    based = (BASED[0], BASED[1], cited)
+    page("a Based on line that names item 1122 with no gloss is exempt, and the decision passes", "set",
+         entry_of(placed_page(based=based, added=PAST_CUTOFF)), None)
+    page("control: a bare item 1122 on a line that does not start with Based on is refused, as in 'see item 1122 for it'", "set",
+         entry_of(placed_page(tail="\nNote: see item 1122 for it", added=PAST_CUTOFF)),
+         (FORM_RULE, "item 1122"))
+    page("a closed decision after the cutoff with a bare pointer passes, since only an open item is judged", "set",
+         entry_of(placed_page(tail="\n" + BARE_LINE, added=PAST_CUTOFF, status="closed")), None)
+    page("the owner's lastAnswer names item 92, and the decision passes: lastAnswer is never read", "set",
+         entry_of(placed_page(added=PAST_CUTOFF, lastAnswer="Pick b. " + BARE_LINE)), None)
+    page("a str_replace that adds a bare item pointer to the context is refused", "str_replace",
+         {"collection": tcj.PAGE_ITEMS, "doc_id": "p1", "field": "context", "old_str": "Goal:", "new_str": BARE_LINE},
+         (FORM_RULE, "item 92"))
+
+
+def case_sentence_opening_pointer_with_plain_words_passes():
+    # A pointer that opens its sentence is the subject, and the plain words after it say what it is. A pointer that is the
+    # object of a verb ("see item 92 for the ruling") still points, and the control keeps that refusal.
+    page("a sentence-opening pointer followed by plain words passes: 'Item 12 covers the spawn judge and is still open.'", "set",
+         entry_of(placed_page(tail="\nItem 12 covers the spawn judge and is still open.", added=PAST_CUTOFF)), None)
+    page("control: 'see item 92 for the ruling' is still refused, since the pointer is the object of the sentence", "set",
+         entry_of(placed_page(tail="\nsee item 92 for the ruling", added=PAST_CUTOFF)), (FORM_RULE, "item 92"))
+
+
 def main():
     names = sys.argv[1:]
     ran = 0
-    for case in (case_named_rulings_bulleted_line_is_read, case_named_rulings_ruled_id_by_bare_slug,
+    for case in (case_chat_bare_pointer_is_refused_with_no_gloss, case_chat_box_with_no_recommendation_is_refused,
+                 case_page_bare_pointer_on_an_open_decision_added_after_the_cutoff_is_refused,
+                 case_page_pointer_exemptions_and_fields_read, case_sentence_opening_pointer_with_plain_words_passes,
+                 case_named_rulings_bulleted_line_is_read, case_named_rulings_ruled_id_by_bare_slug,
                  case_named_rulings_ruled_id_by_prefixed_slug, case_named_rulings_other_slug_names_none,
                  case_ruling_time_is_the_rulings_own_date, case_past_ruling_text_drops_orders_the_phrase_list_lacks,
                  case_past_ruling_text_refuses_only_the_question_the_judge_matched,
