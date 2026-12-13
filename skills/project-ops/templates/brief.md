@@ -55,6 +55,6 @@ End archive-ready (operating model, Lane bullet).
 Agent spawn brief head
 
 A spawn brief's first line holds a marker alone.
-Markers: `Guard or check: yes`, `Fix check`, `Round 2 of 3`, `Round 3 of 3` and `Audit:`.
+Markers: `Fix check`, `Round 2 of 3`, `Round 3 of 3` and `Audit:`.
 
 None for product code or docs.

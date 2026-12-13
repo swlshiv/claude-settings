@@ -189,8 +189,8 @@ parent, or miss a message while busy.
   `lanes-run-no-full-ci-job`). A lane never rebases onto main. A lane marks its own draft PR ready after its review, and again after any return to draft, with `merge --role lane --step <slug> <pr> --ready` (claude-settings decision `draft-until-reviewed`, ruling Q2, owner, 12:58 CST Nov 16, as changed by owner, 13:06 CST Nov 20: the PR merges on whichever proof of its head arrives first, a green `all-jobs-passed` rollup or a local lane-lint PASS). A lane merges its own PR with the merge tool, under every merge check (claude-settings ruling `own-lanes-merge-claude-settings-prs`, widened by the owner's "everyone merges", 2026-11-16 12:58 CST). The merge tool checks the own-pull-request and own-repo limits only in a cloud session. On a local machine, the classifier alone holds that limit. In a cloud session the merge tool builds the lane role only in the claude-settings repo today (`LANE_MERGE_REPO`). Other repos are not built: there the merge tool refuses a lane's confirm, and the batch runner merges the lane's PR. After a batch merges, a handed-in PR that conflicts with the new main gets one main merge by its lane (step `post-batch-conflict-merge`; whether a review of only the resolved hunks suffices is the owner's open item 651).
 - A record that files an owner ruling gets a round 1 review before it merges. Round 1 checks two things only (claude-settings decision `docs-only-prs-skip-review`).
 - Nobody pushes to a PR's head once a done review log is posted for that head, until the merge
-  result is back. The exception is the fix that a FAIL round calls for, such as the round-1 fix on a
-  `delete-only` change with Guard or check `no`, which reads done (claude-settings record
+  result is back. The exception is the fix that a FAIL round calls for, such as the round-1 fix, which reads
+  done on a PASS fix verifier (claude-settings record
   `pr-review-record`). That push makes the record stale, so the lane posts a new review log for the
   new head. When the repo holds a standing merge grant, the batch runner merges under it. The owner is
   not asked.
