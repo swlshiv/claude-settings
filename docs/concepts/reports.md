@@ -24,9 +24,9 @@ Reports covers the report shape, the labels, and the pace numbers. It holds each
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 02dca6473ba944e3c5d2349808b76c75e851c42d
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit 5f2821b461dcfcadf52d7511c2d2c47a33a3962d
+Built from records commit c10ea3025d0fddb455099773a5f3344fa7a50832
 
 - owner, 2026-11-13T22:28:32-06:00: `"A: Sign the six changes; a new lane edits the style file, with a red test first where a check cites a rule (recommended)"` — store own-807-a-stylisms-sign, step stylisms-rules-table
 - owner, 2026-11-13T22:25:52-06:00: `"dont drop that - i always prefer claude to do everything that it can for me , for me, i wanna always be lazy | i disagree on: CHANGE style-press-has-link: move to the waiting-page skill; the guard stays too, i prefer links/images in line where possible"` — store own-800-stylisms-two-keeps, step stylisms-rules-table
@@ -36,7 +36,7 @@ Built from records commit 5f2821b461dcfcadf52d7511c2d2c47a33a3962d
 - owner, 2026-11-10T15:44:00-06:00: `"i never want my hook to have one spew out the whole thing again after -- as i fixed long ago in how the done deviations inputneeded hook works, that should be viewed as a best practice for other hooks that make you regurgitate output again; post only the corrected lines ... Never send the report again; i really dislike when the hook makes my sesison repeat everyhting and add an edit in to the output, i really want that each of these hooks/guards only adds the necessary additional text"` — store r10, step refusal-ends-short-fix-line
 - Owner page answer to item 860 (choice b, widens: true), given to triage in the helper brief 11:36 CST (not read by triage in the answers record)., 2026-11-15T11:34:32-06:00, store text: Owner, page item 860 (pick-recovered-label-first-form), option b, "Accept the label-first form too": the Recovered guard in lint/report_guard.py accepts the label-first carry form as well as the bullet form. The option carried widens: true, and the owner chose it knowingly. No note. ACT COVERED: a follow-up change to the guard after PR 3456 merged (earlier today) that accepts the label-first form. Covers that guard and that act only. Lane starts are the coordinator's; triage started nothing at filing. Item owner: lane recovered-guard-remedy (session_013NEJKzx6PD7bcXBgrwfy8h) via the coordinator. Answer time 11:34:32 CST Nov 15 (2026-11-15T17:34:32Z). — store own-recovered-label-first-b, step recovered-guard-remedy
 - record, 2026-11-07: A Stop refusal's steps live in this record, not in chat, ruling text: `Question: where does a Stop refusal's remedy live when the owner sees the refusal in chat?` — guard-remedy-not-to-owner, no step
-- record, no date: Pace numbers two and three come from the session transcript, ruling text: `` Numbers two and three of the pace-numbers rule (`reports-batch-pace-numbers`, root CLAUDE.md) come from the session transcript. `lint/pace_numbers.py` reads the… `` — pace-numbers-reader, no step
+- record, no date: The four pace numbers and where each is read, ruling text: `` The pace-numbers rule (`reports-batch-pace-numbers`, root CLAUDE.md) gives four numbers after each merge, as OTHER items under Done. `` — pace-numbers-reader, no step
 - record, 2026-10-12: Sessions speak times in US Central, ruling text: `Owner, 2026-10-12: a session tells the owner times in US Central (America/Chicago), DST-aware, 24-hour clock.` — local-time-central, no step
 - record, 2026-10-12: The reply judge reads every reply and never refuses, ruling text: `` The Stop reply judge is `hooks/reply_judge.py`, a command hook (owner ruling 2026-10-12), because a prompt hook cannot exit on a field in code. `` — reply-judge-samples-never-refuses, no step
 - record, 2026-11-01: A reply never says a record was rewritten for a ruling it predates, ruling text: `` The report guard (`lint/report_guard.py`) checks each landed turn's reply. `` — rewrite-cite-predates-ruling, no step
