@@ -172,6 +172,8 @@ details.fold > summary { cursor: pointer; font-weight: 700; color: var(--acc); f
 .wlh .wlast { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; color: var(--muted); }
 .wlh .wlast b { color: var(--ink); font-weight: 600; }
 .wlh .wlast .kp { color: var(--good); font-weight: 700; }
+/* Open, the band below says the pick; the line does not say it twice. */
+.wlh[aria-expanded="true"] .wlast .kp { display: none; }
 .wlh .wmeta { display: contents; }
 .wlh .wage { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .wlh .chev { color: var(--muted); }
@@ -383,7 +385,7 @@ a.btn { text-decoration: none; }
                     <div class="msgrow triage"><p class="msgwho"><b>waiting-page lane</b> Dec 13, 13:00</p><p class="msgtext"><span class="lead">No. The phone keeps the header colour only.</span> The edge shows at 700 px and wider.</p></div>
                   </div>
                   <div class="endrow">
-                    <p class="why">Only your question is open. That answers it takes the item off the page.</p>
+                    <p class="why">Only your question is open.</p>
                     <button class="btn alt" type="button">Reply</button>
                     <button class="btn" type="button">That answers it</button>
                   </div>
@@ -442,7 +444,7 @@ a.btn { text-decoration: none; }
                     <div class="msgrow triage"><p class="msgwho"><b>waiting-page lane</b> Dec 13, 13:00</p><p class="msgtext"><span class="lead">No. The phone keeps the header colour only.</span> The edge shows at 700 px and wider.</p></div>
                   </div>
                   <div class="endrow">
-                    <p class="why">Only your question is open. That answers it takes the item off the page.</p>
+                    <p class="why">Only your question is open.</p>
                     <button class="btn alt" type="button">Reply</button>
                     <button class="btn" type="button">That answers it</button>
                   </div>
@@ -533,8 +535,8 @@ a.btn { text-decoration: none; }
               <h3 class="title">Show the repo colour on each card?</h3>
               <span class="lab">New: Change opens the options with today's pick marked</span>
               <div class="opts" role="radiogroup" aria-label="Change your pick">
-                <div class="opt"><span class="k">A</span><b>Only on the header</b><p class="how">The slim bar keeps the colour.</p></div>
-                <div class="opt sel" aria-checked="true"><span class="k">B</span><b>On each card's edge</b><p class="how">Each card takes a 4 px edge in the repo colour. Your pick now.</p></div>
+                <div class="opt" role="radio" aria-checked="false" tabindex="0"><span class="k">A</span><b>Only on the header</b><p class="how">The slim bar keeps the colour.</p></div>
+                <div class="opt sel" role="radio" aria-checked="true" tabindex="-1"><span class="k">B</span><b>On each card's edge</b><p class="how">Each card takes a 4 px edge in the repo colour. Your pick now.</p></div>
               </div>
               <div class="thread">
                 <div class="msgrow"><p class="msgwho"><b>You</b> Dec 13, 12:00</p><p class="msgtext">Does this also change the phone layout?</p></div>
@@ -648,7 +650,7 @@ a.btn { text-decoration: none; }
                   <div class="msgrow triage"><p class="msgwho"><b>waiting-page lane</b> Dec 13, 13:10</p><p class="msgtext"><span class="lead">No. The Mac is enough.</span> The phone reads the same account.</p></div>
                 </div>
                 <div class="endrow">
-                  <p class="why">Only your question is open. That answers it takes the item off the page.</p>
+                  <p class="why">Only your question is open.</p>
                   <button class="btn alt" type="button">Reply</button>
                   <button class="btn" type="button">That answers it</button>
                 </div>

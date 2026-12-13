@@ -88,8 +88,8 @@ the page read or not".
    leads with its decision in bold, as the kept replies-and-settled design says. Departs from: today's
    returned card draws the reply above his note. Pick: keep.
 8. **The end row.** "Reply" (outline) asks again. "That answers it" (solid) closes the item. One grey
-   line beside them: "Only your question is open. That answers it takes the item off the page."
-   Labels considered: "Close" (taken by the strip row and the receipts), "Mark done" (taken by the
+   line beside them: "Only your question is open." The bar receipt and its Undo say the item left
+   (item 11). Labels considered: "Close" (taken by the strip row and the receipts), "Mark done" (taken by the
    task card), "Done" (reads as Mark done on a task). Pick: "That answers it". Owner grant: yes (new
    act name).
 9. **Change (`#s=change`).** The quiet "Change" in the band is today's act name. It opens the options
@@ -130,4 +130,19 @@ the page read or not".
 
 ## Critique pass
 
-See the report of this run. Findings fixed here are listed in the items above.
+Run as `impeccable critique` in one context: this designer has no sub-agent tool, and the snapshot
+step is outside the write scope. The launcher context step did not run; the repo has no PRODUCT.md
+or DESIGN.md.
+
+13. The end row's grey line repeated the button's label. Fixed: it reads "Only your question is
+    open."
+14. An open Waiting on triage line said the pick twice ("B stands." on the line, the band below).
+    Fixed: the line hides its "B stands." while open.
+15. The Change options had `aria-checked` with no radio role. Fixed: each option is `role="radio"`.
+16. Detector: 20 "cramped padding" hits on the rail chips (32 px chips with 13 px text, today's
+    `page-strip-polish` sizes) and 10 on the header and bar (their inner `.in` carries the inset):
+    false alarms. One "flat type hierarchy" hit: today's page scale, not changed here.
+17. Kept as today: the Waiting on triage line shows both "Triage's turn" and the thread's "Waiting
+    for <owner>" row, and the rail repeats tier names (`label_once.py` names "Whenever" twice in
+    each frame). Both are today's page.
+18. Not drawn: the add box's own Send reply in state 1; it is today's box.
