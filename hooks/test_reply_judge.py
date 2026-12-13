@@ -3410,6 +3410,20 @@ def case_agent_record_before_the_last_compact_boundary_is_dropped():
           "docs/main-after.md" in entries, entries)
 
 
+RULESET_CLAIM = "Done. The ruleset requires no checks."  # a bare claim: it shares "ruleset" with a read of the rules file
+
+
+def case_bare_claim_keeps_the_read_its_words_name():
+    oldest = read_of(".github/rulesets/main.json")  # the oldest read; the bare claim shares "ruleset" with it
+    run = run_hook(RULESET_CLAIM, answer=OK_ANSWER, transcript=read_records([oldest] + long_reads()))
+    check("bare claim words: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, RULESET_CLAIM)
+    check("bare claim words: the read that shares a word with a bare claim rides over newer unrelated reads",
+          ".github/rulesets/main.json" in entries, entries[:2])
+    check("bare claim words: the newest unrelated read still rides the list",
+          any(e.startswith("docs/long/entry-20") for e in entries), entries[-1:])
+
+
 CASES = (
     case_stop_hook_active_never_calls_model,
     case_reply_with_no_older_trigger_makes_one_call,
@@ -3569,6 +3583,7 @@ CASES = (
     case_agent_file_read_backs_a_claim_with_no_sidechain_record_in_the_main_file,
     case_agent_file_over_the_byte_cap_makes_the_list_partial,
     case_agent_record_before_the_last_compact_boundary_is_dropped,
+    case_bare_claim_keeps_the_read_its_words_name,
 )
 
 
