@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""At Stop, a model (Haiku) reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking or a claim about main, and against two rules on every other Stop. It never refuses. A finding on one of the eleven older rules comes back as a note on the next turn and writes one guard.log line; a finding on one of the two newer rules writes one line per finding and prints nothing.
+"""At Stop, a model (Haiku) reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking, a claim about main or a state claim, and against two rules on every other Stop. It never refuses. A finding on one of the eleven older rules comes back as a note on the next turn and writes one guard.log line; a finding on one of the two newer rules writes one line per finding and prints nothing.
 
 It is a command hook, not a `type: prompt` hook, because a prompt hook cannot exit on a field
 in code. This hook does: `stop_hook_active` true means this Stop is already a rewrite, so it
@@ -51,6 +51,12 @@ search that only finds candidates is exempt only when the reply says REST confir
 count with no REST confirmation is flagged. Cost: no new process start, no new file; the match is one regex
 over the reply and runs before the model module loads; a Stop that holds the trigger words sends the older
 rules' prompt, and every other Stop sends the two newer rules' prompt.
+
+State claim: a reply that, outside quoted text, matches STATE_CLAIM ("no stored <word>", "cannot say anything true",
+"says nothing true"; `has_state_claim`) is judged on every Stop too, so the model can check that the reply cites a read
+that backs a claim of tool, check or store state (rule verification-report-unknown-reads). Code finds the phrase; the
+model decides. Cost: no new model call and no new process; the match is one regex over the reply, outside quoted text, and
+on a hit the Stop sends the older rules' prompt instead of the two newer rules' prompt. Hit rate: unmeasured.
 
 A finding writes one line to guard.log through `guard_core.record` (decision `noted`; for the older reason, rule =
 the first older rule id it names, else the first newer rule id it names, else `reply-judge`; for a `new_rules` item, rule = its id; matched = `duration_ms=<n> duration_api_ms=<n> stop=<n> <reason>`, the two durations being the model call's own, in milliseconds, at the front so the log's cut at its end keeps them). The
