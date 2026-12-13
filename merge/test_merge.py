@@ -26134,6 +26134,30 @@ class ReviewNoRestart(ReviewEnv):
         self.assertIn("last resort", err, "the restart refusal does not name the new branch as the last resort:\n" + err)
         self.assertLess(self.at(err, "the next full round"), self.at(err, "last resort"), "the new branch is named before the next full round:\n" + err)
 
+    def test_replacement_8d_after_rounds_one_to_three_and_a_failed_fix_check_no_round_is_left_and_the_new_pull_request_has_its_own_rounds(self):
+        # The earlier record holds rounds 1 to 3 and a failed fix check, and the trees differ: the last round is spent, so the refusal says no round is
+        # left and names a new pull request with its own three rounds. It names neither the next full round nor the last resort. The second row runs
+        # a fourth pass under the owner's grant on the same earlier record: the grant leaves that pass, so the record is accepted.
+        failed_fix = fix_verifier_line(verdict="FAIL", head="1e" * 20)
+        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_FAILED_THREE, fix=(failed_fix,))
+        with self.subTest("no round is left after round 3"):
+            host = self.host_with_trees({REVIEW_OLD_HEAD: SOURCE_TREE, self.head(): OTHER_TREE}, earlier)
+            rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=host)
+            self.assertEqual(rc, 2, "the restart after rounds 1 to 3 was accepted:\n" + out + err)
+            self.assertEqual(out, "", "a refused record printed to stdout")
+            self.assertNotIn("Traceback", err)
+            self.assertGreaterEqual(self.at(err, "no round is left"), 0, "the restart refusal after rounds 1 to 3 does not say no round is left:\n" + err)
+            self.assertGreaterEqual(self.at(err, r"a new pull request with its own three rounds"), 0,
+                                    "the restart refusal after rounds 1 to 3 does not name a new pull request with its own three rounds:\n" + err)
+            self.assertEqual(self.at(err, "the next full round"), -1,
+                             "the restart refusal after rounds 1 to 3 names the next full round, which no round is left to take:\n" + err)
+            self.assertEqual(self.at(err, "last resort"), -1,
+                             "the restart refusal after rounds 1 to 3 names the last resort, which the spent round chain does not give:\n" + err)
+        with self.subTest("a granted round four is accepted"):
+            host = self.host_with_trees({REVIEW_OLD_HEAD: SOURCE_TREE, self.head(): OTHER_TREE}, earlier)
+            rc, out, err = self.run_args(*self.review_argv(*self.THREE_FAILED_ARGV, "4:reviewer:sonnet:PASS", grant=self.GRANT), host=host)
+            self.assert_accepted(rc, out, err)
+
     def test_round3_1e_a_restart_whose_tree_read_is_unknown_offers_no_carry(self):
         # The earlier record reviewed REVIEW_OLD_HEAD, which has no commit read, so whether this head holds its tree is unknown. Carry by tree is not
         # offered on an unknown tree: the remedy names the unknown, and the fix verifier and the new branch stay as the rule gives them.
