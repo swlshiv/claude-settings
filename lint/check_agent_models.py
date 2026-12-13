@@ -263,6 +263,7 @@ TEST_FILE = re.compile(r"(?:^|/)(?:test_[^/]*|_test[^/]*|[^/]*_test\.py|[^/]*\.t
 MOD_FOLDER = "mods"  # a mod's source is read here; a mod cannot read the table
 JS_SUFFIXES = (".mjs", ".js", ".cjs")
 JS_REGEX_AFTER_CHARS = "(,=:[!&|?{;+-*<>%^~"  # a `/` after one of these opens a regex; after a name, a number, `)`, `]` or `}` it divides
+# copy-of: lint/find_time_pinned.py: the home lists the words a call cannot follow; this is the subset after which `/` opens a regex, a different question that a pointer cannot answer
 JS_REGEX_AFTER = ("return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do")
 MOD_CALL = re.compile(r"\$\s*\??\.\s*model\s*\??\.\s*complete\s*(?:\?\.\s*)?\(")  # also the optional-chain forms `$.model?.complete(`
 MOD_KEY = {"model": re.compile(r"model\s*:"), "effort": re.compile(r"effort\s*:")}

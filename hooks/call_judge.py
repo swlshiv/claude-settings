@@ -447,12 +447,19 @@ def judge_call(row, prompt, timeout, log_as):
     raise ValueError("no judge row %r: add its call here" % (row,))
 
 
+def _local_time_call(prompt, timeout, log_as):
+    """The one model call of the local_time row. A caller with no session id (a test) passes no `log_as`, so the call writes
+    no judge-call line; the row is written out in each call so lint/check_agent_models.py can read it."""
+    if log_as is None:
+        return invoke_model(prompt, timeout=timeout, shape=OK_SHAPE, row="local_time")
+    return invoke_model(prompt, timeout=timeout, shape=OK_SHAPE, row="local_time", log_as=log_as)
+
+
 def _ask_verdict(head, text, log_as=None):
     """The model's parsed answer, a dict with a true or false `ok`, to the owner's prompt `text` read under the prompt
     `head`: the one call of the plain asks. Raises ValueError for an error, a timeout or an answer with no true or false ok.
     `log_as` is (label, session id): the call then writes its judge-call line (decision_watch.invoke_model)."""
-    extra = {} if log_as is None else {"log_as": log_as}  # a caller with no session id (a test) passes none
-    verdict, error = invoke_model(head + text, timeout=OPUS_ASK_TIMEOUT, shape=OK_SHAPE, row="local_time", **extra)
+    verdict, error = _local_time_call(head + text, OPUS_ASK_TIMEOUT, log_as)
     if error:
         raise ValueError(" ".join(str(error).split()))
     ok = verdict.get("ok") if isinstance(verdict, dict) else None
@@ -514,8 +521,7 @@ def opus_scope(text, context, log_as=None):
         from override import ASK_ROLES  # the one home of the roles; a copy would drift
         prompt = (OPUS_SCOPE_PROMPT % ", ".join(ASK_ROLES) + text + "\n\nEarlier prompts:\n"
                   + "\n".join("- " + " ".join(entry.split()) for entry in context))
-        extra = {} if log_as is None else {"log_as": log_as}
-        verdict, error = invoke_model(prompt, timeout=OPUS_SCOPE_TIMEOUT, shape=OK_SHAPE, row="local_time", **extra)
+        verdict, error = _local_time_call(prompt, OPUS_SCOPE_TIMEOUT, log_as)
         if error:
             raise ValueError(" ".join(str(error).split()))
         if verdict.get("ok") is not True:
