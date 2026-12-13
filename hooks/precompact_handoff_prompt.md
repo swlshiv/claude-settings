@@ -39,14 +39,15 @@ brief with the command that the guard's refusal and the Stop block print, which 
 `--audit-brief --handoff <your handoff path>`. After you read the handoff, the guard refuses a
 Bash call until the audit runs, so a refusal gives you the command. Send that brief as it is.
 Its first line is `Audit:`, and it names this session's transcript path: a spawn whose brief
-lacks the path clears nothing. It reads the session transcript from the previous
+lacks the path clears nothing. It reads every message the owner typed since the session began,
+from the extract the brief names, and the feedback log. It reads the session transcript from the previous
 "This session is being continued" marker to the end (with no earlier marker, from the start),
-and compares it with the handoff. The brief also points at the handoff lines dropped by earlier rewrites, and the audit lists each one that is still missing. A marker is a `compact_boundary` system record and the
+and compares all of it with the handoff. The brief also points at the handoff lines dropped by earlier rewrites, and the audit lists each one that is still missing. A marker is a `compact_boundary` system record and the
 summary that follows it. A line that only quotes the text, such as this prompt in a tool
 result, is no marker. The transcript is
 `<config dir>/projects/<project>/<session_id>.jsonl`; the session id is in the handoff's
-path. It reports three lists in 40 lines or fewer, one item per line, each with one backticked
-token: MISSING (rulings, facts and work in the transcript that the handoff lacks), STALE
+path. It reports three lists with no line limit, one item per line, each with one backticked
+token: MISSING (rulings, facts, work and owner asks that the handoff lacks), STALE
 (handoff lines the transcript replaced) and DONE (handoff lines whose work landed on main,
 or whose question or feedback id is answered, closed or withdrawn). After the spawn, end your turn: the
 guard holds every other call (a Read, the printed helper command, a disk cleanup and a second `Audit:` spawn still
@@ -54,7 +55,10 @@ pass) until the agent reports or ends, and its end wakes you. Then rewrite the h
 that report. The rewrite owes no re-read: you wrote the text yourself (owner, 16:34 CST Dec 6, 2026). One agent
 per compaction, never per Stop checkpoint.
 
-After that rewrite, the next Stop checks it. Keep each `#N`, `fb-`, `step:` and `lane:` id the old
+After that rewrite, the next Stop checks it. Keep each owner's-words token of a MISSING line inside double
+quotes on its handoff line, so the next compaction stores it as a quote. Keep each quote of the owner word
+for word: it goes only when a DONE or STALE line names the landing of a token that the old handoff held
+once, inside that quote. Keep each `#N`, `fb-`, `step:` and `lane:` id the old
 handoff held, each token the audit lists MISSING, and each job or agent that still runs. A token may
 go for three reasons only: the audit lists it DONE or STALE; GitHub shows its pull request merged or
 closed (the guard reads that when you write the handoff); or the owner-feedback inbox marks its `fb-`
