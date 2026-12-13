@@ -4,8 +4,9 @@
 # The full run (`cheap-lints [base]`, every merge.readyChecks row) takes minutes, not seconds. `--diff <base>` runs the same list minus the rows merge.readyDiffSkip
 # names (each with the reason it cannot run on a lane's laptop tree), through the same pre_ready_rows path (decision lanes-run-no-full-ci-job). It holds no list of its own. Pass the base the PR
 # targets: a stacked PR's base is not main.
-# The full run waits while the CPU is over the load brake's limit (guard_load_brake.wait_for_cpu, caller `lint`); `--diff` is the fast lane and waits
-# for nothing. Both refuse at a full disk first (merge.refuse_full_disk), with exit 2 and `unknown cheap-lints: <why>`.
+# The full run waits while the CPU is over the load brake's limit (guard_load_brake.wait_for_cpu, caller `lint`). `--diff` never waits: it reads the brake's own
+# CPU reading and limit once (guard_load_brake.judge_cpu), and at or over the limit it runs no row, prints one `unknown cheap-lints --diff:` line saying the draft run on
+# GitHub runs the ready rows, and exits 2 (decision lanes-run-no-full-ci-job). Both refuse at a full disk first (merge.refuse_full_disk), with exit 2 and `unknown cheap-lints: <why>`.
 # It is no hand-off proof: `merge --lane-lint` stays that.
 # base: main (default) or origin/main. Add new files to git first: the comment narration check reads the tracked working-tree diff from the
 # merge base of origin/<base>, so an untracked file is not read; STE lint also reads untracked files.
@@ -130,6 +131,13 @@ def main(argv):
             print("unknown cheap-lints: %s" % " ".join(str(e).split()))
             return 2
         checks = merge.ready_diff_rows(cfg["merge"])  # every readyChecks row but the ones merge.readyDiffSkip names
+        import guard_load_brake  # noqa: E402  hooks/ is on sys.path above; the one CPU reading and limit (judge_cpu), never a number here
+        per_cpu = guard_load_brake.read_load_per_cpu()
+        over = guard_load_brake.judge_cpu(per_cpu, "lint")  # an unread load, or a platform with no limit row, judges ok: the rows run here as before
+        if over["cpu"] == "over":  # a busy Mac runs no row: the draft run on GitHub does, and `merge --ready` reads it
+            print("unknown cheap-lints --diff: the CPU is over the load brake's limit (5-minute load %.2f per CPU%s), so none of the %d ready rows ran here. The draft run on GitHub "
+                  "runs them once the branch is pushed, and `merge --ready` reads that run. %s" % (per_cpu, guard_load_brake.mode_note(over["mode"]), len(checks), guard_load_brake.CPU_PUSH_OFFER))
+            return 2
     body, read_failed = os.environ.get("PR_BODY"), ""
     if body is None and any(merge.RECORDS_STEP in c for c in checks):  # no PR_BODY: read the description of the open PR whose head is HEAD; no PR yet, no network or no gh leaves it None, never a fail
         body, read_failed = read_pr_body(_nowindow, merge, top)

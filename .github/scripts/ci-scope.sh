@@ -4,7 +4,7 @@
 #   per suite: code (any non-docs file changed), mods (a path under mods/, or a .md path under skills/plain-english-map/: the mod tests and the
 #   map skill tests, one CI step in each of the `checks`, `checks-windows` and `checks-macos` jobs), guard (guard mutation test), sweep (janitor mutation test), shoot (the checks-shoot and checks-waiting-page jobs: the bin/shoot suite and the page suites, which install a browser).
 #   The `checks` lint job and the checks-merge-install, checks-install-checkout and checks-merge-git jobs have no flag of their own (their suites carry `code`). A records-only run skips their suites with the rest (records_only_skip, below); the `checks` job still starts on a comment-only delta, for its lints.
-#   pr_full (the fast-PR form): false only on a pull request whose base has a merge_queue rule, true on any other event and on a failed rules read; checks.yml reads it in each heavy job's if and in the rollup's scope-skips.
+#   pr_full (the fast-PR form): false on a draft pull request (env DRAFT=true: its run keeps the lint family, so the ready checks run on GitHub) and on a pull request whose base has a merge_queue rule, true on any other event and on a failed rules read; checks.yml reads it in each heavy job's if and in the rollup's scope-skips.
 #   checks_macos gates checks-macos, checks-macos-b and checks-macos-sweep.
 #   per lint step (the four pull-request steps of the `checks` job; each runs only when a file its lint reads changed):
 #     lint_red_run (Red-run trailer: any non-.md path, and a .md path under a test folder, since lint/check_red_run.py asks hooks/guard.py is_test_rel),
@@ -389,11 +389,14 @@ case "${EVENT:-}" in
 esac
 [ "$skip" = true ] && v=false
 echo "mutation_report=$v" >> "$GITHUB_OUTPUT"
-# pr_full: false only on a pull_request whose base has a merge_queue rule (the fast-PR form: checks.yml skips the heavy jobs on the pull request,
-# the queue's merge_group run is the full run). One REST read of the base's rules; a push, a merge_group, a schedule, a base with no queue rule and a
-# failed or unreadable read all write true, so a heavy job is never turned off without knowing a queue runs it. Needs GH_TOKEN and REPO; BASE_REF is the pull request's base branch.
+# pr_full: false on a draft pull_request (DRAFT=true; the fast-PR form: checks.yml skips the heavy jobs, and the lint family runs the ready checks, decision draft-until-reviewed;
+# no read), and on a pull_request whose base has a merge_queue rule (the queue's merge_group run is the full run). One REST read of the base's rules for the second; a push, a merge_group,
+# a schedule, a base with no queue rule and a failed or unreadable read all write true, so a heavy job is never turned off without knowing a queue runs it.
+# Needs GH_TOKEN and REPO; BASE_REF is the pull request's base branch.
 pr_full=true
-if [ "${EVENT:-}" = pull_request ] && [ -n "${REPO:-}" ] && rules=$(gh api "repos/$REPO/rules/branches/${BASE_REF:-main}?per_page=100" 2>/dev/null) &&
+if [ "${EVENT:-}" = pull_request ] && [ "${DRAFT:-}" = true ]; then
+  pr_full=false
+elif [ "${EVENT:-}" = pull_request ] && [ -n "${REPO:-}" ] && rules=$(gh api "repos/$REPO/rules/branches/${BASE_REF:-main}?per_page=100" 2>/dev/null) &&
    printf '%s' "$rules" | python3 -I -c 'import json,sys; sys.exit(0 if any(r.get("type") == "merge_queue" for r in json.load(sys.stdin)) else 1)' 2>/dev/null; then
   pr_full=false
 fi
