@@ -66,9 +66,9 @@ and for lists (is_test). Not read: tuple unpacking
 
 Exit 0 clean. Exit 1 on a copy or a bad marker, one line each:
     <path>:<line>: copied-lists: <k> of <n> strings are held by <home-path>:<home-line>. Fix: import or read the home.<second way>
-    <path>:<line>: copied-values: <NAME> = <value> is also held by <home-path>:<home-line>[ as <NAME>]. Fix: import or read the home.
+    <path>:<line>: copied-values: <NAME> = <value> is also held by <home-path>:<home-line>[ as <NAME>]. Fix: import or read the home.<second way>
 With --all the last two lines are `copied-values: total <n>` and `copied-lists: total <n>`.
-The second way (second_way): a Python copy is told to put `# copy-of: <home-path>: <reason>` on the line above the list, a JSON copy to
+The second way (second_way), on a copied list and a copied value alike: a Python copy is told to put `# copy-of: <home-path>: <reason>` on the line above the list, a JSON copy to
 add a JSON_KEPT row, a workflow copy nothing, each only where a pointer cannot work and a check or test keeps the two equal.
 Exit 2 is unknown, never a pass: `unknown: base <REF> not in this clone`, and `unknown: <path>: ...` for a changed file that is
 not UTF-8 text, does not parse, or that git shows only as binary or untracked. A refusal beside an unknown exits 1.
@@ -136,8 +136,8 @@ JSON_KEPT = {
         "lint/test_checks_step_scope.py::ReadyListMatchesCi.test_each_ready_check_names_a_step_of_its_job",
 }
 # MIN_WORDS, MIN_NUMBER_WORDS and LONG are the value rule's three fixed numbers. Each was swept on this tree on Dec 12, 2026 over the 1529
-# constants of the 201 non-test Python files, the hits were read by hand, and the replay of the last 100 merges of main was read. The
-# tree gives 18 lines as built. MIN_WORDS and MIN_NUMBER_WORDS were fit on the 15 same-name groups of that tree, not on a second one.
+# constants of the 201 non-test Python files, the hits were read by hand, and the replay of the last 100 merges of main was read.
+# MIN_WORDS and MIN_NUMBER_WORDS were fit on the 15 same-name groups of that tree, not on a second one.
 #
 # MIN_WORDS, the words a name holds to be judged by its name alone. At 1, 2 hits more, ABSENT and UNREADABLE, both chance: a one-word
 # name is a common word that two files each use for their own state. At 3, 6 real hits drop out (RECORDS_PAGE, STEP_DIR, STANDING_ROLE).
@@ -160,8 +160,9 @@ SECOND_WAY = " Or, only where a pointer cannot work and a check or test keeps th
 
 
 def second_way(lst, home):
-    """The second way out, named in the refusal line: the marker line for a Python copy, the JSON_KEPT row for a JSON one, none for a
-    workflow (it takes no comment and no row, so its fix is to read the home)."""
+    """The second way out, named in the refusal line of a copied list (`lst` a Lst) and of a copied value (`lst` a Const): the marker
+    line for a Python copy, the JSON_KEPT row for a JSON one, none for a workflow (it takes no comment and no row, so its fix is to
+    read the home)."""
     kind = kind_of(lst.path)
     if kind == "python":
         return SECOND_WAY + "put `# copy-of: %s: <reason>` on the line above the list." % home.path
@@ -613,9 +614,9 @@ def judge_values(root, by_path, candidates, in_range, comments_of):
                  and place_rank(h.path, order, in_range) < place_rank(c.path, order, in_range)]
         if homes:
             home = min(homes, key=lambda h: (place_rank(h.path, order, in_range), h.line))
-            out.append((c.path, c.line, "%s:%d: copied-values: %s = %s is also held by %s:%d%s. Fix: import or read the home."
+            out.append((c.path, c.line, "%s:%d: copied-values: %s = %s is also held by %s:%d%s. Fix: import or read the home.%s"
                         % (c.path, c.line, c.name, shown(c.value), home.path, home.line,
-                           "" if home.name == c.name else " as " + home.name)))
+                           "" if home.name == c.name else " as " + home.name, second_way(c, home))))
     return out
 
 
