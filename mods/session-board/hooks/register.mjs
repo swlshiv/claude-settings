@@ -30,8 +30,8 @@ let started = 0 // sessions this one started; kept in its start record (started:
 let startedFor = '' // the id whose start record holds the count now; '' makes the next write store it
 let startedLoad = true // the bound id's start record is not read yet: true at each session start and after a resume
 let startedOwner = '' // the id the count belongs to; '' while none is bound
-let usage = null // the all-models seven_day window at the last session.measure, or null with no reading
-let usageResets = null // that window's resetsAt (an ISO string), or null
+let usage = null // the higher all-models window at the last session.measure, or null with no reading
+let usageWindows = [] // each window read then: { kind, percentUsed, resetsAt }
 let brake = { lines: BRAKE_DEFAULT_LINES.slice(), custom: false, rows: BRAKE_LEVELS } // the lines in force, set at each session.measure
 let windLine = 0 // the wind-down line the marker was set under: a crossing ends under the lower of this and the line now
 let windFor = '' // the id whose wind-down marker (store key brake:<id>) is known to be set
@@ -156,7 +156,7 @@ export function register(on) {
   // The rate-limit windows. At the wind-down row: one prompt per crossing. The level is set first and synchronously, so the next
   // call already sees it.
   on('session.measure', async ($, e, next) => {
-    try { const r = brakeReading(e.rateLimits); usage = r.level; usageResets = r.resetsAt } catch { usage = null; usageResets = null }
+    try { const r = brakeReading(e.rateLimits); usage = r.level; usageWindows = r.windows } catch { usage = null; usageWindows = [] }
     await soon($, readLines($))
     const result = await next(e)
     try { await soon($, windDown($)) } catch (err) { note($, 'wind-down failed: ' + (err && err.message)) }
@@ -294,7 +294,7 @@ async function readLines($) {
   brake = { lines, custom, rows: brakeRows(lines) }
 }
 
-const brakeText = () => brakeReadout(usage, usageResets, brake.lines, brake.custom)
+const brakeText = () => brakeReadout(usage, usageWindows, brake.lines, brake.custom)
 
 async function startUp($) {
   tracker.reset()

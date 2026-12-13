@@ -1647,23 +1647,32 @@ async function brakeHost(opts = {}) {
   return h
 }
 
-await test('usage brake reader: only seven_day sets the level; an empty list, spend_limit or five_hour alone sets none', async () => {
+await test('usage brake reader: the higher of seven_day and five_hour sets the level; an empty list, spend_limit or a per-model window sets none', async () => {
   const h = await brakeHost()
   expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow before any reading')
   await measure(h, [])
   expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow after an empty rateLimits')
-  await measure(h, [win('spend_limit', 150)])
-  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow after spend_limit at 150% alone')
-  await measure(h, [win('five_hour', 99)])
-  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow after five_hour at 99% alone')
-  await measure(h, [win('five_hour', 99), win('seven_day', 40), win('spend_limit', 150)])
-  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow with five_hour at 99% and seven_day at 40%')
+  await measure(h, [win('spend_limit', 150), win('seven_day_opus', 99)])
+  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow after spend_limit and a per-model window alone')
   await measure(h, [win('five_hour', 10), win('seven_day', 87)])
-  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow with seven_day at 87%')
+  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow with both under 88%')
+  await measure(h, [win('five_hour', 88)])
+  expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow with five_hour at 88% alone')
+  await measure(h, [win('five_hour', 99), win('seven_day', 40)])
+  expectRefused(await attempt(h, 'Read', { file_path: '/x' }), 'Read with five_hour at 99% over seven_day at 40%')
   await measure(h, [win('five_hour', 10), win('seven_day', 88)])
-  expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow with seven_day at 88% and five_hour at 10%')
-  await measure(h, [win('five_hour', 99), win('seven_day', 88)])
-  expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow with seven_day at 88% and five_hour at 99%')
+  expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow with seven_day at 88% over five_hour at 10%')
+  await measure(h, [win('five_hour', 10), win('seven_day', 10)])
+  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow after both fall back')
+})
+
+await test('usage brake read-out names each window it reads, and the level follows the higher one', async () => {
+  const h = await brakeHost()
+  await measure(h, [{ kind: 'five_hour', percentUsed: 91, resetsAt: '2026-12-13T22:30:00Z' }, { kind: 'seven_day', percentUsed: 8, resetsAt: '2026-12-20T15:00:00Z' }])
+  const t = (await fire(h, 'command.run', { command: 'brake', args: '' })).text
+  assert.match(t, /91% of the five-hour limit, resets Dec 13/, 'the five-hour line')
+  assert.match(t, /8% of the seven-day limit, resets Dec 20/, 'the seven-day line')
+  assert.match(t, /90%[^\n]*no new session/i, 'level in force follows the higher window')
 })
 
 await test('usage brake rows 88 and 90: Workflow is refused from 88%, session starts from 90%; at 87% and 89% they run', async () => {
