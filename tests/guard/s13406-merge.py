@@ -1209,6 +1209,10 @@ ROLE_LINES = {
     # Another session's record, or a title with no lane form, never gives it.
     "lane-step": role_call("g1", None, title=LANE_RECORD_TITLE, sources=LANE_RECORD_SOURCES),
     "lane-step-old": role_call("g1", None, title="Lane icon-b: colors", sources=LANE_RECORD_SOURCES),
+    # The lane-may-mark-ready record (section 29943): lane-step's lane with the tags the ready mark reads, cs-build:lane, the step's
+    # cs-step tag and the claude-settings cs-repo tag. lane-step keeps no tags, for the cases that prove an untagged record.
+    "lane-step-tagged": role_call("g1", ["cs-build:lane", "cs-step:" + ARCHIVE_SLUG, CS_REPO_TAG], title=LANE_RECORD_TITLE,
+                                  sources=LANE_RECORD_SOURCES),
     # A lane whose own step is `own`, in another repo, and with no repo tag: the lane role is not proven by either.
     "lane-step-degen": role_call("g1", ["cs-build:lane", "cs-step:own", "cs-repo:shivinate7/degen"]),
     "lane-step-none": role_call("g1", ["cs-build:lane", "cs-step:own"]),
