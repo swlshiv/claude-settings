@@ -1675,7 +1675,7 @@ HANG_SHORT_CAPS = (
     ("pointer-windows", "Install bin eol test, Windows PowerShell 5.1", "3"),
     ("checks-macos", "Record stamp engine fixture suite", "5"),
     ("checks-windows", "Session start freshness cases (caseF1, caseG1) suite", "3"),
-    ("checks-mutate-guard", "Guard progress beat suite", "8"),
+    ("checks-guard-progress", "Guard progress beat suite", "8"),  # a 394 s suite, in its own job rather than a shard's
     ("checks-windows-rest-2", "Record stamp engine fixture suite", "5"),
 )
 MUTATION_JOBS = (*MUTATE_JOBS, "mutation-report")  # the shard jobs, then the report job (lint/test_windows_split.py)
