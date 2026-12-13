@@ -2885,7 +2885,7 @@ jobs:
     # speed-ups carry over, the set nears 945 s locally, about 16 min. A cap-cut step has no upper bound.
     # Batch 68 run 42608474160 was cancelled at the 25 min cap with 616 of 694 mutants killed and none surviving. The cap
     # is a stopgap (ci-job-caps) until the split (debt mutate-guard-split, shards); the next green run gives the figure.
-    # One shard holds a third of the list (batch 103's unsplit job ran 35 min). Provisional 60 min cap until 5 green runs (ci-job-caps, How to measure again item 6); each shard's time is unmeasured until the first PR run.
+    # One shard holds an eighth of the list: 249 s of fixed start plus 5.8 s a mutant, about 17 min a shard (projected). Provisional 60 min cap until 5 green runs (ci-job-caps, How to measure again item 6).
     timeout-minutes: 60
     permissions:
       contents: read
@@ -2923,10 +2923,10 @@ jobs:
           restore-keys: |
             mutate-verdicts-${{ github.job }}-${{ github.run_id }}-
 
-      - name: Guard mutation test, shard 1/3
+      - name: Guard mutation test, shard 1/8
         if: ${{ needs.scope.outputs.guard == 'true' }}
         env:
-          MUTATE_SHARD: 1/3
+          MUTATE_SHARD: 1/8
           MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
         run: python3 hooks/mutate_guard.py
 
@@ -2957,7 +2957,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Shard 2/3 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
+    # Shard 2/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
     timeout-minutes: 60
     permissions:
       contents: read
@@ -2995,10 +2995,10 @@ jobs:
           restore-keys: |
             mutate-verdicts-${{ github.job }}-${{ github.run_id }}-
 
-      - name: Guard mutation test, shard 2/3
+      - name: Guard mutation test, shard 2/8
         if: ${{ needs.scope.outputs.guard == 'true' }}
         env:
-          MUTATE_SHARD: 2/3
+          MUTATE_SHARD: 2/8
           MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
         run: python3 hooks/mutate_guard.py
 
@@ -3020,7 +3020,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Shard 3/3 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
+    # Shard 3/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
     timeout-minutes: 60
     permissions:
       contents: read
@@ -3058,10 +3058,10 @@ jobs:
           restore-keys: |
             mutate-verdicts-${{ github.job }}-${{ github.run_id }}-
 
-      - name: Guard mutation test, shard 3/3
+      - name: Guard mutation test, shard 3/8
         if: ${{ needs.scope.outputs.guard == 'true' }}
         env:
-          MUTATE_SHARD: 3/3
+          MUTATE_SHARD: 3/8
           MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
         run: python3 hooks/mutate_guard.py
 
@@ -3078,6 +3078,296 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard-c
+
+  checks-mutate-guard-d:
+    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # Shard 4/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          python-version: "3.15"
+
+      # The verdict folder, restore and save steps: see checks-mutate-guard.
+      - name: Make the mutation verdict folder
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: mkdir -p "$MUTATE_VERDICT_DIR"
+
+      - name: Restore the mutation verdicts of an earlier attempt
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            mutate-verdicts-${{ github.job }}-${{ github.run_id }}-
+
+      - name: Guard mutation test, shard 4/8
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_SHARD: 4/8
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: python3 hooks/mutate_guard.py
+
+      - name: Save the mutation verdicts
+        if: ${{ always() && needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-mutate-guard-d
+
+  checks-mutate-guard-e:
+    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # Shard 5/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          python-version: "3.15"
+
+      # The verdict folder, restore and save steps: see checks-mutate-guard.
+      - name: Make the mutation verdict folder
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: mkdir -p "$MUTATE_VERDICT_DIR"
+
+      - name: Restore the mutation verdicts of an earlier attempt
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            mutate-verdicts-${{ github.job }}-${{ github.run_id }}-
+
+      - name: Guard mutation test, shard 5/8
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_SHARD: 5/8
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: python3 hooks/mutate_guard.py
+
+      - name: Save the mutation verdicts
+        if: ${{ always() && needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-mutate-guard-e
+
+  checks-mutate-guard-f:
+    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # Shard 6/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          python-version: "3.15"
+
+      # The verdict folder, restore and save steps: see checks-mutate-guard.
+      - name: Make the mutation verdict folder
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: mkdir -p "$MUTATE_VERDICT_DIR"
+
+      - name: Restore the mutation verdicts of an earlier attempt
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            mutate-verdicts-${{ github.job }}-${{ github.run_id }}-
+
+      - name: Guard mutation test, shard 6/8
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_SHARD: 6/8
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: python3 hooks/mutate_guard.py
+
+      - name: Save the mutation verdicts
+        if: ${{ always() && needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-mutate-guard-f
+
+  checks-mutate-guard-g:
+    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # Shard 7/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          python-version: "3.15"
+
+      # The verdict folder, restore and save steps: see checks-mutate-guard.
+      - name: Make the mutation verdict folder
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: mkdir -p "$MUTATE_VERDICT_DIR"
+
+      - name: Restore the mutation verdicts of an earlier attempt
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            mutate-verdicts-${{ github.job }}-${{ github.run_id }}-
+
+      - name: Guard mutation test, shard 7/8
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_SHARD: 7/8
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: python3 hooks/mutate_guard.py
+
+      - name: Save the mutation verdicts
+        if: ${{ always() && needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-mutate-guard-g
+
+  checks-mutate-guard-h:
+    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # Shard 8/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          python-version: "3.15"
+
+      # The verdict folder, restore and save steps: see checks-mutate-guard.
+      - name: Make the mutation verdict folder
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: mkdir -p "$MUTATE_VERDICT_DIR"
+
+      - name: Restore the mutation verdicts of an earlier attempt
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            mutate-verdicts-${{ github.job }}-${{ github.run_id }}-
+
+      - name: Guard mutation test, shard 8/8
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_SHARD: 8/8
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: python3 hooks/mutate_guard.py
+
+      - name: Save the mutation verdicts
+        if: ${{ always() && needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-mutate-guard-h
 
   # The mutation report of a batch (decision mutation-report-scores-suites, owner item mutation-ci-job, 2026-11-05). It runs on
   # a pull request from a `batch-` branch (the scope flag mutation_report, set from the head ref) and on workflow_dispatch.
@@ -4099,6 +4389,11 @@ jobs:
       - checks-mutate-guard
       - checks-mutate-guard-b
       - checks-mutate-guard-c
+      - checks-mutate-guard-d
+      - checks-mutate-guard-e
+      - checks-mutate-guard-f
+      - checks-mutate-guard-g
+      - checks-mutate-guard-h
       - mutation-report
       - checks-windows-guard
       - checks-windows-merge
@@ -4118,7 +4413,7 @@ jobs:
           needs: ${{ toJSON(needs) }}
           # The fast-PR form: every suite job (the lint family and the debt retire job keep running) skips on a pull request whose base has a merge queue (scope's pr_full is false), and the
           # queue's merge_group run is the full run. check.sh passes a named skip only when pr_full is exactly "false". The map also opts in to its records-only read.
-          scope-skips: '{"checks-hooks":["pr_full"],"checks-rest":["pr_full"],"checks-merge-install":["pr_full"],"checks-install-checkout":["pr_full"],"checks-install-checkout-2":["pr_full"],"checks-install-checkout-3":["pr_full"],"checks-merge-git":["pr_full"],"checks-guard":["pr_full"],"checks-guard-2":["pr_full"],"checks-guard-3":["pr_full"],"checks-guard-4":["pr_full"],"checks-fixtureless":["pr_full"],"checks-shoot":["pr_full"],"checks-waiting-page":["pr_full"],"pointer-windows":["pr_full"],"checks-windows":["pr_full"],"checks-mutate-guard":["pr_full"],"checks-mutate-guard-b":["pr_full"],"checks-mutate-guard-c":["pr_full"],"mutation-report":["pr_full"],"checks-windows-guard":["pr_full"],"checks-windows-merge":["pr_full"],"checks-windows-rest":["pr_full"],"checks-windows-rest-2":["pr_full"],"checks-windows-rest-3":["pr_full"],"checks-windows-sweep":["pr_full"]}'
+          scope-skips: '{"checks-hooks":["pr_full"],"checks-rest":["pr_full"],"checks-merge-install":["pr_full"],"checks-install-checkout":["pr_full"],"checks-install-checkout-2":["pr_full"],"checks-install-checkout-3":["pr_full"],"checks-merge-git":["pr_full"],"checks-guard":["pr_full"],"checks-guard-2":["pr_full"],"checks-guard-3":["pr_full"],"checks-guard-4":["pr_full"],"checks-fixtureless":["pr_full"],"checks-shoot":["pr_full"],"checks-waiting-page":["pr_full"],"pointer-windows":["pr_full"],"checks-windows":["pr_full"],"checks-mutate-guard":["pr_full"],"checks-mutate-guard-b":["pr_full"],"checks-mutate-guard-c":["pr_full"],"checks-mutate-guard-d":["pr_full"],"checks-mutate-guard-e":["pr_full"],"checks-mutate-guard-f":["pr_full"],"checks-mutate-guard-g":["pr_full"],"checks-mutate-guard-h":["pr_full"],"mutation-report":["pr_full"],"checks-windows-guard":["pr_full"],"checks-windows-merge":["pr_full"],"checks-windows-rest":["pr_full"],"checks-windows-rest-2":["pr_full"],"checks-windows-rest-3":["pr_full"],"checks-windows-sweep":["pr_full"]}'
 
   # Marks a pull request run that started the fast form (scope's pr_full is false): the merge tool reads this job's check row as
   # "this head had no full run" (merge/merge.py QUEUE_DEFERRED_JOB). A docs-only scope also skips suite jobs, but with pr_full true, so it never runs this job.
@@ -4182,6 +4477,11 @@ jobs:
       - checks-mutate-guard
       - checks-mutate-guard-b
       - checks-mutate-guard-c
+      - checks-mutate-guard-d
+      - checks-mutate-guard-e
+      - checks-mutate-guard-f
+      - checks-mutate-guard-g
+      - checks-mutate-guard-h
       - mutation-report
       - checks-windows-guard
       - checks-windows-guard-2
