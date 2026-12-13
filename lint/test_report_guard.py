@@ -4194,12 +4194,13 @@ import itertools
 _CALL_IDS = itertools.count(1)
 
 
-def lease_clone(folder, hat, holder=None, missing=False, writer=None):
+def lease_clone(folder, hat, holder=None, missing=False, writer=None, page=True):
     """A clone under a new folder in `folder`, whose origin is a bare repo that holds the lease of `hat`, taken by `holder`
     (no ref when None). `missing` sets an origin path that is not there, so the lease read fails. `writer` names the page
     writer in the clone's layout extras. -> the clone's path. The one builder of a lease clone (decision lease): a tag is
     no proof of a hat, so a case that needs the hat's proof runs in one.
-    The clone's layout extras name the waiting page QuestionReachesPageTests.PAGE."""
+    The clone's layout extras name the waiting page QuestionReachesPageTests.PAGE, unless `page` is False: then the
+    clone names no waiting page, and a question box is not refused for going to one."""
     base = tempfile.mkdtemp(dir=folder)
     clone = os.path.join(base, "clone")
     remote = os.path.join(base, "origin.git")
@@ -4210,7 +4211,9 @@ def lease_clone(folder, hat, holder=None, missing=False, writer=None):
     target = os.path.join(base, "no-such-origin.git") if missing else remote
     subprocess.run(["git", "-C", clone, "remote", "add", "origin", target], check=True)
     os.makedirs(os.path.join(clone, ".claude"))
-    keys = {"kinds": {}, "waiting-page": QuestionReachesPageTests.PAGE}
+    keys = {"kinds": {}}
+    if page:
+        keys["waiting-page"] = QuestionReachesPageTests.PAGE
     if writer:
         keys["page-writer"] = writer
     with open(os.path.join(clone, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
@@ -4345,10 +4348,10 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         return self.call("mcp__claude-code-remote__get_session", {"session_id": self.LANE_ID},
                          result=json.dumps({"ccr": ccr}))
 
-    def consultant_repo(self):
+    def consultant_repo(self, page=True):
         """A clone that holds lease/consultant for LANE_ID, the lane session's own id (decision lease). The consultant
-        is the lease holder, never a session tag."""
-        return lease_clone(self.run_dir, "consultant", holder=self.LANE_ID)
+        is the lease holder, never a session tag. page False: the clone names no waiting page."""
+        return lease_clone(self.run_dir, "consultant", holder=self.LANE_ID, page=page)
 
     def stop(self, records, env_id=None, repo=None, stop_active=False, session_id=None):
         """Run the Stop hook on `records`. env_id is this session's remote id (a lane sets it); None is owner-facing.
@@ -4926,12 +4929,13 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     def test_ln_red_consultant_with_parent_is_owner_facing(self):
         # Catches: a consultant that holds its consultant lease, and names a parent id and a lane title, read as a lane,
         # so its question to the owner is refused for not going to a parent. The lease is the proof (decision lease).
+        # Two repos: the box half needs a clone that names no waiting page, since a clone that names one refuses a box.
         record = self.lane_record(parent=self.PARENT, title=self.LANE_TITLE)
-        repo = self.consultant_repo()
         out = self.stop([*record, human("decide"), *self.box(), assistant_text(self.reply(self.PICK))],
-                        env_id=self.LANE_ENV, repo=repo)
+                        env_id=self.LANE_ENV, repo=self.consultant_repo(page=False))
         self.assertIsNone(out, "a consultant lease holder's question box was refused: %r" % (out,))
-        out = self.stop([*record, human("decide"), assistant_text(self.reply(self.QUESTION))], env_id=self.LANE_ENV, repo=repo)
+        out = self.stop([*record, human("decide"), assistant_text(self.reply(self.QUESTION))], env_id=self.LANE_ENV,
+                        repo=self.consultant_repo())
         self.assert_blocked(out, "Pick guard")
         self.assertNotIn("Lane pick guard", out.get("reason", ""))
 
