@@ -303,6 +303,9 @@ al_suite_add("agent-full-lint: a run of hooks/test_handoff_wave2.py with a case 
              "Bash", "python3 hooks/test_handoff_wave2.py case_safe_stop_entry_pinned", False, cwd=AL_TABLE_CWD)
 al_suite_add("agent-full-lint: a whole-file run of hooks/test_handoff_wave2.py from an agent is refused", "deny", "Bash",
              "python3 hooks/test_handoff_wave2.py", False, carries=("a whole-file run",), cwd=AL_TABLE_CWD)
+# Its row says `cases` false, so a word after the file, --list included, is the whole file, and the guard refuses it.
+al_suite_add("agent-full-lint: a run of hooks/test_handoff_wave2.py with --list from an agent is refused, since its row says cases false",
+             "deny", "Bash", "python3 hooks/test_handoff_wave2.py --list", False, carries=AL_NO_CASE_CARRIES, cwd=AL_TABLE_CWD)
 
 # A narrowing flag a file marked cases false names (`flags`) narrows its run, and --help on a unittest file only prints help.
 # A node whole-file run is refused, since page.test.mjs takes no case name.
