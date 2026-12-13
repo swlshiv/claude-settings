@@ -6,8 +6,8 @@ FAMILY = "rule9"  # the family the cases below had before this section
 # non-blank line is `Grant: <owner words>, <time>`, and the brief follows it. A prompt that is only
 # the effort command is refused. Calls without the lane tag are not judged by this rule.
 LANE_TOOL = "mcp__claude-code-remote__create_session"
-# A lane call also tags the repo it works on (rule lane-repo-tag). Each lane case names its checkout by
-# `cwd`, and carries the origin repo's tag, so this rule judges only the effort pin.
+# A lane start also names its repo in `source_url` (rule lane-start-settings). Each lane case names its checkout by
+# `cwd` and carries a source_url of that repo, so this rule judges only the effort pin.
 LANE_REPO = os.path.join(ROOT, "lanerepo")      # a checkout whose origin is claude-settings on GitHub
 LANE_PROXY = os.path.join(ROOT, "laneproxy")    # the same repo, its origin behind the agent proxy's host
 LANE_GIT = os.path.join(ROOT, "lanegit")        # the same repo, its origin with a `.git` suffix
@@ -102,12 +102,14 @@ add("lane-effort-pin: upper-case lane tag with a wrong prompt is denied", "deny"
     tags=["CS-BUILD:LANE", "cs-repo:swlshiv/claude-settings"], prompt="do the task")
 add("lane-effort-pin: lane tag given as a string with a wrong prompt is denied", "deny",
     "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, tags="cs-build:lane", prompt="do the task")
-add("lane-effort-pin: triage tag with any prompt is allowed", "allow",
-    tool=LANE_TOOL, tags=["cs-build:triage"], prompt="do the task")
-add("lane-effort-pin: a create_session with no lane tag passes unchanged, with the effort command alone", "allow",
-    tool=LANE_TOOL, tags=["cs-build:triage"], prompt="/effort high")
-add("lane-effort-pin: create_session with no tags is allowed", "allow",
-    tool=LANE_TOOL, prompt="do the task")
+# Tags are retired: a create_session is a lane start unless its prompt opens with the standing marker, so a standing start
+# is judged by no lane rule, whatever its prompt says after the marker.
+add("lane-effort-pin: a standing start with any prompt is allowed", "allow",
+    tool=LANE_TOOL, prompt=STANDING_START_PROMPT)
+add("lane-effort-pin: a standing start whose prompt is the effort command alone is allowed", "allow",
+    tool=LANE_TOOL, prompt=STANDING_BRIEF + " /effort high")
+add("lane-effort-pin: a create_session with no tags and no marker is judged: a prompt with no Grant line is denied", "deny",
+    "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt="do the task", effort=LANE_EFFORT_FIELD)
 # Grant start. The owner ruled ("B is good"): a lane starts with the effort field at
 # high and its whole brief as the prompt, opening with the Grant line. The brief's Topic must match the lane's cs-topic tag
 # at create_session, as it must at send_message (rule lane-one-topic). A Grant line with no owner words is no grant: a
@@ -143,48 +145,45 @@ add("lane-one-topic: a create_session start with only the lane tag is denied, an
     model="sonnet", source_url=LANE_SOURCE_URL,
     carries=(("cs-topic", "cs-step"),), lacks="start one with create_session")
 
-# ---- Lane repo tag. A lane call tags the repo it works on: `cs-repo:<owner>/<name>`, equal (casefolded) to
-# the calling checkout's origin repo. The origin repo is the last two segments of the origin's PATH, `.git`
-# stripped; the host is never read, so the proxy's URL names the same repo. A lane call with no such tag is
-# denied, whatever its other tags. Each case names its checkout by `cwd`, never the runner's own checkout.
-# The proxy and `.git` origins each pair an allow with a deny for another repo, so a rule that fails open
-# on an origin it cannot parse turns a case red.
-add("lane-repo-tag: lane tag with no repo tag is denied", "deny", "lane-repo-tag",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=["cs-build:lane"])
-add("lane-repo-tag: lane tag with the short repo form is denied", "deny", "lane-repo-tag",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=["cs-build:lane", "cs-repo:claude-settings"])
-add("lane-repo-tag: lane tag with only another repo's tag is denied", "deny", "lane-repo-tag",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=["cs-build:lane", "cs-repo:shivinate7/q_max"])
-add("lane-repo-tag: lane tag given as a string with no repo tag is denied", "deny", "lane-repo-tag",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags="cs-build:lane")
-add("lane-repo-tag: origin repo tag is allowed", "allow",
+# ---- Lane repo. A lane start names the repo it works in: its `source_url` must name the calling checkout's origin repo, the
+# owner and name of the origin's path with `.git` stripped. The host is never read, so the proxy's URL names the same repo.
+# Tags are retired: the rule that read a `cs-repo` tag (lane-repo-tag) is folded into lane-start-settings. A start whose
+# source_url names another repo is refused under lane-start-settings, so a roll-out lane needs the owner's override. Each
+# case names its checkout by `cwd`, never the runner's own checkout. Each origin pairs an allow with a deny for another repo,
+# so a rule that accepts every source_url, or reads the host, turns a case red.
+LANE_OTHER_SOURCE = "https://github.com/shivinate7/q_max"  # a repo that is not the checkout's
+LANE_REPO_RULE = "lane-start-settings"
+add("lane-start-settings: source_url of the checkout's own repo is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-build:lane", "cs-repo:swlshiv/claude-settings"], model="sonnet", source_url=LANE_SOURCE_URL)
-add("lane-repo-tag: origin repo tag in other case is allowed", "allow",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-build:lane", "cs-repo:Swlshiv/Claude-Settings"], model="sonnet", source_url=LANE_SOURCE_URL)
-add("lane-repo-tag: roll-out lane with its target repo and the origin repo tag is allowed", "allow",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-build:lane", "cs-repo:shivinate7/q_max", "cs-repo:swlshiv/claude-settings"],
     model="sonnet", source_url=LANE_SOURCE_URL)
-add("lane-repo-tag: non-lane call with no repo tag is allowed", "allow",
-    tool=LANE_TOOL, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=["cs-build:triage"])
-add("lane-repo-tag: proxy-host origin, origin repo tag is allowed", "allow",
+add("lane-start-settings: source_url of another repo is denied, and the reason names the checkout's repo", "deny",
+    LANE_REPO_RULE, tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
+    model="sonnet", source_url=LANE_OTHER_SOURCE, carries=("source_url", "swlshiv/claude-settings"))
+add("lane-start-settings: source_url in its short form is denied", "deny", LANE_REPO_RULE,
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
+    model="sonnet", source_url="claude-settings")
+add("lane-start-settings: source_url in other case is allowed", "allow",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
+    model="sonnet", source_url="https://github.com/Swlshiv/Claude-Settings")
+add("lane-start-settings: a roll-out lane whose source_url is another repo is denied", "deny",
+    LANE_REPO_RULE, tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
+    model="sonnet", source_url=LANE_OTHER_SOURCE)
+add("lane-start-settings: a proxy-host origin, its own source_url is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_PROXY, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-build:lane", "cs-repo:swlshiv/claude-settings"], model="sonnet", source_url=LANE_SOURCE_URL)
-add("lane-repo-tag: proxy-host origin, another repo's tag is denied", "deny", "lane-repo-tag",
+    model="sonnet", source_url=LANE_SOURCE_URL)
+add("lane-start-settings: a proxy-host origin, another repo's source_url is denied", "deny", LANE_REPO_RULE,
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_PROXY, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-build:lane", "cs-repo:shivinate7/q_max"])
-add("lane-repo-tag: origin with a .git suffix, origin repo tag is allowed", "allow",
+    model="sonnet", source_url=LANE_OTHER_SOURCE)
+add("lane-start-settings: an origin with a .git suffix, its own source_url is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_GIT, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-build:lane", "cs-repo:swlshiv/claude-settings"], model="sonnet", source_url=LANE_SOURCE_URL)
-add("lane-repo-tag: origin with a .git suffix, another repo's tag is denied", "deny", "lane-repo-tag",
+    model="sonnet", source_url=LANE_SOURCE_URL)
+add("lane-start-settings: an origin with a .git suffix, another repo's source_url is denied", "deny", LANE_REPO_RULE,
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_GIT, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-build:lane", "cs-repo:shivinate7/q_max"])
+    model="sonnet", source_url=LANE_OTHER_SOURCE)
 
 # No readable origin: a git checkout with no origin remote, and a folder that is no checkout at all (NOGIT).
-# With no origin to compare to, a full `cs-repo:<owner>/<name>` tag passes; the short form and no repo tag
-# are denied. Three cases per checkout: the full tag, the short form, and no repo tag.
+# With no origin to compare to, a full GitHub URL as source_url passes; the short form is denied. Three cases
+# per checkout: the full URL, the short form, and a source_url that is another repo's full URL.
 LANE_NO_ORIGIN = os.path.join(ROOT, "lanenoorigin")  # a git checkout with no origin remote
 
 
@@ -194,57 +193,43 @@ def _build_lane_no_origin():
 
 
 lazy_fixture([LANE_NO_ORIGIN], _build_lane_no_origin)
-add("lane-repo-tag: a checkout with no origin, full repo tag is allowed", "allow",
+add("lane-start-settings: a checkout with no origin, a full GitHub source_url is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_NO_ORIGIN, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-build:lane", "cs-repo:swlshiv/claude-settings"], model="sonnet", source_url=LANE_SOURCE_URL)
-add("lane-repo-tag: a checkout with no origin, short repo form is denied", "deny", "lane-repo-tag",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_NO_ORIGIN, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=["cs-build:lane", "cs-repo:claude-settings"])
-add("lane-repo-tag: a checkout with no origin, no repo tag is denied", "deny", "lane-repo-tag",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_NO_ORIGIN, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=["cs-build:lane"])
-add("lane-repo-tag: a folder that is not a checkout, full repo tag is allowed", "allow",
+    model="sonnet", source_url=LANE_SOURCE_URL)
+add("lane-start-settings: a checkout with no origin, a short source_url is denied", "deny", LANE_REPO_RULE,
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_NO_ORIGIN, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
+    model="sonnet", source_url="claude-settings")
+add("lane-start-settings: a checkout with no origin, another repo's full source_url is denied", "deny", LANE_REPO_RULE,
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_NO_ORIGIN, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
+    model="sonnet", source_url=LANE_OTHER_SOURCE)
+add("lane-start-settings: a folder that is not a checkout, a full GitHub source_url is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=NOGIT, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-build:lane", "cs-repo:swlshiv/claude-settings"], model="sonnet", source_url=LANE_SOURCE_URL)
-add("lane-repo-tag: a folder that is not a checkout, short repo form is denied", "deny", "lane-repo-tag",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=NOGIT, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=["cs-build:lane", "cs-repo:claude-settings"])
-add("lane-repo-tag: a folder that is not a checkout, no repo tag is denied", "deny", "lane-repo-tag",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=NOGIT, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=["cs-build:lane"])
+    model="sonnet", source_url=LANE_SOURCE_URL)
+add("lane-start-settings: a folder that is not a checkout, a short source_url is denied", "deny", LANE_REPO_RULE,
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=NOGIT, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
+    model="sonnet", source_url="swlshiv/claude-settings")
 
-# Strict tag reading, the one the roadmap uses (repo_tag_names): the exact prefix, no strip, owner/name
-# without case. A stray space or an upper-case prefix names no repo, so it is denied, even the origin's own.
-add("lane-repo-tag: origin repo tag with a trailing space is denied", "deny", "lane-repo-tag",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-build:lane", "cs-repo:swlshiv/claude-settings "])
-add("lane-repo-tag: origin repo tag with a leading space is denied", "deny", "lane-repo-tag",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-build:lane", " cs-repo:swlshiv/claude-settings"])
-add("lane-repo-tag: origin repo tag with an upper-case prefix is denied", "deny", "lane-repo-tag",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-build:lane", "CS-REPO:swlshiv/claude-settings"])
-add("lane-repo-tag: origin repo tag with a trailing space is denied, from a checkout with no origin", "deny",
-    "lane-repo-tag", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_NO_ORIGIN, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-build:lane", "cs-repo:swlshiv/claude-settings "])
-
-# A local-path origin, with no scheme, names its repo by the path itself. Its own tag passes; another's does not.
-add("lane-repo-tag: a local-path origin, origin repo tag is allowed", "allow",
+# A local-path origin, with no scheme, names its repo by the path itself. Its own source_url passes; another's does not.
+add("lane-start-settings: a local-path origin, its own source_url is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_LOCAL, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-build:lane", "cs-repo:swlshiv/claude-settings"], model="sonnet", source_url=LANE_SOURCE_URL)
-add("lane-repo-tag: a local-path origin, another repo's tag is denied", "deny", "lane-repo-tag",
+    model="sonnet", source_url=LANE_SOURCE_URL)
+add("lane-start-settings: a local-path origin, another repo's source_url is denied", "deny", LANE_REPO_RULE,
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_LOCAL, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-build:lane", "cs-repo:shivinate7/q_max"])
+    model="sonnet", source_url=LANE_OTHER_SOURCE)
 
 # The origin forms that the parse arms read. Each pins its arm with the raw origin: see RAW_ORIGIN_ENV.
-add("lane-repo-tag: an scp origin, origin repo tag is allowed", "allow",
+add("lane-start-settings: an scp origin, its own source_url is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_SCP, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, env=RAW_ORIGIN_ENV,
-    tags=["cs-build:lane", "cs-repo:swlshiv/claude-settings"], model="sonnet", source_url=LANE_SOURCE_URL)
-add("lane-repo-tag: an scp origin, another repo's tag is denied", "deny", "lane-repo-tag",
+    model="sonnet", source_url=LANE_SOURCE_URL)
+add("lane-start-settings: an scp origin, another repo's source_url is denied", "deny", LANE_REPO_RULE,
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_SCP, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, env=RAW_ORIGIN_ENV,
-    tags=["cs-build:lane", "cs-repo:shivinate7/q_max"])
-add("lane-repo-tag: an ssh origin with a port, origin repo tag is allowed", "allow",
+    model="sonnet", source_url=LANE_OTHER_SOURCE)
+add("lane-start-settings: an ssh origin with a port, its own source_url is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_SSH, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, env=RAW_ORIGIN_ENV,
-    tags=["cs-build:lane", "cs-repo:swlshiv/claude-settings"], model="sonnet", source_url=LANE_SOURCE_URL)
-add("lane-repo-tag: an ssh origin with a port, another repo's tag is denied", "deny", "lane-repo-tag",
+    model="sonnet", source_url=LANE_SOURCE_URL)
+add("lane-start-settings: an ssh origin with a port, another repo's source_url is denied", "deny", LANE_REPO_RULE,
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_SSH, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, env=RAW_ORIGIN_ENV,
-    tags=["cs-build:lane", "cs-repo:shivinate7/q_max"])
+    model="sonnet", source_url=LANE_OTHER_SOURCE)
 
 # An extras file names the GitHub repo: the roadmap reads its "roadmap" object's "github" first (skills/roadmap/build.py
 # extras() and github_slug()), so that name wins over the origin's path. The origin here is not a GitHub URL.
@@ -262,17 +247,12 @@ def _build_lane_extras():
 
 
 lazy_fixture([LANE_EXTRAS], _build_lane_extras)
-add("lane-repo-tag: an extras file names the GitHub repo, its tag is allowed", "allow",
+add("lane-start-settings: an extras file names the GitHub repo, a source_url naming it is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_EXTRAS, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-build:lane", "cs-repo:org/name"], model="sonnet", source_url=LANE_SOURCE_URL)
-add("lane-repo-tag: an extras file names the GitHub repo, the origin's path is no repo tag", "deny",
-    "lane-repo-tag", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_EXTRAS, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-build:lane", "cs-repo:x/y"])
-
-# A denial names the tag the call must carry, so the agent can add it.
-add("lane-repo-tag: a denied lane names the expected repo tag in its reason", "deny", "lane-repo-tag",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=["cs-build:lane"],
-    carries="cs-repo:swlshiv/claude-settings")
+    model="sonnet", source_url="https://github.com/org/name")
+add("lane-start-settings: an extras file names the GitHub repo, the origin's own source_url is denied", "deny",
+    LANE_REPO_RULE, tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_EXTRAS, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
+    model="sonnet", source_url=LANE_SOURCE_URL, carries=("source_url", "org/name"))
 
 
 # =========================================================================== 5h. the merge target's checkout

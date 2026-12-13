@@ -71,8 +71,25 @@ add("lane-title-slug: a lane start whose title opens after leading blanks is all
 add("lane-title-slug: the printed form, with a sample slug, opens a title the guard allows", "allow",
     title=LANE_TITLE_SAMPLE, **TITLE_START)
 
-# ---- Scope. A call that tags no lane is not judged, whatever its title.
-add("lane-title-slug: a create_session tagged as a triage start with a free title is allowed", "allow",
-    tool=LANE_TOOL, tags=["cs-build:triage"], title="Thermostat fan settings (Resideo)", prompt="do the task")
-add("lane-title-slug: a create_session with no tags and a free title is allowed", "allow",
-    tool=LANE_TOOL, title="Thermostat fan settings (Resideo)", prompt="do the task")
+# ---- Scope. Tags are retired: a create_session is a lane start unless its prompt's first non-blank line starts with the
+# standing-session brief marker. A lane start with no tag is judged, so these cases start from TITLE_START with its tags
+# removed, and change only the title, the tag or the marker. A standing start is not judged, whatever its title.
+NO_TAG_START = dict((key, value) for key, value in TITLE_START.items() if key != "tags")
+# Refused: no tag and no marker make a lane start, so the free title is refused as it is for a tagged lane.
+add("lane-title-slug: a create_session with no tags and a free title is denied", "deny", TITLE_RULE,
+    title="Thermostat fan settings (Resideo)", carries=(TITLE_FORM,), **NO_TAG_START)
+# Refused: a triage tag exempts nothing. The start has no marker, so it is a lane start.
+add("lane-title-slug: a create_session tagged as a triage start, with no marker and a free title, is denied", "deny",
+    TITLE_RULE, title="Thermostat fan settings (Resideo)", carries=(TITLE_FORM,),
+    **dict(NO_TAG_START, tags=["cs-build:triage"]))
+# Refused: the marker must open the prompt. On line two it is no opening, so the start is a lane start.
+add("lane-title-slug: a standing marker on the second line does not make a create_session standing: it is denied", "deny",
+    TITLE_RULE, title="Thermostat fan settings (Resideo)", carries=(TITLE_FORM,),
+    **dict(NO_TAG_START, prompt="Do the task first.\n" + STANDING_START_PROMPT))
+# Allowed: the marker opens the prompt, so the start is a standing session's and is not judged, title or no title.
+add("lane-title-slug: a standing-session start with a free title is allowed", "allow",
+    title="Thermostat fan settings (Resideo)", **dict(NO_TAG_START, prompt=STANDING_START_PROMPT))
+# Allowed: a standing triage start whose marker follows leading blank lines. The marker is the first non-blank line.
+add("lane-title-slug: a standing triage start, its marker after leading blank lines, with a free title is allowed", "allow",
+    title="Thermostat fan settings (Resideo)", **dict(NO_TAG_START, tags=["cs-build:triage"],
+                                                       prompt="\n\n" + STANDING_START_PROMPT))

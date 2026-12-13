@@ -14,7 +14,7 @@ FAMILY = "rule9"  # Change 1: the lane start rules, judged in one refusal
 LSP_TOKEN = "lane-start-pass"  # every label carries it, so MUTATE_ONLY=lane-start-pass runs these cases alone
 # The judge order of the seven rules a create_session that tags a lane can break (guard.judge: brief_hit, brief_roster_hit,
 # floor_hit, lane_effort_hit, lane_repo_tag_hit, lane_start_settings_hit, lane_title_hit).
-LSP_ORDER = ("lane-one-topic", "brief-ids-in-roster", "agent-model-floor", "lane-effort-pin", "lane-repo-tag",
+LSP_ORDER = ("lane-one-topic", "brief-ids-in-roster", "agent-model-floor", "lane-effort-pin",
              "lane-start-settings", "lane-title-slug")
 # One fragment per rule, taken from that rule's own remedy. Each fragment is in that remedy alone, so a one-rule case
 # can check that no other rule's remedy is printed.
@@ -23,7 +23,6 @@ LSP_REMEDY = {
     "brief-ids-in-roster": "this brief names a session id",
     "agent-model-floor": "Sonnet is the floor for a lane",
     "lane-effort-pin": "A lane starts with the effort field set to",
-    "lane-repo-tag": "carries the full `cs-repo` tag",
     "lane-start-settings": "A lane's start names `model` and `source_url`",
     "lane-title-slug": "A lane's title opens with",
 }
@@ -171,8 +170,10 @@ _lsp_one("agent-model-floor", "a lane start on haiku alone is refused under agen
          model="haiku")
 _lsp_one("lane-effort-pin", "a lane start with effort medium alone is refused under lane-effort-pin, with no count line",
          effort="medium")
-_lsp_one("lane-repo-tag", "a lane start with no cs-repo tag alone is refused under lane-repo-tag, with no count line",
-         tags=["cs-build:lane"])
+add(LSP_TOKEN + ": a lane start whose source_url names another repo alone is refused under lane-start-settings, with no count line",
+    "deny", "lane-start-settings", tool=LANE_TOOL, cwd=LANE_REPO,
+    carries=("source_url", "swlshiv/claude-settings"), lacks=_lsp_others("lane-start-settings"),
+    **_lsp_fields(tags=None, source_url=LANE_OTHER_SOURCE))
 _lsp_one("lane-start-settings", "a lane start with no source_url alone is refused under lane-start-settings, with no count line",
          source_url=None)
 _lsp_one("lane-title-slug", "a lane start with a free title alone is refused under lane-title-slug, with no count line",
@@ -186,15 +187,15 @@ _lsp_pair("agent-model-floor", "lane-start-settings", "a lane start on haiku wit
 _lsp_pair("brief-ids-in-roster", "lane-title-slug", "a lane start with a bare session id in its brief and a free title is one refusal of two rules",
           prompt=LANE_GRANT + "\n" + LSP_BARE_ID_LINE, title=LSP_BAD_TITLE)
 
-# ---- All seven rules at once: the count is 7, every rule is named in judge order, and each remedy is printed. A mutant
-# that drops one rule from the collection prints 6 and goes red here.
-add(LSP_TOKEN + ": a lane start that breaks all seven lane-start rules is one refusal of seven, in judge order",
+# ---- All six rules at once: the count is 6, every rule is named in judge order, and each remedy is printed. A mutant
+# that drops one rule from the collection prints 5 and goes red here. The fold of lane-repo-tag leaves six rules.
+add(LSP_TOKEN + ": a lane start that breaks all six lane-start rules is one refusal of six, in judge order",
     "deny", LSP_ORDER[0], tool=LANE_TOOL, cwd=LANE_REPO,
-    carries=((LSP_COUNT % 7,) + LSP_ORDER + tuple(LSP_REMEDY[rule] for rule in LSP_ORDER)
+    carries=((LSP_COUNT % len(LSP_ORDER),) + LSP_ORDER + tuple(LSP_REMEDY[rule] for rule in LSP_ORDER)
              + tuple(rule + ":" for rule in LSP_ORDER)),
     **_lsp_fields(tags=["cs-build:lane", LSP_ONE_TOPIC], prompt=LANE_GRANT + "\n" + LSP_TOPIC_LINE + "\n" + LSP_BARE_ID_LINE,
                   effort="medium", model="haiku", source_url=None, title=LSP_BAD_TITLE))
-_lsp_log(LSP_TOKEN + ": all seven lane-start rules are named in judge order after the count line",
+_lsp_log(LSP_TOKEN + ": all six lane-start rules are named in judge order after the count line",
          _lsp_order_check(CASES[-1], LSP_ORDER))
 
 # ---- lane-step-dup in the one pass (part one: a live lane carries the start's step). A start that breaks one of the seven
@@ -240,8 +241,9 @@ _lsp_log(LSP_TOKEN + ": a one-act override lifts the first broken rule only, and
 # ---- Allowed. A lane start that breaks no rule passes silently, and a call with no lane tag is not judged by these rules.
 add(LSP_TOKEN + ": a lane start that breaks no lane-start rule is allowed silently", "allow", silent=True,
     tool=LANE_TOOL, cwd=LANE_REPO, **_lsp_fields())
-add(LSP_TOKEN + ": a create_session with no lane tag is not judged by the lane-start rules", "allow", silent=True,
-    tool=LANE_TOOL, cwd=LANE_REPO, **_lsp_fields(tags=None, effort="medium", source_url=None, title=LSP_BAD_TITLE))
+add(LSP_TOKEN + ": a standing start, its marker first, is not judged by the lane-start rules", "allow", silent=True,
+    tool=LANE_TOOL, cwd=LANE_REPO, **_lsp_fields(tags=None, prompt=STANDING_START_PROMPT, effort="medium", source_url=None,
+                                                 title=LSP_BAD_TITLE))
 # send_message briefs keep one rule each: a brief with a bare session id and no lane start is refused under that rule alone.
 add(LSP_TOKEN + ": a send_message brief that names a bare session id is refused under brief-ids-in-roster alone", "deny",
     "brief-ids-in-roster", tool="mcp__claude-code-remote__send_message",
