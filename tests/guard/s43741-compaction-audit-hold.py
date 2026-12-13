@@ -8,7 +8,8 @@ FAMILY = "compaction-audit"
 # denied owes the audit again. There is no release by time (decision precompact-handoff, item 21): an agent silent for
 # AUDIT_SILENCE_SECONDS (600 s, from the later of its spawn and its own transcript's mtime), an unreadable session
 # transcript and a TaskStop of the audit agent write `paused`, and so does a failed, killed or stopped end notice with no
-# reply; a notice after a TaskStop does not clear that pause. A restart reaches the hold only through a restart notice in
+# reply; a notice after a TaskStop does not clear that pause. A later Audit: spawn that reports does not clear a stop or a
+# failed end either: the pause holds through it. A restart reaches the hold only through a restart notice in
 # the transcript that names the agent (`are now stopped`, then `(task <id>)`). No SessionStart entry that runs --reorient
 # matches `resume` (settings.json). A paused flag refuses every call and names the owner's `override compaction-audit`.
 # No path ends a pause: no PostCompact, SessionEnd, sweep or restart clears it, and the override lifts only the next
@@ -452,6 +453,25 @@ def _ah_gone_no_report_opens():
     return (False, why) if why else (True, "a completed notice with no reply opens the hold on the next call")
 
 
+@ah_timed
+def _ah_completed_then_respawn_opens():
+    """A control: a background audit whose own `completed` notice arrives with no reply, then a later Audit: spawn that
+    reports, opens the hold on the next call: the call passes, the flag is gone and the rewrite flag is set. It differs from
+    the failed and stopped cases only in how the first audit ended, so it pins that a normal end pauses nothing. It passes
+    on the code as it stands; a fix that carries any earlier end into a later spawn turns it red."""
+    base = [ah_spawn("t1", AH_RUNNING), ah_launch("t1", AH_AGENT, AH_RUNNING)]
+    folder, cfg, where, flag, why = ah_setup("completed-respawn", base)
+    if why:
+        return False, why
+    why = ah_spawn_held(folder, cfg, where, flag)
+    if why:
+        return False, why
+    ah_write_transcript(where, base + [ah_notice_status(AH_AGENT, 0, "completed")] + ah_respawn_lines())
+    why = ah_opened(folder, cfg, where, flag)
+    return (False, "after a completed audit and a later reported Audit: spawn: " + why) if why \
+        else (True, "a completed audit followed by a later reported Audit: spawn opens the hold on the next call")
+
+
 def ah_notice_status(agent, minutes, status):
     """The terminal notice of a background agent that ended with `status`, with no reply text."""
     note = "<task-notification>\n<task-id>%s</task-id>\n<status>%s</status>\n</task-notification>" % (agent, status)
@@ -475,9 +495,13 @@ def _ah_end_notice_pauses(status):
 
 @ah_timed
 def _ah_failed_notice_pauses():
-    """RED: a background agent whose own notice ends `failed`, with no reply, pauses the hold on the next call. Red on the
-    old code, which reads any terminal notice as gone and clears the hold."""
-    return _ah_end_notice_pauses("failed")
+    """RED: a background agent whose own notice ends `failed`, with no reply, pauses the hold on the next call. A later
+    Audit: spawn that reports does not clear that pause either (_ah_failed_then_respawn_pauses). The first part passes on
+    the code as it stands; the respawn part fails there, since the reported respawn alone clears the hold."""
+    ok, msg = _ah_end_notice_pauses("failed")
+    if not ok:
+        return False, msg
+    return _ah_failed_then_respawn_pauses()
 
 
 @ah_timed
@@ -980,7 +1004,8 @@ def _ah_task_stop_pauses():
     """RED: a TaskStop of the audit agent, written into the transcript, pauses the hold: the next call is refused, the flag
     reads paused, Stop names the override. A TaskStop of an id that only starts with the audit agent's id leaves the hold
     running, so the pause is the named agent's. A killed or completed notice of the agent after the stop, with no reply,
-    leaves the pause too. Red on the old code, which never reads a TaskStop from the transcript."""
+    leaves the pause too, and a later reported Audit: spawn leaves it too (_ah_stop_then_respawn_pauses). That last
+    sub-check fails on the code as it stands: the respawn's report alone is read there, so the hold clears."""
     folder, cfg, where, flag, why = ah_agent_setup("stop", 1, 1)
     if why:
         return False, why
@@ -1002,7 +1027,50 @@ def _ah_task_stop_pauses():
         ok, msg = _ah_stop_then_notice_pauses(status)
         if not ok:
             return False, msg
-    return True, "a TaskStop of the audit agent pauses the hold, a killed or completed notice after it does not clear the pause, and a TaskStop of a prefix id does not"
+    ok, msg = _ah_stop_then_respawn_pauses()
+    if not ok:
+        return False, msg
+    return True, "a TaskStop of the audit agent pauses the hold, a later reported Audit: spawn does not clear the pause, a killed or completed notice after it does not, and a TaskStop of a prefix id does not"
+
+
+def ah_respawn_lines(tu="t3"):
+    """A foreground Audit: respawn that reports: its spawn, and the result that holds the parsed reply. The transcript
+    holds it when the guard judges the next call, as it does after a respawn the session already made."""
+    return [ah_spawn(tu, 0), ah_result(tu, AH_REPLY, 0)]
+
+
+def _ah_stop_then_respawn_pauses():
+    """A TaskStop of the audit agent pauses the hold, and a later Audit: spawn that reports does not clear the pause: the
+    next call is refused, the flag reads paused and Stop names the override. On the code as it stands the scan resets at
+    the respawn, reads the reported respawn alone, and clears the hold on the next call, so this fails there."""
+    base = [ah_spawn("t1", AH_RUNNING), ah_launch("t1", AH_AGENT, AH_RUNNING)]
+    folder, cfg, where, flag, why = ah_setup("stop-respawn", base)
+    if why:
+        return False, why
+    why = ah_spawn_held(folder, cfg, where, flag)
+    if why:
+        return False, why
+    ah_write_transcript(where, base + ah_stop_lines(AH_AGENT, "t2", 0) + ah_respawn_lines())
+    why = ah_paused(folder, cfg, where, flag)
+    return (False, "after a TaskStop of the audit agent and a later reported Audit: spawn: " + why) if why \
+        else (True, "a later reported Audit: spawn does not clear a TaskStop's pause")
+
+
+def _ah_failed_then_respawn_pauses():
+    """A background audit whose own notice ends `failed`, then a later Audit: spawn that reports: the next call is refused,
+    the flag reads paused and Stop names the override. On the code as it stands the scan resets at the respawn and clears
+    the hold on the reported respawn, so this fails there."""
+    base = [ah_spawn("t1", AH_RUNNING), ah_launch("t1", AH_AGENT, AH_RUNNING)]
+    folder, cfg, where, flag, why = ah_setup("failed-respawn", base)
+    if why:
+        return False, why
+    why = ah_spawn_held(folder, cfg, where, flag)
+    if why:
+        return False, why
+    ah_write_transcript(where, base + [ah_notice_status(AH_AGENT, 0, "failed")] + ah_respawn_lines())
+    why = ah_paused(folder, cfg, where, flag)
+    return (False, "after a failed audit and a later reported Audit: spawn: " + why) if why \
+        else (True, "a later reported Audit: spawn does not clear a failed audit's pause")
 
 
 def _ah_stop_then_notice_pauses(status):
@@ -1146,6 +1214,8 @@ AH_CHECKS = (
      _ah_stop_with_report_runs_rewrite_check),
     ("compaction-audit hold: a background agent's completed notice with no reply opens the hold on the next call",
      _ah_gone_no_report_opens),
+    ("compaction-audit hold: a completed audit followed by a later reported spawn opens the hold on the next call",
+     _ah_completed_then_respawn_opens),
     ("compaction-audit hold: a spawn past the old cap, silent since, pauses the hold: the next call is refused",
      _ah_old_spawn_pauses),
     ("compaction-audit hold: an unreadable transcript pauses the hold: the next call is refused",
@@ -1178,11 +1248,11 @@ AH_CHECKS = (
      _ah_quiet_agent_stays_held),
     ("compaction-audit hold: a spawn past the old cap still holds while its agent wrote a minute ago",
      _ah_fresh_agent_write_keeps_old_spawn_held),
-    ("compaction-audit hold: a TaskStop of the audit agent pauses the hold, a killed or completed notice after it does not clear the pause, and a prefix id does not",
+    ("compaction-audit hold: a TaskStop of the audit agent pauses the hold, a later reported spawn does not clear it, a killed or completed notice after it does not, and a prefix id does not",
      _ah_task_stop_pauses),
     ("compaction-audit hold: a restart notice that names the audit agent pauses the hold, and the pause holds",
      _ah_restart_notice_pauses),
-    ("compaction-audit hold: a failed audit agent's notice with no reply pauses the hold, and the pause holds",
+    ("compaction-audit hold: a failed audit agent's notice with no reply pauses the hold, and a later reported spawn does not clear it",
      _ah_failed_notice_pauses),
     ("compaction-audit hold: a killed audit agent's notice with no reply pauses the hold, and the pause holds",
      _ah_killed_notice_pauses),
