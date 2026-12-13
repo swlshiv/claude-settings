@@ -1231,14 +1231,16 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .rs-h h2 { font: 700 17px/1.25 var(--body); display: flex; align-items: center; gap: 10px; }
 .rs-h .ct { font: 600 13px var(--mono); background: var(--good-soft); color: var(--good); border-radius: 999px; padding: 0 8px; }
 .rs-h p { margin: 0; font-size: 14px; color: var(--muted); }
-/* The list scrolls in its own box, so a long strip never pushes the open questions far down. */
-.rs-list { list-style: none; margin: 0; padding: 4px 0 6px; display: grid; max-height: 60vh; max-height: 60svh; overflow-y: auto; }
+.rs-list { list-style: none; margin: 0; padding: 4px 0 6px; display: grid; }
+/* A long strip shows the rows that fit about 60svh (fitStrip), so it never pushes the open questions far down and holds no scroll box that would trap a swipe. */
+.rs-room { position: fixed; top: 0; left: 0; width: 0; height: 60vh; height: 60svh; visibility: hidden; pointer-events: none; }
+.rs-all { justify-self: center; margin: 0 16px 12px; }
 .rs-row { display: grid; min-width: 0; }
 .rs-row + .rs-row, .rs-row + .rs-closed, .rs-closed + .rs-row { border-top: 1px solid var(--line); }
 .rs-more > .rs-chev { grid-column: -2; }
-.rs-btn { width: 100%; min-height: 56px; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto 14px; align-items: center; gap: 2px 12px; padding: 8px 16px 8px 12px; background: none; border: 0; text-align: left; cursor: pointer; color: var(--ink); }
+.rs-btn { width: 100%; min-height: 56px; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto 14px; align-items: center; gap: 2px 12px; padding: 8px 16px 8px 12px; background: none; border: 0; text-align: left; cursor: pointer; color: var(--ink); scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 60px); }
 .rs-btn:hover { background: var(--acc-soft); }
-.rs-btn:focus-visible { outline-offset: -2px; } /* inside the list's scrolling box, so the ring is not clipped */
+.rs-btn:focus-visible { outline-offset: -2px; } /* a full-width row, so the ring stays inside the strip's border */
 .rs-what, .rs-t, .rs-lead { display: block; min-width: 0; }
 .rs-t, .rs-lead { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rs-t { font-weight: 700; }
@@ -2486,7 +2488,7 @@ async function writeAdd(it, text) {
   const ref = state.db.collection("answers").doc(it.id), cur = await ref.get(), prior = cur.exists ? cur.data() : null;
   if (!prior || !asksBack(it, prior)) { state.notice[it.id] = "This question changed since this page read it, so nothing was added. Reload before you add to it."; return null; }
   const body = { ...prior, messages: [...messagesOf(prior), { text, at: new Date().toISOString() }] };
-  await ref.set(body);
+  await overAnswer(it.id, () => ref.set(body));
   state.answers[it.id] = body;
   if (typedAdd(it) === text) { delete state.add[it.id]; saveAdd(); }
   return { prior };
@@ -2677,7 +2679,7 @@ async function withdrawAll(list) {
       if (!state.db) throw { code: "no store" };
       const ref = state.db.collection("answers").doc(it.id), cur = await ref.get();
       if (cur.exists && (cur.data() || {}).at !== prior.at) { state.notice[it.id] = "This answer changed since this page read it. Reload before you withdraw it."; continue; }
-      await ref.delete();
+      await overAnswer(it.id, () => ref.delete());
     } catch (e) { state.notice[it.id] = "Not withdrawn (" + (e && e.code || "error") + "). Paste it in chat instead: " + it.n + " withdraw"; continue; }
     delete state.answers[it.id]; delete state.changing[it.id]; delete state.notice[it.id];
     done.push({ it, prior, draft: null, changing: false, withdrawn: true, act: prior.act });
@@ -3168,15 +3170,47 @@ const routedWatch = new IntersectionObserver((es) => es.forEach((e) => {
 
 /* ---------- Replies strip: each reply he has not read, one row, above the tiers ---------- */
 // kept: rows opened this visit, each drawn until Close. open: rows shown open. gone: the strip's own writes by record id, apart from the line's and the ask's presses.
-// known: the replies already drawn, so one that lands out of view nudges once. nudge: that reply, until its row is read.
-const strip = { kept: {}, open: {}, gone: { items: {}, asks: {} }, known: new Set(), nudge: null, closed: false };
+// known: the replies already drawn, so one that lands out of view nudges once. nudge: that reply, until its row is read. all: the whole list was asked for.
+const strip = { kept: {}, open: {}, gone: { items: {}, asks: {} }, known: new Set(), nudge: null, closed: false, all: false };
 // A reply on a closed item waits behind one row, so closed items never push the open questions down.
 const onClosed = (r) => !!r.it && r.it.status === "closed";
-// The head and the list are kept across renders, so the list holds its scroll.
 const stripHead = h("div", { class: "rs-h" }), stripList = h("ul", { class: "rs-list" });
-const stripEl = h("section", { class: "rstrip", id: "rstrip", "aria-labelledby": "rsH", tabindex: "-1" }, stripHead, stripList);
-// Scrolls the list, never the page, by the px that put a row at its top. With ifAbove, only a row above the list's top moves it.
-const showInList = (el, ifAbove) => { const d = el.getBoundingClientRect().top - stripList.getBoundingClientRect().top; if (!ifAbove || d < 0) stripList.scrollTop += d; };
+// stripRoom is 60svh tall, which only the layout can read.
+const stripRoom = h("i", { class: "rs-room", "aria-hidden": "true" });
+const stripAll = h("button", { class: "btn alt rs-all", type: "button", id: "rs-all", hidden: true, onclick: () => {
+  const at = [...stripList.children].findIndex((li) => li.hidden);
+  strip.all = true; render();
+  // Focus goes to the first row the press brought in.
+  const li = stripList.children[at];
+  if (li) li.firstElementChild.focus({ preventScroll: true });
+} });
+const stripEl = h("section", { class: "rstrip", id: "rstrip", "aria-labelledby": "rsH", tabindex: "-1" }, stripHead, stripList, stripAll, stripRoom);
+// Hides each row past the height of stripRoom, whole, so no row is cut and focus cannot reach one. An open row's text does not count, so opening a row hides none, and an open or focused row is never hidden.
+// A hidden tab has no layout, so nothing is hidden there; the list's size observer fits it once it shows.
+function fitStrip() {
+  const rows = [...stripList.children];
+  rows.forEach((li) => { li.hidden = false; });
+  let cut = rows.length;
+  if (!strip.all && stripList.offsetHeight) {
+    const room = stripRoom.offsetHeight;
+    let used = 0;
+    const past = rows.findIndex((li, i) => (used += li.firstElementChild.offsetHeight) > room && i > 0);
+    if (past >= 0) cut = past;
+    rows.forEach((li, i) => { if (i >= cut && (li.querySelector(".rs-body") || li.contains(document.activeElement))) cut = i + 1; });
+  }
+  rows.forEach((li, i) => { li.hidden = i >= cut; });
+  stripAll.hidden = cut >= rows.length;
+}
+let stripFitDue = 0;
+const queueFitStrip = () => { stripFitDue = stripFitDue || requestAnimationFrame(() => { stripFitDue = 0; fitStrip(); }); };
+if (window.ResizeObserver) new ResizeObserver(queueFitStrip).observe(stripList);
+addEventListener("resize", queueFitStrip);
+// Focuses a row and scrolls the page only as far as shows it. A row past the cut opens the whole list first.
+function focusRow(id) {
+  if ($(id) && $(id).parentNode.hidden) { strip.all = true; render(); }
+  const b = $(id);
+  if (b) { b.focus({ preventScroll: true }); b.scrollIntoView({ block: "nearest" }); }
+}
 // An ask reply is unread until a `dismissed` at or after its answer. One answered before READ_FROM with no `dismissed` field counts as read, so no old answer fills the strip.
 const askUnread = (t, l) => { const d = Date.parse(t.dismissed), a = Date.parse(l.answered); return isNaN(d) ? !(a < READ_FROM && !("dismissed" in t)) : a > d; };
 function replyRows() {
@@ -3191,8 +3225,8 @@ function stripMark(r, to) {
   return writeRead(r.coll, r.id, to, strip.gone[r.coll], { read: head, undo: () => "rsu-" + r.key, row: head },
     () => { const m = askState.map; if (r.coll === "asks" && m && m[r.id]) m[r.id] = { ...m[r.id], dismissed: to }; }, () => { render(); renderAskList(); });
 }
-// `shared` is the sender that two or more rows all share, named once in the strip's head and not on each row.
-function replyRow(r, shared) {
+// `named` puts the sender on the row: the first row of each run from one sender. A sender that every row shares is named in the strip's head instead.
+function replyRow(r, named) {
   const { key, it, t, l } = r, open = !!strip.open[key], by = replyFrom(r), reply = it ? replyOf(it) : askReply(l), g = strip.gone[r.coll][r.id];
   const pick = it ? pickLine(it) : "", home = it && typeof it.home === "string" && it.home.trim() ? it.home : "";
   const toggle = () => {
@@ -3201,19 +3235,19 @@ function replyRow(r, shared) {
     render();
     if (!open && r.unread) stripMark(r, new Date().toISOString());
   };
-  const unread = () => { delete strip.open[key]; strip.kept[key] = true; render(); stripMark(r, null); const b = $("rsb-" + key); if (b) { b.focus({ preventScroll: true }); showInList(b, true); } };
+  const unread = () => { delete strip.open[key]; strip.kept[key] = true; render(); stripMark(r, null); focusRow("rsb-" + key); };
   // Focus goes to the row that takes the closed row's place, so the list stays where it was read.
   const close = () => {
     const at = [...stripList.children].indexOf($("rsb-" + key).parentNode);
     delete strip.open[key]; delete strip.kept[key]; render();
-    const left = stripList.querySelectorAll(".rs-btn"), b = left[Math.min(at, left.length - 1)];
-    if (b) { b.focus({ preventScroll: true }); showInList(b, true); }
+    const left = [...stripList.querySelectorAll(".rs-btn")].filter((b) => !b.parentNode.hidden), b = left[Math.min(at, left.length - 1)];
+    if (b) focusRow(b.id);
   };
   return h("li", { class: "rs-row" + (r.unread ? "" : " read") },
     h("button", { class: "rs-btn", type: "button", id: "rsb-" + key, "aria-expanded": String(open), onclick: toggle },
       h("span", { class: "newmark dot", role: "img", "aria-label": r.unread ? "New reply" : "Read" }),
       h("span", { class: "rs-what" }, h("span", { class: "rs-t" }, h("span", { class: "rs-no" }, it ? "No. " + it.n : "Your ask"), it ? it.title : t.text),
-        h("span", { class: "rs-lead" }, shared ? null : h("span", { class: "by" }, by + ": "), shortReply(reply))),
+        h("span", { class: "rs-lead" }, named ? h("span", { class: "by" }, by + ": ") : null, shortReply(reply))),
       h("span", { class: "rs-when" }, r.at ? span(Date.now() - r.at) + " ago" : ""), h("span", { class: "rs-chev", "aria-hidden": "true" })),
     open ? h("div", { class: "rs-body" },
       it ? (pick ? h("p", { class: "rs-you" }, pick) : null)
@@ -3233,23 +3267,26 @@ function renderStrip() {
   if (!rows.length) { stripEl.remove(); return; }
   const a0 = document.activeElement, focusId = a0 && a0.id && stripEl.contains(a0) ? a0.id : "";
   const shut = rows.filter(onClosed), shared = rows.length > 1 && rows.every((r) => replyFrom(r) === replyFrom(rows[0])) ? replyFrom(rows[0]) : "";
-  const row = (r) => replyRow(r, shared);
-  const more = shut.length ? h("li", { class: "rs-closed" }, h("button", { class: "rs-btn rs-more", type: "button", id: "rs-closed", "aria-expanded": String(strip.closed), onclick: () => { strip.closed = !strip.closed; render(); } },
+  const run = (list) => list.map((r, i) => replyRow(r, !shared && (!i || replyFrom(list[i - 1]) !== replyFrom(r))));
+  const more = shut.length ? h("li", { class: "rs-closed" }, h("button", { class: "rs-btn rs-more", type: "button", id: "rs-closed", "aria-expanded": String(strip.closed), onclick: () => { strip.closed = !strip.closed; if (strip.closed) strip.all = true; render(); } },
     h("span", {}), h("span", { class: "rs-what rs-t" }, shut.length === 1 ? "1 reply on a closed item" : shut.length + " replies on closed items"), h("span", { class: "rs-chev", "aria-hidden": "true" }))) : null;
   stripHead.replaceChildren(h("h2", { id: "rsH" }, "New replies ", h("span", { class: "ct" }, String(rows.length))), h("p", {}, (shared ? "From " + shared + ". " : "") + "Open one to read it. It leaves once you close it."));
-  stripList.replaceChildren(...[...rows.filter((r) => !onClosed(r)).map(row), more, ...(strip.closed ? shut.map(row) : [])].filter(Boolean));
+  stripList.replaceChildren(...[...run(rows.filter((r) => !onClosed(r))), more, ...(strip.closed ? run(shut) : [])].filter(Boolean));
+  stripAll.textContent = "Show all " + rows.length + " replies";
   if (!stripEl.isConnected) $("replies").append(stripEl);
   if (focusId && $(focusId)) $(focusId).focus({ preventScroll: true });
+  fitStrip();
   if (fresh.length && stripOut()) strip.nudge = { key: fresh[0].key, by: replyFrom(fresh[0]), closed: onClosed(fresh[0]) };
 }
 function readReplies() {
   if (state.tab !== "q") $("tabQ").click();
-  // A nudged reply behind the closed row is opened and reached; any other is at the strip's head.
-  if (strip.nudge && strip.nudge.closed) {
-    const id = "rsb-" + strip.nudge.key; strip.closed = true; render();
+  // A nudged reply behind the closed row or past the cut is opened up to and reached; any other is at the strip's head.
+  const id = strip.nudge ? "rsb-" + strip.nudge.key : "";
+  if (id && (strip.nudge.closed || ($(id) && $(id).parentNode.hidden))) {
+    if (strip.nudge.closed) strip.closed = true;
+    strip.all = true; render();
     const b = $(id); if (b) { jump(id); b.focus({ preventScroll: true }); return; }
   }
-  const nb = strip.nudge && $("rsb-" + strip.nudge.key); if (nb) showInList(nb);
   jump("rstrip"); stripEl.focus({ preventScroll: true });
 }
 
@@ -3439,7 +3476,7 @@ async function sendAll(list, solo) {
     let refused = false;
     for (const it of st) {
       const d = eff(it), prior = state.answers[it.id] || null, body = answerBody(it, d, at);
-      try { await state.db.collection("answers").doc(it.id).set(body); }
+      try { await overAnswer(it.id, () => state.db.collection("answers").doc(it.id).set(body)); }
       catch (e) { state.barNote = "Not saved (" + (e && e.code || "error") + ")" + (wrote.length ? " from " + nList([it.n]) : "") + ". Copy the answers and paste them in chat."; state.copyOffer = true; refused = true; break; }
       const folds = !!solo && it.id === solo.id && !it.park && !("waits" in it) && !asksBack(it, body);
       wrote.push({ it, prior, draft: state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, wait: !it.park && asksBack(it, body) ? (body.commentOnly === true ? "comment" : "note") : "", folds, sank: !folds && sinkSent(it) });
@@ -3472,6 +3509,15 @@ async function sendAll(list, solo) {
       setSentStatus(panel, told === true ? TOLD : ANSWER_NOT_TOLD(told));
     }
   } finally { idle(); state.sending = false; renderBar(); }
+}
+
+// Each write of an answer that is not an Undo goes through here. It first retires each older receipt's Undo for that item, which would else take the newer write back.
+// A write that fails gives them back.
+async function overAnswer(id, write) {
+  const old = state.sentPanels.flatMap((p) => p.wrote.filter((w) => w.it.id === id && !w.retired));
+  old.forEach((w) => { w.retired = true; });
+  try { return await write(); }
+  catch (e) { old.forEach((w) => { w.retired = false; }); throw e; }
 }
 
 /* The panel above the bar: stamp, who was told, and 8 seconds to take it back. */
@@ -3637,7 +3683,8 @@ function sentBlock(p, i) {
     h("p", { class: "sent-line" }, h("b", {}, said), h("span", { id: "sentStatus" + sfx }, p.status),
       blk ? h("span", {}, " " + blk + " blocking " + (blk === 1 ? "item" : "items") + " can move again once read.") : null),
     h("ul", { class: "sent-list" }, p.wrote.map((w) => { const rc = rcOf(w.it); if (w.it.park) return h("li", { title: "Goes to " + w.it.owner }, h("span", { class: "no" }, ACT_NAME[w.act] || "Parked"), h("span", { class: "pkref" }, w.it.park.ref)); return h("li", { title: "Goes to " + w.it.owner }, h("span", { class: "no" }, "No. " + w.it.n), rc.read || rc.filed ? h("span", { class: "dstate on" }, rc.filed ? "Filed" : "Read") : null); })));
-  const row = h("div", { class: "row" }, undoLeft(p) > 0 ? h("button", { class: "btn alt undo", type: "button", id: "undoBtn" + sfx, onclick: () => undoSend(p) }, (n ? "Undo send (" : "Undo withdraw (") + undoLeft(p) + ")") : null, h("button", { class: "btn quiet", type: "button", id: "sentClose" + sfx, onclick: () => closeSent(p) }, "Close"));
+  const back = p.wrote.filter((w) => !w.retired);
+  const row = h("div", { class: "row" }, back.length && undoLeft(p) > 0 ? h("button", { class: "btn alt undo", type: "button", id: "undoBtn" + sfx, onclick: () => undoSend(p) }, (back.some((w) => !w.withdrawn) ? "Undo send (" : "Undo withdraw (") + undoLeft(p) + ")") : null, h("button", { class: "btn quiet", type: "button", id: "sentClose" + sfx, onclick: () => closeSent(p) }, "Close"));
   const key = p.at + "|" + n;
   // The stamp is not rebuilt while the key holds, so it does not settle again each second.
   if (p.el && p.el.firstElementChild.dataset.k === key) { p.el.firstElementChild.lastElementChild.replaceWith(what); p.el.lastElementChild.replaceWith(row); return p.el; }
@@ -3649,18 +3696,21 @@ function sentBlock(p, i) {
 }
 // Undo puts back what each write replaced: the earlier answer, or nothing. The owner's picks come back as drafts.
 async function undoSend(p) {
-  if (!state.sentPanels.includes(p) || p.busy || undoLeft(p) <= 0) return;
+  if (!state.sentPanels.includes(p) || p.busy || undoLeft(p) <= 0 || p.wrote.every((w) => w.retired)) return;
   p.busy = true;
   const undone = [], late = [], failed = [];
   // Deletes come first and each one checks the clock, so none runs after the window a session waits out.
   const todo = p.wrote.slice().reverse();
+  const rest = (i) => todo.slice(i).filter((x) => !x.retired).map((x) => x.it.n);
   for (let i = 0; i < todo.length; i++) {
     const w = todo[i];
-    if (undoLeft(p) <= 0) { todo.slice(i).forEach((x) => late.push(x.it.n)); break; }
+    // Read at each write, since a Send can retire one while this Undo runs.
+    if (w.retired) continue;
+    if (undoLeft(p) <= 0) { late.push(...rest(i)); break; }
     try {
       const ref = state.db.collection("answers").doc(w.it.id);
       if (w.prior) await ref.set(w.prior); else await ref.delete();
-    } catch (e) { todo.slice(i).forEach((x) => failed.push(x.it.n)); state.barNote = "Undo failed (" + (e && e.code || "error") + "). Not undone: " + nList(failed) + "."; break; }
+    } catch (e) { failed.push(...rest(i)); state.barNote = "Undo failed (" + (e && e.code || "error") + "). Not undone: " + nList(failed) + "."; break; }
     if (w.prior) state.answers[w.it.id] = w.prior; else delete state.answers[w.it.id];
     if (w.draft) { state.draft[w.it.id] = w.draft; if (isRuling(w.it)) state.rulingsOpen = true; } if (w.changing) state.changing[w.it.id] = true;
     if (w.added) state.add[w.it.id] = w.added;
