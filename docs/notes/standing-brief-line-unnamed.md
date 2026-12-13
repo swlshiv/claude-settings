@@ -1,0 +1,1 @@
+- standing-brief-line-unnamed: No lane-start refusal names the `Standing brief:` line (`STANDING_BRIEF_MARKER`, `hooks/shared_names.py`), so a standing session start with no such line is refused as a lane start and the reason does not say how to fix it. Decision: agent-model-cap (the lane start). Seen: 2026-12-13 x1

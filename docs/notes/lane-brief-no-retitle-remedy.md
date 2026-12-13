@@ -1,0 +1,1 @@
+- lane-brief-no-retitle-remedy: `lane-one-topic` (guard rule that denies a brief for another topic) refuses a same-topic brief to a lane whose older title ends in prose, because the prose never equals the `Topic:` slug. Its remedy (`BRIEF_TOPIC_REASON`) says to start a new lane, not to retitle. Decision: session-tiers (a lane holds one topic). Seen: 2026-12-13 x1

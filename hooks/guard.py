@@ -237,7 +237,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        its own title, with no transcript read. A target that holds a live hat lease on the checkout's
                        origin is no lane. A message without the marker reads no transcript. An override lifts it.
   lane-step-dup       deny. A lane brief (the lane-one-topic marker) or a `create_session` on a step while another live
-                       session, not the brief's target, is on that step and names a repo the subject names, read from
+                       session, not the brief's target, is on that step and names a repo the subject names, or no repo, read from
                        this transcript's list_sessions reads. A session's step is the slug its title opens with, and its
                        repos are its sources. No tag is read. A lane start's step is the slug of its title or brief
                        line, read when the payload names a transcript.

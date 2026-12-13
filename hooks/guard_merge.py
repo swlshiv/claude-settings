@@ -4044,8 +4044,8 @@ def _step_subject(tool_input, transcript: str, target):
 def step_dup_hit(tool: str, tool_input, transcript: str):
     """Return (matched, reason) when this call would put a second live session on a step, else None. The call is a lane
     brief or a create_session on a step (_step_call). It is refused when another live session, not the
-    brief's target, is on that step (_record_steps) and names a repo the subject names (_step_subject); the reason names that
-    session. A brief to a target that carries the step itself starts no new lane, so it passes before any list read.
+    brief's target, is on that step (_record_steps) and names a repo the subject names (_step_subject), or names no repo
+    (unknown is never an allow); the reason names that session. A brief to a target that carries the step itself starts no new lane, so it passes before any list read.
     Steps and repos match without case. A session is live unless its newest row in the transcript's list_sessions reads
     is archived (own_session.list_sessions_read). A session an earlier create_session of this transcript started and no
     archive_session names is live too, when no list row shows it (own_session.created_sessions). A carrier on any page, whole read or not, is refused. With no
@@ -4074,7 +4074,8 @@ def step_dup_hit(tool: str, tool_input, transcript: str):
             if sid == target:
                 continue
             for step in steps:
-                if step in _record_steps(record) and repos & record_repos(record):
+                named = record_repos(record)
+                if step in _record_steps(record) and (not named or repos & named):
                     return "lane step " + step + " carried by " + sid, STEP_DUP_REASON % (sid, step)
         if not whole:
             raise ValueError("no whole list read")

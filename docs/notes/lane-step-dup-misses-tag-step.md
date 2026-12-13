@@ -1,0 +1,1 @@
+- lane-step-dup-misses-tag-step: `lane-step-dup` (guard rule that denies a second lane on one step) reads a session's step from its title only (`_record_steps`, `hooks/guard_merge.py`), so it no longer catches a step a session got only by a `cs-step` tag. Decision: session-tiers (a step has one lane). Seen: 2026-12-13 x1
