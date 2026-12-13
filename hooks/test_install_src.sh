@@ -4393,6 +4393,45 @@ nest_link_deep() {
 nest_link_deep_local() { nest_link_deep local; }
 nest_link_deep_cloud() { nest_link_deep cloud; }
 
+# main turns hooks/sub from a file into a folder. The first install landed hooks/sub as a link the installer made, and the
+# manifest records that link as its own. The next install takes that link out (nest_open accepts a link the manifest
+# records) and lands hooks/sub/nested_hook.sh in a real folder. The refusal of a link the manifest does not record is in
+# nest_link_way_local.
+nest_own_link_local() {
+  name="nest_own_link_local: a local install takes out its own recorded link where main turned a file into a folder, and lands the file in that folder"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_own_link_local-checkout"
+  retired_checkout "$co" nest_own_link_local
+  printf '#!/bin/sh\necho was a file\n' > "$co/hooks/sub"
+  retired_commit "$co" "hooks/sub is a file"
+
+  out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
+  if [ $rc1 -ne 0 ] || [ ! -L "$cfg/hooks/sub" ]; then
+    bad "$name" "run 1 did not land hooks/sub as a link (rc=$rc1): $out1"
+  else
+    rm -f "$co/hooks/sub"; mkdir -p "$co/hooks/sub"
+    printf '#!/bin/sh\necho nested\n' > "$co/hooks/sub/nested_hook.sh"
+    retired_commit "$co" "hooks/sub is a folder"
+    out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
+    content=$(cat "$cfg/hooks/sub/nested_hook.sh" 2>/dev/null)
+    if [ $rc2 -ne 0 ]; then
+      bad "$name" "install.sh exited $rc2 on run 2: $out2"
+    elif printf '%s\n' "$out2" | grep -q "$NEST_REFUSED"; then
+      bad "$name" "run 2 refused the landing at the installer's own link: $out2"
+    elif [ -L "$cfg/hooks/sub" ] || [ ! -d "$cfg/hooks/sub" ]; then
+      bad "$name" "hooks/sub is still a link, or is not a folder, after run 2"
+    elif [ "$content" != "$(printf '#!/bin/sh\necho nested')" ]; then
+      bad "$name" "hooks/sub/nested_hook.sh did not land in the folder, found [$content]"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+
 # ---- putfile_nogap1: a refresh keeps every landed hook name present through a stall, and renames none over its old file ----
 # Decision install-hooks-whole: a refresh links each landed name through .cs-current and never writes a link for a name
 # that already has one, so the only rename over a live name is the switch of .cs-current. Install 2 is stalled while it
@@ -7953,6 +7992,7 @@ run nest_link_way_local
 run nest_link_way_cloud
 run nest_link_deep_local
 run nest_link_deep_cloud
+run nest_own_link_local
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]
