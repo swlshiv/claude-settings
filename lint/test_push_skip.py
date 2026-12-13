@@ -895,6 +895,29 @@ class StrictQueueProof(LiveHead):
         proven, reason = self.daily(fake)
         self.assertFalse(proven, "a merge queue run that was cancelled proves nothing, so the daily runs its suites (%s)" % reason)
 
+    def test_a_suite_job_that_ended_success_with_every_step_skipped_is_a_gap_for_the_daily_and_no_gap_for_the_push(self):
+        # Named failure: a job ends success when every one of its steps skipped, so a success alone proves nothing about what ran.
+        jobs = full_run_jobs({SUITE_NAME: {"conclusion": "success", "steps": [step("Run", "skipped")]}})
+        got = {row["name"]: (row["conclusion"], [s["conclusion"] for s in row["steps"]]) for row in jobs}
+        self.assertEqual(got.get(SUITE_NAME), ("success", ["skipped"]),
+                         "the fixture's %s must end success with its one step skipped, or it proves nothing" % SUITE_NAME)
+        _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=True)
+        self.assertIsNotNone(strict_gap, "%s ended success with every step skipped, so it ran nothing: the daily cannot skip on it" % SUITE_NAME)
+        _, lenient_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=False)
+        self.assertIsNone(lenient_gap, "the push path reads the job's conclusion, so a success with every step skipped is no gap (%s)" % lenient_gap)
+        proven, reason = self.daily(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}))
+        self.assertFalse(proven, "the daily must not read a suite job that ran no step as proof (%s)" % reason)
+
+    # Control, green on the old reader: the queue never runs mutation-report's steps, so a success there with every step skipped is the
+    # queue's own shape, and the queue run still proves the daily.
+    def test_mutation_report_with_every_step_skipped_is_no_gap_for_the_daily(self):
+        self.assertIn("mutation-report", SUITE_JOBS, "mutation-report is no suite job of checks.yml, so this case probes nothing")
+        jobs = full_run_jobs({"mutation-report": {"conclusion": "success", "steps": [step("Run", "skipped")]}})
+        _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=True)
+        self.assertIsNone(strict_gap, "mutation-report ran no step on the queue, which it never does, so it is no gap (%s)" % strict_gap)
+        proven, reason = self.daily(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}))
+        self.assertTrue(proven, "a queue run whose only empty job is mutation-report proves the daily (%s)" % reason)
+
     def test_a_head_with_no_queue_run_gives_the_daily_no_proof(self):
         proven, reason = self.daily(queue_fake([], {}))
         self.assertFalse(proven, "a head with no merge queue run has no proof for the daily (%s)" % reason)
