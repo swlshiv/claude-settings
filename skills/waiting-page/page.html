@@ -2378,7 +2378,7 @@ function threadEl(it, noLast, more = [], tail = []) {
   if (!msgs.length && !tail.length) return null;
   const shown = msgs.filter((m) => !m.old).map((m) => m.el), past = msgs.filter((m) => m.old).map((m) => m.el), all = !!state.allMsgs[it.id];
   const fold = past.length ? h("div", { class: "msgrow foldrow" }, h("button", { class: "morebtn", id: "b-earlier-" + it.id, type: "button", "aria-expanded": String(all), onclick: () => { state.allMsgs[it.id] = !all; repaint(it); } },
-    all ? "Hide earlier" : "Show " + past.length + " earlier message" + (past.length === 1 ? "" : "s"))) : null;
+    all ? "Hide earlier" : "Show " + past.length + " earlier")) : null;
   return h("section", { class: "thread rows", id: "thread-" + it.id, "aria-label": (msgs.length ? "Comments with triage on" : "Comment on") + " No. " + it.n }, ...[...shown, fold, ...(all ? past : []), ...tail].filter(Boolean));
 }
 // The one list of top-level item fields is the itemFields block (the guard reads the same one). A missing, bad or empty block reads as unknown: no warning.
