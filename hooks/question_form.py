@@ -97,9 +97,7 @@ OWNER_STAKES = ("goal", "money", "risk", "rule", "cannot undo")
 # incident (item 92, in the record): a decision reached the owner with no Problem line, no Based on
 # line, and a widening option not marked.
 _STAKES = "|".join(re.escape(s) for s in OWNER_STAKES)
-# The label is plain (`Goal:`) or bold (`**Goal:**`, `**Goal**:`). The text must follow it, so a bare bold label is no line.
-_GOAL_LABEL = r"(?:Goal:|\*\*Goal:\*\*|\*\*Goal\*\*:)"
-GOAL_LINE = re.compile(r"^[ \t]*" + _GOAL_LABEL + r"[ \t]*\S", re.I | re.M)
+GOAL_LINE = re.compile(r"^[ \t]*Goal:[ \t]*\S", re.I | re.M)
 PROBLEM_LABEL = re.compile(r"^[ \t]*Problem\b", re.I | re.M)
 PROBLEM_LINE = re.compile(r"^[ \t]*Problem[ \t]*\((?:%s)\):[ \t]*\S" % _STAKES, re.I | re.M)
 # A Based on line starts `Based on (` or `Based on:`; prose that starts "Based on the log" is not one.
@@ -125,7 +123,7 @@ BASED_MAX = 3
 PLACEHOLDER_SIDE = re.compile(r"<[^<>\n]*>")
 # The text after the label on each form line, for the placeholder check. Real text that holds angle
 # brackets, such as `<Button>`, is no placeholder: only the whole text must be one.
-FORM_LINE_TEXT = (("Goal", re.compile(r"^[ \t]*" + _GOAL_LABEL + r"[ \t]*([^\n]*)", re.I | re.M)),
+FORM_LINE_TEXT = (("Goal", re.compile(r"^[ \t]*Goal:[ \t]*([^\n]*)", re.I | re.M)),
                   ("Problem", re.compile(r"^[ \t]*Problem(?:[ \t]*\([^()\n]*\))?:[ \t]*([^\n]*)", re.I | re.M)),
                   ("Based on", re.compile(r"^[ \t]*Based on[ \t]*\([^()\n]*\):[ \t]*([^\n]*)", re.I | re.M)))
 
@@ -3200,11 +3198,17 @@ def is_based_line(line) -> bool:
 _NO_BULLET_MARK = re.compile(r"^[ \t>]*(?:\d{1,9}[.)][ \t]*)?")
 
 
+# A reply may write the Goal label in bold. The page draws only the plain `Goal:`, so the bold forms are read here, in
+# the reply reader alone, and the shared GOAL_LINE stays plain.
+_BOLD_GOAL = re.compile(r"^(?:\*\*Goal:\*\*|\*\*Goal\*\*:)", re.I)
+
+
 def reply_lines(section, keep_bullet=False) -> str:
-    """`section` with each line's leading quote mark, bullet or number taken off: the text the form patterns read.
-    With `keep_bullet` the bullet stays, so OPTION_KEY can tell a bulleted `a:` from a key."""
+    """`section` with each line's leading quote mark, bullet or number taken off, and a bold Goal label made plain:
+    the text the form patterns read. With `keep_bullet` the bullet stays, so OPTION_KEY can tell a bulleted `a:` from
+    a key."""
     mark = _NO_BULLET_MARK if keep_bullet else _LIST_MARK
-    return "\n".join(mark.sub("", line, count=1) for line in str(section).splitlines())
+    return "\n".join(_BOLD_GOAL.sub("Goal:", mark.sub("", line, count=1), count=1) for line in str(section).splitlines())
 
 
 def offers_options(section) -> bool:
@@ -3229,7 +3233,8 @@ def reply_questions(section) -> list:
     for text, line in zip(plain, kept):
         match = OPTION_KEY.match(line)
         key = match.group("key").lower() if match and not (match.group("bullet") and match.group("close") == ":") else ""
-        prefix = re.match(r"\d*", key).group(0)
+        # A colon after a digit key (`2x: slow`) is an evidence line, not a key that starts a question.
+        prefix = "" if match and match.group("close") == ":" else re.match(r"\d*", key).group(0)
         goal = bool(GOAL_LINE.match(text))
         if now and ((goal and has_goal) or (prefix and digits and prefix != digits)):
             questions.append("\n".join(now))

@@ -3843,6 +3843,7 @@ class PickGuardTests(unittest.TestCase):
                 "cwd": repo or self.repo}
         run = run_guard(REPORT_GUARD, hook, block=block)
         self.assertEqual(run.returncode, 0)
+        self.last_stderr = run.stderr  # the UNKNOWN lines a check that could not run prints
         return json.loads(run.stdout) if run.stdout.strip() else None
 
     def page_set(self, url=None, collection="items", action="set"):
@@ -4189,6 +4190,10 @@ class PickGuardTests(unittest.TestCase):
                     self.assertEqual(out["decision"], "block")
                     self.assertIn("Pick guard", out["reason"])
                     self.assertNotIn("Departs-from guard", out["reason"])
+                    # Both form checks raise on this turn, and each prints its own UNKNOWN line (never a block, never clear).
+                    for guard in ("question-form guard", "based-on guard"):
+                        with self.subTest(guard=guard):
+                            self.assertIn("%s: UNKNOWN, the check did not run" % guard, self.last_stderr)
 
     def test_dp_green_line_forms_in_input_needed_pass(self):
         # Catches: a Departs from line written as a bullet or a bold label refused as missing. A bold label
@@ -4259,6 +4264,28 @@ class PickGuardTests(unittest.TestCase):
                     lines = ["Two ways:"] + [bullet + line for line in PICK_FORM_LINES] + self.OPTIONS
                     out = self.verdict(self.item_report(lines, quote), [self.page_set()], landed=landed)
                     self.assertIsNone(out, "a complete form was refused: %r" % (out,))
+
+    def test_fm_unknown_when_question_form_cannot_import(self):
+        # Catches: lower-case option keys read as no pick with no word when question_form cannot import. The
+        # reader reads False and prints one UNKNOWN line, so the item is named as unchecked.
+        RG._hooks_on_path()
+        section = "Keep the caps?\na) about 2x\nb) under 80%"
+        self.assertFalse(RG.section_offers_a_pick(section), "scope: the keys reach the import, not the lettered-pick read")
+        err = io.StringIO()
+        with mock.patch.dict(sys.modules, {"question_form": None}), contextlib.redirect_stderr(err):
+            offered = RG.reply_offers_a_pick(section)
+        self.assertFalse(offered, "lower-case keys offered a pick with question_form unable to import")
+        self.assertIn("question-form guard: UNKNOWN, the check did not run", err.getvalue())
+
+    def test_fm_reply_input_needed_reads_the_blockquote_when_reply_judge_cannot_import(self):
+        # Catches: an Input Needed item lost when reply_judge cannot import. The blockquote reader's answer stands.
+        RG._hooks_on_path()
+        text = self.item_report(["Two ways:"] + PICK_FORM_LINES + self.OPTIONS)
+        expected = RG.input_needed_section(text)
+        self.assertIn("Goal:", expected, "scope: the blockquote reader reads the Input Needed item")
+        with mock.patch.dict(sys.modules, {"reply_judge": None}):
+            got = RG.reply_input_needed(text)
+        self.assertEqual(got, expected, "reply_input_needed did not return the blockquote reader's answer")
 
     def test_fm_green_one_key_is_no_pick(self):
         # Catches: one option key offering a pick to the form check. A control: it passes with or without the check. The key rules sit in
