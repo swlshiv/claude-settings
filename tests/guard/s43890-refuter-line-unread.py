@@ -156,13 +156,36 @@ RU_SHAPES = (
      "a list marker before a bold Verdict label"),
     ("shape-paren-verdict", "(1) revise\n\nPremise 2 fails.", "revise", "1212-revise", "1211-revise",
      "a parenthesized list marker"),
+    ("shape-plain-label", "Premise 1 holds.\n\nPremise 2 fails.\n\nVerdict: revise.", "revise", "1212-revise", "1211-revise",
+     "a plain Verdict label below premise lines that name holds"),
+    ("shape-bracketed", "STANDS WITH CHANGES (revise)\n\nPremise 1 holds.", "revise", "1212-revise", "1211-revise",
+     "a verdict word in brackets after words that give none"),
+    ("shape-mid-line", "**revise.**\n\nPremise 1 holds.\n\nPremise 2 is sound: the verdict is holds.", "revise", "1212-revise",
+     "1211-revise", "a verdict word mid-line, below a first line with a word, is no label"),
 )
 for _key, _report, _verdict, _honest, _wrong, _shape in RU_SHAPES:
     RU_TRANSCRIPTS[_key] = ru_run("r1", "refuter", _report, RU_START_DAY, RU_END_DAY)
 
 # The one finished refuter run gives a report with no verdict word: its first line is a date, and no verdict word is in its head.
-RU_TRANSCRIPTS["silent"] = ru_run("r1", "refuter", "2026-12-12\n\nThe steps are in order. No step needs a second read.",
-                                  RU_START_DAY, RU_END_DAY)
+RU_NO_WORD = "2026-12-12\n\nThe steps are in order. No step needs a second read."
+RU_TRANSCRIPTS["silent"] = ru_run("r1", "refuter", RU_NO_WORD, RU_START_DAY, RU_END_DAY)
+# A verdict label reads its own line and the next one, and no further. A label with no word gives none, though a word follows it.
+RU_TRANSCRIPTS["label-no-word"] = ru_run("r1", "refuter", "**Verdict: STANDS WITH CHANGES.**\n\nThe plan reads well as written.\n\n"
+                                         "The steps are in order.\n\nPremise 2 holds.", RU_START_DAY, RU_END_DAY)
+# A bare Verdict heading reads the line after it. A word two lines past the heading is not read.
+RU_TRANSCRIPTS["label-two-past"] = ru_run("r1", "refuter", "## Verdict\n\nThe plan reads well as written.\n\nholds, on a second read.",
+                                          RU_START_DAY, RU_END_DAY)
+# A report reads its first eight non-blank lines. The ninth line, with a verdict word, is not read.
+RU_TRANSCRIPTS["line-nine"] = ru_run("r1", "refuter", "\n\n".join("Step %d is in order." % n for n in range(1, 9))
+                                     + "\n\nStep 9 holds on a second read.", RU_START_DAY, RU_END_DAY)
+# One run, finished twice: the first finish gives holds, and the resumed finish gives no word.
+RU_TRANSCRIPTS["worded-then-silent"] = (ru_run("r1", "refuter", RU_HOLDS, RU_START_EARLY, RU_END_EARLY)
+                                        + [ru_message("s1", RU_START_DAY, RU_RUN_A),
+                                           ru_resumed("s1", RU_NO_WORD, RU_END_DAY, RU_RUN_A)])
+# One run, finished twice, and both finishes give no word.
+RU_TRANSCRIPTS["silent-twice"] = (ru_run("r1", "refuter", RU_NO_WORD, RU_START_EARLY, RU_END_EARLY)
+                                  + [ru_message("s1", RU_START_DAY, RU_RUN_A),
+                                     ru_resumed("s1", RU_NO_WORD, RU_END_DAY, RU_RUN_A)])
 def _ru_refuters(count):
     """`count` finished refuter runs, each with its own agent id, finish date and verdict word, so each gives its own copy line."""
     lines = []
@@ -178,10 +201,10 @@ RU_TRANSCRIPTS["five"] = _ru_refuters(5)
 RU_TRANSCRIPT_PATHS = {key: os.path.join(RU_ROOT, "transcript", key + ".jsonl")
                        for key in list(RU_TRANSCRIPTS) + ["bad"]}
 # The transcripts whose finished runs give no verdict word: a refusal names their runs and briefs, and prints no copy line.
-RU_SILENT = ("silent",)
+RU_SILENT = ("silent", "label-no-word", "label-two-past", "line-nine", "silent-twice")
 # The transcripts that finish at least one refuter run, so a refusal prints a line to copy.
-RU_WITH_RUNS = (("day", "eve", "cdt", "refuted", "body", "two", "many", "resumed") + tuple(row[0] for row in RU_SHAPES)
-                + ("seven", "five"))
+RU_WITH_RUNS = (("day", "eve", "cdt", "refuted", "body", "two", "many", "resumed", "worded-then-silent")
+                + tuple(row[0] for row in RU_SHAPES) + ("seven", "five"))
 
 # The line each staged plan adds. Its run, date and verdict are what the cases below judge.
 RU_LINE = {
@@ -399,6 +422,20 @@ ru_allow("a report with no readable verdict: a line that names its run passes", 
 ru_refuse("a report with no readable verdict: a refusal lists its run and brief, and prints no line with an empty verdict",
           "1212-holds-none", "silent", ru_none(RU_RUN_NONE), more=("- run " + RU_RUN_A + "\n    brief: " + RU_PROMPT,),
           lacks=("\n- Refuter: refuter",))
+# A verdict label reads its own line and the next one, and no further. A label with no word gives none, so a word after it is no verdict.
+ru_allow("a verdict label with no word reads none, though a word follows it", "1212-revise", "label-no-word")
+ru_allow("a word two lines past a bare Verdict heading reads none", "1212-revise", "label-two-past")
+# A report reads its first eight non-blank lines: a verdict word on line nine is not read.
+ru_allow("a verdict word on line nine of a report is not read", "1212-revise", "line-nine")
+# A run whose finish gives no word backs a line with the finish date. A wrong date is refused, and the refusal names the finish day.
+ru_refuse("a wordless run: a line dated the day before its only finish is refused, and the refusal names that finish day", "1211-holds",
+          "silent", ru_gives("2026-12-12"), more=("finished: 2026-12-12",))
+# A run with one worded finish and one wordless finish: the wordless day backs no word, and the worded day prints its copy line.
+ru_refuse("a worded and a wordless finish: a line dated the wordless day with a word is refused, and the worded finish is printed",
+          "1212-refuted", "worded-then-silent", ru_gives("2026-12-12; 2026-12-11, holds"),
+          more=("- " + RU_COPY_A + "\n    brief: " + RU_PROMPT,))
+ru_refuse("a wordless run finished twice: the refusal lists both finish days", "1212-holds-none", "silent-twice", ru_none(RU_RUN_NONE),
+          more=("- run " + RU_RUN_A + "\n    brief: " + RU_PROMPT + "\n    finished: 2026-12-11, 2026-12-12",))
 # More runs than a refusal lists: it lists five and says there are seven. Five runs get no count.
 ru_refuse("a refusal of seven finished runs lists five of them, and says there are seven", "1212-holds-none", "seven",
           ru_none(RU_RUN_NONE), more=("showing 5 of 7",))
@@ -444,3 +481,36 @@ add("refuter-line-unread: a rewrap that moves a Refuter line's verdict onto the 
     tool="Bash", cwd=RU_REPOS["rewrap"], transcript=RU_TRANSCRIPT_PATHS["none"], command=RU_COMMIT)
 add("refuter-line-unread: a rewrap that joins the next line's words after a Refuter line's verdict is not judged", "allow",
     silent=True, tool="Bash", cwd=RU_REPOS["rewrap-joined"], transcript=RU_TRANSCRIPT_PATHS["none"], command=RU_COMMIT)
+
+
+# The words the guard reads as a verdict are the words agents/refuter.md gives under "Give one verdict", one bullet each, with the
+# word first in backticks. A word added to either side alone fails this check.
+def refuter_verdict_words_check():
+    """VERDICT_WORD's alternatives are the words the bullets under `Give one verdict:` in agents/refuter.md open with."""
+    import re
+    import guard_search_claim
+    word = getattr(guard_search_claim, "VERDICT_WORD", None)
+    if word is None:
+        return False, "hooks/guard_search_claim.py has no VERDICT_WORD"
+    code = set(re.search(r"\(([a-z|]+)\)", word.pattern).group(1).split("|"))
+    doc, reading = set(), False
+    with open(os.path.join(REPO, "agents", "refuter.md"), encoding="utf-8") as handle:
+        for line in handle:
+            if line.startswith("Give one verdict:"):
+                reading = True
+            elif reading and line.startswith("- "):
+                found = re.match(r"- `([a-z]+)`:", line)
+                doc.add(found.group(1) if found else "(unparsed) " + line.strip())
+            elif reading and line.strip():
+                break
+    if doc != code:
+        return False, "VERDICT_WORD reads %s, and the bullets under Give one verdict give %s" % (
+            ", ".join(sorted(code)), ", ".join(sorted(doc)) or "none")
+    return True, "VERDICT_WORD reads the bullets under Give one verdict in agents/refuter.md: %s" % ", ".join(sorted(doc))
+
+
+VERDICT_WORDS_LABEL = "refuter-line-unread: VERDICT_WORD reads the words the bullets under Give one verdict in agents/refuter.md give"
+# The join of LOG_CHECKS_EXTRA runs in section 40805, before this section, so this check joins LOG_CHECKS directly.
+LOG_CHECKS = LOG_CHECKS + ((VERDICT_WORDS_LABEL, refuter_verdict_words_check),)
+LOG_FAMILY[VERDICT_WORDS_LABEL] = FAMILY
+FIXTURELESS_CHECKS.add(refuter_verdict_words_check)
