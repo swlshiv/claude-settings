@@ -3091,12 +3091,14 @@ def long_reads(count=20):
     return [read_of("docs/long/entry-%02d/%s" % (n, "p" * 240)) for n in range(1, count + 1)]
 
 
-def write_transcript_with_bad_line(name, reads):
+def write_transcript_with_bad_line(name, reads, sidechain=False):
     """A transcript file of `reads` with one line that does not parse after the first read: a partial transcript. Its
-    path is returned, for run_hook to send as it is."""
-    lines = [json.dumps(rec) for rec in read_records(reads)]
+    path is returned, for run_hook to send as it is. `name` may name a folder (an agent's file in a subagents folder);
+    `sidechain` marks the records as an agent's, as read_records does."""
+    lines = [json.dumps(rec) for rec in read_records(reads, sidechain=sidechain)]
     lines.insert(2, "not a transcript record")
     path = os.path.join(ROOT, name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     return path
@@ -3309,6 +3311,20 @@ def case_transcript_with_unparseable_lines_gives_a_partial_list():
     clean = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=read_records(reads))
     check("unparseable lines, control: a transcript with no bad line is not partial",
           "partial, some reads left out" not in clean.prompt(), clean.prompt()[-300:])
+    agent_reads = [read_of(".github/rulesets/main.json"), read_of("docs/agent-read.md")]
+    main = read_records([read_of("hooks/reply_judge.py")])  # the main file parses whole
+    bad_path = session_files("reads-agent-bad-line", main)
+    write_transcript_with_bad_line("reads-agent-bad-line/subagents/agent-1.jsonl", agent_reads, sidechain=True)
+    bad_agent = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=bad_path)
+    entries = reads_in_prompt(bad_agent, BARE_REPLY)
+    check("unparseable agent file: the reads on both sides of the bad line ride the list, so the file was read",
+          ".github/rulesets/main.json" in entries and "docs/agent-read.md" in entries, entries)
+    check("unparseable agent file: the list header says the list is partial",
+          "partial, some reads left out" in bad_agent.prompt(), bad_agent.prompt()[-300:])
+    good = session_files("reads-agent-good", main, [("agent-1.jsonl", read_records(agent_reads, sidechain=True))])
+    good_agent = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=good)
+    check("unparseable agent file, control: an agent file with no bad line is not partial",
+          "partial, some reads left out" not in good_agent.prompt(), good_agent.prompt()[-300:])
 
 
 def case_related_older_read_is_kept_over_a_newer_unrelated_one():
