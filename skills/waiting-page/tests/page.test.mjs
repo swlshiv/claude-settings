@@ -7120,13 +7120,13 @@ for (const [width, height] of ASK_AND_SEND_SIZES) {
   });
 }
 
-// A send receipt that the open sheet hides keeps its countdown paused. The page's clock runs 9 s, past the 8 s Undo window, while the sheet
-// covers the receipt. Once the sheet closes the receipt still offers Undo send: no one could see the countdown run. The two short heights
-// are where the sheet hides the receipt. The control sends the same receipt with no sheet open, and its Undo send goes at 8 s as it always has.
+// A send receipt that the open sheet hides is still on its clock. The page's clock runs 9 s, past the 8 s Undo window, while the sheet
+// hides the receipt. Once the sheet closes the receipt offers no Undo send: no Undo outlives 8 s, since sessions route an answer at 10 s.
+// The two short heights are where the sheet hides the receipt. The control below sends the same receipt with no sheet open.
 // The hidden receipt is checked first, so a run that never hides it fails by that name, not by the Undo check.
 const HIDDEN_COUNTDOWN_SIZES = [[667, 300], [375, 500]];
 for (const [width, height] of HIDDEN_COUNTDOWN_SIZES) {
-  test(`ask sheet: a send receipt hidden behind the open sheet for 9 s still offers Undo send once the sheet closes, at ${width} by ${height}`, async (t) => {
+  test(`ask sheet: a send receipt hidden behind the open sheet for 9 s offers no Undo send once the sheet closes, at ${width} by ${height}`, async (t) => {
     const a = mk("bar-a", 1);
     const page = await open(t, { items: [a], viewport: { width, height }, timers: true }); if (!page) return;
     await barSend(page, a);
@@ -7138,8 +7138,7 @@ for (const [width, height] of HIDDEN_COUNTDOWN_SIZES) {
     await page.click("#askClose");
     const undo = page.locator("#undoBtn");
     const offered = await undo.waitFor({ state: "visible", timeout: 1500 }).then(() => true, () => false);
-    assert.ok(offered, `after 9 s behind the open sheet, the receipt no longer offers Undo send once the sheet closes: its countdown ran out while no one could see it`);
-    assert.match(await undo.innerText(), /^Undo send/, "the Undo button does not read Undo send");
+    assert.equal(offered, false, `after 9 s behind the open sheet, the receipt still offers Undo send once the sheet closes: no Undo outlives 8 s`);
   });
 }
 test("ask sheet: control: a send receipt with no sheet open loses its Undo send after 9 s, at 667 by 300", async (t) => {
