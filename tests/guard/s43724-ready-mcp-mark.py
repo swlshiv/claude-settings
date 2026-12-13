@@ -151,9 +151,9 @@ def _rpm_bracket_checks():
     """The real ready checks of this repo (merge.readyChecks in .github/stamp.json, read here, never copied). Scope before subject: the list is
     non-empty and one of its names holds a bracket, so the pass built from it holds one."""
     import json
-    with open(os.path.join(REPO, ".github", "stamp.json"), encoding="utf-8") as handle:
+    with open(os.path.join(REPO, ready_merge.DEFAULT_CONFIG), encoding="utf-8") as handle:
         names = json.load(handle)["merge"]["readyChecks"]
-    _rpr_need(bool(names) and any(")" in name for name in names), "merge.readyChecks in .github/stamp.json holds no name with a bracket")
+    _rpr_need(bool(names) and any(")" in name for name in names), "merge.readyChecks in the repo's config holds no name with a bracket")
     return names
 
 
