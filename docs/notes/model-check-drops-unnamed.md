@@ -1,0 +1,1 @@
+- model-check-drops-unnamed: `reports-done-names-models` refused a true "reviewer haiku" line, because an earlier reviewer spawn with no `model` field counts as no model while a later `model: sonnet` spawn counts; the owner asked for the fix, 00:32 CST Dec 13 (decision `guard-remedy-not-to-owner`). Seen: 2026-12-13 x1
