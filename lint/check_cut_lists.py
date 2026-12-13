@@ -11,13 +11,14 @@ goes through hooks/cut_list.py, whose last line is the list's total. This check 
   newline, or ""), or of map(), list(), sorted() and the like on the way there; the iterable of a for whose body prints an
   item of the loop; a comprehension in such an argument; a branch of a conditional or a sum with a list of constants
   (`rows[:5] + ["..."]`) on the way; or a name that keeps the slice (`n = cut`, `n += cut`, `n.extend(cut)`,
-  `a, b = cut, rest`), used in one of those places on a later line and before the name takes another value;
+  `a, b = cut, rest`), used in one of those places on a later line and up to a plain assignment that every path passes
+  and whose value does not read the name;
 - a string literal, not a docstring, that holds a hand-written "and N more", "... N more" or "+N more" (N a number or a placeholder).
   Prose of that shape ("needs +1 more reviewer") is flagged too and takes the marker.
 A name is followed inside one function (or the module) only: a nested function or lambda is another scope.
 A slice that feeds logic, or cuts one string inside an f-string or a `%` format, is not flagged. Nor is a join that
 builds a path, an argv, a slug or a key (os.path.join, shlex.join, "-".join, ",".join): its separator is no text separator.
-Nor is `"".join(<piece> for x in cut)` when the piece holds no newline: it fuses a piece of each item (initials, kept characters).
+Nor is `"".join(<piece> for x in cut)` when the piece holds no string literal: it fuses a piece of each item (initials, kept characters, a helper's text).
 A line with a real comment `# cut-ok: <reason>` is not flagged: the reason says why the reader is not misled. A marker
 with no reason is flagged. Comments come from the tokenizer, so a `#` inside a string is no marker.
 
@@ -110,11 +111,12 @@ def climb(node, parents):
 
 
 def fuses(call, arg):
-    """True for `"".join(<piece> for x in cut)` where the piece holds no newline: the join fuses one piece of each item
-    into a single run of text (initials, kept characters), so no list shows."""
+    """True for `"".join(<piece> for x in cut)` where the piece holds no string literal (`w[0]`, `ch`, `fmt(r)`): the
+    join fuses what each item gives (initials, kept characters, a helper's text) into one run. A piece that adds
+    literal text of its own (`f"{r}, "`, `r + "|"`, `f"- {r}\\n"`) builds a line or a delimited item by hand."""
     if not (isinstance(call.func.value, ast.Constant) and call.func.value.value == "" and isinstance(arg, COMPS)):
         return False
-    return not any(isinstance(n, ast.Constant) and isinstance(n.value, str) and "\n" in n.value for n in ast.walk(arg.elt))
+    return not any(isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value for n in ast.walk(arg.elt))
 
 
 def feeds_text(node, parents):
@@ -204,17 +206,36 @@ def kept_in(cut, parents):
     return None, set()
 
 
-def rebinds(scope, statement, name, parents):
-    """The first line after STATEMENT where the scope stores a new value under NAME, or None. `+=` keeps the old value."""
-    lines = [n.lineno for n in scope_nodes(scope) if isinstance(n, ast.Name) and n.id == name
-             and isinstance(n.ctx, ast.Store) and not isinstance(parents.get(id(n)), ast.AugAssign)
-             and n.lineno > statement.end_lineno]
-    return min(lines) if lines else None
+def rebinds(statement, name, parents):
+    """The line of the first statement after STATEMENT that gives NAME a new value on every path from it, or None. It
+    is a plain assignment that sits after STATEMENT, or after a statement that holds it, in one block of the same scope,
+    and whose value does not read NAME: a value that reads the name (`shown = [fmt(r) for r in shown]`) still carries
+    the cut. A rebinding in a branch the keep is not in does not count: another path reaches the use with the cut."""
+    node = statement
+    while node is not None:
+        parent = parents.get(id(node))
+        if parent is None:
+            return None
+        for field in ("body", "orelse", "finalbody"):
+            block = getattr(parent, field, None)
+            if not (isinstance(block, list) and node in block):
+                continue
+            for later in block[block.index(node) + 1:]:
+                if isinstance(later, (ast.Assign, ast.AnnAssign)) and later.value is not None \
+                        and not any(isinstance(n, ast.Name) and n.id == name for n in ast.walk(later.value)):
+                    targets = later.targets if isinstance(later, ast.Assign) else [later.target]
+                    if any(isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Store)
+                           for t in targets for n in ast.walk(t)):
+                        return later.lineno
+        if isinstance(parent, SCOPES):
+            return None
+        node = parent
+    return None
 
 
 def kept_cuts(tree, parents):
     """{id of a cut slice: the cut} for each cut that a name keeps and that name later feeds text or a printing loop in its
-    scope, on a line after the cut and before the name takes another value."""
+    scope, on a line after the cut and up to a rebinding that ends the follow (see rebinds)."""
     kept = {}
     for cut in ast.walk(tree):
         statement, names = kept_in(cut, parents) if is_cut(cut) else (None, set())
@@ -222,10 +243,10 @@ def kept_cuts(tree, parents):
             continue
         scope = scope_of(statement, parents)
         for name in names:
-            end = rebinds(scope, statement, name, parents) or float("inf")
+            end = rebinds(statement, name, parents) or float("inf")
             for use in scope_nodes(scope):
                 if isinstance(use, ast.Name) and use.id == name and isinstance(use.ctx, ast.Load) \
-                        and statement.end_lineno < use.lineno < end:
+                        and statement.end_lineno < use.lineno <= end:
                     if feeds_text(use, parents) or feeds_printing_loop(use, parents):
                         kept[id(cut)] = cut
     return kept
