@@ -1661,10 +1661,11 @@ class CostTests(unittest.TestCase):
         self.assertEqual(log.argvs, [argv], "group_members starts no child that children() counts; got %r" % log.argvs)
         self.assertEqual(members, [child.pid], "the one live member of the group it was given; got %r" % members)
 
-    def send_once(self, breakage):
-        """One plain send to a busy receiver, in this process, with the limits read broken as `breakage` says: "none" (the
-        repo's limits file), "import" (limits cannot be imported) or "json" (the limits file is not JSON). The judge calls
-        answer ok, so only the limits read can refuse. Returns (exit code, stdout, the exception the hook raised or None)."""
+    def send_once(self, breakage, to="peer", message="Done"):
+        """One send to a busy receiver, `to` with `message` (a plain peer message by default), in this process, with the limits
+        read broken as `breakage` says: "none" (the repo's limits file), "import" (limits cannot be imported) or "json" (the
+        limits file is not JSON). The judge calls answer ok, so only the limits read can refuse. Returns (exit code, stdout,
+        the exception the hook raised or None)."""
         import contextlib
         import io
         folder = self.folder()
@@ -1672,7 +1673,7 @@ class CostTests(unittest.TestCase):
         with open(bad_file, "w", encoding="utf-8") as handle:
             handle.write("{ not json")
         payload = json.dumps({"session_id": "cost-send", "tool_name": "SendMessage",
-                              "tool_input": {"to": "peer", "message": "Done"}})
+                              "tool_input": {"to": to, "message": message}})
 
         def ask_ok(answers, key, prompt, **kwargs):
             answers[key] = ({"ok": True}, None)
@@ -1714,6 +1715,19 @@ class CostTests(unittest.TestCase):
                               % (breakage, printed[:300]))
                 self.assertIn(self.sm.RULE, printed, "the refusal does not name rule %s; stdout %r"
                               % (self.sm.RULE, printed[:300]))
+        # The limits read runs before the wording skips (an `Act:` first line, an agent id as the recipient), so unreadable
+        # limits refuse those sends too. The control is the same send with healthy limits, which passes.
+        for to, message in (("peer", ACT_MESSAGE), (AGENT_ID, "Done")):
+            with self.subTest(to=to, first_line=message.split("\n")[0][:12]):
+                code, printed, error = self.send_once("none", to=to, message=message)
+                self.assertEqual((code, printed, error), (0, "", None),
+                                 "control: healthy limits let this send through; got code %r, stdout %r, error %r"
+                                 % (code, printed, error))
+                for breakage in ("import", "json"):
+                    code, printed, error = self.send_once(breakage, to=to, message=message)
+                    self.assertIsNone(error, "the hook crashed with %r when its limits were %s" % (error, breakage))
+                    self.assertIn('"deny"', printed, "unreadable limits (%s) let the send to %s through; stdout %r"
+                                  % (breakage, to, printed[:300]))
 
 
 if __name__ == "__main__":
