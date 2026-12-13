@@ -45,14 +45,18 @@ const STRIP = '<div id="vol" data-state="full" style="width:2400px;height:300px"
 const SMALL = '<div style="width:390px;height:844px"><div id="bar" style="width:300px;height:40px">x</div></div>';
 // A full-width band, 390 wide and 56 high, as a phone-width focus: the page scales it near 1, never below one half.
 const BAND = '<div style="width:390px;height:844px"><div id="band" style="width:390px;height:56px">x</div></div>';
-const MOCKS = { m1: PHONE, m2: STRIP, m3: SMALL, m4: BAND };
+// A two-screen shot, 900 wide, so its fold is at 450. #bar is a thin bar across the fold; #tall is a tall box across it.
+const DUO_WIDTH = 900;
+const BAR = { left: 20, top: 280, width: 860, height: 40 };
+const DUO = `<body style="margin:0;position:relative;width:${DUO_WIDTH}px;height:600px"><div id="bar" style="position:absolute;left:${BAR.left}px;top:${BAR.top}px;width:${BAR.width}px;height:${BAR.height}px">x</div><div id="tall" style="position:absolute;left:250px;top:0;width:400px;height:600px">x</div></body>`;
+const MOCKS = { m1: PHONE, m2: STRIP, m3: SMALL, m4: BAND, m5: DUO };
 
 const pageWith = (designs) => html.replace(SLOT, () =>
   '<script type="application/json" id="designData">' + JSON.stringify(designs).replace(/</g, "\\u003c") + "</script>");
 
 // Option a carries the picture. Option b has none, so the pair check cannot fire before the picture checks.
 // `extra` is merged last: a ranked item, or a status.
-function item({ focus, state, slug = "m1", drawn } = {}, extra = {}) {
+function item({ focus, state, slug = "m1", drawn, device } = {}, extra = {}) {
   return {
     id: "fill-of-volume-card", n: 51, kind: "decision", status: "open",
     title: "Which fill should the volume card show?", context: "The card shows the stock level.",
@@ -60,7 +64,7 @@ function item({ focus, state, slug = "m1", drawn } = {}, extra = {}) {
       { key: "a", label: "Full card", how: "The card shows the full stock.", gain: "g", lose: "l", design: slug },
       { key: "b", label: "Empty card", how: "The card shows no stock.", gain: "g", lose: "l" },
     ],
-    designs: [{ slug, label: "Full card", option: "a", focus, state, drawn }],
+    designs: [{ slug, label: "Full card", option: "a", focus, state, drawn, device }],
     ...extra,
   };
 }
@@ -160,6 +164,23 @@ test("an option with a design and no picture box on the page is unknown, exit 3,
 test("a 390x56 full-width focus at 390 is not a miss: scaled near 1, not below one half", async (t) => {
   if ((await needEnv(t, "chromium", chromium)) === null) return;
   assert.equal(answer("band", pageWith(MOCKS), item({ focus: "#band", slug: "m4" }), 0), null);
+});
+
+// On a two-screen device a focus that is a thin bar across the fold is refused: the picture is drawn as that bar alone, far below
+// MIN_PIC high. The tall box across the fold, in the next case, is the green control: it fits, so only the bar's shape is refused.
+test("a two-screen picture whose focus is a thin bar across the fold is a miss, naming option A and the height", async (t) => {
+  if ((await needEnv(t, "chromium", chromium)) === null) return;
+  assert.ok(BAR.left < DUO_WIDTH / 2 && BAR.left + BAR.width > DUO_WIDTH / 2, "scope: the bar crosses the fold at half the drawn width");
+  const problem = answer("duo-bar", pageWith(MOCKS), item({ focus: "#bar", slug: "m5", drawn: DUO_WIDTH, device: "Duo, open" }), 1);
+  assert.equal(typeof problem, "string");
+  assert.match(problem, /option A/);
+  const heights = (problem.match(/\d+(\.\d+)?/g) ?? []).map(Number);
+  assert.ok(heights.some((h) => h < MIN_PIC), `the problem names no height below MIN_PIC (${MIN_PIC}): ${problem}`);
+});
+
+test("a two-screen picture whose focus is a tall box across the fold passes: the control for the thin bar", async (t) => {
+  if ((await needEnv(t, "chromium", chromium)) === null) return;
+  assert.equal(answer("duo-tall", pageWith(MOCKS), item({ focus: "#tall", slug: "m5", drawn: DUO_WIDTH, device: "Duo, open" }), 0), null);
 });
 
 // A guard update may carry options and designs with no kind. The checker still measures the picture.
