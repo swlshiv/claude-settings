@@ -853,7 +853,8 @@ def hat_holders(repo):
             if hat in present:
                 record = lease.record_of(str(repo), "origin", hat, present[hat])
                 if not record.released:
-                    held[hat] = {record.fields.get("holder"), record.fields.get("local")} - {None}
+                    # A sorted list: live_work's result is written out as JSON.
+                    held[hat] = sorted({record.fields.get("holder"), record.fields.get("local")} - {None})
         return held
     except lease.Unknown:
         return None
