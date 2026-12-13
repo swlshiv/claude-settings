@@ -1337,7 +1337,9 @@ def agent_pin(role):
 def _closed_by_notice(text):
     """The agent ids a completion notice in `text` closes: stall_watch's parser, the one home.
     It loads on first use, and a missing module closes nothing, so a spawn stays running."""
-    sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
+    folder = os.path.join(HERE, "..", "hooks")
+    if folder not in sys.path:  # one entry, however many notices are read
+        sys.path.insert(0, folder)
     try:
         from stall_watch import closed_by_notice
     except ImportError:
@@ -1405,23 +1407,42 @@ def spawn_models(records):
     return found
 
 
-def window_models(records, window):
+def _message_text(rec):
+    """The text of `rec` when it is a message of the main session (a user record, a queued_command attachment), else ''.
+    A tool result, a compaction summary or a subagent's record only quotes a notice."""
+    if rec.get("type") != "user":
+        return queued_prompt(rec) or ""
+    if rec.get("isSidechain") or rec.get("isCompactSummary"):
+        return ""
+    return _block_text((rec.get("message") or {}).get("content")) or ""
+
+
+def _notice_blocks(text):
+    """Each task notice in `text`, from its opening tag through its closing tag."""
+    close = TASK_NOTIFICATION_TAG.replace("<", "</", 1)
+    return [TASK_NOTIFICATION_TAG + "".join(part.partition(close)[:2])
+            for part in text.split(TASK_NOTIFICATION_TAG)[1:]]
+
+
+def report_window_models(records, window):
     """spawn_models of the report window that done_models_problem judges: the spawns made in `window` (the records
-    since the previous report), and each spawn of `records` whose agent has a completion notice in `window`. That
-    second kind is an agent started before the report and reported after it, a resumed agent's later run included.
-    Only the role map is widened: `finished` stays the window's own spawns."""
+    of `records` since the previous report). A role with such a spawn also gets the model of each of its spawns whose
+    agent has a completion notice in `window`: an agent started before the report and reported after it, a resumed
+    agent's later run included. That late completion adds no role and leaves `finished` alone. A peer session's record
+    is no notice, and a notice whose text already appeared before the window is a repeat and adds nothing."""
     found = spawn_models(window)
-    done = set()
+    if not found:
+        return found
+    earlier, done = None, set()
     for rec in window:
-        # A notice is a record's own message. A tool result, a compaction summary or a subagent's record only quotes one.
-        if rec.get("type") != "user":
-            text = queued_prompt(rec)
-        elif rec.get("isSidechain") or rec.get("isCompactSummary"):
+        if is_peer(rec):
             continue
-        else:
-            text = _block_text((rec.get("message") or {}).get("content"))
-        if text and TASK_NOTIFICATION_TAG in text:
-            done.update(_closed_by_notice(text))
+        for block in _notice_blocks(_message_text(rec)):
+            if earlier is None:  # read once, and only when the window holds a notice
+                earlier = [t for t in map(_message_text, records[:len(records) - len(window)])
+                           if TASK_NOTIFICATION_TAG in t]
+            if not any(block in t for t in earlier):
+                done.update(_closed_by_notice(block))
     if not done:
         return found
     # The notice names the agent id; the spawn call's result carries that id, foreground or background.
@@ -1434,8 +1455,8 @@ def window_models(records, window):
     for rec in records:
         for b in tool_uses(rec):
             spawn = _named_spawn(b) if b.get("id") in calls else None
-            if spawn:
-                found.setdefault(spawn[0], set()).add(spawn[1])
+            if spawn and spawn[0] in found:
+                found[spawn[0]].add(spawn[1])
     return found
 
 
@@ -1480,8 +1501,9 @@ def done_models_problem(text, spawned, every=None, window=None):
     """Name what Done gets wrong about the spawned roles' models, else ''.
 
     `spawned` is the turn's spawns and sets which roles Done must name. `every` is the whole transcript's
-    spawns, a compaction included. `window` is window_models' map: the spawns made since the session's previous
-    report (the whole transcript with none), and the agents whose completion landed since it. Two checks judge each model Done names for a role:
+    spawns, a compaction included. `window` is report_window_models' map: the spawns made since the session's
+    previous report (the whole transcript with none), widened by late completions. Two checks judge each model Done
+    names for a role:
     - it must be one that role ran in the turn or anywhere in the transcript; a spawn whose model is unknown ''
       in the turn lets any name pass, and an unknown earlier spawn is no model;
     - when the role has spawns in the window and all are resolved, at least one model named for it must be one
@@ -3994,7 +4016,7 @@ def rewrite_problems(hook):
         text = last_reply(hook)
         spawned = spawn_models(records[idx + 1:])
         reasons = []
-        models = done_models_problem(text, spawned, spawn_models(records), window_models(records, records_since_report(records, text)))
+        models = done_models_problem(text, spawned, spawn_models(records), report_window_models(records, records_since_report(records, text)))
         if kind == NAMES_MARKER:  # the correction of a wrong-name refusal: only the wrong name is judged again
             return [MODELS_REASON % models] if WRONG_NAME_MARK in models else []
         if models:
@@ -4781,7 +4803,7 @@ def _stop_hook():
             "a Done line does not say BUILT, RECORDED or OTHER, or says BUILT or RECORDED with no PR or commit: "
             + repr(item)))
     spawned = spawn_models(after)
-    models = (done_models_problem(text, spawned, spawn_models(records), window_models(records, records_since_report(records, text)))
+    models = (done_models_problem(text, spawned, spawn_models(records), report_window_models(records, records_since_report(records, text)))
               if shape_ok else "")
     if models:
         reasons.append(MODELS_REASON % models)
