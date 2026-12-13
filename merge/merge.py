@@ -7405,10 +7405,11 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                 say(f"merge: resumed. {branch} already holds the claim {resumed}.")
             no_page = RECORDS_PAGE in pages_dropped_by_base(wt, base)  # the base dropped the page after the lane was cut: a rebuild would commit a page the base no longer has, so the heal owes none
             rebuilt = not no_page and rebuild_records(wt)  # after the claim, whatever the stamp config holds. A page with no claim to ride heals only in the draft step: a page-only push on a ready PR restarts its CI. Under requiredChecks "none" no run is restarted, so it heals here
-            heals = heal and not no_page and (no_ci or not lint_lifted) and not (trailer or resumed) and not head_claim(wt)  # a head holding a claim this base does not resume keeps the refusal: a page commit on it would hide the claim. Under a list only a green proof heals: a run a lint PASS lifted is no proof
+            dropped = off_main_pages(wt, base_ref) if repair else []  # the pages the repair removes: the base holds none to take
+            owes_page = not no_page or bool(dropped)  # a conflict on a page the base keeps off main is repaired by removing it, so it owes no rebuilt page: no_page bars only a heal that would commit the page the base dropped
+            heals = heal and owes_page and (no_ci or not lint_lifted) and not (trailer or resumed) and not head_claim(wt)  # a head holding a claim this base does not resume keeps the refusal: a page commit on it would hide the claim. Under a list only a green proof heals: a run a lint PASS lifted is no proof
             if repair and not heals:  # the repair is a heal: where none is made, the conflict refuses with CONFLICT_STOP before any commit or push
                 raise Stop(CONFLICT_STOP)
-            dropped = off_main_pages(wt, base_ref) if repair and heals else []  # the pages the repair removes: the base holds none to take
             if heals:
                 if heal_page(wt, base, branch, base_ref, rebuilt, bool(stands), page_conflict=repair, drop=dropped):
                     heal_sha = git(wt, "rev-parse", "HEAD")[1]
