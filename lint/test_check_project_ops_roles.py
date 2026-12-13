@@ -693,22 +693,22 @@ class TriageHat(unittest.TestCase):
                                      "%s has no `## %s` section" % (TRIAGE_BRIEF, heading))
 
 
-class StandingMarker(unittest.TestCase):
-    """A standing session's brief opens with the standing-brief marker, STANDING_BRIEF_MARKER in hooks/shared_names.py. A
-    create_session whose prompt opens with it is no lane start, so the triage and batch-runner briefs must open with it.
-    Each pin reads the live file, its first non-blank line; no fixture."""
+STANDING_TEMPLATE_HATS = ("coordinator", "consultant", "arbiter", "triage", "batch-runner")  # the five standing brief templates
 
-    def marker(self):
+
+class StandingMarker(unittest.TestCase):
+    """Each standing brief template opens with `Standing brief: <hat>`: a first line the lane detector reads as standing
+    (opens_standing_brief in hooks/shared_names.py), and the hat it names is the template's own, in any case. A create_session
+    whose prompt opens with such a line is no lane start. Each pin reads the live file's first non-blank line; no fixture."""
+
+    def module(self):
         import importlib.util
         path = os.path.join(ROOT, "hooks", "shared_names.py")
         self.assertTrue(os.path.isfile(path), "hooks/shared_names.py is missing")
         spec = importlib.util.spec_from_file_location("shared_names_under_test", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        marker = getattr(module, "STANDING_BRIEF_MARKER", None)
-        self.assertIsInstance(marker, str, "hooks/shared_names.py defines no STANDING_BRIEF_MARKER string")
-        self.assertTrue(marker.strip(), "STANDING_BRIEF_MARKER is blank")
-        return marker
+        return module
 
     def first_line(self, rel):
         text = read_live(os.path.join(ROOT, *rel.split("/")))
@@ -717,17 +717,22 @@ class StandingMarker(unittest.TestCase):
                 return line.strip()
         return ""
 
-    def assert_opens_with_marker(self, rel):
-        marker = self.marker()
-        first = self.first_line(rel)
-        self.assertTrue(first.startswith(marker),
-                        "%s opens with %r, not the standing-brief marker %r" % (rel, first[:40], marker))
-
-    def test_triage_brief_opens_with_the_standing_marker(self):
-        self.assert_opens_with_marker(TRIAGE_BRIEF)
-
-    def test_batch_runner_brief_opens_with_the_standing_marker(self):
-        self.assert_opens_with_marker(TEMPLATES + "/brief-batch-runner.md")
+    def test_each_standing_brief_opens_with_a_hat_the_detector_reads_as_its_own(self):
+        module = self.module()
+        marker = getattr(module, "STANDING_BRIEF_MARKER", None)
+        self.assertIsInstance(marker, str, "hooks/shared_names.py defines no STANDING_BRIEF_MARKER string")
+        opens = getattr(module, "opens_standing_brief", None)
+        self.assertIsNotNone(opens, "hooks/shared_names.py defines no opens_standing_brief, the lane detector's standing read")
+        for hat in STANDING_TEMPLATE_HATS:
+            rel = TEMPLATES + "/brief-%s.md" % hat
+            with self.subTest(template=rel):
+                self.assertTrue(os.path.isfile(os.path.join(ROOT, *rel.split("/"))), "%s is missing" % rel)
+                first = self.first_line(rel)
+                self.assertTrue(opens(first), "%s opens with %r, which the lane detector does not read as a standing brief"
+                                % (rel, first[:60]))
+                named = first.split(marker, 1)[1].strip(" *_").replace("-", " ").lower()
+                self.assertRegex(named, r"^%s(?!\w)" % re.escape(hat.replace("-", " ")),
+                                 "%s names hat %r after the marker, not its own hat %r" % (rel, named[:30], hat))
 
 
 def tearDownModule():
