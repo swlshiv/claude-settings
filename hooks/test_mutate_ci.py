@@ -3140,17 +3140,29 @@ PROBE_DRIVER = textwrap.dedent("""\
 """)
 
 
-def probe_text(new):
-    """The probe row's file: one row, with replacement `new`. No case runs the row."""
+PROBE_REQUIRED = "MUTATE_SINCE probe case"
+# Each base variant changes one field of the probe row. The HEAD row keeps replacement SECOND, guard target and no only_on.
+PROBE_VARIANTS = {
+    "target": {"target": "watch"},
+    "only_on": {"only_on": "posix"},
+    "old": {"old": "def _usable_row_other("},
+    "required": {"required": "another probe case"},
+}
+
+
+def probe_text(new, old=PROBE_OLD, target="guard", required=PROBE_REQUIRED, only_on=None):
+    """The probe row's file: one row, with replacement `new` and the other fields as given. No case runs the row."""
+    fields = (PROBE_LABEL, old, new, target, required) + (() if only_on is None else (only_on,))
     return ("# Probe row for the MUTATE_SINCE cases in hooks/test_mutate_ci.py. No case runs it.\n"
             "ROWS = [\n"
-            "    (%r, %r, %r, \"guard\", \"MUTATE_SINCE probe case\"),\n"
-            "]\n" % (PROBE_LABEL, PROBE_OLD, new))
+            "    %r,\n"
+            "]\n" % (fields,))
 
 
 def mutate_since_repo():
     """One git repository per run, built once in CACHE. It holds a copy of the guard tree at `no_probe`, the probe row's
-    file added at `first` (replacement FIRST), and the same row with replacement SECOND at HEAD, the working tree."""
+    file added at `first` (replacement FIRST), and the same row with replacement SECOND at HEAD, the working tree.
+    `variants` holds one commit per PROBE_VARIANTS field: its probe row differs from HEAD's in that field alone."""
     if "mutate_since" not in CACHE:
         repo = fresh()
         for folder in ("hooks",) + mutate_guard.GUARD_READ_FOLDERS:
@@ -3163,9 +3175,13 @@ def mutate_since_repo():
         no_probe = commit(repo, "guard tree, no probe row")
         put(repo, {PROBE_PATH: probe_text(PROBE_FIRST)})
         first = commit(repo, "probe row, first replacement")
+        variants = {}
+        for field, change in PROBE_VARIANTS.items():
+            put(repo, {PROBE_PATH: probe_text(PROBE_SECOND, **change)})
+            variants[field] = commit(repo, "probe row, base differs only in %s" % field)
         put(repo, {PROBE_PATH: probe_text(PROBE_SECOND)})
         head = commit(repo, "probe row, second replacement")
-        CACHE["mutate_since"] = {"repo": repo, "no_probe": no_probe, "first": first, "head": head}
+        CACHE["mutate_since"] = {"repo": repo, "no_probe": no_probe, "first": first, "head": head, "variants": variants}
     return CACHE["mutate_since"]
 
 
@@ -3193,7 +3209,7 @@ def probe_run(repo, **words):
 class MutateSinceTests(unittest.TestCase):
     """`MUTATE_SINCE=<full sha>` runs only the rows a base lacks or lists with another replacement, an unreadable base is an error,
     and a base with no such row prints `0 mutations added since <sha>` and exits 0.
-    The control is MUTATE_ONLY, which main already has: it runs the one row it names, so the harness is shown to work on main."""
+    The control is MUTATE_ONLY, which main already has: it runs the one row it names, so the mutation test is shown to work on main."""
 
     def test_a_row_the_base_lacks_is_the_one_row_run(self):
         fixture = mutate_since_repo()
@@ -3207,11 +3223,33 @@ class MutateSinceTests(unittest.TestCase):
         self.assertEqual(len(ran), 1, "MUTATE_SINCE, with a base whose probe row has another replacement, ran %d rows, not the one row" % len(ran))
         self.assertEqual(ran, [PROBE_LABEL], "MUTATE_SINCE ran a row whose replacement the base shares")
 
+    def assert_one_row_run_against(self, field):
+        """The base holds the probe row with only `field` changed. The whole row differs, so the mode runs the probe row."""
+        fixture = mutate_since_repo()
+        code, ran = probe_run(fixture["repo"], MUTATE_SINCE=fixture["variants"][field])
+        self.assertEqual(len(ran), 1, "MUTATE_SINCE, with a base whose probe row differs only in %s, ran %d rows, not the one row"
+                         % (field, len(ran)))
+        self.assertEqual(ran, [PROBE_LABEL], "MUTATE_SINCE, with a base whose probe row differs only in %s, ran a row other than the probe row"
+                         % field)
+
+    def test_a_base_row_that_differs_only_in_target_is_the_one_row_run(self):
+        self.assert_one_row_run_against("target")
+
+    def test_a_base_row_that_differs_only_in_only_on_is_the_one_row_run(self):
+        self.assert_one_row_run_against("only_on")
+
+    def test_a_base_row_that_differs_only_in_old_is_the_one_row_run(self):
+        self.assert_one_row_run_against("old")
+
+    def test_a_base_row_that_differs_only_in_required_is_the_one_row_run(self):
+        self.assert_one_row_run_against("required")
+
     def test_an_unreadable_base_is_an_error_and_runs_no_row(self):
         fixture = mutate_since_repo()
-        code, ran = probe_run(fixture["repo"], MUTATE_SINCE=ABSENT_SHA)
+        code, ran, out = probe_child(fixture["repo"], MUTATE_SINCE=ABSENT_SHA)
         self.assertNotEqual(code, 0, "MUTATE_SINCE with a base that cannot be read exited 0, which reads as no new mutant")
         self.assertEqual(len(ran), 0, "MUTATE_SINCE with a base that cannot be read ran %d rows" % len(ran))
+        self.assertIn("ERROR MUTATE_SINCE", out, "MUTATE_SINCE with a base that cannot be read printed no `ERROR MUTATE_SINCE` line")
 
     def test_a_base_with_every_row_runs_none_and_exits_zero(self):
         fixture = mutate_since_repo()
@@ -3221,7 +3259,7 @@ class MutateSinceTests(unittest.TestCase):
                       "MUTATE_SINCE, with no new row, did not print `0 mutations added since <sha>`")
         self.assertEqual(code, 0, "MUTATE_SINCE, with no new row, exited %r, not 0" % (code,))
 
-    def test_mutate_only_runs_the_one_row_it_names(self):  # the control: MUTATE_ONLY is the filter that main has, so the harness is checked against it
+    def test_mutate_only_runs_the_one_row_it_names(self):  # the control: MUTATE_ONLY is the filter that main has, so the mutation test is checked against it
         fixture = mutate_since_repo()
         code, ran = probe_run(fixture["repo"], MUTATE_ONLY=PROBE_LABEL)
         self.assertEqual(len(ran), 1, "MUTATE_ONLY ran %d rows, not the one row it names" % len(ran))
