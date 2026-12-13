@@ -440,6 +440,7 @@ al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py in a fold
 AL_LONG_TABLE = os.path.join(REPO, ".github", "scripts", "suite-seconds.json")
 AL_SELECTOR = os.path.join(REPO, ".github", "scripts", "touched-tests.py")
 AL_CHECKS_YML = os.path.join(REPO, ".github", "workflows", "checks.yml")
+AL_LANE_YML = os.path.join(REPO, ".github", "workflows", "lane-touched-tests.yml")
 
 
 def al_long_rows(table=AL_LONG_TABLE):
@@ -462,14 +463,24 @@ def al_load_selector(path=AL_SELECTOR):
         sys.dont_write_bytecode = kept
 
 
-def al_draft_answer(selector, texts, path):
-    """True when the selector's draft pick runs `path` whole, taking the pick's own steps in main's order: a HEAVY or NEEDS_SETUP
-    member is not run, a job's run line that names no interpreter, an env prefix or a LINUX_NEEDS_SETUP member skips the Linux
-    leg, and a shared macOS suite skips the macOS leg. The caller's cwd is the checkout, since shared_on_macos opens the file by its path."""
+def al_kept_legs(selector, text):
+    """The OS words the lane workflow's `legs` step keeps, read from its own `e["os"] in (...)` filter: the draft run starts only
+    these legs. The OS names map through the selector's OS_RUNNERS, so no name is copied here. An unreadable filter keeps none."""
+    found = re.search(r'\["os"\]\s*in\s*\(([^)]*)\)', text)
+    names = re.findall(r'"([\w-]+)"', found.group(1)) if found else []
+    return [word for name in names for prefix, word in selector.OS_RUNNERS.items() if name.startswith(prefix)]
+
+
+def al_draft_answer(selector, texts, path, kept):
+    """True when the selector's draft pick runs `path` whole on one of the legs `kept` names (al_kept_legs), taking the pick's own
+    steps in main's order: a HEAVY or NEEDS_SETUP member is not run, a job's run line that names no interpreter, an env prefix or a
+    LINUX_NEEDS_SETUP member skips the Linux leg, and a shared macOS suite skips the macOS leg. A leg the workflow drops is no answer
+    of True, so a flag set for a Linux-only file while the Linux leg is dropped reads false. The caller's cwd is the checkout, since
+    shared_on_macos opens the file by its path."""
     if selector.reason(path, selector.HEAVY) or selector.reason(path, selector.NEEDS_SETUP):
         return False
     listed = []
-    for word in texts:
+    for word in kept:
         cmd, env = selector.command_for(path, texts[word], env_ok=word == "linux")
         if cmd is None or (word == "linux" and (env or selector.reason(path, selector.LINUX_NEEDS_SETUP))):
             continue
@@ -537,23 +548,29 @@ def al_long_no_heavy_check():
 
 
 def al_long_draft_flags_check():
-    """Each row's draft flag equals the selector's own answer for that file, read from checks.yml at this checkout."""
+    """Each row's draft flag equals the selector's own answer for that file on the legs the lane workflow keeps, read from checks.yml
+    and lane-touched-tests.yml at this checkout."""
     selector = al_load_selector()
     with open(AL_CHECKS_YML, encoding="utf-8") as handle:
         jobs = selector.ci_jobs(handle.read())
     texts = {word: [] for word in selector.OS_RUNNERS.values()}
     for job, (runner, runs) in jobs.items():
         texts[selector.os_of(job, runner)].extend(runs)
+    with open(AL_LANE_YML, encoding="utf-8") as handle:
+        legs = al_kept_legs(selector, handle.read())
+    if not legs:
+        return False, "the legs step of lane-touched-tests.yml keeps no leg the check can read"
     rows = al_long_rows()
-    kept = os.getcwd()
+    cwd = os.getcwd()
     os.chdir(REPO)
     try:
-        wrong = [path for path in sorted(rows) if bool(rows[path]["draft"]) != al_draft_answer(selector, texts, path)]
+        wrong = [path for path in sorted(rows) if bool(rows[path]["draft"]) != al_draft_answer(selector, texts, path, legs)]
     finally:
-        os.chdir(kept)
+        os.chdir(cwd)
     if wrong:
-        return False, "the draft flag of %s disagrees with the selector's own answer" % ", ".join(wrong)
-    return True, "the draft flag of each of the %d rows equals the selector's answer" % len(rows)
+        return False, ("the draft flag of %s disagrees with the selector's own answer on the legs the lane workflow keeps (%s)"
+                       % (", ".join(wrong), ", ".join(legs)))
+    return True, "the draft flag of each of the %d rows equals the selector's answer on the legs %s" % (len(rows), ", ".join(legs))
 
 
 def al_long_bad_row_check():
