@@ -12785,6 +12785,21 @@ def claim_pushed_line(out):
     """The stop line of a two-step confirm: the one line that says the claim is pushed and to confirm again. '' when there is none."""
     return next((l for l in out.splitlines() if "claim" in l and "pushed" in l and "confirm" in l), "")
 
+class QueueEntriesRead(unittest.TestCase):
+    """Host.queue_entries: the merge-queue entries ahead, in queue order, from one GraphQL read. An entry GitHub marks UNMERGEABLE is about to
+    be dropped from the queue, so no head need clear it: it is left out."""
+
+    def test_an_unmergeable_entry_is_left_out(self):
+        body = {"data": {"repository": {"mergeQueue": {"entries": {"pageInfo": {"hasNextPage": False}, "nodes": [
+            {"position": 1, "state": "QUEUED", "pullRequest": {"number": 5, "headRefOid": "a" * 40}},
+            {"position": 2, "state": "UNMERGEABLE", "pullRequest": {"number": 6, "headRefOid": "b" * 40}},
+            {"position": 3, "state": "QUEUED", "pullRequest": {"number": 8, "headRefOid": "c" * 40}}]}}}}}
+        host = merge.Host(["checks"], "main", minute=60, now=lambda: 0, pause=lambda s: None)
+        with unittest.mock.patch.object(host, "gh", lambda args, cwd=None: (0, json.dumps(body))):
+            got = host.queue_entries()
+        self.assertEqual(got, [(5, "a" * 40), (8, "c" * 40)], "the UNMERGEABLE entry was not left out of the entries ahead")
+
+
 class QueueClash(RecordsEnv):
     """queue_clash: before a queue run enqueues its head, it test-merges the head with the head of each entry the queue holds ahead. A conflict
     refuses the enqueue and names the entry and its files. A conflict only in generated pages says so. A queue that cannot be read says UNKNOWN,
