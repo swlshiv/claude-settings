@@ -46,7 +46,8 @@ and compares all of it with the handoff. The brief also points at the handoff li
 summary that follows it. A line that only quotes the text, such as this prompt in a tool
 result, is no marker. The transcript is
 `<config dir>/projects/<project>/<session_id>.jsonl`; the session id is in the handoff's
-path. It reports three lists with no line limit, one item per line, each with one backticked
+path. It reports three lists with no line limit (owner, 11:20 CST Dec 13, 2026: "no fixed count or time limit may
+change a run"), one item per line, each with one backticked
 token: MISSING (rulings, facts, work and owner asks that the handoff lacks), STALE
 (handoff lines the transcript replaced) and DONE (handoff lines whose work landed on main,
 or whose question or feedback id is answered, closed or withdrawn). After the spawn, end your turn: the
