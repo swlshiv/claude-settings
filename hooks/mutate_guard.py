@@ -5690,7 +5690,7 @@ def lay_out_guard_reads(root: str) -> None:
     from the callers, through `tracked_tree.copy_tracked` (git's own list, so no file is hand-picked). The simulator
     refusal imports janitor/sweep.py and fails open without it.
     A guard copy gets its own `root`. The override copies sit one folder below `work`, so `main` calls this
-    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, eight files (about 1014 KB), and
+    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, eight files (about 1012 KB), and
     `main` makes one more under `work`. The folders copy_tracked lays out add git's list (253 files, about 5.4 MB,
     at this commit) to each copy. They stay until the run ends, when `work` is removed. Without these, arms that
     read them fail on every mutant alike, and the clean-layout control (`run_controls`) reads red."""
