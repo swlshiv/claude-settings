@@ -49,8 +49,9 @@ WRITE_VERBS = ("set", "update", "merge", "batch", "str_replace")
 TOOL_WRITE_VERBS = ("write", "str_replace")  # the claude-artifacts tool-name verbs that write: db_write stands for set, update and batch
 
 
-def read_transcript(path):
-    records = []
+def read_transcript_counted(path):
+    """(records, bad): the transcript's records, and the number of non-blank lines that did not parse as a JSON object."""
+    records, bad = [], 0
     with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
@@ -59,10 +60,17 @@ def read_transcript(path):
             try:
                 rec = json.loads(line)
             except Exception:
+                bad += 1
                 continue
             if isinstance(rec, dict):
                 records.append(rec)
-    return records
+            else:
+                bad += 1
+    return records, bad
+
+
+def read_transcript(path):
+    return read_transcript_counted(path)[0]
 
 
 def _is_peer(origin):
