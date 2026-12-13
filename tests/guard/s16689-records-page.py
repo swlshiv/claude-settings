@@ -284,7 +284,7 @@ REC_ADOPT_ABSENT = os.path.join(RECMORE, "adopt-absent")   # the first adoption,
 # tracks both, commits an edit of the pages it names, then merges origin/main: a modify/delete conflict on each page it edited.
 REC_DROP = os.path.join(RECMORE, "drop")
 REC_DROP_LANES = {name: os.path.join(RECMORE, "drop-" + name) for name in (
-    "rec", "cat", "both", "rec-added", "both-added", "old")}
+    "rec", "cat", "both", "rec-added", "both-added", "old", "keep")}
 # The same merge into a base with no .gitignore: the page is removed there, and nothing lists it.
 REC_NOIGN = os.path.join(RECMORE, "noignore")
 REC_NOIGN_LANE = os.path.join(RECMORE, "noignore-lane")
@@ -719,6 +719,16 @@ def _build_records_more():
          and run(REC_DROP_LANES["both-added"], "show", ":docs/catalog.md") == REC_CAT_LANE.strip()
          and run_vcs(REC_DROP_LANES["old"], "rev-parse", "--verify", "-q", "MERGE_HEAD").returncode != 0,
          "the resolved or old drop lanes are not in the state their rows name")
+    # MERGE_HEAD still holds the page: `keep-drop` is a commit on main's cut, so its tree holds the page the base later removes. The lane edits
+    # the page and merges `keep-drop` in, a clean merge that keeps the page the merge brings (the base's removal is not in MERGE_HEAD).
+    keep = run(REC_DROP, "commit-tree", "main^{tree}", "-p", "main", "-m", "keep-drop holds the page")
+    run(REC_DROP, "update-ref", "refs/heads/keep-drop", keep)
+    drop_lane(REC_DROP_LANES["keep"], {"docs/records.md": REC_LANE}, merge=False)
+    run_vcs(REC_DROP_LANES["keep"], "merge", "-q", "--no-ff", "--no-commit", "keep-drop")
+    need(run(REC_DROP_LANES["keep"], "rev-parse", "--verify", "-q", "MERGE_HEAD") == keep
+         and run(REC_DROP_LANES["keep"], "ls-files", "-u", "--", "docs/records.md") == ""
+         and run(REC_DROP_LANES["keep"], "ls-tree", "MERGE_HEAD", "--", "docs/records.md") != "",
+         "the keep lane is not 'a clean merge in progress, whose MERGE_HEAD still holds the page'")
 
     make_repo(REC_NOIGN, {"docs/records.md": REC_V0, "src/app.py": "x = 1\n"})
     advance(REC_NOIGN, {"docs/records.md": None}, "refs/remotes/origin/main")
@@ -1127,10 +1137,29 @@ if os.name != "nt":
 else:
     skip_case(DROP_SAYS + "records: the base's .gitignore read fails, then add and commit is refused", NO_STAND_IN)
 # `git rm` of the conflicted pages passes, with or without -f: the commit then holds no page.
-records_allow(DROP_SAYS + "both: git rm of both pages, then commit", VCS + " rm docs/records.md docs/catalog.md && " + COMMIT_X,
-              REC_DROP_LANES["both"])
+for _after, _chain in (("commit", COMMIT_X), ("add -A and commit", ADD_A + " && " + COMMIT_X)):
+    records_allow(DROP_SAYS + "both: git rm of both pages, then " + _after, VCS + " rm docs/records.md docs/catalog.md && " + _chain,
+                  REC_DROP_LANES["both"])
 records_allow(DROP_SAYS + "both: git rm -f of both pages, then commit", VCS + " rm -f docs/records.md docs/catalog.md && " + COMMIT_X,
               REC_DROP_LANES["both"])
+# A `git rm` of a page is no add of it: the commit after it holds no page, and so does one that a later `add -A` reaches. A later add of
+# the page, forced or not, or a generator run that writes it again, puts it back, so the commit is refused.
+records_refuse(DROP_SAYS + "both: git rm of records, then add of records, then commit",
+               VCS + " rm docs/records.md && " + VCS + " add docs/records.md && " + COMMIT_X, REC_DROP_LANES["both"],
+               carries=DROP_CARRIES)
+records_refuse(DROP_SAYS + "both: git rm of records, then add -f of records, then commit",
+               VCS + " rm docs/records.md && " + VCS + " add -f docs/records.md && " + COMMIT_X, REC_DROP_LANES["both"],
+               carries=DROP_CARRIES)
+records_refuse(DROP_SAYS + "both: git rm of records, then the generator, then add -A and commit",
+               VCS + " rm docs/records.md && " + GEN + " && " + ADD_A + " && " + COMMIT_X, REC_DROP_LANES["both"],
+               carries=DROP_CARRIES)
+records_refuse(DROP_SAYS + "both: git rm of records, then add of catalog, then commit",
+               VCS + " rm docs/records.md && " + VCS + " add docs/catalog.md && " + COMMIT_X, REC_DROP_LANES["both"],
+               carries=DROP_CAT_CARRIES)
+# MERGE_HEAD still holds the page: the merge removes nothing, so the commit keeps the page it merged, and the rule allows it.
+records_allow("a base that lists the page and drops it, and a clean merge whose MERGE_HEAD still holds the page: add of it, then commit",
+              VCS + " add docs/records.md && " + COMMIT_X,
+              REC_DROP_LANES["keep"])
 # An old lane's plain commit: its own page edit is not in the index, and the lane merges nothing.
 records_allow(DROP_SAYS + "an old lane's plain commit of a source file", VCS + " add src/app.py && " + COMMIT_X,
               REC_DROP_LANES["old"])
