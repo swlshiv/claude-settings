@@ -95,6 +95,11 @@ Q_RELAYED = "Owner words relayed by the coordinator: keep the drain small."
 AT_RELAYED = "2026-11-12T17:17:00-06:00"
 RELAYED = "relayed by lane bg-tail-loses-verdict, 11:51 CST Nov 13; not a direct owner quote"
 RELAYED_CUT = "relayed by lane bg-tail-loses-verdict, 11:51 CST Nov 13"  # RELAYED cut at a clause end, as a non-grant prints
+FILLER = "keep the brief small"  # plain words with no grant stem, so a statement built from them is no grant
+AT_CUT = "2026-12-12T11:11:00-06:00"
+SRC_CUT = "page item 17"
+AT_BOUND = "2026-12-12T12:12:00-06:00"
+SRC_BOUND = "page item 18"
 Q_QUOTED = "Owner: the drain waits for the brief."  # the plain statement of a ruling that also stores a quote
 NONCE_QUOTE = "Zeppelin marmalade, pennant quorum."  # a stored quote; none of its words is in any other line of a brief
 NONCE_WORDS = ("zeppelin", "marmalade", "pennant", "quorum")
@@ -332,6 +337,24 @@ def tool_const(case, name):
     return value
 
 
+def sentence_near(length):
+    """A plain sentence about `length` characters long, ending in a full stop: an owner's words, padded with FILLER."""
+    head = "Owner: "
+    body = ((FILLER + " ") * (length // len(FILLER) + 2))[:max(length - len(head) - 1, 0)].rstrip()
+    return head + body + "."
+
+
+def long_statement(near):
+    """A statement over `near` characters: a sentence of about three quarters of `near`, then one that runs past it. A
+    cut lands on the first sentence end, so the first sentence is what prints."""
+    return sentence_near(near * 3 // 4) + " " + sentence_near(near)
+
+
+def exact_statement(length):
+    """One sentence of exactly `length` characters: the edge of a bound."""
+    return "Owner: " + "a" * (length - len("Owner: ") - 1) + "."
+
+
 class BriefCase(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="brief_from_step_", dir=RUN_FOLDER)
@@ -384,7 +407,13 @@ class RulingLines(BriefCase):
             "dash-one": fixture.entry("dash-one", step=SLUG, ruling=Q_DASH, at=AT_DASH, source=SRC_DASH),
         })
         self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
-        lines = self.build(repo).splitlines()
+        out = self.build(repo)
+        lines = out.splitlines()
+        self.assertLessEqual(len(Q_LONG), tool_const(self, "CUT_NEAR"),
+                             "control: Q_LONG is over the cut bound, so it is not a short ruling")
+        self.assertNotIn(tool_const(self, "CUT_MARK"), out, "a short ruling's line is marked [cut]")
+        self.assertNotIn("%s: the whole text is" % tool_const(self, "CUT_MARK"), out,
+                         "a brief with no cut ruling prints the cut pointer")
         self.assertIn("- open-one: %s (%s, %s)" % (Q_OPEN, AT_OPEN, SRC_OPEN), lines,
                       "the open ruling is not one line of id, statement, time and source")
         self.assertIn("- closed-one [closed]: %s (%s, %s)" % (Q_CLOSED, AT_CLOSED, SRC_CLOSED), lines,
@@ -406,9 +435,12 @@ class RulingLines(BriefCase):
                       "a ruling with no quote is not one line of id, statement, time and source")
 
     def test_stored_quote_prints_none_of_its_words(self):
+        near = tool_const(self, "CUT_NEAR")
         repo = self.make_repo(step=step_doc(), rulings={
             "quoted-one": fixture.entry("quoted-one", step=SLUG, ruling=Q_QUOTED, quote=NONCE_QUOTE,
                                         at=AT_QUOTED, source=SRC_QUOTED),
+            "long-quoted": fixture.entry("long-quoted", step=SLUG, ruling=long_statement(near), quote=NONCE_QUOTE,
+                                         at=AT_QUOTED, source=SRC_QUOTED),
         })
         self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
         out = self.build(repo)
@@ -419,6 +451,36 @@ class RulingLines(BriefCase):
                               "the stored quote's word %r is printed in the brief" % word)
         self.assertTrue(prints_ruling(out, "quoted-one", Q_QUOTED),
                         "the entry's plain statement is not printed on its ruling line")
+        self.assertGreater(len(long_statement(near)), near, "control: the long ruling is not over the cut bound")
+        first = sentence_near(near * 3 // 4)
+        self.assertIn("- long-quoted: %s %s (%s, %s)" % (first, tool_const(self, "CUT_MARK"), AT_QUOTED, SRC_QUOTED),
+                      out.splitlines(), "a long non-grant ruling with a stored quote is not cut at its sentence end")
+
+    def test_statement_over_cut_near_is_cut_at_a_sentence_end_and_marked(self):
+        near = tool_const(self, "CUT_NEAR")
+        statement = long_statement(near)
+        first = sentence_near(near * 3 // 4)
+        self.assertGreater(len(statement), near, "control: the statement is not over the cut bound")
+        self.assertLessEqual(len(first), near, "control: the first sentence is over the cut bound")
+        repo = self.make_repo(step=step_doc(), rulings={
+            "cut-one": fixture.entry("cut-one", step=SLUG, ruling=statement, at=AT_CUT, source=SRC_CUT)})
+        self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
+        out = self.build(repo)
+        self.assertIn("- cut-one: %s %s (%s, %s)" % (first, tool_const(self, "CUT_MARK"), AT_CUT, SRC_CUT),
+                      out.splitlines(), "a statement over CUT_NEAR is not cut at a sentence end and marked")
+        self.assertNotIn(statement, out, "the whole statement over CUT_NEAR prints")
+
+    def test_statement_at_the_cut_bound_prints_whole_with_no_cut_mark(self):
+        near = tool_const(self, "CUT_NEAR")
+        statement = exact_statement(near)
+        self.assertEqual(len(statement), near, "control: the statement is not exactly the cut bound long")
+        repo = self.make_repo(step=step_doc(), rulings={
+            "bound-one": fixture.entry("bound-one", step=SLUG, ruling=statement, at=AT_BOUND, source=SRC_BOUND)})
+        self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
+        out = self.build(repo)
+        self.assertIn("- bound-one: %s (%s, %s)" % (statement, AT_BOUND, SRC_BOUND), out.splitlines(),
+                      "a statement of exactly CUT_NEAR characters is not printed whole on its ruling line")
+        self.assertNotIn(tool_const(self, "CUT_MARK"), out, "a statement at the cut bound is marked [cut]")
 
     def test_ruling_for_another_step_is_left_out(self):
         repo = self.make_repo(step=step_doc(), rulings={
