@@ -687,7 +687,7 @@ def extract_path(session_id):
 
 
 def _audit_inputs(session_id, transcript, text):
-    """(extract path or None, [[span, kept tokens of its line]] of owner quotes) for this compaction, from one read of the transcript: the extract
+    """(extract path or None, [[span]] of owner quotes) for this compaction, from one read of the transcript: the extract
     file holds every owner message, and each quote is a double-quoted span of the handoff `text` in his whole words
     (handoff_extract.owner_quotes). A part that fails says so on stderr and yields none."""
     try:
@@ -702,8 +702,8 @@ def _audit_inputs(session_id, transcript, text):
         return None, []
     try:
         parents = [p for p in (find_transcript(sid) for sid in handoff_extract.inherited_ids(text or "")) if p]
-        return path, [[span, kept_tokens(line)]
-                      for span, line in handoff_extract.owner_quotes(messages, text or "", parents)]
+        found = handoff_extract.owner_quotes(messages, text or "", parents)
+        return path, [[span] for span in dict.fromkeys(span for span, _line in found)]
     except Exception as e:
         sys.stderr.write("swlshiv_precompaction: the owner's quotes could not be read, so none is stored: %s\n" % e)
         return path, []
@@ -1106,7 +1106,8 @@ def audit_brief(session_id, transcript):
         "- STALE: handoff lines the transcript replaced.",
         "- DONE: handoff lines whose work landed on main, or whose question or feedback id is answered, closed or "
         "withdrawn. A step or lane whose work is finished is DONE too.",
-        "Each STALE or DONE line names its landing where it has one: the merged PR, the closed item or the withdrawal.",
+        "Each DONE line says in words how its work landed: `merged`, `landed`, `closed`, `answered` or `withdrawn`, "
+        "such as `merged in #N`. A PR number alone says no landing. A STALE line frees no quote of the owner.",
         "",
     ])
 

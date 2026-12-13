@@ -595,20 +595,22 @@ def parse_audit(text):
     return lists or None
 
 
-# A word that shows the work ended. A pull request and a feedback id show it too (done_landed).
-_LANDING_WORDS = re.compile(r"\b(?:merged|landed|closed|answered|withdr[ae]wn?)\b", re.IGNORECASE)
+# A word that shows the work ended, and the same word after a negation in its clause, such as `never landed`.
+_LANDING = r"\b(?:merged|landed|closed|answered|withdr[ae]wn?)\b"
+_LANDING_WORDS = re.compile(_LANDING, re.IGNORECASE)
+_NOT_LANDED = re.compile(r"(?:\b(?:never|not|no|nothing|nor|without)\b|n't\b)[^,.;:()]*?" + _LANDING, re.IGNORECASE)
 
 
 def done_landed(text):
-    """The tokens of the reply's DONE and STALE lines whose line, with the token itself left out, names the landing pull
-    request, the closed item or the withdrawal. Only such a token frees a line that quotes the owner (quote_freed)."""
+    """The first token of each of the reply's DONE lines that says in words, outside its backticks, that the work landed.
+    A STALE line, a PR number alone, a negated landing word and a later token on the line count for nothing. Only such a
+    token frees a line that quotes the owner (quote_freed)."""
     out = set()
     for heading, line, tokens in _walk(text):
-        if heading in ("DONE", "STALE"):
-            for token in tokens:
-                rest = line.replace("`%s`" % token, " ")
-                if any(rx.search(rest) for rx in (ph._KEPT_PR, ph._KEPT_FB, _LANDING_WORDS)):
-                    out.add(token)
+        if heading == "DONE":
+            rest = fold(re.sub(r"`[^`]*`", " ", line))
+            if _LANDING_WORDS.search(rest) and not _NOT_LANDED.search(rest):
+                out.update(tokens[:1])
     return out
 
 
@@ -771,23 +773,27 @@ def fold(text):
     return " ".join(text.translate(_FOLD).split())
 
 
-def _word_rx(token):
-    """The pattern that finds `token` as a whole word (_held)."""
+def _places(text, token):
+    """Each place where `text` holds `token` as a whole word: `#38731` does not hold `#3873`. A `step:`, `lane:` or `plan:`
+    token also ends and starts at a hyphen, so `step:foo-bar` does not hold `step:foo` and `cs-step:foo` does not hold it
+    either. Every other token reads as it always did (a hyphen beside it still holds it: `lease-brake` holds `lease`), on
+    the folded text (fold), so a quote, a dash or a line break that differs does not hide it."""
     if token.startswith(_ID_PREFIXES):
         lead, end = r"(?<![\w-])", r"(?![\w-])"
     else:
+        text, token = fold(text), fold(token)
         lead, end = "(?<!&)" if token.startswith("#") else r"(?<!\w)", r"(?!\w)"
-    return re.compile(lead + re.escape(token) + end)
+    return re.finditer(lead + re.escape(token) + end, text)
 
 
 def _held(text, token):
-    """True when `text` holds `token` as a whole word: `#38731` does not hold `#3873`. A `step:`, `lane:` or `plan:` token
-    also ends and starts at a hyphen, so `step:foo-bar` does not hold `step:foo` and `cs-step:foo` does not hold it either.
-    Every other token reads as it always did (a hyphen beside it still holds it: `lease-brake` holds `lease`), on the
-    folded text (fold), so a quote, a dash or a line break that differs does not hide it."""
-    if not token.startswith(_ID_PREFIXES):
-        text, token = fold(text), fold(token)
-    return _word_rx(token).search(text) is not None
+    """True when `text` holds `token` as a whole word (_places)."""
+    return any(_places(text, token))
+
+
+def _count(text, token):
+    """How many times `text` holds `token` as a whole word (_places)."""
+    return sum(1 for _ in _places(text, token))
 
 
 # The rewrite flag holds `blocked:` and a digest of the text the last Stop block judged ("1" before any).
@@ -835,28 +841,27 @@ def baseline(sid):
 
 
 def stored_quotes(sid):
-    """([(span, kept tokens of its line)], handoff text) that PreCompact stored: the quoted spans of the old handoff that
-    are the owner's whole words, and that handoff. ([], "") when the state file has none or cannot be read."""
+    """(quoted spans, handoff text) that PreCompact stored: the quoted spans of the old handoff that are the owner's whole
+    words, and that handoff. A part that cannot be read is empty, and says so on stderr."""
     try:
         with open(ph.state_path(sid), "r", encoding="utf-8") as f:
             state = json.load(f)
-        quotes = [(q[0], q[1]) for q in state.get("quotes", []) if isinstance(q, list) and len(q) == 2
-                  and isinstance(q[0], str) and isinstance(q[1], list) and all(isinstance(t, str) for t in q[1])]
-        text = state.get("text")
-        return quotes, text if isinstance(text, str) else ""
-    except Exception:
+        text, quotes = state.get("text"), state.get("quotes", [])
+    except (OSError, ValueError, AttributeError) as e:
+        sys.stderr.write("reread_check: the stored owner quotes are unreadable, so no quote is judged: %s\n" % e)
         return [], ""
+    spans = [q[0] for q in quotes if isinstance(q, list) and q and isinstance(q[0], str)] \
+        if isinstance(quotes, list) else []
+    if not isinstance(quotes, list) or len(spans) != len(quotes):
+        sys.stderr.write("reread_check: the stored owner quotes are unreadable in part or in whole; "
+                         "an unreadable quote is not judged\n")
+    return spans, text if isinstance(text, str) else ""
 
 
-def quote_freed(span, ids, text, landed, kept, old_text):
-    """True when the rewrite may lose `span`, a quote of the owner on a line that held `ids`: a token of `landed`
-    (done_landed) occurs once in `old_text`, the handoff at compaction, and that one place is inside the quote; or every
-    id of its line has gone from `text` with the work landed (none is in `kept`, the baseline items the rewrite may not
-    drop, judged against `landed` alone)."""
-    old, inside = fold(old_text), fold(span)
-    if any(len(_word_rx(fold(t)).findall(old)) == 1 and _held(inside, t) for t in landed):
-        return True
-    return bool(ids) and all(t not in kept and not _held(text, t) for t in ids)
+def quote_freed(span, landed, old_text):
+    """True when the rewrite may lose `span`, a quote of the owner: a token of `landed` (done_landed) occurs once in
+    `old_text`, the handoff at compaction, and that one place is inside the quote."""
+    return any(_count(old_text, t) == 1 and _held(span, t) for t in landed)
 
 
 def absent_items(base, after_text, gone=()):
@@ -1033,7 +1038,8 @@ def rewrite_check(payload):
     "" to pass. Required in the handoff: the `#N`, `fb-`, `step:`, `lane:` and `plan:` ids it held at PreCompact (the
     state file's baseline), the tokens the audit's MISSING list names, the jobs and agents that still run
     (stall_watch.scan_jobs), and each quote of the owner's words the old handoff held (stored_quotes; quote_freed says
-    when one may go). A baseline token may go when the audit's DONE or STALE list names it, when the guard's proof
+    when one may go). A MISSING token that the old handoff held is met only when the rewrite holds it more times than
+    that. A baseline token may go when the audit's DONE or STALE list names it, when the guard's proof
     at the write frees it (the .gone file; judge_items is the one judge), or, for a `plan:` id, when the record branch no
     longer gives the plan. An audit reply the transcript cannot give leaves the baseline and the
     live jobs, and no token may go on the audit's word. It stays quiet while the audit agent itself runs. A state file with no usable
@@ -1082,11 +1088,17 @@ def rewrite_check(payload):
         need += [(t, "missing") for t in (parsed or {}).get("MISSING", [])]
         need += [(t, "live") for t in live if t != agent]
         quotes, old_text = stored_quotes(sid)
-        if quotes:
-            landed = done_landed(reply)
-            kept = judge_items(base, text, landed, lambda absent: read_proofs(sid) | gone_plans(absent, payload.get("cwd")))
-            need += [(q, "quote") for q, ids in quotes if not quote_freed(q, ids, text, landed, kept, old_text)]
-        lacking = list(dict.fromkeys((t, REWRITE_WHY[why]) for t, why in need if not _held(text, t)))
+        landed = done_landed(reply)
+        need += [(q, "quote") for q in quotes if not quote_freed(q, landed, old_text)]
+        lacking = {}
+        for t, kind in need:
+            old = _count(old_text, t) if kind == "missing" else 0
+            if _count(text, t) <= old:
+                why = REWRITE_WHY[kind]
+                if old:
+                    why += "; the handoff at compaction held it %d time(s), so write it %d time(s)" % (old, old + 1)
+                lacking[(t, why)] = None
+        lacking = list(lacking)
         if not lacking:
             os.remove(flag)
             _remove(ph.gone_path(sid))
@@ -1095,9 +1107,9 @@ def rewrite_check(payload):
             f.write(seen)
         shown = cut_list.joined(["`%s` (%s)" % pair for pair in lacking], REWRITE_SHOWN, "; ")
         why_none = "" if parsed else " (the audit's reply could not be read, so none may go on its account)"
-        quoted = (" A quote of the owner stays in his words, never cut or reworded. It may go only when its work landed: "
-                  "every id on its line went that way, or the audit's DONE or STALE line names the landing of a token that "
-                  "the old handoff held once, inside that quote.") if any(why == REWRITE_WHY["quote"] for _, why in lacking) else ""
+        quoted = (" A quote of the owner stays in his words, never cut or reworded. It may go only when the audit's DONE "
+                  "line says its work landed, for a token that the old handoff held once, inside that quote."
+                  ) if any(why == REWRITE_WHY["quote"] for _, why in lacking) else ""
         return ("The handoff you rewrote after compaction leaves out %d item(s) that must stay: %s. "
                 "Remedy: write the whole handoff again and keep each token, in a few words on its line. A token may go "
                 "only when the audit's DONE or STALE list names it%s, when the guard proved it done at your write (GitHub "

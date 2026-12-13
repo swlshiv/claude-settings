@@ -56,8 +56,9 @@ that report. The rewrite owes no re-read: you wrote the text yourself (owner, 16
 per compaction, never per Stop checkpoint.
 
 After that rewrite, the next Stop checks it. Keep each `#N`, `fb-`, `step:` and `lane:` id the old
-handoff held, each token the audit lists MISSING, and each job or agent that still runs. A token may
-go for three reasons only: the audit lists it DONE or STALE; GitHub shows its pull request merged or
+handoff held, each token the audit lists MISSING, and each job or agent that still runs. A MISSING
+token that the old handoff already held is met only when the new one holds it more times than the old
+one did. A token may go for three reasons only: the audit lists it DONE or STALE; GitHub shows its pull request merged or
 closed (the guard reads that when you write the handoff); or the owner-feedback inbox marks its `fb-`
 id closed. A token that none of these frees stays, even when the size limit is tight: summarize text
 around it. Name each step as `step:<slug>` and each lane as `lane:<slug>`, each with a description of
@@ -123,9 +124,9 @@ leaves the file smaller than it is now passes, even while it is still over the l
 trim in steps.
 
 Quotes: keep the words token of each MISSING owner ask inside double quotes on its line, so the next
-compaction stores it as a quote. Keep each quote of the owner word for word until its work landed: every id
-on its line went that way, or a DONE or STALE line names the landing of a token that the old handoff held
-once, inside that quote.
+compaction stores it as a quote. Keep each quote of the owner word for word. It may go only when a DONE line
+says in words that its work landed, for a token that the old handoff held once, inside that quote. A STALE
+line frees no quote.
 
 Summary lines: a ruling is one line with its home. A PR is `#N`, its head, and its next
 act. A server is its pid and port.
