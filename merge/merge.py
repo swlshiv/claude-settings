@@ -312,7 +312,7 @@ git push there (default_lock). Its proxy refuses a ref delete: the lock is relea
 Under a merge_queue rule on the base (Host.queue_rule, read under every merge.requiredChecks value) the merge call is an enqueue, not the PUT: after the same gates, on a green head only
 (no lane-lint lift), Host.enqueue sends the one GraphQL write, enqueuePullRequest at the proven head, and the run prints QUEUED_LINE and ends. A cloud session prints the MCP auto-merge call instead.
 `merge N --confirm` on a pull request the queue merged runs the after-merge steps alone (confirm_merged). It takes no merge lock; after_landed holds the clone's after-merge lock (after_merge_lock) around the local base and afterMerge, waiting for another run's turn at most AFTER_MERGE_LOCK_WAIT_SECONDS.
-An enqueue holds the merge lock only around the record-number claim and its push (confirm), and takes none when nothing is claimed: GitHub's queue orders the merges. Before it, enqueue_step test-merges the head with each queue entry's head (Host.queue_entries, `git merge-tree`) and refuses on a conflict, naming the entry and files. A PUT merge (no queue rule) takes the merge lock and stops at once on a live one. Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
+An enqueue holds the merge lock only around the record-number claim and its push (confirm), and releases it at once when nothing is claimed: GitHub's queue orders the merges. A live lock is waited for at most ENQUEUE_LOCK_WAIT_SECONDS before the claim (take_merge_lock, patient). Before it, enqueue_step test-merges the head with each queue entry's head (Host.queue_entries, `git merge-tree`) and refuses on a conflict, naming the entry and files. A PUT merge (no queue rule) takes the merge lock and stops at once on a live one. Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
 """
 import argparse, ast, calendar, collections, concurrent.futures, contextlib, datetime, email.utils, fnmatch, functools, hashlib, importlib.util, inspect, io, json, math, os, pathlib, re, shlex, shutil, posixpath, signal, socket, subprocess, sys, tempfile, threading, time, urllib.parse, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
@@ -7043,22 +7043,45 @@ def ready_page_state(root, n, host):
 LOCK_TTL_SECONDS = 1200  # unmeasured. confirm waits on no CI run under the lock. extend_for lengthens it for a rate wait and before each undo check (UNDO_CHECK_LOCK_SECONDS), so a crashed run frees the lock in 20 minutes before the first check and about 65 minutes once the undo check began, at any merge.deadlineMinutes
 UNDO_CHECK_LOCK_SECONDS = 3600  # unmeasured: undo_check has no time bound of its own. The lock covers this long before each call of it
 
-# The after-merge lock's wait lives in hooks/limits.json, with its measure. It is read where used, never at import, so merge.py loads
+# The three merge-lock waits live in hooks/limits.json, each row holding its measure. They are read where used, never at import, so merge.py loads
 # in a tree that has no limits file (the lane lint's tool copy). A missing file or row stops the run that needs the wait, and says why.
+# ENQUEUE_LOCK_WAIT_SECONDS: a queue run meets a live lock before its claim and waits this long for it, then refuses; a PUT merge does not wait.
+# ENQUEUE_LOCK_POLL_SECONDS: the pause between two takes of that wait (the lock's own pause).
 # AFTER_MERGE_LOCK_WAIT_SECONDS: one after-merge run waits this long for another's turn at the local base and afterMerge on this clone.
-LOCK_LIMIT_ROWS = {"AFTER_MERGE_LOCK_WAIT_SECONDS": "after-merge-lock-wait"}
+LOCK_LIMIT_ROWS = {"ENQUEUE_LOCK_WAIT_SECONDS": "enqueue-lock-wait-seconds", "ENQUEUE_LOCK_POLL_SECONDS": "enqueue-lock-poll-seconds",
+                   "AFTER_MERGE_LOCK_WAIT_SECONDS": "after-merge-lock-wait"}
 
 def lock_limit(name):
     """The value of the merge-lock wait `name` (a key of LOCK_LIMIT_ROWS): a module attribute of that name when one is set, else its row of hooks/limits.json.
-    The module's `__getattr__` (below) serves the same names, so `merge.AFTER_MERGE_LOCK_WAIT_SECONDS` reads its row on first look."""
+    The module's `__getattr__` (below) serves the same names, so `merge.ENQUEUE_LOCK_WAIT_SECONDS` reads its row on first look."""
     if name in globals():
         return globals()[name]
     return limits.limit(LOCK_LIMIT_ROWS[name])
 
-def take_merge_lock(lock, base):
-    """The one place the merge lock is taken: the PUT merge's, always for the fixed LOCK_TTL_SECONDS. A live lock stops the run at once (Held). An enqueue under a merge_queue rule
-    holds it only around the record-number claim and its push (confirm): GitHub's queue orders the merges."""
-    return lock.acquire(base, LOCK_TTL_SECONDS)
+def take_merge_lock(lock, base, patient=False):
+    """The one place the merge lock is taken, for every path (confirm), always for the fixed LOCK_TTL_SECONDS.
+    `patient` (a queue run before its record-number claim, which holds the lock for the claim and its push only): a live lock (Held) is waited for in tries of ENQUEUE_LOCK_POLL_SECONDS through the lock's own
+    pause, and the last Held stops the run as before. The wait ends at the first of two bounds: the monotonic deadline ENQUEUE_LOCK_WAIT_SECONDS from the first try (each try makes two
+    remote reads, so a count of pauses alone would run longer), and the count of tries, ENQUEUE_LOCK_WAIT_SECONDS // ENQUEUE_LOCK_POLL_SECONDS. The count is what ends a run whose pause
+    sleeps no real time (a test lock's stubbed pause, on a frozen clock). Any other stop ends the wait at once. Not patient (a PUT merge): the first Held stops."""
+    tries, deadline, wait_seconds, poll_seconds = 0, 0, 0, 0  # a PUT merge reads no row: the first Held stops it
+    if patient:
+        wait_seconds, poll_seconds = lock_limit("ENQUEUE_LOCK_WAIT_SECONDS"), lock_limit("ENQUEUE_LOCK_POLL_SECONDS")
+        tries = wait_seconds // poll_seconds
+        deadline = time.monotonic() + wait_seconds
+    said = False
+    while True:
+        try:
+            token = lock.acquire(base, LOCK_TTL_SECONDS)
+            return token
+        except Held as e:
+            if tries <= 0 or time.monotonic() >= deadline:
+                raise
+            if not said:
+                say(f"merge: {e}\nmerge: this run holds the lock only for its claim, so it waits up to {wait_seconds} s for it.")
+                said = True
+            tries -= 1
+            getattr(lock, "pause", time.sleep)(poll_seconds)
 
 def debt_check_lock_seconds():
     """The lock covers one Retire suite's bound before each debt_check: lint/check_debt_retire.py TIMEOUT, read at call time, never a copy."""
@@ -7471,7 +7494,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
         else:
             if queue and stamp_cfg:  # a queue run holds the merge lock for one span only: the record-number claim and its push, so two runs never claim one number (rule git-slug-then-claim-number)
                 with timed_phase("claim-lock"):
-                    token = take_merge_lock(lock, base)
+                    token = take_merge_lock(lock, base, patient=True)
                 host.before_wait = getattr(lock, "extend_for", None)
             trailer = do_claim(wt, stamp_cfg, base_ref) if stamp_cfg else None  # over a resumed claim too: a record still pending gets a claim commit of its own
             if not trailer and token is not None:  # nothing was claimed: the lock is no longer needed
