@@ -312,7 +312,7 @@ git push there (default_lock). Its proxy refuses a ref delete: the lock is relea
 Under a merge_queue rule on the base (Host.queue_rule, read under every merge.requiredChecks value) the merge call is an enqueue, not the PUT: after the same gates, on a green head only
 (no lane-lint lift), Host.enqueue sends the one GraphQL write, enqueuePullRequest at the proven head, and the run prints QUEUED_LINE and ends. A cloud session prints the MCP auto-merge call instead.
 `merge N --confirm` on a pull request the queue merged runs the after-merge steps alone (confirm_merged). It takes no merge lock; after_landed holds the clone's after-merge lock (after_merge_lock) around the local base and afterMerge, waiting for another run's turn at most AFTER_MERGE_LOCK_WAIT_SECONDS.
-An enqueue holds the merge lock only around the record-number claim and its push (confirm), and releases it at once when nothing is claimed: GitHub's queue orders the merges. A live lock is waited for at most ENQUEUE_LOCK_WAIT_SECONDS before the claim (take_merge_lock, patient). Before it, enqueue_step test-merges the head with each queue entry's head (Host.queue_entries, `git merge-tree`) and refuses on a conflict, naming the entry and files. A PUT merge (no queue rule) takes the merge lock and stops at once on a live one. Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
+An enqueue holds the merge lock for two short spans (confirm): the record-number claim with its push, and later the entry-clash read with the enqueue call. Prove and every wait for a pushed head run unlocked: GitHub's queue orders the merges. A live lock is waited for at most ENQUEUE_LOCK_WAIT_SECONDS before each span (take_merge_lock, patient). Inside the second span, enqueue_step test-merges the head with each queue entry's head (Host.queue_entries, `git merge-tree`) and refuses on a conflict, naming the entry and files. It also refuses when a read fails: the queue, a head the clone lacks, or a merge-tree with no answer (READ_CITE). A PUT merge (no queue rule) takes the merge lock and stops at once on a live one. Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
 """
 import argparse, ast, calendar, collections, concurrent.futures, contextlib, datetime, email.utils, fnmatch, functools, hashlib, importlib.util, inspect, io, json, math, os, pathlib, re, shlex, shutil, posixpath, signal, socket, subprocess, sys, tempfile, threading, time, urllib.parse, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
@@ -7060,7 +7060,7 @@ def lock_limit(name):
 
 def take_merge_lock(lock, base, patient=False):
     """The one place the merge lock is taken, for every path (confirm), always for the fixed LOCK_TTL_SECONDS.
-    `patient` (a queue run before its record-number claim, which holds the lock for the claim and its push only): a live lock (Held) is waited for in tries of ENQUEUE_LOCK_POLL_SECONDS through the lock's own
+    `patient` (a queue run before its record-number claim, and again before its enqueue: each span is seconds): a live lock (Held) is waited for in tries of ENQUEUE_LOCK_POLL_SECONDS through the lock's own
     pause, and the last Held stops the run as before. The wait ends at the first of two bounds: the monotonic deadline ENQUEUE_LOCK_WAIT_SECONDS from the first try (each try makes two
     remote reads, so a count of pauses alone would run longer), and the count of tries, ENQUEUE_LOCK_WAIT_SECONDS // ENQUEUE_LOCK_POLL_SECONDS. The count is what ends a run whose pause
     sleeps no real time (a test lock's stubbed pause, on a frozen clock). Any other stop ends the wait at once. Not patient (a PUT merge): the first Held stops."""
@@ -7297,23 +7297,25 @@ def wait_head_green(host, n, sha, minutes, needs_proof):
 def queue_clash(host, wt, n, sha):
     """-> the refusal text when the head `sha` of #n conflicts, by `git merge-tree`, with the head of a merge-queue entry ahead of it (Host.queue_entries), else "". The text names each entry
     and its files; a conflict only in generated pages (is_generated_page) is said to be so, because those pages are rebuilt, not merged by hand. A read that could not run (the queue, a head the
-    checkout lacks after one fetch, a merge-tree that gave no answer) prints one UNKNOWN line and never counts as a clash or as clean. Cost: one GraphQL read, at most one fetch, one merge-tree per entry."""
+    checkout lacks after one fetch, a merge-tree that gave no answer) refuses (READ_CITE, a failed read refuses): it raises Stop, and nothing is enqueued. A clash found by another entry's read is reported first, with the unreadable entries named. Cost: one GraphQL read, at most one fetch, one merge-tree per entry."""
     try:
         entries = [(m, head) for m, head in getattr(host, "queue_entries", lambda: [])() if m != n]
-    except Stop as e:
-        say(f"merge: #{n} UNKNOWN: whether its head clashes with a queue entry ahead is not known, the queue could not be read: {e}")
-        return ""
+    except Stop as e:  # an unreadable queue refuses: a clash with an entry ahead cannot be ruled out (READ_CITE)
+        raise type(e)(f"cannot read the merge queue, so a clash of #{n} with an entry ahead cannot be ruled out {READ_CITE}. Nothing was enqueued. Run again.\n{e}") from e
     if not entries:
         return ""
     if missing_commits(wt, sha, *[head for _m, head in entries]):
         fetch_branch_heads(wt)
-    clashes = []
+    clashes, unread = [], []
     for m, head in entries:
         state, files = conflicting_files(wt, sha, head)
         if state == "conflict":
             clashes.append((m, head, files))
         elif state != "clean":
-            say(f"merge: #{n} UNKNOWN: whether its head clashes with the queue entry #{m} is not known: {(files[:1] or ['no reason'])[0][:160]}")
+            unread.append(f"#{m}: {(files[:1] or ['no reason'])[0][:160]}")
+    unread_text = f" The clash read is unknown for {'; '.join(unread)}." if unread else ""
+    if unread and not clashes:
+        raise Stop(f"cannot test-merge the head {sha[:9]} of #{n} with every merge-queue entry ahead, so a clash cannot be ruled out {READ_CITE}.{unread_text} Nothing was enqueued. Run again.")
     lines = []
     for m, head, files in clashes:
         pages = bool(files) and all(is_generated_page(f) for f in files)
@@ -7322,7 +7324,7 @@ def queue_clash(host, wt, n, sha):
     if not lines:
         return ""
     return (f"the head {sha[:9]} of #{n} conflicts with a merge-queue entry ahead of it, so the queue would drop it as UNMERGEABLE: " + "; ".join(lines)
-            + f". Nothing was enqueued. Run again once the entry has merged, and merge the base into the branch first if a conflict is in code {QUEUE_CITE}")
+            + f".{unread_text} Nothing was enqueued. Run again once the entry has merged, and merge the base into the branch first if a conflict is in code {QUEUE_CITE}")
 
 def enqueue_step(host, n, sha, info, lifts, fail, wt):
     """The merge call under a merge_queue rule: enqueue `sha`, post the lift reasons in one comment, print QUEUED_LINE. -> 0. It never waits for the group run. Before the enqueue it
@@ -7373,8 +7375,8 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
         return confirm_merged(root, cfg, n, host, info)
     lock.holder = {"pr": n, "branch": info["branch"], "session": session}
     lifts = {}  # each reason flag that lifts a check in this run, for the merge commit message
-    queued = bool(getattr(host, "queue_rule", lambda: None)())  # read before any lock: a run under a merge_queue rule takes the lock only around its claim (below), a PUT merge takes it here. A failed read stops here, before any push. The read is kept for the run
-    token = None  # None: no lock is held (a queue run before its claim, or a lock released after it or before the draft step)
+    queued = bool(getattr(host, "queue_rule", lambda: None)())  # read before any lock: a run under a merge_queue rule takes the lock in two short spans, its claim with the push and its enqueue (below), a PUT merge takes it here. A failed read stops here, before any push. The read is kept for the run
+    token = None  # None: no lock is held (a queue run between its two spans, or a lock released before the draft step)
     if not queued:
         with timed_phase("lock"):
             token = take_merge_lock(lock, base)
@@ -7492,7 +7494,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                 raise Stop(f"{info['head'][:7]} on {branch} holds a Record-claim, and {base} is not the default branch {STAMP_CITE}. Revert that commit and run again.")
             say(f"merge: {base} is not the default branch. Ids stay pending; nothing to claim.")
         else:
-            if queue and sc:  # a queue run holds the merge lock for one span only: the record-number claim and its push, so two runs never claim one number (rule git-slug-then-claim-number)
+            if queue and sc:  # a queue run holds the merge lock for two short spans: this claim and its push, and later the enqueue. The lock only orders the claim steps: a claimed number stays free on the base until the queue merges its pull request, so two queued runs can still claim one number. Two later checks stop the second: queue_clash (both rebuild the records page, so their heads conflict) and the stamp check at prove and in the merge group (rule git-slug-then-claim-number)
                 with timed_phase("claim-lock"):
                     token = take_merge_lock(lock, base, patient=True)
                 host.before_wait = getattr(lock, "extend_for", None)
@@ -7639,8 +7641,14 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             if pushed and not no_ci:  # the first step of two: the pushed commit's own checks start now, and the merge call waits for the next confirm
                 say(f"merge: the claim is pushed to {branch} at {claim_sha[:9]}. Nothing was merged. Run --confirm again when the new head is green. {CLAIM_STEP_CITE}")
                 return 0
-            if queue:
-                return enqueue_step(host, n, sha, info, lifts, fail, wt)
+            if queue:  # the second lock span: the entry-clash read and the enqueue call, so no other enqueue slips in between them. Prove and every wait for a pushed head ran unlocked above
+                with timed_phase("enqueue-lock"):
+                    token = take_merge_lock(lock, base, patient=True)
+                host.before_wait = getattr(lock, "extend_for", None)
+                code = enqueue_step(host, n, sha, info, lifts, fail, wt)
+                lock.release(base, token)
+                token = host.before_wait = None
+                return code
             try:  # the PR's own paths. --no-renames: a moved file names both paths. -z: git does not quote a non-ASCII name. Any failure of this read leaves the list unknown and never holds the merge
                 c, names = git(wt, "diff", "--name-only", "--no-renames", "-z", f"{base_ref}...{sha}")
             except (subprocess.TimeoutExpired, OSError):
