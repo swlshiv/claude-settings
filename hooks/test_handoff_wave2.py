@@ -5619,7 +5619,8 @@ def case_clear_copies_cut_to_new_session():
 def case_cut_cost_refused_and_other_path_writes():
     """The cost of a cut: a handoff write that removes nothing writes no file under state/handoff, and a refused write or a
     write to another file writes none. A write that removes a line writes exactly one new file there, and the next
-    compaction reports the line."""
+    compaction reports the line. That compaction removes the file, so a later compaction on changed text reports no
+    removed line."""
     c = Case("cut-cost")
     try:
         put(c.handoff(SID), cut_flight([KEEP_LINE]))
@@ -5655,6 +5656,13 @@ def case_cut_cost_refused_and_other_path_writes():
         step("the next compaction exits 0", exit_why(c.pre_compact(SID, c.proj)))
         step("the next compaction reports the removed line",
              "" if drops(cut_state(c), ASK_PHRASE) else "dropped: %r" % dropped_of(cut_state(c)))
+        step("the next compaction removes the cut file once the state holds its lines",
+             "" if not os.path.exists(c.state("%s.cuts" % SID)) else "the cut file is still there")
+        later = "- `lane:started-later` (approved 10:00 CST): begun after the cut"
+        put(c.handoff(SID), cut_flight([KEEP_LINE, later]))
+        step("a later compaction on changed text exits 0", exit_why(c.pre_compact(SID, c.proj)))
+        step("a later compaction on changed text lists no line the cut file held",
+             "" if not drops(cut_state(c), ASK_PHRASE) else "dropped: %r" % dropped_of(cut_state(c)))
     finally:
         c.cleanup()
 
