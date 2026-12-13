@@ -1591,6 +1591,39 @@ class JudgeRowFiles(unittest.TestCase):
         self.assertTrue(names(out, "agent-model-cap.md", "hooks/gone_judge.py"), "the gone row is not named: %r" % out)
 
 
+class UnreadableInputs(unittest.TestCase):
+    """A source file or settings.json that is present and cannot be read is unknown (exit 2) and named. Each case takes its
+    readable control first: the same folder with the file readable, or with no settings.json, passes."""
+    ROW = judge_row("prose judge", PROSE_FILE)
+
+    def test_source_file_that_cannot_be_read_is_unknown_and_exits_2(self):
+        root = judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": "x = 1\n"}, (self.ROW,))
+        self.assertEqual(run_root(root), (0, ""), "the readable control folder fails the check")
+        path = os.path.join(root, "hooks", "garbled.py")
+        with open(path, "wb") as handle:
+            handle.write(b"x = '\xff'\n")
+        with self.assertRaises(UnicodeDecodeError):  # the fixture: the file is not UTF-8, so it cannot be read as text
+            with open(path, encoding="utf-8-sig") as handle:
+                handle.read()
+        code, out = run_root(root)
+        self.assertEqual(code, 2, "a source file that cannot be read passes the check: %r" % out)
+        self.assertIn("hooks/garbled.py", out, "the unreadable source file is not named: %r" % out)
+
+    def test_unreadable_settings_json_is_unknown_and_exits_2(self):
+        root = judge_root({PROSE_FILE: "x = 1\n"}, (self.ROW,))
+        settings = os.path.join(root, "settings.json")
+        with open(settings, "w", encoding="utf-8") as handle:
+            handle.write("{}\n")
+        self.assertEqual(run_root(root), (0, ""), "a readable settings.json with no env fails the check")
+        for label, data in (("malformed JSON", b'{"env": {'), ("not UTF-8", b'{"env": "\xff"}')):
+            with self.subTest(label=label):
+                with open(settings, "wb") as handle:
+                    handle.write(data)
+                code, out = run_root(root)
+                self.assertEqual(code, 2, "an unreadable settings.json passes the check, %s: %r" % (label, out))
+                self.assertIn("settings.json", out, "the unreadable settings.json is not named, %s: %r" % (label, out))
+
+
 class NamedExceptions(unittest.TestCase):
     """exception_problems: each entry of NO_POINTER_EXCEPTIONS is a copy that no pointer can keep equal to its row. The check
     fails an entry whose file, name or row is gone, and a constant whose value differs from its row, each as file:line.
