@@ -924,6 +924,9 @@ ROLE_LINES = {
     "foreign-newest": role_call("g1", RUNNER_TAGS) + role_call("g2", LANE_TAGS, session=ROLE_OTHER),
     # trust-card-in-build shapes: an own record with no cs-build tag, and foreign records beside or in place of it.
     "untagged": role_call("g1", ["cs-repo:o/r"]),
+    # A get_session record with no `tags` key at all: tags are retired, so a new record carries none.
+    "no-tags-key": [role_use("g1", GET_SESSION), role_result("g1", json.dumps({"ccr": {
+        "id": ROLE_OWN, "title": "a lane session", "parent_session_id": "session_PARENT01"}}))],
     "other-untagged": role_call("g1", ["cs-repo:o/r"], session=ROLE_OTHER),
     "foreign-lane-newest": role_call("g1", ["cs-repo:o/r"]) + role_call("g2", LANE_TAGS, session=ROLE_OTHER),
     # A session reads its record untagged at start, then tags itself: the untagged read is stale from then on.
@@ -1795,8 +1798,9 @@ for _trust_tool in TRUST_TOOLS:
     _trust_word = _trust_tool.rsplit("__", 1)[1]
     trust_refuse(_trust_word + " in a coordinator session is refused", _trust_tool, role_path("coordinator"))
     trust_refuse(_trust_word + " in a lane session is refused", _trust_tool, role_path("lane"))
-    trust_allow(_trust_word + " in a session whose record has no cs-build tag allows", _trust_tool,
-                role_path("untagged"))
+    # Tags are retired, so no record lifts the card: a session whose record has no cs-build tag is refused too.
+    trust_refuse(_trust_word + " in a session whose record has no cs-build tag is refused", _trust_tool,
+                 role_path("untagged"))
     # No own record to read is a refusal, and the reason steers to get_session alone, then a retry.
     for _trust_why, _trust_file in (
         ("no get_session record", "no-record"),
@@ -1815,15 +1819,19 @@ for _trust_tool in TRUST_TOOLS:
         trust_refuse(_trust_word + " with " + _trust_why + " is refused", _trust_tool, _trust_file)
     trust_refuse(_trust_word + " with no session id in the env is refused, whatever the record holds",
                _trust_tool, role_path("untagged"), env=None)
-    # The own-id filter: a newer foreign cs-build:lane record is not this session's tag.
-    trust_allow(_trust_word + " beside a newer record of another session that is tagged allows", _trust_tool,
-                role_path("foreign-lane-newest"))
+    # A record with no tags key at all, as a record reads once tags are retired, is refused too.
+    trust_refuse(_trust_word + " in a session whose record has no tags key is refused", _trust_tool,
+                 role_path("no-tags-key"))
+    # A newer foreign record that carries a lane tag does not lift the card: no tag does.
+    trust_refuse(_trust_word + " beside a newer record of another session that is tagged is refused", _trust_tool,
+                 role_path("foreign-lane-newest"))
     # A set_session_tags call after the newest own read makes that read stale: the tags may have changed.
     trust_refuse(_trust_word + " after an untagged read and then a set_session_tags call is refused",
                _trust_tool, role_path("untagged-then-tags"), carries=("get_session",))
-    trust_allow(_trust_word + " after a set_session_tags call and then a newer untagged read allows",
+    # Tags are retired, so a set_session_tags call lifts nothing, and a newer untagged read changes nothing.
+    trust_refuse(_trust_word + " after a set_session_tags call and then a newer untagged read is refused",
                 _trust_tool, role_path("tags-then-untagged"))
-    trust_allow(_trust_word + " after an untagged read and then a set_session_tags call on another session allows",
+    trust_refuse(_trust_word + " after an untagged read and then a set_session_tags call on another session is refused",
                 _trust_tool, role_path("untagged-then-other-tags"))
     trust_refuse(_trust_word + " after an untagged read and set_session_tags calls on another session and on this one is refused",
                _trust_tool, role_path("untagged-then-both-tags"), carries=("get_session",))
