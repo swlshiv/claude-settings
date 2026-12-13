@@ -51,6 +51,22 @@ def job_concurrency(block):
     return None if m is None else drop_comment(m.group(1))
 
 
+def job_map(block, key):
+    """The job's own `key:` map as {name: value}: its 6-space keys under the 4-space `key:` header, read to the next 4-space
+    key. A comment line is text, and an inline comment comes off a value. A body sits deeper, so it is no key."""
+    found, inside = {}, False
+    for line in block.split("\n"):
+        if line.strip().startswith("#"):
+            continue
+        if re.match(r"^    %s:[ \t]*(#.*)?$" % re.escape(key), line):
+            inside = True
+        elif inside and (m := re.match(r"^      ([\w-]+):[ \t]*(.*?)[ \t]*$", line)):
+            found[m.group(1)] = drop_comment(m.group(2))
+        elif inside and line.strip() and not line.startswith("      "):
+            inside = False
+    return found
+
+
 def job_if(block):
     """The job's own `if:` expression, a folded or literal body read by block_scalar; None when the job has none.
     A job key sits at 4 spaces, so a step's own `if:` (8 spaces) is never the job's."""
@@ -120,6 +136,10 @@ class FileCases(unittest.TestCase):
     def test_concurrency_is_on_the_move_job(self):
         text = self.workflow_text()
         self.assertIsNotNone(job_concurrency(self.move_block(text)), "the move job has no concurrency: of its own")
+        concurrency = job_map(self.move_block(text), "concurrency")
+        self.assertIn("cancel-in-progress", concurrency, "the move job's concurrency: has no cancel-in-progress: key, so the setting is not stated")
+        self.assertEqual(concurrency["cancel-in-progress"], "false",
+                         "the move job's concurrency: cancels a run in progress, so a later run can cancel a move under way")
 
 
 class ScannerCases(unittest.TestCase):
