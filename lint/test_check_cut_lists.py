@@ -153,6 +153,7 @@ class GreenTests(unittest.TestCase):
         ("a module name a def's parameter shares, joined in the def", 'names = []\ntop = names[:3]\ndef f(top):\n    print(", ".join(top))\n'),
         ("a join that fuses one character of each kept letter", 'title = ""\nprint("".join(ch for ch in title[:40] if ch.isalnum()))\n'),
         ("a join that fuses the first letter of each of three words", 'words = []\nprint("".join(w[0] for w in words[:3]))\n'),
+        ("a join by the empty string of a helper-built piece that is a line", 'def line(r):\n    return "- %s\\n" % r\nrows = []\nprint("".join(line(r) for r in rows[:5]))\n'),
         ("a loop over argv's first two that prints a constant", 'argv = []\nfor arg in argv[:2]:\n    print("item")\n'),
         ("a name rebound before the join", 'rows = []\nlines = rows[:20]\nlines = []\nprint(", ".join(lines))\n'),
         ("a use before the cut", 'rows = []\nprint(", ".join(shown))\nshown = rows[:20]\n'),
