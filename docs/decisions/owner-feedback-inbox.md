@@ -35,8 +35,11 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   cron-fired check-in is not saved either (see Notices).
 - **Notices.** A message that starts with a tag in `shared_names.MACHINE_TAGS` is agent or system
   text. It is never captured, and it does not count toward a burst. An app block ahead of the typed
-  words is the one exception: capture saves the words without the block (`override._typed`), and saves
-  nothing when none are left or they start with a tag in `override.NOTICE_TAGS` or with `<system-reminder`. Hand-backs and the
+  words is the one exception: capture saves the words without the block (`override._typed`) and without
+  the artifact view element after it (`_transcript.strip_view_note`). It saves nothing when none are left
+  or they start with a head in `shared_names.BEHIND_BLOCK_HEADS`: a notice tag, an app frame, a reminder
+  with attributes, or the brief a host writes for a started session. The Stop check reads owner records
+  the same way. Hand-backs and the
   `<cross-session-message` frame are skipped. That skip is a bandaid (owner ruling 2026-11-01
   04:29 CST, covering this skip only; debt `inbox-saves-other-notices`, which tracks other notices
   the inbox saves). Other peer messages are skipped by a tag, or by their own transcript record
@@ -103,7 +106,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
 - **Burst.** A turn's messages are the ones captured since the last Stop. They are a burst when there
   are two or more, or when one message has three or more non-blank lines or two or more bullet lines.
   Only a burst's messages need items. A lone message of one or two plain lines never triggers the guard.
-  Owner, 16:02 CST Dec 12, on making every short ask need a record or fixing the logging first: "i think just hte logging needs to get fixed"; the Burst rule stays.
+  Owner, 16:02 CST Dec 12: "i think just hte logging needs to get fixed". At 18:00 CST Dec 12 he approved merging that fix ahead of the parked messaging change (PR #4442): "Approved".
   The guard keeps its turn count in `<session_id>.inbox.turns`, beside the inbox. A missing or damaged
   count makes every saved message this turn's, so it fails toward asking.
 - **Jot, not solve.** For each burst message, the session writes one or more items: an id, one kind,

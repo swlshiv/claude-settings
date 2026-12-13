@@ -217,7 +217,7 @@ import override  # noqa: E402  the one home of the roadmap record ref and folder
 import ruling_home  # noqa: E402  the one home of "a branch's tree holds this file"
 import swlshiv_precompaction  # noqa: E402  the one home of the handoff path
 import reread_check  # noqa: E402  the one home of the compaction-audit hold's reading (audit_held)
-from shared_names import MACHINE_TAGS, NOTICE_FRAMES, PRE_MOVE_SETTINGS_REPOS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, and the template dir
+from shared_names import BEHIND_BLOCK_HEADS, MACHINE_TAGS, PRE_MOVE_SETTINGS_REPOS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, and the template dir
 from guard_core import SHELL_TOOLS  # noqa: E402  the one home of the shell tool names (Bash, PowerShell)
 
 # The Stop's reminder while the compaction-audit hold reads held (inbox_stop). One `%s`: the reasons found.
@@ -1963,15 +1963,21 @@ def export_check(cwd, transcript_path, session_id):
 
 
 def _owner_words(rec, notice_tags=()):
-    """_transcript.owner_text with the app blocks at its start cut: the one read of an owner record's words here."""
-    return _transcript.owner_text(rec, notice_tags, app_notes=override.FIRED_TASK)
+    """The one read of an owner record's words here: _transcript.owner_text less the app blocks and view element ahead
+    of the typed words. When what is left is nothing or is not typed (BEHIND_BLOCK_HEADS), the record is read whole, so
+    its app block still marks it a notice."""
+    text = whole = _transcript.owner_text(rec)
+    typed = _transcript.owner_text(rec, app_notes=override.FIRED_TASK)
+    if typed is not None and typed != whole:
+        typed = _transcript.strip_view_note(typed)
+        if typed.strip() and not typed.lstrip().startswith(BEHIND_BLOCK_HEADS):
+            text = typed
+    return None if text is None or (notice_tags and text.strip().startswith(tuple(notice_tags))) else text
 
 
 def _turn_text(rec):
     """The text of a user record or queued owner message, or "" for any other record."""
     text = _owner_words(rec)
-    if text is not None and text.startswith(NOTICE_FRAMES):
-        text = _transcript.owner_text(rec)  # an app frame behind an app block: read whole, so it stays a notice
     if text is None and _transcript.is_incoming(rec):  # a peer message starts a turn too
         content = (rec.get("message") or {}).get("content")
         text = content if isinstance(content, str) else "\n".join(

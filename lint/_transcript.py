@@ -156,6 +156,19 @@ def opens_with_frame(rec, frames):
     return text.lstrip().startswith(tuple(frames))
 
 
+# The app's element for an artifact the owner has open: app-written JSON that follows the app blocks, closed by a blank
+# line ahead of the typed words, or by the end of the prompt.
+VIEW_NOTE = re.compile(r"\s*<artifact-view-context(?=[\s>])(?:(?!<artifact-view-context).)*?</artifact-view-context>[ \t]*"
+                       r"(?:(?:\r?\n[ \t]*){2,}|\s*\Z)", re.S)
+
+
+def strip_view_note(text):
+    """`text` without the view element (VIEW_NOTE) at its start. A caller passes text that strip_app_notes cut a block
+    from: with no app block ahead of it, the element is read as it stands."""
+    note = VIEW_NOTE.match(text)
+    return text if note is None else text[note.end():]
+
+
 def owner_text(rec, notice_tags=(), app_notes=None):
     """The text of an owner message record, or None for any other record.
 
