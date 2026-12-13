@@ -4218,21 +4218,24 @@ nest_cloud1() {
 # that lands subfolders records it in its own run, so the seed does not decide the verdict. A person's own file and
 # a person's own folder sit beside it, and both must survive the second install.
 nest_prune_local1() {
-  name="nest_prune_local1: a local install removes a dropped file of a subfolder of a landed folder, and leaves a person's own file and folder there"
+  name="nest_prune_local1: a local install removes a dropped file of a subfolder of a landed folder, leaves a person's own file and folder there, and does not prune through a person's folder link"
   if [ "$SYMLINK_CAPABLE" != 1 ]; then
     skip "$name" "$NO_SYMLINK_REASON"
     return
   fi
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_prune_local1-checkout"
   retired_checkout "$co" nest_prune_local1
-  mkdir -p "$co/hooks/sub" "$cfg/hooks/sub/mine"
+  mkdir -p "$co/hooks/sub" "$co/hooks/linked" "$cfg/hooks/sub/mine"
   printf '#!/bin/sh\necho gone\n' > "$co/hooks/sub/gone_hook.sh"
+  printf '#!/bin/sh\necho linked gone\n' > "$co/hooks/linked/gone2"
   ln -sfn "$co/hooks/sub/gone_hook.sh" "$cfg/hooks/sub/gone_hook.sh"
   printf 'a person wrote this\n' > "$cfg/hooks/sub/manual.sh"
   printf 'a person wrote this too\n' > "$cfg/hooks/sub/mine/notes.txt"
 
   out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
-  rm -f "$co/hooks/sub/gone_hook.sh"
+  # The person moves the folder the first install made for hooks/linked to their own, and links hooks/linked to it.
+  mv "$cfg/hooks/linked" "$h/linked_elsewhere"; ln -s "$h/linked_elsewhere" "$cfg/hooks/linked"
+  rm -f "$co/hooks/sub/gone_hook.sh" "$co/hooks/linked/gone2"
   out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
 
   if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
@@ -4244,6 +4247,10 @@ nest_prune_local1() {
     bad "$name" "a person's own file in hooks/sub was removed or changed"
   elif [ ! -f "$cfg/hooks/sub/mine/notes.txt" ] || [ "$(cat "$cfg/hooks/sub/mine/notes.txt")" != "a person wrote this too" ]; then
     bad "$name" "a person's own folder in hooks/sub was removed or changed"
+  elif ! printf '%s\n' "$out2" | grep -q 'hooks/linked is not a folder the install made; main no longer ships hooks/linked/gone2'; then
+    bad "$name" "the prune through a person's folder link printed no refusal line: $out2"
+  elif [ ! -e "$h/linked_elsewhere/gone2" ] && [ ! -L "$h/linked_elsewhere/gone2" ]; then
+    bad "$name" "the file behind a person's folder link was removed by the prune"
   else
     ok "$name"
   fi
@@ -4252,21 +4259,24 @@ nest_prune_local1() {
 
 # Cloud mode prune: the same claim through the generation. The seed is the same stand-in as in nest_prune_local1.
 nest_prune_cloud1() {
-  name="nest_prune_cloud1: a cloud install removes a dropped file of a subfolder of a landed folder, and leaves a person's own file and folder there"
+  name="nest_prune_cloud1: a cloud install removes a dropped file of a subfolder of a landed folder, leaves a person's own file and folder there, and does not prune through a person's folder link"
   if [ "$SYMLINK_CAPABLE" != 1 ]; then
     skip "$name" "$NO_SYMLINK_REASON"
     return
   fi
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_prune_cloud1-checkout"
   retired_checkout "$co" nest_prune_cloud1
-  mkdir -p "$co/hooks/sub" "$cfg/hooks/sub/mine"
+  mkdir -p "$co/hooks/sub" "$co/hooks/linked" "$cfg/hooks/sub/mine"
   printf '#!/bin/sh\necho gone cloud\n' > "$co/hooks/sub/gone_hook.sh"
+  printf '#!/bin/sh\necho linked gone\n' > "$co/hooks/linked/gone2"
   ln -sfn "$co/hooks/sub/gone_hook.sh" "$cfg/hooks/sub/gone_hook.sh"
   printf 'a person wrote this\n' > "$cfg/hooks/sub/manual.sh"
   printf 'a person wrote this too\n' > "$cfg/hooks/sub/mine/notes.txt"
 
   out1=$(retired_run "$co" "$h" "$cfg" cloud); rc1=$?
-  rm -f "$co/hooks/sub/gone_hook.sh"
+  # The person moves the folder the first install made for hooks/linked to their own, and links hooks/linked to it.
+  mv "$cfg/hooks/linked" "$h/linked_elsewhere"; ln -s "$h/linked_elsewhere" "$cfg/hooks/linked"
+  rm -f "$co/hooks/sub/gone_hook.sh" "$co/hooks/linked/gone2"
   out2=$(retired_run "$co" "$h" "$cfg" cloud); rc2=$?
 
   if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
@@ -4278,11 +4288,110 @@ nest_prune_cloud1() {
     bad "$name" "a person's own file in hooks/sub was removed or changed"
   elif [ ! -f "$cfg/hooks/sub/mine/notes.txt" ] || [ "$(cat "$cfg/hooks/sub/mine/notes.txt")" != "a person wrote this too" ]; then
     bad "$name" "a person's own folder in hooks/sub was removed or changed"
+  elif ! printf '%s\n' "$out2" | grep -q 'hooks/linked is not a folder the install made; main no longer ships hooks/linked/gone2'; then
+    bad "$name" "the prune through a person's folder link printed no refusal line: $out2"
+  elif [ ! -e "$h/linked_elsewhere/gone2" ] && [ ! -L "$h/linked_elsewhere/gone2" ]; then
+    bad "$name" "the file behind a person's folder link was removed by the cloud prune"
   else
     ok "$name"
   fi
   rm -rf "$h"
 }
+
+# ---- refused landings: a person's blocker on the way to a file main ships under a subfolder of a landed folder ----
+# install.sh refuses such a landing and prints a line that names the blocker. Each case builds one blocker and runs
+# local or cloud ($1 is the mode). The refusal line is asserted with the disk state: a mutant that lands or removes past
+# the blocker can leave the disk looking right, and only the missing line shows the refusal did not run.
+NEST_REFUSED="a link or a file of yours sits where a folder under hooks lands"
+
+# A person's regular file sits where main's subfolder hooks/sub lands. The landing is refused and the file is kept.
+nest_file_way() {
+  name="nest_file_way_$1: a $1 install refuses to land a file of main's under a subfolder that is a file of the person's, and keeps that file"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_file_way_$1-checkout"
+  retired_checkout "$co" "nest_file_way_$1"
+  mkdir -p "$co/hooks/sub"
+  printf '#!/bin/sh\necho nested\n' > "$co/hooks/sub/nested_hook.sh"
+  mkdir -p "$cfg/hooks"
+  printf 'a person wrote this\n' > "$cfg/hooks/sub"
+
+  out=$(retired_run "$co" "$h" "$cfg" "$1"); rc=$?
+  if ! printf '%s\n' "$out" | grep -q "hooks/sub: $NEST_REFUSED"; then
+    bad "$name" "the refusal line for hooks/sub did not print (rc=$rc): $out"
+  elif [ -L "$cfg/hooks/sub" ] || [ ! -f "$cfg/hooks/sub" ] || [ "$(cat "$cfg/hooks/sub")" != "a person wrote this" ]; then
+    bad "$name" "the person's file at hooks/sub was removed or changed"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+nest_file_way_local() { nest_file_way local; }
+nest_file_way_cloud() { nest_file_way cloud; }
+
+# A person's folder link sits where main's subfolder hooks/sub lands, and main still ships hooks/sub/nested_hook.sh. The
+# landing is refused: the link stays as it was, and the folder it points at gets no file.
+nest_link_way() {
+  name="nest_link_way_$1: a $1 install refuses to land through a person's folder link under a landed folder, and leaves the link and its folder as they were"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_link_way_$1-checkout"
+  retired_checkout "$co" "nest_link_way_$1"
+  mkdir -p "$co/hooks/sub"
+  printf '#!/bin/sh\necho nested\n' > "$co/hooks/sub/nested_hook.sh"
+  mkdir -p "$cfg/hooks" "$h/elsewhere"
+  printf 'a person wrote this\n' > "$h/elsewhere/manual.sh"
+  ln -s "$h/elsewhere" "$cfg/hooks/sub"
+
+  out=$(retired_run "$co" "$h" "$cfg" "$1"); rc=$?
+  if ! printf '%s\n' "$out" | grep -q "hooks/sub: $NEST_REFUSED"; then
+    bad "$name" "the refusal line for hooks/sub did not print (rc=$rc): $out"
+  elif [ ! -L "$cfg/hooks/sub" ] || [ "$(readlink "$cfg/hooks/sub")" != "$h/elsewhere" ]; then
+    bad "$name" "the person's link at hooks/sub was removed or re-pointed"
+  elif [ -e "$h/elsewhere/nested_hook.sh" ] || [ -L "$h/elsewhere/nested_hook.sh" ]; then
+    bad "$name" "a file of main's landed in the folder the person's link points at"
+  elif [ "$(cat "$h/elsewhere/manual.sh")" != "a person wrote this" ]; then
+    bad "$name" "the person's file in the folder the link points at was changed"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+nest_link_way_local() { nest_link_way local; }
+nest_link_way_cloud() { nest_link_way cloud; }
+
+# A person's folder link sits two levels under the landed folder, at hooks/sub/mine, and main ships hooks/sub/mine/nested.sh.
+# The walk up the path must stop at that link, not only at the first folder under hooks/.
+nest_link_deep() {
+  name="nest_link_deep_$1: a $1 install refuses to land through a person's link at a nested folder, and writes nothing into the folder it points at"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_link_deep_$1-checkout"
+  retired_checkout "$co" "nest_link_deep_$1"
+  mkdir -p "$co/hooks/sub/mine"
+  printf '#!/bin/sh\necho deep\n' > "$co/hooks/sub/mine/nested.sh"
+  mkdir -p "$cfg/hooks/sub" "$h/elsewhere"
+  printf 'a person wrote this\n' > "$h/elsewhere/manual.sh"
+  ln -s "$h/elsewhere" "$cfg/hooks/sub/mine"
+
+  out=$(retired_run "$co" "$h" "$cfg" "$1"); rc=$?
+  if ! printf '%s\n' "$out" | grep -q "hooks/sub/mine: $NEST_REFUSED"; then
+    bad "$name" "the refusal line for hooks/sub/mine did not print (rc=$rc): $out"
+  elif [ ! -L "$cfg/hooks/sub/mine" ] || [ "$(readlink "$cfg/hooks/sub/mine")" != "$h/elsewhere" ]; then
+    bad "$name" "the person's link at hooks/sub/mine was removed or re-pointed"
+  elif [ -e "$h/elsewhere/nested.sh" ] || [ -L "$h/elsewhere/nested.sh" ]; then
+    bad "$name" "a file of main's landed in the folder the person's link at hooks/sub/mine points at"
+  elif [ "$(cat "$h/elsewhere/manual.sh")" != "a person wrote this" ]; then
+    bad "$name" "the person's file in the folder the link points at was changed"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+nest_link_deep_local() { nest_link_deep local; }
+nest_link_deep_cloud() { nest_link_deep cloud; }
 
 # ---- putfile_nogap1: a refresh keeps every landed hook name present through a stall, and renames none over its old file ----
 # Decision install-hooks-whole: a refresh links each landed name through .cs-current and never writes a link for a name
@@ -7838,6 +7947,12 @@ run nest_local1
 run nest_cloud1
 run nest_prune_local1
 run nest_prune_cloud1
+run nest_file_way_local
+run nest_file_way_cloud
+run nest_link_way_local
+run nest_link_way_cloud
+run nest_link_deep_local
+run nest_link_deep_cloud
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]
