@@ -5078,6 +5078,126 @@ def case_extract_keeps_long_and_mid_turn_messages_whole():
         c.cleanup()
 
 
+# --------------------------------------------------------------------------- owner quotes at the Stop check (decision precompact-handoff, item 16)
+# A handoff line that quotes the owner in double quotes is a quote. The Stop check blocks a rewrite that drops a quote
+# whose words are the owner's whole words, however many quotes the handoff holds. Stop reads the rewrite flag, which an
+# audit spawn leaves; the cases set that flag by hand, as the spawn does.
+
+READ_CHECK = os.path.join(HERE, "reread_check.py")
+WHOLE_QUOTE = "keep the audit hold on the next compaction"
+
+
+def quote_line(words):
+    """A handoff line that quotes the owner's words in double quotes."""
+    return '- Owner: "%s"' % words
+
+
+def handoff_limit():
+    """The handoff size limit in tokens, read from reread_check, the one home of the number."""
+    p = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import reread_check; "
+                        "print(reread_check.HANDOFF_MAX_TOKENS)", HERE], capture_output=True, text=True)
+    return int(p.stdout.strip().splitlines()[-1])
+
+
+def stop_block(c, tpath, first, second):
+    """PreCompact with the handoff at `first`, then the handoff rewritten to `second`, then the Stop hook. Returns the
+    block reason, or "" when Stop passes."""
+    put(c.handoff_path(), first)
+    c.run_precompact(tpath)
+    put(c.handoff_path(), second)
+    put(os.path.join(c.cfg, "state", "handoff", "%s.rewrite" % c.session_id), "1")
+    payload = {"session_id": c.session_id, "transcript_path": tpath, "cwd": c.repo, "hook_event_name": "Stop"}
+    p = subprocess.run([sys.executable, READ_CHECK, "--stop"], input=json.dumps(payload), capture_output=True,
+                       text=True, env=c.env(), cwd=c.repo)
+    try:
+        return json.loads(p.stdout.strip() or "{}").get("reason", "")
+    except ValueError:
+        return ""
+
+
+LANE_LINE = "- `lane:sidebar-width` (in progress)"
+
+
+def stop_is_live(c, tpath):
+    """(blocked, reason): Stop blocks on this checkout a rewrite that drops a lane id the handoff held. The quote cases
+    read a pass as proof of nothing until this holds, so a Stop that never judges cannot pass them."""
+    reason = stop_block(c, tpath, section_text([LANE_LINE, KEEP_LINE]), section_text([KEEP_LINE]))
+    return "lane:sidebar-width" in reason, reason
+
+
+def case_owner_quote_is_kept_only_when_it_is_whole_owner_words():
+    """A quoted line that holds the owner's whole words is kept: a rewrite that drops it is blocked at Stop, and the block
+    names it. A quoted word that is not the owner's, or that is only part of a word he typed (`ship` in `shipping`), is
+    not kept. Control: Stop judges here, and a rewrite that keeps every quoted line passes Stop."""
+    c = Case("quote-whole")
+    try:
+        tpath = os.path.join(c.root, "transcript.jsonl")
+        write_transcript(tpath, [transcript_line("user", WHOLE_QUOTE),
+                                 transcript_line("user", "shipping is the next step")])
+        live, why = stop_is_live(c, tpath)
+        check("quote control: Stop blocks a rewrite that drops a lane id, so it judges here",
+              live, "the Stop reason: %r" % why[:160])
+        first = section_text([quote_line(WHOLE_QUOTE), quote_line("ship"), quote_line("wicked"), KEEP_LINE])
+        check("quote control: a rewrite that keeps every quoted line passes Stop",
+              stop_block(c, tpath, first, first) == "", "Stop blocked the kept handoff")
+        reason = stop_block(c, tpath, first, section_text([KEEP_LINE]))
+        check("quote: a rewrite that drops a whole owner quote is blocked at Stop, and the block names it",
+              WHOLE_QUOTE in reason, "the Stop reason: %r" % reason[:160])
+        check("quote: a quoted word that is not the owner's whole words is not kept",
+              not re.search(r"\b(ship|wicked)\b", reason), "the Stop reason names %r" % reason[:160])
+    finally:
+        c.cleanup()
+
+
+def case_two_word_owner_quote_is_kept():
+    """A two-word quote of the owner's words is kept as a longer one is: a rewrite that drops `love it` is blocked at Stop
+    and the block names it. Control: a rewrite that keeps the line passes Stop."""
+    c = Case("quote-two")
+    try:
+        tpath = os.path.join(c.root, "transcript.jsonl")
+        write_transcript(tpath, [transcript_line("user", "love it")])
+        live, why = stop_is_live(c, tpath)
+        check("two-word quote control: Stop blocks a rewrite that drops a lane id, so it judges here",
+              live, "the Stop reason: %r" % why[:160])
+        first = section_text([quote_line("love it"), KEEP_LINE])
+        check("two-word quote control: a rewrite that keeps the line passes Stop",
+              stop_block(c, tpath, first, first) == "", "Stop blocked the kept handoff")
+        reason = stop_block(c, tpath, first, section_text([KEEP_LINE]))
+        check("two-word quote: a rewrite that drops `love it` is blocked at Stop, and the block names it",
+              "love it" in reason, "the Stop reason: %r" % reason[:160])
+    finally:
+        c.cleanup()
+
+
+def case_owner_quote_past_any_cap_is_kept():
+    """No cap on the owner quotes the Stop check keeps: a handoff of quotes that fills half the handoff size limit keeps
+    its last quote, and a rewrite that drops that quote is blocked at Stop and names it. The count comes from the size
+    limit, not from a number of mine. Control: a rewrite that keeps every quote passes Stop."""
+    c = Case("quote-past-cap")
+    try:
+        target = handoff_limit() * 7 // 4   # half the limit: 3.5 bytes a token, and half of it
+        quotes, size, i = [], 0, 0
+        while size < target:
+            words = "owner line %04d keeps the audit hold for item %04d" % (i, i)
+            quotes.append(words)
+            size += len(quote_line(words)) + 1
+            i += 1
+        tpath = os.path.join(c.root, "transcript.jsonl")
+        write_transcript(tpath, [transcript_line("user", words) for words in quotes])
+        live, why = stop_is_live(c, tpath)
+        check("past cap control: Stop blocks a rewrite that drops a lane id, so it judges here",
+              live, "the Stop reason: %r" % why[:160])
+        first = section_text([quote_line(words) for words in quotes] + [KEEP_LINE])
+        check("past cap control: a rewrite that keeps every quote passes Stop",
+              stop_block(c, tpath, first, first) == "", "Stop blocked the kept handoff")
+        second = section_text([quote_line(words) for words in quotes[:-1]] + [KEEP_LINE])
+        reason = stop_block(c, tpath, first, second)
+        check("past cap: a rewrite that drops the last of %d owner quotes is blocked at Stop, and names it" % len(quotes),
+              quotes[-1] in reason, "the Stop reason: %r" % reason[:160])
+    finally:
+        c.cleanup()
+
+
 def main() -> int:
     case_prompt_names_audit_agent()
     case_precompact_writes_digest_and_state()
@@ -5206,6 +5326,9 @@ def main() -> int:
     case_audit_brief_names_extract_and_the_rules()
     case_extract_keeps_an_ask_typed_before_an_earlier_boundary()
     case_extract_keeps_long_and_mid_turn_messages_whole()
+    case_owner_quote_is_kept_only_when_it_is_whole_owner_words()
+    case_two_word_owner_quote_is_kept()
+    case_owner_quote_past_any_cap_is_kept()
     run_goal_order_cases()
 
     if FAILED:
