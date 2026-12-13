@@ -2,8 +2,8 @@
 roster: the live hat leases of the repo (refs/remotes/origin/lease/<hat>, decision lease), and the session ids a
 transcript's list_sessions, get_session and create_session results show (decision brief-ids-in-roster).
 
-hooks/guard_merge.py (merge role, trust card, archive proofs) and lint/report_guard.py (lane or
-owner-facing pick guard) both read it. It is its own small module so the Stop hook can import it
+hooks/guard_merge.py (merge role, trust card, archive proofs), lint/report_guard.py (lane or
+owner-facing pick guard) and hooks/guard_load_brake.py (lane brake) read it. It is its own small module so the Stop hook can import it
 without loading the whole guard.
 Cost: one transcript read per call, no file written. An agent's own record is a second file read, by the
 caller, through agent_transcript_path.
@@ -79,25 +79,6 @@ def tag_name(tag):
     return str(tag).strip().casefold()
 
 
-def record_tags(body, own_id):
-    """The tags, by tag_name, of the get_session record `body` holds when its ccr.id is own_id, else None."""
-    try:
-        ccr = _record_json(body)["ccr"]
-        if ccr["id"] == own_id and isinstance(ccr["tags"], list):
-            return {tag_name(t) for t in ccr["tags"]}
-    except (ValueError, KeyError, TypeError):
-        pass
-    return None
-
-
-def move_tags(tags, call_input):
-    """Apply one set_session_tags call's `add` and `remove` lists, by tag_name, to the set `tags`, in place."""
-    for key, op in (("add", tags.update), ("remove", tags.difference_update)):
-        given = call_input.get(key) if isinstance(call_input, dict) else None
-        if isinstance(given, list):
-            op(tag_name(t) for t in given)
-
-
 def own_session_read(transcript, own_id, created=False):
     """(tags, tagged_after, parent): the tags and parent_session_id of the newest get_session result
     whose ccr.id is own_id, else None for each, and whether a set_session_tags call follows that
@@ -132,6 +113,15 @@ def own_session_ccr(transcript, own_id):
         return None
 
 
+def own_record(transcript, own_id):
+    """(tags, tagged_after, ccr) of the newest get_session result whose ccr.id is own_id, a record with no `tags` key
+    included. tags is None for such a record. ccr is None when no record names own_id. The readers that judge a session
+    by its parent id or title use this one: the tags readers above skip a record with no tags. Raises OSError when the
+    transcript cannot be read. Cost: one transcript read; no file written, no process."""
+    tags, tagged_after, _parent, ccr = _scan(transcript, own_id, False, keyless=True)
+    return tags, tagged_after, ccr
+
+
 def created_sessions(transcript):
     """{session id: tags} of the sessions the create_session calls of a transcript started, minus each one an
     archive_session call names after its create (an unarchive_session call after that restores it). A create whose
@@ -141,9 +131,10 @@ def created_sessions(transcript):
     return made
 
 
-def _scan(transcript, own_id, created, made=None):
-    """(tags, tagged_after, parent, ccr): the one pass over the transcript behind both readers. With a `made` dict,
-    it also fills it with the sessions the create results name (created_sessions)."""
+def _scan(transcript, own_id, created, made=None, keyless=False):
+    """(tags, tagged_after, parent, ccr): the one pass over the transcript behind the readers. With a `made` dict,
+    it also fills it with the sessions the create results name (created_sessions). With `keyless`, a get_session record
+    with no `tags` key (or a null one) is a record too, with tags None."""
     uses, newest, parent, tagged_after, newest_ccr = set(), None, None, False, None
     creates = {}  # tool_use id -> (tags, parent) a create_session call set
     archived = {}  # session id -> tags of a created session an archive_session call named, for an unarchive
@@ -194,11 +185,12 @@ def _scan(transcript, own_id, created, made=None):
                         continue
                     try:
                         ccr = _record_json(body)["ccr"]
-                        if ccr["id"] == own_id and isinstance(ccr["tags"], list):
-                            newest, tagged_after, newest_ccr = ccr["tags"], False, ccr
+                        tags = ccr.get("tags")
+                        if ccr["id"] == own_id and (isinstance(tags, list) or (keyless and tags is None)):
+                            newest, tagged_after, newest_ccr = tags, False, ccr
                             found = ccr.get("parent_session_id")
                             parent = found if isinstance(found, str) and found else None
-                    except (ValueError, KeyError, TypeError):
+                    except (ValueError, KeyError, TypeError, AttributeError):
                         continue
     return newest, tagged_after, parent, newest_ccr
 

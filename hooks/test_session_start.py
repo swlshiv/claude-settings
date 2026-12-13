@@ -519,8 +519,10 @@ class SessionStartMergeRoleTests(unittest.TestCase):
 
     @staticmethod
     def names_a_lane(sentence):
-        """True when the sentence names the lane session: its cs-build:lane tag, or the words `lane session`."""
-        return "cs-build:lane" in sentence or "lane session" in sentence
+        """True when the sentence names the lane session by its parent_session_id or its title, and names no session tag
+        (session tags are retired, so a lane is found by its record, never a tag)."""
+        return ("lane session" in sentence and "cs-build:" not in sentence
+                and ("parent_session_id" in sentence or re.search(r"\btitle\b", sentence) is not None))
 
     # the heads a term binds to, the clause breaks and the other verbs that end a binding, and the session kinds (for the helpers below)
     SKIP_VERB = r"\bskip\w*"
@@ -591,6 +593,21 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertEqual(len(take), 1, "expected one sentence that takes the hat lease, found %d: %r" % (len(take), take))
         self.assertNotIn("cs-build:batch-runner", take[0], "the hat-lease sentence names a tag as the proof: %r" % take[0])
 
+    # Session tags are retired. The tier line tells no session to set one.
+    def test_the_tier_line_tells_no_session_to_set_a_tag(self):
+        line = hook_role_line()
+        self.assertNotIn("set_session_tags", line, "the tier line tells a session to set a session tag")
+        self.assertNotIn("tags itself", line, "the tier line tells a session to tag itself")
+
+    # A lane is named by its parent_session_id or its title, never by a tag. Every sentence
+    # that names a lane session passes names_a_lane, which reads neither a tag nor the words of an old form.
+    def test_every_lane_session_sentence_names_a_parent_or_a_title_and_no_tag(self):
+        told = [s for s in sentences(hook_role_line()) if "lane session" in s]
+        self.assertTrue(told, "scope: no sentence of the tier line names a lane session")
+        for sentence in told:
+            self.assertTrue(self.names_a_lane(sentence),
+                            "a lane session sentence names no parent_session_id or title, or names a tag: %r" % sentence)
+
     # decision session-tiers: no sentence of the tier line says the coordinator never merges
     def test_no_sentence_of_the_role_line_says_the_coordinator_never_merges(self):
         told = [s for s in sentences(hook_role_line()) if self.says_coordinator_never_merges(s)]
@@ -645,7 +662,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     # decision session-tiers: only a lane session hands its branch to the batch runner; a parent_session_id alone is not one
     def test_the_hand_off_sentence_names_the_lane_session(self):
         sentence = self.hand_off_sentence()
-        self.assertTrue(self.names_a_lane(sentence), "the hand-off sentence names no cs-build:lane tag and no lane session: %r" % sentence)
+        self.assertTrue(self.names_a_lane(sentence), "the hand-off sentence names no lane session by parent_session_id or title: %r" % sentence)
 
     # decision session-tiers: only a lane session hands its branch to the batch runner
     def test_the_hand_off_sentence_does_not_say_any_other_session(self):
@@ -690,7 +707,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     def test_the_lane_predicate_rejects_a_hand_off_that_names_no_lane(self):
         self.assertFalse(self.names_a_lane("A session with a parent_session_id hands its reviewed branch, head and PR to the batch "
                                            "runner (list_sessions, tag cs-build:batch-runner, same repo) and never merges."))
-        self.assertTrue(self.names_a_lane("A lane session (tag cs-build:lane) hands its reviewed branch, head and PR to the batch "
+        self.assertTrue(self.names_a_lane("A lane session (parent_session_id set) hands its reviewed branch, head and PR to the batch "
                                           "runner and never merges."))
 
     # ---- the lane's own merge (ruling own-lanes-merge-claude-settings-prs, 11:12 CST Nov 15, 2026): a lane runs merge --role lane --step
@@ -758,8 +775,12 @@ class SessionStartMergeRoleTests(unittest.TestCase):
                         "the never --ready negation is not read")
         self.assertFalse(self.binds("A lane may run --ready on its own PR.", r"\b(?:never|not|no)\b", r"--ready"),
                          "a permission to run --ready is read as a negation")
-        self.assertTrue(self.lane_never_merges("A lane session never merges its own PR."), "a lane that never merges is not read")
-        self.assertFalse(self.lane_never_merges("A lane session merges only its own ready PR."), "a lane that merges is read as never merging")
+        self.assertTrue(self.lane_never_merges("A lane session (parent_session_id set) never merges its own PR."),
+                        "a lane that never merges is not read")
+        self.assertFalse(self.lane_never_merges("A lane session (parent_session_id set) merges only its own ready PR."),
+                         "a lane that merges is read as never merging")
+        self.assertFalse(self.names_a_lane("A lane session (tag cs-build:lane) never merges its own PR."),
+                         "a lane named by a session tag is read as a lane")
 
     # batch-runner-start-names-idle-lanes: the scope comes first, so a missing sentence fails the scope, never passes empty
     def test_one_sentence_of_the_role_line_names_the_idle_lanes_command(self):
@@ -781,7 +802,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     def test_the_idle_lanes_sentence_does_not_name_a_lane(self):
         sentence = self.idle_lanes_sentence()
         self.assertFalse(self.names_a_lane(sentence),
-                         "the idle-lanes sentence names a lane session or the cs-build:lane tag: %r" % sentence)
+                         "the idle-lanes sentence names a lane session by parent_session_id or title: %r" % sentence)
 
     def test_the_idle_lanes_command_is_named_by_its_home_path(self):
         # Bare `merge` is not on a cloud session's PATH, so the sentence gives the shim's full path, as the merge role sentence does.

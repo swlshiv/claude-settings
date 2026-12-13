@@ -23,7 +23,7 @@ from guard_handoff import AUDIT_SPAWN_PASSED
 from guard_rule9 import SESSION_TOOL, SPAWN_TOOLS
 from guard_stream import CHECK_COMMANDS, cpu_heavy_hits, lint_start_hit
 from override import BRAKE_MODES, WAIT_RULE, brake_mode_path
-from shared_names import LANE_TAG
+from shared_names import LANE_TAG, is_lane_record
 
 
 # THE MACHINE-LOAD BRAKE (decision machine-load-brake). A start call (a call that starts a lane or an agent) reads the machine's load once. Memory in
@@ -520,8 +520,8 @@ def load_hit(tool: str, tool_input) -> tuple:
 # A RUNNING AGENT (decision machine-load-brake, "Running agents"). An agent's own call that can fill a disk (a shell or
 # a file write) reads the load once, inside this hook that already runs for the call. Full refuses it, so an agent
 # stops even while its orchestrator waits on the owner. Busy lets it run. The orchestrator's own calls read nothing,
-# so the session that frees the disk is never braked by the full disk. A lane session (a session whose own record
-# carries the lane tag, lane_session_hit) is braked the same way on its own calls, since it is a lane too.
+# so the session that frees the disk is never braked by the full disk. A lane session (lane_session_hit) is braked the
+# same way on its own calls, local or cloud, since it is a lane too.
 RUNNING_AGENT_TOOLS = ("Bash", "PowerShell") + WRITE_TOOLS
 LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now: end your turn and report the reading to "
                          "your orchestrator, which frees space or waits for the load to drop. " + LOAD_LANE_CITE)
@@ -547,11 +547,34 @@ LOAD_SESSION_FULL_REASON = ("the machine is full (%s). You are a lane: end your 
                             "load to drop. " + LOAD_LANE_CITE)
 
 
+def _marks_lane(tags, tagged_after: bool, record: dict) -> bool:
+    """True when the own record marks a lane. A record that carries tags is read by them: the lane tag alone, with no
+    set_session_tags call after it. A record with no tags is read by its parent id or title (is_lane_record)."""
+    if not tags:
+        return is_lane_record(record)
+    import own_session
+    names = [own_session.tag_name(t) for t in tags]
+    return not tagged_after and LANE_TAG in names and not any(n.startswith("cs-build:") and n != LANE_TAG for n in names)
+
+
+def _holds_hat(cwd, own_id: str) -> bool:
+    """True when this session holds a live hat lease on the origin of the checkout at `cwd`. A folder in no checkout holds
+    none and starts no process. A failed read is False, so the brake holds. Cost: one ls-remote, then at most 3 git
+    starts for each hat lease present, inside one 10 s budget (guard_merge._lease_proves)."""
+    import git_reads
+    if not isinstance(cwd, str) or not os.path.isdir(cwd) or not git_reads._has_git_above(cwd):
+        return False
+    import lease
+    from guard_merge import _lease_proves
+    return _lease_proves(lease.HATS, own_id, cwd)
+
+
 def lane_session_hit(payload, tool: str) -> tuple:
     """(rule reason, matched) when a lane session's own disk-filling call meets a full machine, else ("", "").
-    A call with an agent_id is an agent's (running_agent_hit). The load is read once; the transcript is read only
-    at full, and an unread record or any error counts as no lane."""
-    if not isinstance(payload, dict) or is_cloud() or tool not in RUNNING_AGENT_TOOLS or payload.get("agent_id"):
+    A call with an agent_id is an agent's (running_agent_hit). A lane is a session whose own record marks one
+    (_marks_lane) and that holds no hat lease. The load is read once; the transcript is read only at full, and the
+    lease only for a record that marks a lane. An unread record or any error counts as no lane."""
+    if not isinstance(payload, dict) or tool not in RUNNING_AGENT_TOOLS or payload.get("agent_id"):
         return "", ""
     try:  # fails closed: an unimportable override or an unread id is no lane, so the later checks still run
         import override
@@ -564,9 +587,8 @@ def lane_session_hit(payload, tool: str) -> tuple:
         if not full or not isinstance(transcript, str) or not transcript:
             return "", ""
         import own_session
-        tags, tagged_after, _parent = own_session.own_session_read(transcript, own_id)
-        names = [t.strip().casefold() for t in tags if isinstance(t, str)] if isinstance(tags, list) else []
-        if tagged_after or LANE_TAG not in names or any(n.startswith("cs-build:") and n != LANE_TAG for n in names):
+        tags, tagged_after, record = own_session.own_record(transcript, own_id)
+        if record is None or not _marks_lane(tags, tagged_after, record) or _holds_hat(payload.get("cwd"), own_id):
             return "", ""
     except Exception:
         return "", ""

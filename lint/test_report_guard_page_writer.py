@@ -139,6 +139,14 @@ class PageWriterTests(PickFixture, unittest.TestCase):
         self.assertEqual(writer, FIXTURE_WRITER, "scope: the fixture's extras file does not name its page writer")
         return self.root, writer
 
+    def triage_repo(self):
+        """A clone that holds lease/triage for TRIAGE_ID, the cloud triage session, and names FIXTURE_WRITER as its page
+        writer. The triage proof is the lease, never a tag (ruling 992a). The writer key is read back first."""
+        root = trg.lease_clone(self.run_dir, "triage", holder=trs.TRIAGE_ID, writer=FIXTURE_WRITER)
+        writer = layout.page_writer_key(root)
+        self.assertEqual(writer, FIXTURE_WRITER, "scope: the triage clone's extras file does not name its page writer")
+        return root
+
     def items_write(self, url):
         """An ArtifactData set to the items collection of the page at `url`: the write a question makes on the page."""
         return self.call("ArtifactData", {"action": "set", "collection": "items", "url": url, "doc_id": "q1", "data": {}})
@@ -174,34 +182,37 @@ class PageWriterTests(PickFixture, unittest.TestCase):
 
     def test_rw_green_triage_items_write_to_the_page_is_not_refused(self):
         # Catches: the page writer's own question, an items write to the waiting page, refused as a lane's question
-        # sent to no parent, because its own record names a parent id. The record tags the session as triage.
-        root, _writer = self.repo_and_writer()
+        # sent to no parent, because its own record names a parent id. The triage session holds the triage lease.
+        root = self.triage_repo()
         page = layout.waiting_page(root)
-        self.assertTrue(str(page).startswith("https://"), "scope: the fixture's extras file names no waiting page url: %r" % page)
+        self.assertTrue(str(page).startswith("https://"), "scope: the triage clone's extras file names no waiting page url: %r" % page)
         os.environ[REMOTE_ENV] = trs.TRIAGE_ENV  # the session is the triage session: its own record is read from the transcript
-        acts = [*trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"], parent=PARENT_ID), *self.items_write(page)]
+        acts = [*trs.own_record(trs.TRIAGE_ID, (), parent=PARENT_ID), *self.items_write(page)]
         refusal = self.question_refusal(root, acts)
         self.assertEqual(refusal, "", "the page writer's items write to the waiting page was refused: %s" % refusal)
 
     def test_rw_green_triage_send_to_its_parent_is_not_refused(self):
         # Catches: the page writer's question sent to its parent refused, so a fix that makes triage owner-facing
         # drops the parent send the lane rule counted.
-        root, _writer = self.repo_and_writer()
+        root = self.triage_repo()
         os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
-        acts = [*trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"], parent=PARENT_ID),
+        acts = [*trs.own_record(trs.TRIAGE_ID, (), parent=PARENT_ID),
                 *self.send(session_id=PARENT_ID, result=self.DELIVERED)]
         refusal = self.question_refusal(root, acts)
         self.assertEqual(refusal, "", "the page writer's send to its parent was refused: %s" % refusal)
 
     def test_rw_red_lane_items_write_to_the_page_still_blocks(self):
-        # Catches: any lane passing on an items write, so the parent-send rule goes dead for a session that is
-        # not the page writer.
+        # Catches: any session that is not the page writer passing on an items write, so the parent-send rule goes dead.
+        # A lane is a parent id with no triage lease. A triage tag with no triage lease proves nothing (ruling 992a).
         root, _writer = self.repo_and_writer()
         page = layout.waiting_page(root)
         os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
-        acts = [*trs.own_record(trs.TRIAGE_ID, ["cs-build:lane"], parent=PARENT_ID), *self.items_write(page)]
+        acts = [*trs.own_record(trs.TRIAGE_ID, (), parent=PARENT_ID), *self.items_write(page)]
         refusal = self.question_refusal(root, acts)
         self.assertNotEqual(refusal, "", "a plain lane's items write passed the pick check")
+        acts = [*trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"], parent=PARENT_ID), *self.items_write(page)]
+        refusal = self.question_refusal(root, acts)
+        self.assertNotEqual(refusal, "", "a triage tag with no triage lease passed the page writer's items write")
 
     def test_rw_red_claude_artifacts_db_get_is_no_items_write(self):
         # Catches: the tool name's verb dropped at items_write, so a claude-artifacts db_get whose input says update

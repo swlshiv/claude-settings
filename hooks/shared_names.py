@@ -177,6 +177,16 @@ _FORM_HEAD, _FORM_TAIL = LANE_TITLE_FORM.split("<branch slug>")
 LANE_TITLE_OPENING = re.compile(re.escape(_FORM_HEAD) + LANE_SLUG_PATTERN + re.escape(_FORM_TAIL))
 # The remedy's example opening: the form with a slug filled in, so an edit of the form cannot leave an example the check refuses.
 LANE_TITLE_EXAMPLE_OPENING = _FORM_HEAD + "my-step" + _FORM_TAIL
+
+
+def is_lane_record(record: dict[str, Any]) -> bool:
+    """True when a session's own get_session record marks a lane: it names a parent_session_id, or its title opens with
+    LANE_TITLE_FORM. No tag is read. A hat lease holder is no lane: the caller reads the lease (hooks/lease.py). Read by
+    hooks/guard_load_brake.py and lint/report_guard.py."""
+    parent, title = record.get("parent_session_id"), record.get("title")
+    return bool(isinstance(parent, str) and parent) or bool(isinstance(title, str) and LANE_TITLE_OPENING.match(title))
+
+
 # A lane start prompt opens with `Grant: <owner words>, <time>`; the guard reads the line by this marker (rules
 # lane-effort-pin and lane-one-topic).
 LANE_GRANT_MARKER = "Grant:"

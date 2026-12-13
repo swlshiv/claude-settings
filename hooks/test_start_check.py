@@ -70,9 +70,12 @@ HOST_WRAP = (  # the text a host adds around a started session's first prompt: t
 )  # %s is the prompt the caller's start_session call holds
 MODEL_DECISION = "agent-model-cap"
 LOAD_DECISION = "machine-load-brake"
-LANE_TAG = "cs-build:lane"  # a lane is a session whose own get_session record carries this tag
+LANE_PARENT = "parent_session_id"  # a lane is a session whose own get_session record names a parent id, or a title that opens with `Lane <slug>:`
+LANE_TITLE = "title"
 NO_WORK = ("no work", "do nothing", "not do any work")
-OWNER_WITHOUT_TAG = ("without the tag", "without " + LANE_TAG, "no " + LANE_TAG, "lacks the tag", "not tagged")
+OWNER_WITHOUT_MARK = ("without a parent", "no parent", "neither", "no lane title", "not a lane", "is not titled")
+NO_TAG_TEXT = "cs-build:"  # session tags are retired: no lane is named by a tag
+SET_TAG_TOOL = "set_session_tags"  # the tool that tags a session: the flag tells no session to call it
 OWNER_GOES_ON = ("goes on", "carries on", "may go on", "continues")
 STOP_WORDS = ("stop it", "interrupt_session", "archive_session")  # the audit's remedy: the caller ends the new session
 Run = collections.namedtuple("Run", "code out err")
@@ -254,25 +257,28 @@ def flag_of(test, run, cause):
 
 def assert_flag_facts(test, context, named, decision, cause):
     """The facts the flag text carries. The model or the reading and the decision are named as they are. A lane is a
-    session whose own get_session record carries the tag cs-build:lane: it does no work and tells its parent. A session
-    without the tag goes on. A parent_session_id alone is no test of a lane (decision machine-load-brake), so every
-    sentence that states the no-work rule must name the tag. The clauses are pinned by key tokens, not wording."""
+    session whose own get_session record names a parent_session_id, or a title that opens with `Lane <slug>:`
+    (LANE_TITLE_FORM): it does no work and tells its parent. A session with neither goes on. No session tag names a
+    lane, and the flag tells no session to set one. The clauses are pinned by key tokens, not wording."""
     lower = context.lower()
     test.assertIn(named, context, "%s: the flag does not name %r" % (cause, named))
     test.assertIn(decision, context, "%s: the flag does not name the decision %s" % (cause, decision))
-    test.assertIn(LANE_TAG, context, "%s: the flag does not name the lane tag %s" % (cause, LANE_TAG))
+    test.assertIn(LANE_PARENT, context, "%s: the flag does not name a lane by its parent_session_id" % cause)
+    test.assertIn(LANE_TITLE, lower, "%s: the flag does not name a lane by its title" % cause)
+    test.assertNotIn(NO_TAG_TEXT, context, "%s: the flag names a session tag, cs-build:..." % cause)
+    test.assertNotIn(SET_TAG_TOOL, context, "%s: the flag tells a session to set a tag" % cause)
     test.assertIn("get_session", context, "%s: the flag does not say to read the session with get_session" % cause)
     test.assertTrue(any(token in lower for token in NO_WORK), "%s: the flag does not say a lane does no work" % cause)
     test.assertIn("parent", lower.replace("parent_session_id", ""),
                   "%s: the flag does not say a lane tells its parent" % cause)
-    test.assertTrue(any(token in lower for token in OWNER_WITHOUT_TAG),
-                    "%s: the flag does not say a session without the tag is the owner's" % cause)
+    test.assertTrue(any(token in lower for token in OWNER_WITHOUT_MARK),
+                    "%s: the flag does not say a session with no parent and no lane title is the owner's" % cause)
     test.assertTrue(any(token in lower for token in OWNER_GOES_ON),
-                    "%s: the flag does not say a session without the tag goes on" % cause)
+                    "%s: the flag does not say a session with neither mark goes on" % cause)
     for sentence in lower.replace(";", ".").split("."):
         if any(token in sentence for token in NO_WORK):
-            test.assertIn(LANE_TAG, sentence,
-                          "%s: the no-work rule hangs on a test other than %s: %r" % (cause, LANE_TAG, sentence.strip()))
+            test.assertTrue(LANE_PARENT in sentence or LANE_TITLE in sentence,
+                            "%s: the no-work rule hangs on neither a parent_session_id nor a title: %r" % (cause, sentence.strip()))
 
 
 def assert_silent(test, run, cause):

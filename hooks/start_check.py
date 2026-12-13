@@ -10,11 +10,11 @@ Modes:
 
 SessionStart, source `startup` (decision machine-load-brake). It never stops a session: its one line is SessionStart
 additionalContext, with no `continue` and no `stopReason`. The hook cannot tell a lane from an owner session, so it flags
-the start and addresses a session whose own get_session record (no session_id) carries the tag cs-build:lane. A
-parent_session_id alone makes no lane: triage and the batch runner carry one (decision machine-load-brake). The text names
-the readings and the decision, and tells the session what to do. A session with the tag does no work and tells its parent
-(send_message @parent) what it started in. A session without the tag (the owner's own, the coordinator, triage, the batch
-runner) goes on. A Haiku start is not flagged: the spawn guard already checked the owner's model name
+the start and addresses a session whose own get_session record (no session_id) names a parent_session_id or a lane title
+(`Lane <branch slug>:`), and which holds no hat lease (decision lease). The text names the readings and the decision, and
+tells the session what to do. A lane does no work and tells its parent (send_message @parent) what it started in. A session
+with no parent and no lane title (the owner's own), or one that holds a hat lease, goes on. No session tag is read.
+A Haiku start is not flagged: the spawn guard already checked the owner's model name
 (guard.owner_names_model). In a local session it reads the load once (guard.read_load) and asks guard.load_full for the
 readings over the full point. A cloud session is never load-flagged.
 
@@ -53,11 +53,11 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 
-LANE_TAG = "cs-build:lane"
 LANE_AND_OWNER = (
-    "Read this session's own record with get_session, passing no session_id. If its tags include %s, it is a lane "
-    "and does no work: it tells its parent (send_message to @parent) what it started in, and waits. A session "
-    "without the tag (the owner's own, the coordinator, triage, the batch runner) goes on." % LANE_TAG
+    "Read this session's own record with get_session, passing no session_id. If it has a parent_session_id or a title "
+    "that starts `Lane <branch slug>:`, and it holds no hat lease (the standing-sessions roster this start prints lists each holder), it is a lane: a "
+    "lane with that parent_session_id or title does no work, tells its parent (send_message to @parent) what it started "
+    "in, and waits. A session with no parent and no lane title, or one that holds a hat lease, goes on."
 )
 
 STATE_FOLDER = "start-check"  # under <config dir>/state: one file per started session, named for its id

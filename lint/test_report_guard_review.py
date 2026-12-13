@@ -25,8 +25,9 @@ review record for its live head. Choices pinned here:
   finds merge/merge.py, and a claim with no record still blocks. The copied layout (cloud) is the same, with regular
   files: the check finds merge/merge.py through the checkout the global rules file names.
 
-A lane is a session whose own get_session record is tagged cs-build:lane or names a parent. A session with no
-such record is owner-facing, and is never read for this check.
+A lane is a session whose own get_session record names a parent id or carries a lane title (`Lane <slug>: ...`).
+Tags are retired. A session with no such record is owner-facing, and is never read
+for this check.
 
 Each case runs the Stop hook as a subprocess. A stand-in `gh` comes first on PATH: it answers the REST reads from
 a state file, and logs each call's argv. No live GitHub is reached. The Stop runner, the transcript records and the
@@ -58,6 +59,7 @@ LINT_DIR = HERE
 HOOKS_DIR = os.path.join(HERE, "..", "hooks")
 CALLS = trg.SameTurnWriter()  # builds tool-call records; holds no state
 LANE_ENV, LANE_ID, PARENT = "cse_lane1", "session_lane1", "session_parent1"  # remote_session_id maps cse_ to session_
+LANE_TITLE = "Lane pick-guard: fix the pick"  # a lane's title opens with shared_names.LANE_TITLE_FORM
 PR = 12
 LIVE = "a1b2c3d4" * 5  # the head the stand-in serves for a pull request
 OLD = "0f0e0d0c" * 5  # an earlier head, for the stale records
@@ -345,16 +347,20 @@ class ReviewRecordTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         return json.loads(run.stdout) if run.stdout.strip() else None
 
-    def lane_record(self, tags=("cs-build:lane",), parent=None):
-        """This session's own get_session record. A lane tag or a parent id marks a lane."""
-        ccr = {"id": LANE_ID, "tags": list(tags), "parent_session_id": parent}
+    def lane_record(self, tags=(), parent=PARENT, title=None):
+        """This session's own get_session record. A parent id or a lane title marks a lane; a tag marks nothing."""
+        ccr = {"id": LANE_ID, "parent_session_id": parent}
+        if tags:  # a fixture omits the tags key unless it names a tag (tags are retired; the key is read only when present)
+            ccr["tags"] = list(tags)
+        if title is not None:
+            ccr["title"] = title
         return CALLS.call("mcp__claude-code-remote__get_session", {"session_id": LANE_ID},
                           result=json.dumps({"ccr": ccr}))
 
-    def lane_turn(self, reply, tags=("cs-build:lane",), parent=None, landed=False):
+    def lane_turn(self, reply, tags=(), parent=PARENT, landed=False, title=None):
         """One lane turn: its own record, the peer message that starts it, and the reply. A landed turn has a
         human message and a git commit before the reply."""
-        own = self.lane_record(tags, parent)
+        own = self.lane_record(tags, parent, title)
         if landed:
             return [*own, trg.human("do the task"), trg.tool_use_msg("Bash", {"command": "git commit -m x"}),
                     trg.tool_result_msg(), trg.assistant_text(reply)]
@@ -516,9 +522,9 @@ class ReviewRecordTests(unittest.TestCase):
         self.assert_blocked(self.stop(self.lane_turn("OTHER: don't merge yet; round 2 PASS on PR #12. Won't re-run it.")))
 
     def test_lane_pass_blocks_under_either_lane_mark(self):
-        # Catches: a lane recognised by its tag only, or by its parent only.
-        for label, marks in (("tag only", {"tags": ("cs-build:lane",), "parent": None}),
-                             ("parent only", {"tags": (), "parent": PARENT})):
+        # Catches: a lane recognised by its title only, or by its parent only. A lane tag is no mark.
+        for label, marks in (("title only", {"parent": None, "title": LANE_TITLE}),
+                             ("parent only", {"parent": PARENT})):
             with self.subTest(label):
                 self.assert_blocked(self.stop(self.lane_turn(CLAIM, **marks)))
 

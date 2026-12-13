@@ -45,7 +45,6 @@ import report_guard as RG  # noqa: E402  CORRECTION_TAIL, the one home of the sh
 import build  # noqa: E402  the emitter of the stalled lines (one home)
 import override  # noqa: E402  the owner override and its file (one home)
 import guard_core  # noqa: E402  the guard.log line and its one writer (one home)
-import lease  # noqa: E402  the one home of a lease record (hooks/lease.py)
 
 human = trg.human
 assistant_text = trg.assistant_text
@@ -146,7 +145,9 @@ def verdict_build_run(log_path):
 
 def own_record(session_id, tags, parent=None):
     """This session's own get_session result, read with no argument: the record the own-record reader takes."""
-    ccr = {"id": session_id, "tags": list(tags)}
+    ccr = {"id": session_id}
+    if tags:  # no tags key when no tag is named: tags are retired, and the key is read only when present
+        ccr["tags"] = list(tags)
     if parent:
         ccr["parent_session_id"] = parent
     return tool_pair("mcp__claude-code-remote__get_session", {}, json.dumps({"ccr": ccr}))
@@ -170,21 +171,9 @@ MISSING_ORIGIN = "missing"  # the origin of a clone whose lease cannot be read: 
 def lease_clone(folder, holder=None, origin=None):
     """A clone under `folder` whose origin is a bare repo holding lease/triage taken by `holder` (no ref when None). `origin`
     MISSING_ORIGIN sets an origin path that is not there, so the lease read fails. -> the clone's path. The one builder of a
-    triage lease clone (ruling 992a): a case that needs the triage proof runs in one, since a tag is no proof."""
-    clone = os.path.join(folder, "lease-clone")
-    remote = os.path.join(folder, "lease-origin.git")
-    os.makedirs(remote)
-    subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
-    os.makedirs(clone)
-    subprocess.run(["git", "init", "-q", clone], check=True)
-    target = os.path.join(folder, "no-such-origin.git") if origin == MISSING_ORIGIN else remote
-    subprocess.run(["git", "-C", clone, "remote", "add", "origin", target], check=True)
-    os.makedirs(os.path.join(clone, ".claude"))
-    with open(os.path.join(clone, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
-        json.dump({"kinds": {}, "waiting-page": trg.QuestionReachesPageTests.PAGE}, handle)
-    if holder:
-        lease.take(clone, "origin", "triage", holder)
-    return clone
+    triage lease clone (ruling 992a) is test_report_guard.lease_clone: a case that needs the triage proof runs in one, since a
+    tag is no proof."""
+    return trg.lease_clone(folder, "triage", holder, missing=origin == MISSING_ORIGIN)
 
 
 class StalledFixture(trg.SameTurnWriter):
