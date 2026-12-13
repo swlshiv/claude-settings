@@ -55,3 +55,12 @@ add("agent-handoff-brief: an agent whose brief names the handoff writes it and p
 add("agent-handoff-brief: an agent's Write to another file passes, silently",
     "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_AGENT, silent=True,
     transcript=AB_PLAIN_T, file_path=AB_OTHER, content="notes\n")
+
+# The shell judge passes the payload on, so an agent's Bash write of its parent's handoff meets the same brief rule as its
+# Write. The text is a whole handoff (HBW_PY writes it with python3 -c), so no section rule is what refuses it.
+add("agent-handoff-brief: an agent's Bash write of its parent's handoff, whose brief names no handoff, is refused, naming the handoff",
+    "deny", AB_RULE, tool="Bash", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_AGENT,
+    transcript=AB_PLAIN_T, carries=(AB_HANDOFF,), command=HBW_PY % (AB_HANDOFF, hs_text()))
+add("agent-handoff-brief: an agent's Bash write of its parent's handoff, whose brief names it, passes, silently",
+    "allow", tool="Bash", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_AGENT, silent=True,
+    transcript=AB_NAMED_T, command=HBW_PY % (AB_HANDOFF, hs_text()))
