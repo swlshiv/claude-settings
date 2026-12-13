@@ -517,7 +517,8 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
   .bar:has(> #askRcpt:not([hidden])) .stamp { display: none; }
   .bar:has(> #askRcpt:not([hidden])) .sent .in { padding-block: 4px; }
   .bar:has(> #askRcpt:not([hidden])) .sent-what { gap: 4px; line-height: 1.3; }
-  .bar:has(> #askRcpt:not([hidden])) .sent-list { order: -1; gap: 4px; }
+  .bar:has(> #askRcpt:not([hidden])) .sent-list { gap: 4px; }
+  .bar:has(> #askRcpt:not([hidden])) .sent-list:not(:has(li:nth-child(3))) { order: -1; } /* a longer list would push the headline out of sight */
   .bar:has(> #askRcpt:not([hidden])) .sent-list li { min-height: 24px; padding-inline: 5px; }
 }
 /* Receipts stack above the Send row. The box is a column held to 40% of the screen: with two or more receipts the "N earlier" row is always in the flow above them, 24px high, empty when no receipt is above the list's top, and the list under it scrolls, so the row never lies over a receipt's words and its height never changes while the receipts stay two or more. One receipt has no row. */
@@ -1072,9 +1073,8 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
   .asksheet .askrow .btn.askadd { grid-column: 3; grid-row: 2; }
   .asksheet .askrow .btn.askgo { grid-column: 4; grid-row: 2; }
 }
-/* With the send receipts above the Send row, a short screen leaves the sheet's buttons over the whole Ask box, so they give way while it is open.
-   The second selector outweighs the cap the send receipts have beside an ask receipt. */
-@media (max-height: 600px) { #sent.behind, .bar:has(> #askRcpt:not([hidden])) > #sent.behind { visibility: hidden; max-height: 0; overflow: hidden; border: 0; } }
+/* Where the send receipts leave the open sheet too little room, they give way (fitSheet). Out of the flow they take no room and keep their layout, so a receipt lands and scrolls as it would in sight. */
+#sent.behind { position: absolute; left: 0; right: 0; bottom: 100%; visibility: hidden; }
 /* Beside an ask receipt a short screen's sheet is shorter than its button row and box together, so the row scrolls with the form. */
 @media (max-height: 500px) {
   .bar:has(> #askRcpt:not([hidden])) .asksheet .askrow { position: static; }
@@ -3544,8 +3544,43 @@ async function overAnswer(id, write) {
 /* The panel above the bar: stamp, who was told, and 8 seconds to take it back. */
 // state.sentPanels holds one panel per Send, oldest first, each with its own window, timers and Undo. A card's own Send folds in its slot (`solo`), and the
 // receipts of two such Sends stay side by side. The page's Send fills one panel above the bar, which a newer such Send replaces once its Undo window ends.
-// The window is read from the clock, so a throttled tab cannot stretch it past what a session waits.
-const undoLeft = (p) => Math.max(0, Math.ceil((Date.parse(p.at) + UNDO_S * 1000 - Date.now()) / 1000));
+// The window is read from the clock, so a throttled tab cannot stretch it. Time the open sheet covers a receipt does not count: p.held is that time, and p.heldAt when a cover still on began.
+const heldMs = (p) => (p.held || 0) + (p.heldAt ? Date.now() - p.heldAt : 0);
+const undoLeft = (p) => Math.max(0, Math.ceil((Date.parse(p.at) + UNDO_S * 1000 + heldMs(p) - Date.now()) / 1000));
+// Whether the open sheet keeps the receipt out of sight: a receipt in the bar gave way to the sheet, or a card's own receipt has its Undo under the sheet.
+function covered(p) {
+  const sheet = $("askSheet");
+  if (sheet.hidden) return false;
+  if (!p.solo) return $("sent").classList.contains("behind");
+  const u = $("undo-" + p.solo.id);
+  if (!u) return false;
+  const r = u.getBoundingClientRect(), s = sheet.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  return x > s.left && x < s.right && y > s.top && y < s.bottom;
+}
+function holdSent() {
+  state.sentPanels.forEach((p) => {
+    const on = covered(p);
+    if (on && !p.heldAt) p.heldAt = Date.now();
+    else if (!on && p.heldAt) { p.held = heldMs(p); p.heldAt = 0; }
+  });
+}
+// A receipt closes itself after `ms` in sight. Time covered since `seen` is added back.
+function armClose(p, ms, seen) {
+  p.closeTimer = setTimeout(() => {
+    const now = heldMs(p);
+    if (now > seen || p.heldAt) armClose(p, Math.max(now - seen, 250), now);
+    else closeSent(p);
+  }, ms);
+}
+// The send receipts stay beside the open sheet while its whole content fits with them there. Else they give way, so the Ask box is in sight. Each call decides
+// from the layout with the receipts shown, so the answer does not depend on what the last call decided.
+function fitSheet() {
+  const box = $("sent"), form = $("askForm");
+  box.classList.remove("behind");
+  syncBarH();
+  if (!$("askSheet").hidden && !box.hidden && form.scrollHeight > form.clientHeight + 1) { box.classList.add("behind"); syncBarH(); }
+  holdSent();
+}
 // A folded card moves to Answered when its Undo window ends, or when its panel closes.
 function settleSolo(p) {
   if (!p.solo) return;
@@ -3565,6 +3600,7 @@ function openSent(wrote, at, solo, page) {
   renderSent();
   p.undoTimer = setInterval(() => {
     if (!state.sentPanels.includes(p)) return clearInterval(p.undoTimer);
+    holdSent(); // a card's receipt moves under or out from under the sheet as the page scrolls
     if (undoLeft(p) <= 0) {
       clearInterval(p.undoTimer);
       // A folded card whose session was told needs no panel after it. One that was not told keeps the panel, which says so.
@@ -3573,7 +3609,7 @@ function openSent(wrote, at, solo, page) {
     }
     renderSent();
   }, 1000);
-  p.closeTimer = setTimeout(() => closeSent(p), 20000);
+  armClose(p, 20000, 0);
   return p;
 }
 function setSentStatus(p, s) { if (p && state.sentPanels.includes(p)) { p.status = s; renderSent(); } }
@@ -3592,8 +3628,6 @@ function renderSent() {
   // Existing receipts stay in the DOM, so an older stamp's settle animation is not restarted by a newer receipt.
   const wrap = $("sentIn"), want = new Set(blocks), grew = blocks.some((e) => e.parentNode !== wrap);
   const gone = [...wrap.children].filter((e) => !want.has(e));
-  // Before any read of the layout, so the new receipt lands in the list at its shown height.
-  if (grew) box.classList.remove("behind");
   // Receipts wholly above the list's top leave its content: the list's scroll takes their footprint, so the receipts in view stay put. A Send sets its own scroll below.
   const hold = gone.length && !grew && !box.hidden ? anchorBelow(wrap, gone) : null;
   // The row is in the flow with two or more receipts and has no box with fewer, so its height changes only when the count crosses 1 and 2. It changes after the anchor is read, so a receipt in view keeps its place through it.
@@ -3608,6 +3642,7 @@ function renderSent() {
   const sig = blocks.map((e) => e.textContent.replace(/\(\d+\)/g, "()")).join("\n") + "|" + box.hidden;
   if (!grew && sig === sentSig) return;
   sentSig = sig;
+  fitSheet();
   const toOne = blocks.length === 1 && sentCount > 1;
   sentCount = blocks.length;
   blocks.forEach(watchReceipt);
@@ -4301,19 +4336,22 @@ function paintFab() {
   if (w.textContent !== owed) w.replaceChildren(...(owed ? [glyph("wait"), owed] : []));
   w.hidden = !owed;
 }
-function showSheet() { $("askSheet").hidden = false; $("askFab").setAttribute("aria-expanded", "true"); $("sent").classList.add("behind"); syncBarH(); }
+function showSheet() { $("askSheet").hidden = false; $("askFab").setAttribute("aria-expanded", "true"); fitSheet(); }
+// The sheet changes size with its content, the bar and the screen, and each can change whether the receipts fit beside it. The next frame reads it, outside the observer's own pass.
+if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(fitSheet)).observe($("askSheet"));
+addEventListener("resize", fitSheet);
 function openSheet() {
   const it = cardInView();
   askState.about = it ? it.n : null;
   $("askAbout").hidden = !it;
   if (it) $("askAboutLbl").textContent = "No. " + it.n + ", " + shortOf(it);
   $("askAboutItem").checked = !!it; $("askAboutNone").checked = !it;
-  clearAskNotes(); showSheet(); renderAskForm(); renderStack(); renderLine();
+  clearAskNotes(); showSheet(); renderAskForm(); renderStack(); renderLine(); fitSheet();
   $("askText").focus({ preventScroll: true });
 }
 function closeSheet() {
   const s = askState, held = $("askSheet").contains(document.activeElement);
-  $("askSheet").hidden = true; $("askFab").setAttribute("aria-expanded", "false"); $("sent").classList.remove("behind"); syncBarH();
+  $("askSheet").hidden = true; $("askFab").setAttribute("aria-expanded", "false"); fitSheet();
   if (s.line && (s.line.kind === "undone" || s.line.kind === "late")) s.line = null;
   renderLine(); paintFab();
   if (held || document.activeElement === document.body) $("askFab").focus({ preventScroll: true });
