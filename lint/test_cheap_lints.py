@@ -309,6 +309,14 @@ class CheapLints(unittest.TestCase):
                 rc, lines = run_repo(repo, case, CHEAP, args=args, pr=pr_env(case, mode))
                 not_run = [i for i, line in enumerate(lines) if RECORDS_STEP in line and "not run" in line]
                 self.assertTrue(not_run, "no not-run line for the records step with no PR body: %a" % lines)
+                not_run_line = lines[not_run[0]]
+                if mode == "stop":  # a failed read names itself and its reason on the not-run line
+                    self.assertIn("PR_BODY is not set, and the read of the PR of HEAD failed: ", not_run_line,
+                                  "the not-run line does not say the read of the PR of HEAD failed: %r" % not_run_line)
+                    self.assertIn("stand-in", not_run_line, "the not-run line does not give the reason of the failed read: %r" % not_run_line)
+                else:  # no PR open for HEAD: the old line, with no read named
+                    self.assertIn("(PR_BODY is not set); merge --ready runs it with the body", not_run_line,
+                                  "the not-run line for no PR open is not the old line: %r" % not_run_line)
                 missing = [line for line in OWED_LINES if line not in lines]
                 self.assertEqual(ascii_text(missing), [], "no owed line with no PR body: %a, in %a" % (missing, lines))
                 self.assertTrue(all(i > not_run[0] for i, line in enumerate(lines) if line in OWED_LINES),
