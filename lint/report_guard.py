@@ -53,7 +53,7 @@ repo with no waiting page gets a systemMessage and no block, unless the session 
 does not wait for a git write: the reply's labels are what it reads. Cost: no file written. Reads: the
 transcript this hook already holds. Only on a turn that asks with no send to the writer: the
 own-record import (hooks/own_session.py) and one more transcript read, in a session with a remote id. A lane
-reads no layout; an owner-facing turn with no counted send, when the transcript has no meta/page read, reads the lease/triage row first
+reads no layout; an owner-facing turn that asks, when the transcript has no meta/page read, reads the lease/triage row first
 (one local `git for-each-ref` start, on this path only), then the extras file for the writer key when no row has a send id, then for the page;
 a send to the lease or key writer returns before the page read (`decisions-reach-a-clickable-pick`).
 A reply that holds Input Needed or a prose line ending in `?` also gets the past-ruling check (one Sonnet call, rule
@@ -1844,7 +1844,7 @@ NO_WRITER_NOTE = "question not sent: this repo has no page writer"
 PARENT_TARGETS = set(layout.PARENT_TARGETS)
 # The pick refusal's lease remedy, on the key path with no usable key: a held lease/triage row with no send id, or no row.
 NO_ID_REMEDY = "lease/triage is held with no send id, so its holder gives it back and takes it once"
-NO_ROW_REMEDY = "no live lease/triage row names a writer, so take lease triage, write the item on the waiting page, then give it back"
+NO_ROW_REMEDY = "no live lease/triage row was found, so take lease triage, write the item on the page, then give it back"
 # A "?" ends a question unless a word character follows it, so a URL query (a?b=1) never counts. Quoted
 # text, backticked text and a blockquoted line are past words, never a question asked now. A straight
 # quote, double or single, opens and closes only at a non-word edge, so a lone quote or an apostrophe
@@ -2229,7 +2229,7 @@ def question_problem(records, turn, text, hook):
     parent: it is owner-facing, so its items write to this repo's page passes.
     Cost: nothing past the text check when the turn has no question or sends to the writer. Else the own-record
     import and a transcript read, only in a session with a remote id. A lane reads no layout and no lease. An
-    owner-facing turn with no counted send, when the transcript has no meta/page read, reads the lease row first
+    owner-facing turn that asks, when the transcript has no meta/page read, reads the lease row first
     (`_triage_send_id`: one local git start, on this path and no other), then the extras file for the writer key
     (`layout.page_writer_key`) when no row has a send id, then for the page (`layout.waiting_page`); a send to the
     lease or key writer returns before the page read."""
