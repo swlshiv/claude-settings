@@ -32,7 +32,7 @@ No new marker. The one scope line stays `Lane brief: <step>. Topic: <topic>.`, f
 1. Wait for PR 4768 to merge.
 2. Read what a Desktop transcript records of a target's title. If it records none, the Desktop rows allow and the plan's value is the Grant row alone: say so to the owner before the build.
 3. Red test: extend `tests/guard/s15173-lane-one-topic.py`: Desktop brief to another topic refused; Desktop brief with no record allowed; Grant relay to a lane with no brief line refused; plain chat allowed with no read.
-4. `hooks/guard_merge.py` `brief_hit`: read both send tools from one tuple, fail open on the Desktop tool only, add the Grant row. `_step_call` takes the same tuple.
+4. `hooks/guard_merge.py` `brief_hit`: read both send tools from one tuple, fail open on the Desktop tool only, add the Grant row. `_step_call` stays cloud only.
 5. `docs/decisions/session-tiers.md`, entry "Lane one topic": the two new rows and the limit.
 
 ## Cost
@@ -43,7 +43,7 @@ A session sends a lane brief or the owner's grant to a lane on another topic, an
 
 Refuter: opus, verdict revise (14:19 CST Dec 13). Open until settled:
 1. The incident message may not have carried a `Grant:` line (unknown), so the Grant row may not stop it.
-2. `_step_call` must not take the Desktop tool: a Desktop brief would reach `step_dup_hit` and `step_pr_hit` with no target record and be refused.
+2. Settled in act 4: `_step_call` stays cloud only, or a Desktop brief is refused for having no target record.
 3. No Desktop read of a target's title is known, so the Desktop rows may never fire, and local work is Desktop only.
 4. Unsaid: whether the Grant row reads only the first line. Any line could refuse role briefs that carry `Grant:`.
 5. The refusal could name the lane whose title holds the topic. Act 5 must also edit the `lane-one-topic` entry in `hooks/guard.py`.
