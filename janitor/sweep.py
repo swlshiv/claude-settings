@@ -78,6 +78,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO_ROOT, "hooks"))
 import git_reads  # noqa: E402  (the preview cache patches the reads where they live; no guard module loads)
+import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 try:
     import proc_env  # the one home of the exec-environment tag read (hooks/proc_env.py)
 except ImportError:  # a hook never dies for a missing helper; with no read, no pid is marked and nothing is stopped
@@ -3972,7 +3973,7 @@ def build_dir_names(optout):
     return None if optout is None else set(DEFAULT_BUILD_DIRS) | set(optout.get("buildDirs", []))
 
 
-IGNORED_SHOWN = 3  # ignored entries a keep reason names before it counts the rest
+IGNORED_SHOWN = 3  # ignored entries a keep reason names before its total line
 
 
 # The `stat` module defines this tag on Windows builds only; the literal is the Windows mount-point tag, so POSIX
@@ -4055,10 +4056,7 @@ def _ignored_keep(where: str, path: str):
     outside = [entry for entry in ignored if not _is_throwaway_ignored(entry, names, path)]
     if not outside:
         return None
-    shown = ", ".join(outside[:IGNORED_SHOWN])
-    if len(outside) > IGNORED_SHOWN:
-        shown += " and %d more" % (len(outside) - IGNORED_SHOWN)
-    return {"path": path, "action": "keep", "reason": "ignored-kept: " + shown}
+    return {"path": path, "action": "keep", "reason": "ignored-kept: " + cut_list.joined(outside, IGNORED_SHOWN)}
 
 
 def scan_worktree(wt: str, names, stop_at=None):

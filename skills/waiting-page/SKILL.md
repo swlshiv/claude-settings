@@ -239,6 +239,8 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   `reply` (plain text, line breaks kept), `answered` (ISO time of `reply`), `home` and `filed` (where a feedback ask
   went, in plain words, and when). Never write `text` or `at`: ArtifactData writes as the owner, so this sentence is the only
   guard. A session changes an ask only with `update`, never `set`: `set` replaces the record and drops the owner's text.
+  Before a session writes `reply`, it reads that ask with `ArtifactData get`, with no `out_dir`: the reply judge reads
+  the owner's words from that read and refuses a reply to an ask the session never read (decision page-reply-in-proportion).
   An ask with `reply` is answered. The page lists threads newest first by the `at` of their root ask, and a reply sits in its root's thread.
   The Ask area lists every unread thread under one heading each: "New reply", "Waiting", "Read". An answered ask whose `home` a session wrote,
   with no record in its thread waiting, is routed: the page shows it as one line, its `home` and the first sentence of its `reply`, until the owner opens it.

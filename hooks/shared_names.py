@@ -8,6 +8,13 @@ import os
 import re
 from typing import Any, Optional
 
+# The two lines the merge tool prints for a pull request that is merged: the merge it made ({n} the pull request, {commit} the
+# first nine characters of the merge commit), and the after-merge run on a pull request the queue merged. merge/merge.py
+# prints them; lint/report_guard.py reads them in a tool result as the turn's landing (rule output-landing-turn-ends-with-report).
+MERGE_DEV_FLAG = "--dev"  # the launcher's own flag (merge/launch.py): it runs the checkout's tree and strips the flag before merge.py parses the rest
+MERGED_AS_LINE = "merge: #{n} merged as {commit}."
+MERGED_BY_QUEUE_LINE = "merge: #{n} was merged by the queue as {commit}. Running the after-merge steps only."
+
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")
 
@@ -82,6 +89,14 @@ MACHINE_TAGS = ("<system-reminder>", TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + 
 NOTICE_FRAMES = tuple(tag + end
                       for tag in ("<webhook-payload", "<wake", "<teammate-message", "<side-sessions-event", "<ci-monitor-event")
                       for end in "> \t\n\r") + ("[SYSTEM NOTIFICATION",)
+
+# The first line of the brief a host writes as the first prompt of a session that another session started: one of these
+# two heads. It is that session's words, not the owner's.
+SPAWN_SEED_HEADS = ("Background (from the session that started this one):",
+                    "Task (from the session that started this one):")
+# What is no typed word when it follows an app block: a notice tag, the app's frames, a reminder with attributes and a
+# started session's seed. Read only behind an app block, so a prompt with no block is judged by MACHINE_TAGS alone.
+BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAWN_SEED_HEADS
 
 # An Explore may run Sonnet, above its Haiku row, only when its brief's first non-blank line carries this marker
 # (rule agent-role-model). Here, not in the guard, so the spawn judge names it without importing the guard.

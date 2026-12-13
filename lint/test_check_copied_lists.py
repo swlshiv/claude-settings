@@ -34,6 +34,7 @@ Fixed numbers, and why none is pinned here:
 import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -57,6 +58,12 @@ SHARED_HOME = ["--json", "--quiet"] + ["cpl-flag-%02d" % n for n in range(1, 11)
 SHARED_OWN = ["--json", "--quiet"] + ["own-flag-%02d" % n for n in range(1, 11)]  # 2 of 12 shared with SHARED_HOME
 SPECIAL = ["cpl#01", "cpl//02", "cpl/*03", "cpl'04"]  # comment openers and a lone apostrophe, all inside strings
 SCAN = SPECIAL + ["cpl-flag-%02d" % n for n in range(5, 13)]  # 12 strings, the SPECIAL ones included
+# A home of 12 strings whose three longest are each split over two adjacent literals, inside their first 24 characters. Raw text
+# spells 9 of the 12 (a home needs 10), and the three longest keys, which may_hold asks for first, are all split.
+SPLIT_TWELVE = ["cpl-flag-%02d" % n for n in range(1, 10)] + ["cpl-split-value-one-%02d-tail" % n for n in range(10, 13)]
+assert all(len(s) > 24 for s in SPLIT_TWELVE[9:]), "the split strings are longer than their 24-character keys"
+SPLIT_HOME = "UV_FLAGS = [%s]\n" % ", ".join(
+    '"%s" "%s"' % (s[:10], s[10:]) if len(s) > 24 else '"%s"' % s for s in SPLIT_TWELVE)
 MARK = "# copy-of: hooks/home_flags.py: the merge guard keeps this copy until the import lands\n"
 WORKFLOW_PATH = ".github/workflows/checks.yml"
 WORKFLOW = "name: checks\non: push\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n" + "".join(
@@ -273,27 +280,32 @@ class RetypedCopies(unittest.TestCase):
     a workflow's step names or run commands."""
 
     def test_retyped_copy_is_refused_for_each_kind(self):
-        kinds = [
-            ("list", "hooks/copy_flags.py", py_list("UV_FLAGS", TWELVE)),
-            ("set", "hooks/copy_flags.py", py_list("UV_FLAGS", TWELVE, "{", "}")),
-            ("tuple", "hooks/copy_flags.py", py_list("UV_FLAGS", TWELVE, "(", ")")),
-            ("dict keys", "hooks/copy_flags.py", py_dict("UV_FLAGS", TWELVE)),
-            ("JSON array", "config/copy_flags.json", json_array(TWELVE)),
-        ]
-        for index, (kind, path, text) in enumerate(kinds):
-            with self.subTest(kind=kind):
-                root, base = make_repo("kind%d" % index, base={HOME: py_list("UV_FLAGS", TWELVE)}, head={path: text})
-                rc, out = check_range(root, base)
-                self.assertEqual(rc, 1, out)
-                self.assertIn("%s:1: copied-lists:" % path, out)
-                self.assertIn("held by %s:1" % HOME, out)
-                self.assertIn("import or read the home", out)
-                # A Python copy ends with the marker sentence that names its home; a JSON copy with the JSON_KEPT sentence.
-                ending = "Fix: import or read the home." + (JSON_SECOND_WAY if path.endswith(".json") else python_second_way(HOME))
-                lines = refusals_of(out, "%s:1: copied-lists:" % path)
-                self.assertTrue(lines, out)
-                for line in lines:
-                    self.assertTrue(line.endswith(ending), "the refusal does not end with its second way: %r" % line)
+        # Each kind is a copy of a plain home, and of a home whose three longest strings are each split over two literals:
+        # a home found only through its joined text is still a home.
+        homes = [("plain", py_list("UV_FLAGS", TWELVE), TWELVE), ("split", SPLIT_HOME, SPLIT_TWELVE)]
+        for home_kind, home_text, items in homes:
+            kinds = [
+                ("list", "hooks/copy_flags.py", py_list("UV_FLAGS", items)),
+                ("set", "hooks/copy_flags.py", py_list("UV_FLAGS", items, "{", "}")),
+                ("tuple", "hooks/copy_flags.py", py_list("UV_FLAGS", items, "(", ")")),
+                ("dict keys", "hooks/copy_flags.py", py_dict("UV_FLAGS", items)),
+                ("JSON array", "config/copy_flags.json", json_array(items)),
+            ]
+            for index, (kind, path, text) in enumerate(kinds):
+                with self.subTest(home=home_kind, kind=kind):
+                    root, base = make_repo("kind-%s-%d" % (home_kind, index), base={HOME: home_text}, head={path: text})
+                    rc, out = check_range(root, base)
+                    self.assertEqual(rc, 1, out)
+                    self.assertIn("%s:1: copied-lists:" % path, out)
+                    self.assertIn("held by %s:1" % HOME, out)
+                    self.assertIn("import or read the home", out)
+                    # A Python copy ends with the marker sentence that names its home; a JSON copy with the JSON_KEPT sentence.
+                    ending = "Fix: import or read the home." + (
+                        JSON_SECOND_WAY if path.endswith(".json") else python_second_way(HOME))
+                    lines = refusals_of(out, "%s:1: copied-lists:" % path)
+                    self.assertTrue(lines, out)
+                    for line in lines:
+                        self.assertTrue(line.endswith(ending), "the refusal does not end with its second way: %r" % line)
 
     def test_copy_of_workflow_step_names_is_refused(self):
         # A CRLF workflow reads as its LF text, so a CRLF home and a CRLF copy are refused as the LF ones are.
@@ -473,6 +485,30 @@ class StatedCopies(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("none copied", out)
 
+    def test_marker_not_right_above_its_list_is_refused_with_the_words_and_the_one_right_above_passes(self):
+        # A marker counts only on the line right above its list. A comment or a blank line between them, or a marker that ends the
+        # file with no list under it, is no marker: the copy is refused, and the refusal says to put the marker right above. A
+        # marker right above its list, with a note above the marker, passes beside the refused copy.
+        gaps = {
+            "comment between": MARK + "# a note for the reader\n",
+            "blank line between": MARK + "\n",
+            "marker at the end of the file": None,
+        }
+        control = "# a note for the reader\n" + MARK + py_list("UV_FLAGS", TWELVE)
+        for kind, above in gaps.items():
+            with self.subTest(kind=kind):
+                if above is None:
+                    gap = py_list("UV_FLAGS", TWELVE) + MARK
+                else:
+                    gap = above + py_list("UV_FLAGS", TWELVE)
+                head = {"hooks/copy_gap.py": gap, "hooks/copy_marked.py": control}
+                root, base = make_repo("list-gap-" + kind.replace(" ", "-"), base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+                rc, out = check_range(root, base)
+                self.assertEqual(rc, 1, out)
+                self.assertEqual(refusals_of(out, "hooks/copy_marked.py:"), [], out)
+                gap_rows = refusals_of(out, "hooks/copy_gap.py:")
+                self.assertTrue(any("right above" in row for row in gap_rows), out)
+
 
 class TestFiles(unittest.TestCase):
     """Test files obey the same rule. An expected value that repeats a home is refused unless the test imports the home or
@@ -501,7 +537,9 @@ class TestFiles(unittest.TestCase):
         # flag the test only. Row 5: a new product list passes when the change edits its older test. Row 6: a new list in a product
         # file that already holds another list is refused. Row 7: the base file's list shares 2 of 12 strings, under SHARE, so the
         # new list is still new and its older test is its home. Row 8: `--all` keeps two files whose markers name each other apart.
+        # Row 9: a product list whose only other holder is a `_test_*` helper passes, since a helper is no home.
         pin = "lint/test_pinned.py"
+        helper = "lint/_test_pinned.py"
         product = "hooks/copy_flags.py"
         test_home = "move the list to one non-test file, and import it in both."
         other_list = ["own-flag-%02d" % n for n in range(1, 13)]  # no string of TWELVE
@@ -531,6 +569,8 @@ class TestFiles(unittest.TestCase):
              {mark_a: "# copy-of: %s: the reader keeps its own copy\n" % mark_b + py_list("UV_FLAGS", TWELVE),
               mark_b: "# copy-of: %s: the reader keeps its own copy\n" % mark_a + py_list("UV_FLAGS", TWELVE)},
              None, None, None, [mark_a, mark_b], True),
+            ("product list whose only other holder is a _test_ helper", {helper: py_list("PINNED", TWELVE)},
+             {product: py_list("UV_FLAGS", TWELVE)}, None, None, [product], False),
         ]
         for kind, base_files, head, flag, text, clear, tree in shapes:
             with self.subTest(kind=kind):
@@ -565,12 +605,32 @@ class OnlyAdded(unittest.TestCase):
         self.assertEqual(rc, 0, out)
 
     def test_changed_copy_is_judged(self):
-        base = {HOME: py_list("UV_FLAGS", TWELVE), "hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)}
-        head = {"hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE + ["cpl-flag-13"])}
-        root, base_sha = make_repo("changed", base=base, head=head)
-        rc, out = check_range(root, base_sha)
-        self.assertEqual(rc, 1, out)
-        self.assertIn("hooks/copy_flags.py:1: copied-lists:", out)
+        # Each row is one change to a copy: the base files, the head files, the paths the head deletes, and the refusal line
+        # that must print (None when the row passes). A deleted copy-of marker edits the list or constant under it, so that copy
+        # is judged though the range adds no line to it; a marker deleted with its copy judges nothing.
+        marked = {HOME: py_list("UV_FLAGS", TWELVE), "hooks/copy_flags.py": MARK + py_list("UV_FLAGS", TWELVE)}
+        rows = [
+            ("list grows", {HOME: py_list("UV_FLAGS", TWELVE), "hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)},
+             {"hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE + ["cpl-flag-13"])}, (), "hooks/copy_flags.py:1: copied-lists:"),
+            ("marker deleted above a list", marked, {"hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)}, (),
+             "hooks/copy_flags.py:1: copied-lists:"),
+            ("marker deleted above a constant", {VALUE_HOME_PATH: VALUE_HOME, "hooks/copy_marked.py": VALUE_MARK + BRANCH_LINE},
+             {"hooks/copy_marked.py": BRANCH_LINE}, (), "hooks/copy_marked.py:1: copied-values:"),
+            ("marker replaced by a comment", marked,
+             {"hooks/copy_flags.py": "# keeps the list in step\n" + py_list("UV_FLAGS", TWELVE)}, (), "hooks/copy_flags.py:2: copied-lists:"),
+            ("marker deleted with its list", marked, {}, ("hooks/copy_flags.py",), None),
+        ]
+        for kind, base, head, gone, want in rows:
+            with self.subTest(kind=kind):
+                root, base_sha = make_repo("changed-" + kind.replace(" ", "-"), base=base, head=head, gone=gone)
+                rc, out = check_range(root, base_sha, kept={})
+                refusals = [row for row in out.splitlines() if re.match(r"^\S+:\d+: copied-(lists|values): ", row)]
+                if want is None:
+                    self.assertEqual(rc, 0, out)
+                    self.assertEqual(refusals, [], out)
+                else:
+                    self.assertEqual(rc, 1, out)
+                    self.assertTrue(any(row.startswith(want) for row in refusals), out)
 
     def test_all_lists_every_copy_and_ends_with_the_total(self):
         # The home holds 20 strings and the copy 12, so only the copy is held by the other list: a symmetric pair would
@@ -582,13 +642,13 @@ class OnlyAdded(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertIn("hooks/copy_flags.py:1: copied-lists:", out)
         self.assertNotIn("hooks/home_flags.py:1: copied-lists:", out)
-        self.assertEqual(last_line(out), "copied-lists: total 1", out)
+        self.assertEqual(out.strip().splitlines()[-2:], ["copied-values: total 0", "copied-lists: total 1"], out)
 
     def test_all_on_a_tree_without_copies_totals_zero(self):
         root, _ = make_repo("clean", base={HOME: py_list("UV_FLAGS", TWENTY), "lint/unrelated.py": "VALUE = 1\n"})
         rc, out = run_check(root, "--all", kept={})  # no row: the real stamp.json row names a case this tree does not hold
         self.assertEqual(rc, 0, out)
-        self.assertEqual(last_line(out), "copied-lists: total 0", out)
+        self.assertEqual(out.strip().splitlines()[-2:], ["copied-values: total 0", "copied-lists: total 0"], out)
 
 
 class Scanning(unittest.TestCase):
@@ -625,6 +685,11 @@ class Scanning(unittest.TestCase):
         self.assertIn("held by %s:1" % HOME, out)
 
 
+def unknown_rows(out, path):
+    """The `unknown:` lines of `out` that name `path`."""
+    return [row for row in out.splitlines() if row.startswith("unknown: %s:" % path)]
+
+
 class Unknown(unittest.TestCase):
     """Behaviour 8: a base the clone lacks, or an added file that is not text, is unknown (exit 2), never a pass."""
 
@@ -641,6 +706,29 @@ class Unknown(unittest.TestCase):
         rc, out = check_range(root, base_sha)
         self.assertEqual(rc, 2, out)
         self.assertIn("unknown: lint/copy_bytes.py", out)
+
+    def test_unparsable_file_two_readers_read_is_one_unknown_line(self):
+        # The list reader and the value reader both read this unparsable tracked file: it is named once, not once per reader.
+        base = {HOME: py_list("UV_FLAGS", TWELVE),
+                "hooks/old_broken.py": py_list("UV_FLAGS", TWELVE) + 'DEFAULT_BRANCH = "x"\nUV = [\n'}
+        head = {"lint/new.py": 'DEFAULT_BRANCH = "trunk-main-line"\n', "hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)}
+        root, base_sha = make_repo("unknown-twice", base=base, head=head)
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(len(unknown_rows(out, "hooks/old_broken.py")), 1, out)
+
+    def test_unparsable_file_on_an_all_run_is_one_unknown_line(self):
+        base = {HOME: py_list("UV_FLAGS", TWELVE),
+                "hooks/old_broken.py": py_list("UV_FLAGS", TWELVE) + 'DEFAULT_BRANCH = "x"\nUV = [\n'}
+        root, _ = make_repo("unknown-all", base=base)
+        rc, out = run_check(root, "--all", kept={})
+        self.assertEqual(len(unknown_rows(out, "hooks/old_broken.py")), 1, out)
+
+    def test_changed_unparsable_file_is_one_unknown_line(self):
+        root, base_sha = make_repo("unknown-changed", base={HOME: py_list("UV_FLAGS", TWELVE)},
+                                   head={"lint/broken_new.py": "UV = [\n"})
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(len(unknown_rows(out, "lint/broken_new.py")), 1, out)
 
 
 class JsonKeptRow(unittest.TestCase):
@@ -814,6 +902,350 @@ class JsonKeptNested(unittest.TestCase):
             rc, out = check_range(root, base, kept={NEST_FILE + "#groups.1": case})
             self.assertEqual(rc, 1, out)
             self.assertIn("%s:%d: copied-lists:" % (NEST_FILE, opener), out)
+
+
+# Module constants. VALUE_HOME is the one home every value case reads: a non-test module with one constant of each kind. A case adds
+# its own copy beside it and changes nothing else, so each case's refusal, or its pass, comes from its copy alone.
+VALUE_HOME_PATH = "lint/home_consts.py"
+AT_LONG = "cpl-flag-abc"  # 12 characters: refused under any name
+BELOW_LONG = "merge-lanes"  # 11 characters: passes under another name
+BRANCH_LINE = 'DEFAULT_BRANCH = "trunk-main"\n'  # 2 words, a 10-character string
+assert len(AT_LONG) == 12 and len(BELOW_LONG) == 11, "the length floors these cases pin"
+VALUE_HOME = (
+    'PAGE = "page-short"\n'  # 1 word, a string
+    'GIT_TIMEOUT = 300\n'  # 2 words, a number
+    'GIT_TIMEOUT_LIMIT = 300\n'  # 3 words, a number
+    + BRANCH_LINE +
+    'FLAG_TEXT = "%s"\n' % AT_LONG +
+    'HOME_ROLE = "%s"\n' % BELOW_LONG +
+    'DEBUG_MODE_FLAG = True\n'
+    'EMPTY_MODE_NAME = None\n'
+    'NEG_LIMIT_VALUE = -5\n'
+    'LONG_TEXT = "cpl-long-part-one cpl-long-part-two"\n'
+    'SPECIAL_TEXT = "cpl#01 // cpl/*03 don\'t edit"\n'
+    'CHAIN_ONE = CHAIN_TWO = "page-chain"\n'  # a chain: each name of it is a constant
+    'REBOUND_TEXT = "cpl-old-bound-one"\n'  # a name bound twice: only the last binding is the home's value
+    'REBOUND_TEXT = "cpl-new-bound-two"\n'
+    'AUG_TEXT = "cpl-aug-bound-one"\n'  # a name last bound by += is no constant
+    'AUG_TEXT += "-tail"\n'
+    'CALL_TEXT = "cpl-call-bound-one"\n'  # a name last bound by a call is no constant
+    'CALL_TEXT = str("cpl-call-bound-two")\n'
+    'SPLIT_TEXT = "cpl-split-" "value-one-two-three"\n'  # one value over two literals, split inside its first 24 characters
+)
+
+
+def const_text(name, value):
+    return "%s = %r\n" % (name, value)
+
+
+def value_line(path, line, name, value, home_path, home_line, as_name=None):
+    """The refusal line of a constant that holds `value` as the home does: `as_name` is the home's name when it differs. The fix
+    ends with the same second way out as a copied list: the python_second_way ending of a Python copy, naming `home_path`."""
+    return "%s:%d: copied-values: %s = %r is also held by %s:%d%s. Fix: import or read the home.%s" % (
+        path, line, name, value, home_path, home_line, " as " + as_name if as_name else "", python_second_way(home_path))
+
+
+def value_refusals(out):
+    """The refusal lines of the values check in `out`: a path, a line and `copied-values:`. The totals lines are left out."""
+    return [row for row in out.splitlines() if re.match(r"^\S+:\d+: copied-values: ", row)]
+
+
+class ValuesRefused(unittest.TestCase):
+    """Behaviour 1 and 2: a constant a range adds is refused when a home holds its value under the same name, when the name says
+    enough (2 words for a string, 3 for a number), or, for a string of 12 characters or more, under any name (`as NAME`). The line
+    names the copy's file and line, the home and its line, and the fix, which ends with the second way out and its real home path.
+    Every name of a chain (`A = B = "x"`) is a home, and a name bound twice reads its last binding, so its line is the last one."""
+
+    def test_copy_is_refused_under_the_same_name_or_a_long_string_under_any_name(self):
+        # The optional sixth field is the home line's text when `home_name = ` does not find it (a name bound twice).
+        rows = [
+            ("same name, short string", "DEFAULT_BRANCH", "trunk-main", "DEFAULT_BRANCH", None),
+            ("same name, 3-word number", "GIT_TIMEOUT_LIMIT", 300, "GIT_TIMEOUT_LIMIT", None),
+            ("12 characters, another name", "OTHER_TEXT", AT_LONG, "FLAG_TEXT", "FLAG_TEXT"),
+            ("second name of a chain, same name", "CHAIN_TWO", "page-chain", "CHAIN_TWO", None),
+            ("bound twice, the last value", "OTHER_BOUND", "cpl-new-bound-two", "REBOUND_TEXT", "REBOUND_TEXT",
+             'REBOUND_TEXT = "cpl-new-bound-two"'),
+            ("split over two literals, another name", "OTHER_SPLIT", "cpl-split-value-one-two-three", "SPLIT_TEXT", "SPLIT_TEXT"),
+        ]
+        for row in rows:
+            kind, name, value, home_name, as_name = row[:5]
+            needle = row[5] if len(row) > 5 else home_name + " = "
+            with self.subTest(kind=kind):
+                head = {"hooks/copy_consts.py": "import os\n" + const_text(name, value)}
+                root, base = make_repo("refused-" + kind.replace(" ", "-").replace(",", ""), base={VALUE_HOME_PATH: VALUE_HOME},
+                                       head=head)
+                rc, out = check_range(root, base, kept={})
+                self.assertEqual(rc, 1, out)
+                want = value_line("hooks/copy_consts.py", 2, name, value, VALUE_HOME_PATH, line_of(VALUE_HOME, needle), as_name)
+                self.assertEqual(value_refusals(out), [want], out)
+                self.assertIn("`# copy-of: %s: <reason>`" % VALUE_HOME_PATH, out)  # the second way names the real home path
+
+
+class ValuesOneHome(unittest.TestCase):
+    """Behaviour 16: three files hold one pair. The home is the oldest file, the one the base holds; each other copy is refused once
+    and names it. The copies sort before the home, so the path does not pick it. `--all` has an empty range, so only the age of
+    each file picks the home there."""
+
+    def test_each_copy_is_refused_once_and_names_the_oldest_home(self):
+        base = {VALUE_HOME_PATH: BRANCH_LINE}
+        head = {"hooks/copy_b.py": BRANCH_LINE, "hooks/copy_c.py": BRANCH_LINE}
+        root, base_sha = make_repo("three", base=base, head=head)
+        want = [value_line(path, 1, "DEFAULT_BRANCH", "trunk-main", VALUE_HOME_PATH, 1) for path in ("hooks/copy_b.py", "hooks/copy_c.py")]
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), want, out)
+        rc, out = run_check(root, "--all", kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), want, out)
+
+
+CONTROL_PATH = "hooks/copy_control.py"  # a copy the rules do refuse, added beside each pass row to show the check read the range
+CONTROL_TEXT = "cpl-flag-abc"  # the control's value is not the pass rows' value, so a move in a row cannot pair with the control's line
+VALUE_MARK = "# copy-of: %s: keeps the branch name in step\n" % VALUE_HOME_PATH
+
+
+def with_control(head):
+    """`head` plus the refused control copy: a 12-character string under another name, refused as FLAG_TEXT."""
+    head = dict(head)
+    head[CONTROL_PATH] = "import os\nOTHER_TEXT = %r\n" % CONTROL_TEXT
+    return head
+
+
+class ValuesPassing(unittest.TestCase):
+    """Behaviour 3, 4, 5, 6, 10 and 11: a constant the rules do not judge passes. Each pass row sits beside a refused control, and the
+    case asserts the control's refusal first, so a check that reads nothing cannot pass a row. A refusal of a row's own copy adds a
+    line to the refusals, and the exact list of refusals catches it."""
+
+    def assert_only_the_control_refused(self, root, base_sha):
+        rc, out = check_range(root, base_sha, kept={})
+        control = value_line(CONTROL_PATH, 2, "OTHER_TEXT", CONTROL_TEXT, VALUE_HOME_PATH, line_of(VALUE_HOME, "FLAG_TEXT = "),
+                             "FLAG_TEXT")
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), [control], out)
+
+    def test_short_and_numeric_copies_pass_beside_a_refused_control(self):
+        rows = [
+            ("one word, same name", 'PAGE = "page-short"\n', "hooks/copy_page.py"),
+            ("two words, a number, same name", "GIT_TIMEOUT = 300\n", "hooks/copy_timeout.py"),
+            ("11 characters, another name", 'OTHER_ROLE = "%s"\n' % BELOW_LONG, "hooks/copy_roles.py"),
+        ]
+        for kind, text, path in rows:
+            with self.subTest(kind=kind):
+                root, base_sha = make_repo("pass-" + path.split("/")[-1].replace(".py", ""), base={VALUE_HOME_PATH: VALUE_HOME},
+                                           head=with_control({path: "import os\n" + text}))
+                self.assert_only_the_control_refused(root, base_sha)
+
+    def test_test_file_constant_passes_beside_a_refused_control(self):
+        # A test file or a `_test_*` helper is neither judged nor a home: its DEFAULT_BRANCH holds the product's value and is not named.
+        for path in ("lint/test_copy.py", "lint/_test_copy.py"):
+            with self.subTest(path=path):
+                root, base_sha = make_repo("pass-" + path.split("/")[-1][:-3], base={VALUE_HOME_PATH: VALUE_HOME},
+                                           head=with_control({path: "import os\n" + BRANCH_LINE}))
+                self.assert_only_the_control_refused(root, base_sha)
+
+    def test_product_constant_held_only_by_a_test_passes_beside_a_refused_control(self):
+        # The only other holder is a test file or a `_test_*` helper, and neither is a home, so the product constant is not refused.
+        for holder in ("lint/test_held.py", "lint/_test_held.py"):
+            with self.subTest(holder=holder):
+                base = {VALUE_HOME_PATH: VALUE_HOME, holder: 'HELD_TEXT = "cpl-held-by-test"\n'}
+                root, base_sha = make_repo("pass-held-by-" + holder.split("/")[-1][:-3], base=base,
+                                           head=with_control({"lint/product_held.py": 'PRODUCT_HELD = "cpl-held-by-test"\n'}))
+                self.assert_only_the_control_refused(root, base_sha)
+
+    def test_marker_with_a_reason_and_an_equal_value_passes_beside_a_refused_control(self):
+        root, base_sha = make_repo("pass-marked", base={VALUE_HOME_PATH: VALUE_HOME},
+                                   head=with_control({"hooks/copy_marked.py": VALUE_MARK + BRANCH_LINE}))
+        self.assert_only_the_control_refused(root, base_sha)
+
+    def test_moved_constant_is_not_judged(self):
+        # The copy moves from one file to another with its text: the added line is a move, so the range adds no copy.
+        base = {VALUE_HOME_PATH: VALUE_HOME, "hooks/old_copy.py": "X = 1\n" + BRANCH_LINE}
+        head = with_control({"hooks/old_copy.py": "X = 1\n", "hooks/new_copy.py": BRANCH_LINE})
+        root, base_sha = make_repo("pass-moved", base=base, head=head)
+        self.assert_only_the_control_refused(root, base_sha)
+
+    def test_forms_the_check_does_not_read_pass_beside_a_refused_control(self):
+        # A bool, None, a negative number, a tuple unpack and a constant inside a function are not module constants read here.
+        # The copies of REBOUND_TEXT's old value, and of the values of AUG_TEXT and CALL_TEXT, pass too: a name bound twice
+        # holds its last value, and a name last bound by += or by a call is no constant.
+        unread = (
+            "DEBUG_MODE_FLAG = True\n"
+            "EMPTY_MODE_NAME = None\n"
+            "NEG_LIMIT_VALUE = -5\n"
+            'FIRST_TEXT, SECOND_TEXT = "cpl-flag-abc", "merge-lanes"\n'
+            'OLD_BOUND_TEXT = "cpl-old-bound-one"\n'
+            'AUG_COPY_TEXT = "cpl-aug-bound-one"\n'
+            'CALL_COPY_TEXT = "cpl-call-bound-one"\n'
+            "def read_nested():\n"
+            '    NESTED_OTHER = "%s"\n' % AT_LONG
+        )
+        root, base_sha = make_repo("pass-unread", base={VALUE_HOME_PATH: VALUE_HOME},
+                                   head=with_control({"hooks/copy_unread.py": unread}))
+        self.assert_only_the_control_refused(root, base_sha)
+
+
+class ValuesStated(unittest.TestCase):
+    """Behaviour 7, 8 and 9: a copy-of marker that fails its check is refused, with the line that says why. A home that changes
+    refuses the marked copy the range never touched. An edited line of a pair the base already held is judged."""
+
+    def test_marker_that_fails_its_check_is_refused_with_the_reason(self):
+        copy_at = lambda marker, body: marker + body  # the copy's constant is on line 2 when a marker is on line 1
+        rows = [
+            ("no reason", VALUE_HOME, copy_at("# copy-of: %s\n" % VALUE_HOME_PATH, BRANCH_LINE),
+             "hooks/copy_m.py:2: copied-values: the copy-of marker on line 1 gives no reason. Fix: write it as "
+             "`# copy-of: <home-path>: <reason>`, or import the home."),
+            ("names its own file", VALUE_HOME, copy_at("# copy-of: hooks/copy_m.py: because\n", BRANCH_LINE),
+             "hooks/copy_m.py:2: copied-values: copy-of names its own file, which is no home. Fix: name the file that holds the value, "
+             "or import the home."),
+            ("home holds another value", 'DEFAULT_BRANCH = "trunk-lane"\n', copy_at("# copy-of: %s: because\n" % VALUE_HOME_PATH, BRANCH_LINE),
+             "hooks/copy_m.py:2: copied-values: copy-of names %s, which no longer holds 'trunk-main'. Fix: name the file that holds it, "
+             "or import the home." % VALUE_HOME_PATH),
+            ("home holds the number as a float", "GIT_TIMEOUT_LIMIT = 10.0\n",
+             copy_at("# copy-of: %s: because\n" % VALUE_HOME_PATH, "GIT_TIMEOUT_LIMIT = 10\n"),
+             "hooks/copy_m.py:2: copied-values: copy-of names %s, which no longer holds 10. Fix: name the file that holds it, "
+             "or import the home." % VALUE_HOME_PATH),
+        ]
+        for kind, home, head_text, want in rows:
+            with self.subTest(kind=kind):
+                root, base_sha = make_repo("marker-" + kind.replace(" ", "-"), base={VALUE_HOME_PATH: home},
+                                           head={"hooks/copy_m.py": head_text})
+                rc, out = check_range(root, base_sha, kept={})
+                self.assertEqual(rc, 1, out)
+                self.assertEqual(value_refusals(out), [want], out)
+
+    def test_home_change_refuses_the_marked_copy_the_range_never_touches(self):
+        base = {VALUE_HOME_PATH: BRANCH_LINE, "hooks/copy_marked.py": VALUE_MARK + BRANCH_LINE}
+        head = {VALUE_HOME_PATH: 'DEFAULT_BRANCH = "trunk-lane"\n'}
+        root, base_sha = make_repo("home-changes", base=base, head=head)
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), [
+            "hooks/copy_marked.py:2: copied-values: copy-of names %s, which no longer holds 'trunk-main'. Fix: name the file that holds "
+            "it, or import the home." % VALUE_HOME_PATH], out)
+
+    def test_edited_line_of_a_pair_the_base_held_is_refused(self):
+        # The base holds the pair. An edit to the copy's line, or a copy-of marker added above it, judges the copy, though the
+        # value stays. A line added above the copy with no marker judges nothing: the copy is not edited.
+        base = {VALUE_HOME_PATH: BRANCH_LINE, "hooks/copy_pair.py": BRANCH_LINE}
+        marker_no_reason = "# copy-of: %s\n" % VALUE_HOME_PATH
+        rows = [
+            ("edited line", 'DEFAULT_BRANCH = "trunk-main"  # kept in step\n',
+             value_line("hooks/copy_pair.py", 1, "DEFAULT_BRANCH", "trunk-main", VALUE_HOME_PATH, 1)),
+            ("unrelated line above", "# an unrelated note\n" + BRANCH_LINE, None),
+            ("marker without a reason added above", marker_no_reason + BRANCH_LINE,
+             "hooks/copy_pair.py:2: copied-values: the copy-of marker on line 1 gives no reason. Fix: write it as "
+             "`# copy-of: <home-path>: <reason>`, or import the home."),
+        ]
+        for kind, text, want in rows:
+            with self.subTest(kind=kind):
+                root, base_sha = make_repo("pair-" + kind.replace(" ", "-"), base=base, head={"hooks/copy_pair.py": text})
+                rc, out = check_range(root, base_sha, kept={})
+                if want is None:
+                    self.assertEqual(rc, 0, out)
+                    self.assertEqual(value_refusals(out), [], out)
+                else:
+                    self.assertEqual(rc, 1, out)
+                    self.assertEqual(value_refusals(out), [want], out)
+
+    def test_marker_not_right_above_its_constant_is_refused_with_the_words_and_the_one_right_above_passes(self):
+        # Same rule as a list: the marker counts only on the line right above its constant. Each gap is refused, and the refusal
+        # says to put the marker right above. A marker right above its constant, with a note above the marker, passes beside it.
+        gaps = {
+            "comment between": VALUE_MARK + "# a note for the reader\n" + BRANCH_LINE,
+            "blank line between": VALUE_MARK + "\n" + BRANCH_LINE,
+            "marker at the end of the file": BRANCH_LINE + VALUE_MARK,
+        }
+        control = "# a note for the reader\n" + VALUE_MARK + BRANCH_LINE
+        for kind, text in gaps.items():
+            with self.subTest(kind=kind):
+                head = {"hooks/copy_gap.py": text, "hooks/copy_marked.py": control}
+                root, base_sha = make_repo("const-gap-" + kind.replace(" ", "-"), base={VALUE_HOME_PATH: VALUE_HOME}, head=head)
+                rc, out = check_range(root, base_sha, kept={})
+                self.assertEqual(rc, 1, out)
+                self.assertEqual(refusals_of(out, "hooks/copy_marked.py:"), [], out)
+                gap_rows = refusals_of(out, "hooks/copy_gap.py:")
+                self.assertTrue(any("right above" in row for row in gap_rows), out)
+
+    def test_marker_naming_a_json_or_a_test_file_as_the_home_says_what_a_home_must_be(self):
+        # A home of a constant is a non-test Python file. A marker that names a JSON file or a test file is refused, and the
+        # refusal says what a home must be, not that the named file no longer holds the value.
+        base = {VALUE_HOME_PATH: VALUE_HOME, KEPT_FILE: '{"branch": "trunk-main"}\n', "lint/test_home.py": BRANCH_LINE}
+        for kind, home in (("json home", KEPT_FILE), ("test file home", "lint/test_home.py")):
+            with self.subTest(kind=kind):
+                head = {"hooks/copy_home.py": "# copy-of: %s: keeps the branch name in step\n" % home + BRANCH_LINE}
+                root, base_sha = make_repo("const-home-" + kind.replace(" ", "-"), base=base, head=head)
+                rc, out = check_range(root, base_sha, kept={})
+                self.assertEqual(rc, 1, out)
+                home_rows = refusals_of(out, "hooks/copy_home.py:")
+                self.assertEqual(len(home_rows), 1, out)
+                self.assertNotIn("no longer holds", home_rows[0], out)
+                self.assertIn("must be", home_rows[0], out)
+
+
+class ValuesScanning(unittest.TestCase):
+    """Behaviour 15: a comment opener, a lone apostrophe, `#` or `//` inside a string, and a string wrapped over lines are read right.
+    A marker-shaped text inside a string is no marker."""
+
+    def test_strings_with_comment_openers_and_quotes_are_read_right(self):
+        special = "cpl#01 // cpl/*03 don't edit"  # the home's value; a copy under another name is refused as SPECIAL_TEXT
+        root, base_sha = make_repo("values-special", base={VALUE_HOME_PATH: VALUE_HOME},
+                                   head={"hooks/copy_special.py": "OTHER_TEXT = %r\n" % special})
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), [value_line("hooks/copy_special.py", 1, "OTHER_TEXT", special, VALUE_HOME_PATH,
+                                                          line_of(VALUE_HOME, "SPECIAL_TEXT = "), "SPECIAL_TEXT")], out)
+        # A lone apostrophe in a comment above the copy is no marker, so the copy below is refused.
+        root, base_sha = make_repo("apostrophe", base={VALUE_HOME_PATH: VALUE_HOME},
+                                   head={"hooks/copy_apos.py": "# don't edit by hand: the copy is read\n" + BRANCH_LINE})
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), [value_line("hooks/copy_apos.py", 2, "DEFAULT_BRANCH", "trunk-main", VALUE_HOME_PATH, 4)],
+                         out)
+
+    def test_string_wrapped_over_lines_is_read_as_one_value(self):
+        wrapped = 'OTHER_TEXT = (\n    "cpl-long-part-one "\n    "cpl-long-part-two"\n)\n'
+        root, base_sha = make_repo("wrapped", base={VALUE_HOME_PATH: VALUE_HOME}, head={"hooks/copy_wrapped.py": wrapped})
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), [value_line("hooks/copy_wrapped.py", 1, "OTHER_TEXT", "cpl-long-part-one cpl-long-part-two",
+                                                          VALUE_HOME_PATH, line_of(VALUE_HOME, "LONG_TEXT = "), "LONG_TEXT")], out)
+
+    def test_marker_text_inside_a_string_is_no_marker(self):
+        # The line above the copy is a string, not a comment, so it excuses nothing: the copy is refused as a same-name copy.
+        head = {"hooks/copy_note.py": '"# copy-of: %s: the reason sits in a string"\n%s' % (VALUE_HOME_PATH, BRANCH_LINE)}
+        root, base_sha = make_repo("marker-in-string", base={VALUE_HOME_PATH: VALUE_HOME}, head=head)
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), [value_line("hooks/copy_note.py", 2, "DEFAULT_BRANCH", "trunk-main", VALUE_HOME_PATH,
+                                                          line_of(VALUE_HOME, "DEFAULT_BRANCH = "))], out)
+
+
+class ValuesTotals(unittest.TestCase):
+    """Behaviour 12 and 13: `--all` ends with the values total, then the lists total, and exits 1 when either counts a refusal. A
+    clean `--base` run prints both judged lines last. Each case passes `kept={}`, so the real JSON_KEPT table adds no row."""
+
+    def test_all_counts_a_values_refusal_alone(self):
+        root, _ = make_repo("totals-values", base={VALUE_HOME_PATH: BRANCH_LINE}, head={"hooks/copy_b.py": BRANCH_LINE})
+        rc, out = run_check(root, "--all", kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), [value_line("hooks/copy_b.py", 1, "DEFAULT_BRANCH", "trunk-main", VALUE_HOME_PATH, 1)],
+                         out)
+        self.assertEqual(out.strip().splitlines()[-2:], ["copied-values: total 1", "copied-lists: total 0"], out)
+
+    def test_all_counts_a_lists_refusal_alone(self):
+        base = {HOME: py_list("UV_FLAGS", TWENTY), "hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)}
+        root, _ = make_repo("totals-lists", base=base)
+        rc, out = run_check(root, "--all", kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(out.strip().splitlines()[-2:], ["copied-values: total 0", "copied-lists: total 1"], out)
+
+    def test_clean_base_run_ends_with_both_judged_lines(self):
+        root, base_sha = make_repo("totals-clean", base={HOME: py_list("UV_FLAGS", TWENTY)},
+                                   head={"lint/unrelated.py": "import os\n"})
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out.strip().splitlines()[-2:], ["copied-lists: judged 0 lists in 1 changed files, none copied",
+                                                         "copied-values: judged 0 constants, none copied"], out)
 
 
 if __name__ == "__main__":
