@@ -20,6 +20,7 @@ import difflib
 import json
 import os
 import re
+import sys
 from datetime import datetime, timezone
 
 PASTE_CUT = 600       # characters of one pasted block kept
