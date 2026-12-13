@@ -591,16 +591,34 @@ class RetiredTableContract(unittest.TestCase):
                          "a retired-names table with no rows: (exit, first line) differs")
 
     def test_broken_row_is_unknown_not_a_pass(self):
-        """A row the check cannot read is UNKNOWN, with its cause named: a row of two cells, or an old name that ends in a
-        parenthesis other than "(inside words)", which would match nothing and so pass in silence."""
+        """A row the check cannot read is UNKNOWN, with its cause and its line named, never a pass: a row of two cells, an old
+        name that ends in a parenthesis other than "(inside words)", a cell with two names, a name in asterisks or with an edge
+        space, and a blank or comment line that ends the table early, so a later row is no longer read. Each would match nothing
+        and so pass in silence. The file holds the later row's name, so a row the check drops shows as a hit it misses."""
+        after = "other-row-name"
+        end_of_table = ('GLOSSARY.md:9: a row-shaped line follows the end of the "## Retired names" table, '
+                        "which ends at its first line that is no row")
         rows = [("| old-row-name | new-row-name |", 'row 1 of the "## Retired names" table has 2 cells, not 3', "a row of two cells"),
                 ("| old-row-name (inside word) | new-row-name | — |",
                  'row 1 of the "## Retired names" table has an old name that ends in a parenthesis other than "(inside words)"',
-                 "an old name that ends in a mistyped inside suffix")]
+                 "an old name that ends in a mistyped inside suffix"),
+                ("| old-row-name, %s | new-row-name | — |" % after,
+                 "GLOSSARY.md:7: the old name of row 1, 'old-row-name, %s', holds a backtick, a comma, an asterisk or an edge space"
+                 % after, "a cell with two names"),
+                ("| *old-row-name* | new-row-name | — |",
+                 "GLOSSARY.md:7: the old name of row 1, '*old-row-name*', holds a backtick, a comma, an asterisk or an edge space",
+                 "a name in asterisks"),
+                ("| `old-row-name ` | new-row-name | — |",
+                 "GLOSSARY.md:7: the old name of row 1, 'old-row-name ', holds a backtick, a comma, an asterisk or an edge space",
+                 "a name with a trailing space"),
+                ("| old-row-name | new-row-name | — |\n\n| %s | new-name | — |" % after, end_of_table,
+                 "a blank line inside the table"),
+                ("| old-row-name | new-row-name | — |\n<!-- a note -->\n| %s | new-name | — |" % after, end_of_table,
+                 "a comment line inside the table")]
         for row, why, cause in rows:
             with self.subTest(cause=cause):
                 glossary = retired_table([]).replace("|---|---|---|\n", "|---|---|---|\n" + row + "\n")
-                repo = make_repo({"GLOSSARY.md": glossary, "lib/a.py": "x = 1\n"})
+                repo = make_repo({"GLOSSARY.md": glossary, "lib/a.py": "x = '%s'\n" % after})
                 code, first, _ = self.run_check(repo)
                 self.assertEqual((code, first), (2, "check_retired_names: UNKNOWN: " + why),
                                  "%s in the retired-names table: (exit, first line) differs" % cause)
