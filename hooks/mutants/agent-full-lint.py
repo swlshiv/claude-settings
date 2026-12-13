@@ -37,4 +37,8 @@ ROWS = [
      'tokens = tokens[tokens.index("--", index) + 1:]',
      'tokens = tokens[tokens.index("--", index) + 1:][:2]',
      "guard", "a run of lint/test_ci_job.py with a class under red-run from an agent is allowed"),
+    ("agent-full-lint: a value flag with no value after it is read as a narrowing, so a trailing --name runs narrowed and is allowed",
+     'if token in two_word and at + 1 < len(tokens) and tokens[at + 1] and not redirect_width(tokens, at + 1):',
+     'if token in two_word:',
+     "guard", "a whole-file run of hooks/test_wrappers.py with --name as the last word from an agent is refused"),
 ]
