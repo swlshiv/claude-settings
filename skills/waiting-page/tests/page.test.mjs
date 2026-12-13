@@ -7142,6 +7142,15 @@ for (const [width, height] of HIDDEN_COUNTDOWN_SIZES) {
     assert.match(await undo.innerText(), /^Undo send/, "the Undo button does not read Undo send");
   });
 }
+test("ask sheet: control: a send receipt with no sheet open loses its Undo send after 9 s, at 667 by 300", async (t) => {
+  const a = mk("bar-a", 1);
+  const page = await open(t, { items: [a], viewport: { width: 667, height: 300 }, timers: true }); if (!page) return;
+  await barSend(page, a);
+  await need(page.locator("#sent .sent-one"), "no send receipt is showing, so the countdown is not tested");
+  await page.clock.runFor(9000);
+  await need(page.locator("#sent .sent-one"), "the receipt closed before the 9 s were up, so no Undo count shows");
+  assert.equal(await page.locator("#undoBtn").count(), 0, "the receipt still offers Undo send 9 s after its Send with no sheet open");
+});
 test("ask receipt: control: at 1280 by 900 with a send receipt beside an ask receipt, the send receipt shows its headline, item number and Undo send", async (t) => {
   const a = mk("bar-a", 1);
   const page = await open(t, { items: [a, CARD_1130], viewport: { width: 1280, height: 900 } }); if (!page) return;
