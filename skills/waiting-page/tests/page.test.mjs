@@ -49,6 +49,7 @@ const ASKED_AFTER_SEND = "2026-10-30T00:00:00Z";
 // noStore: the page gets no database (a view that cannot reach the store), so use("db") gives null.
 // failSetText: a write to asks whose text holds it is refused with code denied, so one ask of a batch fails and the rest save.
 // hold: { set: n } or { delete: n }. An asks write or delete after the first n waits at the hold until window.__release() runs; window.__held counts the calls waiting.
+// window.__failAnswers = true, set by a case after load: every write of an answer is refused with denied, so the Send's write fails.
 // A case disarms it with window.__hold = null, since the init script arms it again on every load (a reload).
 function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, failSetText = "", failUpdate = false, comments, meta, groups, receipts, holdReceipts, holdAsks = false, dbExtra = {}, noStore = false, hold = {}, keepItems = false }) {
   const { meta: metaExtra, ...otherExtra } = dbExtra;
@@ -88,7 +89,7 @@ function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, f
       orderBy: () => ({ onSnapshot: (cb) => listen(name, cb) }),
       doc: (id) => ({
         get: async () => { window.__reads.push([name, id]); return dsnap(name, id); },
-        set: async (body) => { if (name === "asks") await holdFor("set"); if (failSet || (name === "asks" && failSetText && String(body.text).includes(failSetText))) throw { code: "denied" }; window.__log.push(["set", name, id, body]); (data[name] = data[name] || {})[id] = body; if (name === "asks") keepAsks(); setTimeout(() => fire(name, id), 0); },
+        set: async (body) => { if (name === "asks") await holdFor("set"); if (failSet || (name === "answers" && window.__failAnswers === true) || (name === "asks" && failSetText && String(body.text).includes(failSetText))) throw { code: "denied" }; window.__log.push(["set", name, id, body]); (data[name] = data[name] || {})[id] = body; if (name === "asks") keepAsks(); setTimeout(() => fire(name, id), 0); },
         // A merge write, as the runtime's update: the fields given are set, the rest of the record stays. It is refused when the record is gone.
         // failUpdate refuses every asks update with permission-denied, as a store that cannot write does.
         update: async (body) => { if (failUpdate && name === "asks") throw { code: "permission-denied" }; if (!(data[name] || {})[id]) throw { code: "not-found" }; window.__log.push(["update", name, id, body]); data[name][id] = { ...data[name][id], ...body }; if (name === "asks") keepAsks(); if (name === "items") keepItemsStore(); setTimeout(() => fire(name, id), 0); },
@@ -4590,9 +4591,56 @@ async function sameItemWrites(t, kind) {
   assert.equal(await older.count(), 1, `No. ${a.n} has no receipt in the box for its first write`);
   assert.equal(await older.getByRole("button", { name: /^Undo/ }).count(), 0, `the older receipt of No. ${a.n} still offers Undo after its ${kind}, so a press could take the newer answer back`);
 }
-test("strip polish: bar Send: the same item sent twice with a Change between: pressing the older receipt's Undo leaves the newer answer in place", async (t) => {
+test("strip polish: bar Send: the same item sent twice with a Change between: the older receipt offers no Undo, so no press can take the newer answer back", async (t) => {
   await sameItemWrites(t, "re-send");
 });
+// One Send of two items, then a re-send of one of them. The older receipt keeps the other item's Undo, so its count must be the answers that Undo takes back.
+test("strip polish: bar Send: after one item of a two-item Send is re-sent, the older receipt's count is the answers its Undo takes back, and its Undo leaves the re-sent answer alone", async (t) => {
+  const a = mk("bar-a", 1), b = mk("bar-b", 2);
+  const page = await open(t, { items: [a, b], timers: true }); if (!page) return;
+  await choose(page, a, "a"); await choose(page, b, "a"); await send(page);
+  await page.waitForFunction(() => !!window.__answers()["bar-a"] && !!window.__answers()["bar-b"]);
+  await page.clock.runFor(2000);
+  await card(page, a).getByRole("button", { name: "Change", exact: true }).click();
+  await choose(page, a, "b");
+  await send(page);
+  await page.waitForFunction(() => window.__answers()["bar-a"] && window.__answers()["bar-a"].choice === "b");
+  assert.equal(await page.locator("#sent .sent-one").count(), 2, "the box does not hold the older Send's receipt beside the re-send's");
+  const older = page.locator("#sent .sent-one").nth(0);
+  const headline = (await older.locator(".sent-line b").innerText()).trim();
+  const said = Number((/^(\d+) answers? sent\./.exec(headline) || [])[1]);
+  assert.ok(said > 0, `the older receipt does not read how many answers it sent: "${headline}"`);
+  const undo = older.getByRole("button", { name: /^Undo/ });
+  assert.equal(await undo.count(), 1, `the older receipt has ${await undo.count()} Undo buttons, not 1`);
+  const before = await page.evaluate(() => window.__log.length);
+  await undo.click();
+  await page.waitForFunction((k) => window.__log.length > k, before, { timeout: 3000 }).catch(() => {});
+  const took = await page.evaluate((k) => window.__log.slice(k).filter((l) => l[1] === "answers").map((l) => l[2]), before);
+  assert.ok(!took.includes("bar-a"), `the older receipt's Undo took back the answer of No. ${a.n}, which the newer receipt holds`);
+  assert.equal(said, new Set(took).size, `the older receipt reads ${said} answers sent, but its Undo takes back ${new Set(took).size}`);
+});
+
+// A write that the page refuses leaves each older receipt its Undo, and that Undo still takes the first answer back.
+test("strip polish: bar Send: a refused write over an answer leaves the older receipt its Undo, and that Undo takes the first answer back", async (t) => {
+  const a = mk("bar-a", 1);
+  const page = await open(t, { items: [a], timers: true }); if (!page) return;
+  await choose(page, a, "a"); await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], a.id);
+  await page.clock.runFor(2000);
+  await page.evaluate(() => { window.__failAnswers = true; });
+  await card(page, a).getByRole("button", { name: "Change", exact: true }).click();
+  await choose(page, a, "b");
+  await send(page);
+  const refused = await page.getByText(/Not saved \(denied\)/).first().waitFor({ timeout: 3000 }).then(() => true, () => false);
+  assert.equal(refused, true, "the page did not refuse the Send's write, so the Undo below is not tested");
+  assert.equal((await answers(page))[a.id]?.choice, "a", `the refused write changed the answer of No. ${a.n}`);
+  const undo = page.locator("#sent .sent-one").nth(0).getByRole("button", { name: /^Undo/ });
+  assert.equal(await undo.count(), 1, `the refused write took the older receipt's Undo away: it has ${await undo.count()} Undo buttons, not 1`);
+  await undo.click();
+  const gone = await page.waitForFunction((id) => !(id in window.__answers()), a.id, { timeout: 3000 }).then(() => true, () => false);
+  assert.equal(gone, true, `the Undo did not take back the first answer of No. ${a.n}`);
+});
+
 test("strip polish: bar Send: a note, then an add to that waiting question: the older receipt offers no Undo, so the add stays", async (t) => {
   await sameItemWrites(t, "add");
 });
@@ -6951,6 +6999,104 @@ test("ask sheet: after Send ask the receipt sits in the bar above Send, with Und
   assert.ok(labels.some((l) => /1 waiting/.test(l)), "the Ask button reads " + JSON.stringify(labels) + ", not 1 waiting");
 });
 
+// The share of an element's height that a reader sees: the points of its middle column that hit-test to it, so a part under a sticky row,
+// a clipping box or the viewport edge does not count. Runs in the page; no layout value is read from a font.
+// Installed on the page as window.__shown(selector), so each case reads the share of its element's height that a reader sees.
+async function installShown(page) {
+  await page.evaluate(() => {
+    window.__shown = (sel) => {
+      const el = document.querySelector(sel); if (!el) return 0;
+      const r = el.getBoundingClientRect(); if (r.height <= 0) return 0;
+      const x = r.left + r.width / 2; let n = 0, all = 0;
+      for (let y = r.top + 1; y < r.bottom - 1; y += 2) { all++; const h = document.elementFromPoint(x, y); if (h && (h === el || el.contains(h))) n++; }
+      return all ? n / all : 0;
+    };
+  });
+}
+// The Ask box stays in view while a send receipt shows: the sheet's sticky button row must not cover all of it at both scroll stops.
+const ASK_RCPT_SIZES = [[740, 340], [667, 300], [375, 500], [360, 480]];
+for (const [width, height] of ASK_RCPT_SIZES) {
+  test(`ask sheet: with a send receipt showing, the Ask box shows at least 25% at some scroll stop of the sheet, at ${width} by ${height}`, async (t) => {
+    const a = mk("bar-a", 1);
+    const page = await open(t, { items: [a], viewport: { width, height } }); if (!page) return;
+    await barSend(page, a);
+    await need(page.locator("#sent .sent-one"), "no send receipt is showing, so the sheet is not tested beside one");
+    await openAskSheet(page);
+    await mustHave(page, ASK.box, "Ask box");
+    await installShown(page);
+    // Five scroll stops, from the top to the bottom of the sheet's form.
+    const stops = await page.evaluate(() => {
+      const f = document.querySelector(".asksheet .askform"), at = [];
+      for (const k of [0, 1, 2, 3, 4]) { f.scrollTop = (f.scrollHeight * k) / 4; at.push(window.__shown("#askText")); }
+      return at;
+    });
+    assert.ok(Math.max(...stops) >= 0.25, `with a send receipt showing, no scroll stop of the sheet shows 25% of the Ask box: ${stops.map((s) => Math.round(s * 100) + "%").join(", ")} from top to bottom`);
+  });
+}
+// On a phone the hint spans the whole Ask row, so the buttons sit under it. A short screen (a phone on its side) keeps that: the hint is
+// at least 90% of the row's width. The control is the same phone width on a tall screen, which holds the layout today.
+for (const [h, what] of [[500, ""], [800, " (control)"]]) {
+  test(`ask sheet: at 375 by ${h} with no receipt, the hint spans the Ask row, at least 90% of its width${what}`, async (t) => {
+    const page = await open(t, { items: [CARD_1130], viewport: { width: 375, height: h } }); if (!page) return;
+    await openAskSheet(page);
+    await mustHave(page, ASK.box, "Ask box");
+    const widths = await page.evaluate(() => ({ hint: document.getElementById("askHint").getBoundingClientRect().width, row: document.querySelector(".asksheet .askrow").getBoundingClientRect().width }));
+    assert.ok(widths.hint >= widths.row * 0.9, `the hint is ${Math.round(widths.hint)} px wide in a ${Math.round(widths.row)} px row, under 90%`);
+  });
+}
+test("ask sheet: control: at 1280 by 900 with a send receipt showing, the Ask box shows at least 25% at some scroll stop", async (t) => {
+  const a = mk("bar-a", 1);
+  const page = await open(t, { items: [a], viewport: { width: 1280, height: 900 } }); if (!page) return;
+  await barSend(page, a);
+  await need(page.locator("#sent .sent-one"), "no send receipt is showing, so the sheet is not tested beside one");
+  await openAskSheet(page);
+  await mustHave(page, ASK.box, "Ask box");
+  await installShown(page);
+  const stops = await page.evaluate(() => {
+    const f = document.querySelector(".asksheet .askform"), at = [];
+    for (const k of [0, 1, 2, 3, 4]) { f.scrollTop = (f.scrollHeight * k) / 4; at.push(window.__shown("#askText")); }
+    return at;
+  });
+  assert.ok(Math.max(...stops) >= 0.25, `with a send receipt showing at 1280 by 900, no scroll stop shows 25% of the Ask box: ${stops.map((s) => Math.round(s * 100) + "%").join(", ")}`);
+});
+// With an ask receipt and a send receipt both showing, the send receipt keeps its headline, its item number and its Undo send in view at rest.
+const ASK_AND_SEND_SIZES = [[375, 667], [360, 640], [568, 320]];
+for (const [width, height] of ASK_AND_SEND_SIZES) {
+  test(`ask receipt: with a send receipt beside it, the send receipt shows its headline, item number and Undo send at rest, at ${width} by ${height}`, async (t) => {
+    const a = mk("bar-a", 1);
+    const page = await open(t, { items: [a, CARD_1130], viewport: { width, height } }); if (!page) return;
+    await barSend(page, a);
+    await openAskSheet(page);
+    await mustHave(page, ASK.box, "Ask box");
+    await page.fill(ASK.box, SIDE_TEXT);
+    await page.click(ASK.send);
+    await waitAskWrites(page, 1);
+    await need(page.locator("#askRcpt:not([hidden])"), "no ask receipt is showing, so the send receipt is not tested beside one");
+    // The send receipt's stamp settles before the layout is read, so the read is of the page at rest.
+    await page.locator("#sent .sent-one .stamp").first().evaluate((e) => Promise.all(e.getAnimations().map((x) => x.finished.catch(() => {}))));
+    await installShown(page);
+    const parts = await page.evaluate(() => ({ headline: window.__shown("#sent .sent-line b"), number: window.__shown("#sent .sent-list .no"), undo: window.__shown("#undoBtn") }));
+    const all = Object.entries(parts).map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join(", ");
+    assert.ok(Object.values(parts).every((v) => v >= 0.9), `with an ask receipt showing, the send receipt's parts are not all in view at rest (${all}, 90% or more each)`);
+  });
+}
+
+test("ask receipt: control: at 1280 by 900 with a send receipt beside an ask receipt, the send receipt shows its headline, item number and Undo send", async (t) => {
+  const a = mk("bar-a", 1);
+  const page = await open(t, { items: [a, CARD_1130], viewport: { width: 1280, height: 900 } }); if (!page) return;
+  await barSend(page, a);
+  await openAskSheet(page);
+  await mustHave(page, ASK.box, "Ask box");
+  await page.fill(ASK.box, SIDE_TEXT);
+  await page.click(ASK.send);
+  await waitAskWrites(page, 1);
+  await need(page.locator("#askRcpt:not([hidden])"), "no ask receipt is showing, so the control is not tested beside one");
+  await page.locator("#sent .sent-one .stamp").first().evaluate((e) => Promise.all(e.getAnimations().map((x) => x.finished.catch(() => {}))));
+  await installShown(page);
+  const parts = await page.evaluate(() => ({ headline: window.__shown("#sent .sent-line b"), number: window.__shown("#sent .sent-list .no"), undo: window.__shown("#undoBtn") }));
+  assert.ok(Object.values(parts).every((v) => v >= 0.9), `at 1280 by 900, the send receipt's parts are not all in view: ${Object.entries(parts).map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join(", ")}`);
+});
+
 test("ask sheet: control: a sent ask lists in the Ask area with its words", async (t) => {
   const page = await open(t, { items: [CARD_1130] }); if (!page) return;
   await openAskSheet(page);
@@ -7498,7 +7644,7 @@ test("replies strip: an unread item reply and an unread ask reply sit in one str
   assert.equal(n, 2, `the strip holds ${n} rows, not one per unread reply`);
   assert.equal(await stripRow(page, `No. ${STRIP_ITEM.n}`).count(), 1, `the strip has no row for No. ${STRIP_ITEM.n}`);
   assert.equal(await stripRow(page, "Your ask").count(), 1, "the strip has no row for the ask's reply");
-  const above = await page.evaluate(() => { const h = [...document.querySelectorAll("h2")].find((x) => x.textContent.includes("New replies")); const sessionRole = document.querySelector("section.tier"); return !!h && !!sessionRole && h.getBoundingClientRect().top < sessionRole.getBoundingClientRect().top; });
+  const above = await page.evaluate(() => { const h = [...document.querySelectorAll("h2")].find((x) => x.textContent.includes("New replies")); const firstOpenSection = document.querySelector("section.tier"); return !!h && !!firstOpenSection && h.getBoundingClientRect().top < firstOpenSection.getBoundingClientRect().top; });
   assert.equal(above, true, "the strip is not above the first open tier");
 });
 
@@ -7573,6 +7719,47 @@ test("replies strip: a reply that lands while the strip is out of view draws one
   await headOf(stripRow(page, `No. ${STRIP_ITEM.n}`)).click();
   const cleared = await page.waitForFunction(() => !document.body.innerText.includes("A reply came from"), null, { timeout: 3000 }).then(() => true, () => false);
   assert.equal(cleared, true, "the nudge stays after its row is read");
+});
+
+test("replies strip: closing the only open row leaves focus on a control the page shows, not on BODY", async (t) => {
+  const page = await open(t, { items: [TASK, STRIP_ITEM], answers: answerOf(STRIP_ITEM, "a") }); if (!page) return;
+  await stripMust(page);
+  await headOf(stripRow(page, `No. ${STRIP_ITEM.n}`)).click();
+  await needButton(stripRow(page, `No. ${STRIP_ITEM.n}`), /^Close$/, `Close on the open row of No. ${STRIP_ITEM.n}`);
+  await stripRow(page, `No. ${STRIP_ITEM.n}`).getByRole("button", { name: "Close", exact: true }).click();
+  const focus = await page.evaluate(() => { const a = document.activeElement; return { tag: a ? a.tagName : "none", shown: !!a && a !== document.body && a.getClientRects().length > 0 }; });
+  assert.notEqual(focus.tag, "BODY", "closing the only open reply row left focus on BODY");
+  assert.equal(focus.shown, true, `closing the only open reply row left focus on ${focus.tag}, which the page does not show`);
+});
+
+test("replies strip: control: closing one of two reply rows leaves focus on the row that takes its place", async (t) => {
+  const page = await open(t, { items: [TASK, STRIP_ITEM], answers: answerOf(STRIP_ITEM, "a"), dbExtra: { asks: { [STRIP_ASK.id]: STRIP_ASK } } }); if (!page) return;
+  await stripMust(page);
+  await need(stripRow(page, `No. ${STRIP_ITEM.n}`), `the strip has no row for No. ${STRIP_ITEM.n}`);
+  await need(stripRow(page, "Your ask"), "the strip has no row for the ask's reply");
+  await headOf(stripRow(page, `No. ${STRIP_ITEM.n}`)).click();
+  await needButton(stripRow(page, `No. ${STRIP_ITEM.n}`), /^Close$/, `Close on the open row of No. ${STRIP_ITEM.n}`);
+  await stripRow(page, `No. ${STRIP_ITEM.n}`).getByRole("button", { name: "Close", exact: true }).click();
+  const focus = await page.evaluate(() => { const a = document.activeElement; return { cls: a ? a.className : "", text: a ? a.textContent : "" }; });
+  assert.ok(/\brs-btn\b/.test(focus.cls) && focus.text.includes("Your ask"), `after Close, focus is on "${focus.text.trim().slice(0, 40)}" (${focus.cls}), not on the row that takes No. ${STRIP_ITEM.n}'s place`);
+});
+
+// A second reply on an item whose row the owner has read: the item's replied time moves on, so the row is unread again and shows the new words.
+const SECOND_REPLY = "Second reply. The lane holds the merge until the check passes.";
+test("replies strip: a second reply on an item whose row was read brings the row back unread, with the new reply's words", async (t) => {
+  const page = await open(t, { items: [TASK, STRIP_ITEM], answers: answerOf(STRIP_ITEM, "a"), clock: "2026-11-12T10:00:00Z" }); if (!page) return;
+  await stripMust(page);
+  const row = () => stripRow(page, `No. ${STRIP_ITEM.n}`);
+  await headOf(row()).click();
+  await apWaitUpdates(page, "items", 1);
+  const readNow = await page.waitForFunction((words) => [...document.querySelectorAll("section li.rs-row")].some((li) => li.textContent.includes(words) && li.classList.contains("read")), `No. ${STRIP_ITEM.n}`, { timeout: 3000 }).then(() => true, () => false);
+  assert.equal(readNow, true, `opening No. ${STRIP_ITEM.n}'s row did not mark it read`);
+  // The writer's reply keeps the owner's dismissed time, as a merge write does, so the row is read until the reply is newer than it.
+  const [opened] = await apWrites(page, "items");
+  await page.evaluate((it) => window.__putItem(it), { ...STRIP_ITEM, dismissed: opened.body.dismissed, reply: SECOND_REPLY, replied: "2026-11-12T11:00:00Z" });
+  const unread = await page.waitForFunction((words) => [...document.querySelectorAll("section li.rs-row")].some((li) => li.textContent.includes(words) && !li.classList.contains("read")), `No. ${STRIP_ITEM.n}`, { timeout: 3000 }).then(() => true, () => false);
+  assert.equal(unread, true, `the second reply did not bring No. ${STRIP_ITEM.n}'s row back unread`);
+  assert.match(await row().innerText(), /Second reply\./, `No. ${STRIP_ITEM.n}'s row does not show the second reply's words`);
 });
 
 test("replies strip: control: with no unread reply the page draws no strip and no nudge", async (t) => {
