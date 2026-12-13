@@ -31,6 +31,9 @@ printf() {
   return "$ss_rc"
 }
 input=$(cat 2>/dev/null)
+# An agent's compact SessionStart carries its agent_id and its parent's session_id. The orders and the records below
+# are the parent's, so an agent gets none. A case test on the text: no process.
+case $input in *'"agent_id":"'[!\"]* | *'"agent_id": "'[!\"]*) exit 0 ;; esac
 cwd=$(printf '%s' "$input" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
 [ -n "$cwd" ] || cwd=$(pwd)
 session_id=$(printf '%s' "$input" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)

@@ -931,7 +931,8 @@ def scan_jobs(transcript, keep_waiting=False, extra=None):
     the one reader of check-ins; a check-in whose result was an error is not in it), and whether the agent
     is waiting. A resume newer than the agent's latest waiting notice clears that flag: the agent is awake again. The default call reads none of this, so a long call's scan costs what it did.
     extra (a dict, filled in place) is what job_running reads: extra["commands"] maps each returned job id to the
-    command of its starting call (None for an agent, or when the call is not found), and extra["newest"] is the
+    command of its starting call (None for an agent, or when the call is not found), extra["agents"] is the id of every
+    background agent the session launched, ended or not, and extra["newest"] is the
     newest timestamp of any record in the file (None when none reads), so an age is measured against the transcript,
     never the wall clock. It adds one pattern search per line, only for a caller that passes it."""
     jobs, done, stops, notes, job_call, logs, began, agents = {}, {}, set(), {}, {}, {}, {}, set()
@@ -1039,6 +1040,7 @@ def scan_jobs(transcript, keep_waiting=False, extra=None):
     if extra is not None:
         extra["commands"] = {k: cmds.get(job_call.get(k)) for k in open_ids}
         extra["newest"] = newest
+        extra["agents"] = agents
     return ({k: (v, notes.get(job_call.get(k)) or "", logs.get(job_call.get(k)) or ((), None, ()),
                  resumed[k][1] if k in agents and k in resumed else began.get(k),
                  k in agents, pauses.get(job_call.get(k), 0))
