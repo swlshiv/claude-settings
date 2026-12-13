@@ -76,9 +76,9 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 52e242173c1b0bb8edb52622981399a17d7fa88e
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit 260cf0a6d07a14137e7c14e02d70b5205a504aa3
+Built from records commit b4123967af26995b22ef1ade1ada64851f836366
 
 - owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
 - owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
@@ -167,4 +167,5 @@ Built from records commit 260cf0a6d07a14137e7c14e02d70b5205a504aa3
 - record, 2026-11-13: An item the owner still owes comes back from Answered, ruling text: `A question that still waits on the owner does not stay in the Answered section.` — answered-returns-waiting, no step
 - record, 2026-12-06: The page moves off Claude artifacts, ruling text: `Status: accepted for host, as of 16:46 CST Dec 10, 2026.` — page-moves-off-claude-artifacts, no step
 - record, 2026-11-03: A parked line carries its own id, ruling text: `` A parked line is a `meta/page.parked` entry the owner can Unpark or Drop. `` — parked-line-id, no step
+- record, no date: A reply to the owner on the page is in proportion to his comment, ruling text: `` Owner, 21:31 CST Dec 11, 2026, waiting-page chat, "approved" on option a: a model judge reads each write of a page item's `reply` beside the owner's latest comm… `` — page-reply-in-proportion, no step
 <!-- concept-rulings:end -->
