@@ -975,5 +975,56 @@ class CaseSplitTests(unittest.TestCase):
                 self.assertIn((group, name), found, "the parser yields no case %s in class %r" % (name, group))
 
 
+# ---- the frame measure ----------------------------------------------------------------------------------------------------
+
+FRAME_SCRIPT = os.path.join(HERE, "spot_check_frame_measure.py")
+FRAME_BLOCKS = 30
+FRAME_AT = (0, 5, 10, 15, 20, 25)  # the places of the planted pairs in a fixture pack, spread evenly through it
+
+
+def frame_fixture(root, plant_nb, real_nb):
+    """(packs folder, key folder) for the frame measure: one pack of FRAME_BLOCKS test blocks with the same code, each in a
+    group of its own. The planted pairs (places FRAME_AT) list plant_nb neighbours, the other blocks real_nb. A neighbour is a
+    filler id with a group of its own, shown above, so the neighbour list is the one thing that tells the two apart."""
+    packs, keys = os.path.join(root, "packs"), os.path.join(root, "packs-key")
+    os.makedirs(packs)
+    os.makedirs(keys)
+    lines, plants, filler = ["# Pack pack-01", ""], [], 101
+    for i in range(FRAME_BLOCKS):
+        tid = "T%03d" % (i + 1)
+        lines += ["### %s [new] group G%02d" % (tid, i + 1), "```", "x = 1", "```", "",
+                  "Nearest to %s, most alike first:" % tid, ""]
+        listed = []
+        for _ in range(plant_nb if i in FRAME_AT else real_nb):
+            listed.append("T%03d" % filler)
+            lines += ["### %s [old] group G%03d (shown above)" % (listed[-1], filler), ""]
+            filler += 1
+        if i in FRAME_AT:
+            plants.append({"plant": "plant-%02d" % (i + 1), "kind": "repeat", "ids": [tid, listed[0]], "framed": True})
+    with open(os.path.join(packs, "pack-01.md"), "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    key = {"since": "a" * 40, "head": "b" * 40, "packs": {"pack-01": {"tokens": 1, "locations": {}, "plants": plants}}}
+    with open(os.path.join(keys, "key.json"), "w", encoding="utf-8") as fh:
+        json.dump(key, fh)
+    return packs, keys
+
+
+def frame_cli(packs, keys):
+    run = subprocess.run([sys.executable, FRAME_SCRIPT, packs, keys], capture_output=True, text=True, timeout=CLI_TIMEOUT)
+    return run.returncode, run.stdout + run.stderr
+
+
+class FrameMeasureTests(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="frame-", dir=RUN)
+
+    def test_a_plant_with_one_neighbour_among_targets_with_five_exits_1(self):
+        packs, keys = frame_fixture(self.root, plant_nb=1, real_nb=5)
+        rc, text = frame_cli(packs, keys)
+        self.assertNotIn("Traceback", text, text)
+        self.assertEqual(rc, 1, text)
+        self.assertIn("pick plants out better than their share", text, text)
+
+
 if __name__ == "__main__":
     unittest.main()
