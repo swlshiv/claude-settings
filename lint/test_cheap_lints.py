@@ -484,6 +484,16 @@ class DiffFlag(unittest.TestCase):
         self.assertEqual(rc, 0, "exit %d for --diff main with only passing rows, want 0: a row outside readyDiffChecks ran" % rc)
         self.assertIn("cheap-lints --diff: 2 of 2 checks pass against origin/main", lines, "no --diff summary line: %r" % lines)
 
+    def test_diff_whose_list_does_not_name_the_records_step_prints_no_not_run_line_and_reads_no_gh(self):  # red on the old code: --diff prints the not-run line for any list
+        case = new_case()
+        repo = make_fixture(case, config_text(["Pass one", "Pass two"], diff=["Pass two"]))
+        rc, lines = run_repo(repo, case, CHEAP, args=["--diff", "main"], gh=("pr", PR_BODY_TEXT))
+        self.assertIn(("pass", "Pass two"), verdicts(lines), "premise: the named row did not pass under --diff: %r" % lines)
+        self.assertEqual([line for line in lines if line.startswith("not run ")], [],
+                         "--diff prints a not-run line for a list that does not name the records step: %r" % lines)
+        self.assertEqual(gh_calls(case), [], "--diff read gh for a list that does not name the records step: %r" % gh_calls(case))
+        self.assertEqual(rc, 0, "exit %d for --diff with its one named row passing, want 0: %r" % (rc, lines))
+
     def test_diff_with_no_readyDiffChecks_is_unknown_and_exits_two(self):
         with self.subTest(case="no readyDiffChecks key"):
             rc, lines = run_cheap(config_text(DIFF_READY), args=["--diff", "main"])
