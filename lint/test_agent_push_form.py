@@ -19,28 +19,42 @@ OWN_BRANCH_WORD = re.compile(
     r"\bown branch\b|\byour branch\b|\bits branch\b|\bcurrent branch\b|\bthe branch you (?:are|is) on\b"
     r"|\bworktree(?:'s)? branch\b|\bworktree-agent|(?-i:\bHEAD\b)(?!:)|\byour work\b",
     re.IGNORECASE)
-NEGATOR = re.compile(r"\b(?:never|not|nor|nothing|no)\b", re.IGNORECASE)
+GOVERNS_PUSH = re.compile(r"\b(?:never|not|nor|nothing|no)\b(?:\s+(?!(?:and|or|but|then)\b)\w+){0,2}\s+$",
+                          re.IGNORECASE)
+CLAUSE_BREAK = re.compile(r"[,;:]")
+YOUR = re.compile(r"\byour\b", re.IGNORECASE)
 
 
 def sentences(text):
     return re.split(r"(?<=[.!?])\s+", text)
 
 
+def clause_bounds(sentence, pos):
+    """The span of the clause that holds `pos`, from the last comma, semicolon or colon before it to the next."""
+    starts = [found.end() for found in CLAUSE_BREAK.finditer(sentence, 0, pos)]
+    ends = [found.start() for found in CLAUSE_BREAK.finditer(sentence, pos)]
+    return (starts[-1] if starts else 0), (ends[0] if ends else len(sentence))
+
+
 def tells_push_of_own_branch(sentence):
     """True when a sentence tells a role to push its own branch.
 
-    The sentence needs a push verb and an own-branch word. A negator anywhere in the clause of that word
-    makes it a prohibition, so `never your worktree's own branch` and `Your own branch is never pushed.`
-    are allowed. A clause runs from the last comma, semicolon or colon before the word to the next one
-    after it. `git push origin HEAD:<branch>` is the form the brief names, so a HEAD that a colon follows
-    does not count.
+    A push and an own-branch word must share a clause. A push is negated only when a negator stands right
+    before it, with at most two words between: `Never push`, `Do not push`, `No role pushes`, and
+    `Your own branch is never pushed.` A negator after the push, such as `and do not open a PR` or
+    `if it is not main`, does not negate it. A third-person `pushes` with a `your` object, such as
+    `the coordinator pushes your work`, reports another party's push, so it is not an order.
+    `git push origin HEAD:<branch>` is the form the brief names, so a HEAD that a colon follows does not count.
     """
-    if not PUSH_VERB.search(sentence):
-        return False
-    for found in OWN_BRANCH_WORD.finditer(sentence):
-        before = re.split(r"[,;:]", sentence[:found.start()])[-1]
-        after = re.split(r"[,;:]", sentence[found.end():])[0]
-        if not NEGATOR.search(before + " " + after):
+    for push in PUSH_VERB.finditer(sentence):
+        start, end = clause_bounds(sentence, push.start())
+        if GOVERNS_PUSH.search(sentence[start:push.start()]):
+            continue
+        for found in OWN_BRANCH_WORD.finditer(sentence):
+            if not start <= found.start() < end:
+                continue
+            if push.group().lower() == "pushes" and YOUR.search(sentence[start:found.end()]):
+                continue
             return True
     return False
 
@@ -61,11 +75,23 @@ class PushForm(unittest.TestCase):
     def test_no_role_still_pushes_its_own_branch(self):
         for wording in ("Commit and push your own branch.", "Push your branch when done.",
                         "Push the branch you are on.", "Run git push origin HEAD.",
-                        "Push your worktree's branch to origin."):
+                        "Push your worktree's branch to origin.",
+                        "Commit and push your own branch and do not merge it.",
+                        "Push your branch and do not open a PR.",
+                        "Commit and push your work and never force-push.",
+                        "Push your branch when done with no rebase.",
+                        "Push your own branch even when the brief names no branch.",
+                        "Push the branch you are on if it is not main.",
+                        "Push your branch so nothing is lost.",
+                        "Your own branch is pushed when done.", "Each agent pushes its own branch."):
             self.assertTrue(tells_push_of_own_branch(wording), "the matcher misses: %s" % wording)
         for wording in ("Never push your own branch.", "Your own branch is never pushed.",
                         "Push only to the branch the brief names, as `git push origin HEAD:<branch>`, "
-                        "never your worktree's own branch."):
+                        "never your worktree's own branch.",
+                        "Do not push your own branch.", "Commit your work and do not push.",
+                        "Commit your work and never push it.",
+                        "Never push: commit your work and report the branch.",
+                        "No role pushes; the coordinator pushes your work."):
             self.assertFalse(tells_push_of_own_branch(wording), "the matcher flags: %s" % wording)
         for role in ROLE_FILES:
             with self.subTest(role=role):
