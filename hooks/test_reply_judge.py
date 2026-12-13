@@ -3465,6 +3465,17 @@ def case_tail_reader_without_a_boundary_reads_a_small_transcript_whole():
           (cut, bad))
 
 
+def case_tail_reader_with_a_boundary_reads_from_it_on():
+    before = read_records([read_of("docs/tail-before.md")])
+    after = read_records([read_of("docs/tail-after.md")])
+    path = write_jsonl(os.path.join(ROOT, "tail-boundary.jsonl"), before + [boundary_record()] + after)
+    records, bad, cut = _transcript.read_transcript_tail_counted(path, MAIN_CAP_BYTES)
+    check("tail, boundary: the records run from the boundary, itself first, to the end, and the reads before it are not read",
+          records == [boundary_record()] + after, [r.get("type") for r in records])
+    check("tail, boundary: a boundary inside the cap is not cut and holds no bad line", cut is False and bad == 0,
+          (cut, bad))
+
+
 CASES = (
     case_stop_hook_active_never_calls_model,
     case_reply_with_no_older_trigger_makes_one_call,
@@ -3627,6 +3638,7 @@ CASES = (
     case_bare_claim_keeps_the_read_its_words_name,
     case_read_cut_by_the_main_cap_makes_the_list_partial,
     case_tail_reader_without_a_boundary_reads_a_small_transcript_whole,
+    case_tail_reader_with_a_boundary_reads_from_it_on,
 )
 
 
