@@ -580,6 +580,25 @@ PR_API_PATH_RE = re.compile(r"/pulls/(\d+)(?:\?|$)")
 BACKGROUND_OUTPUT_RE = re.compile(r"Output is being written to:\s*(\S+?)\.?(?:\s|$)")
 
 
+def _merge_tool_pr(segment):
+    """The pull request number a segment that runs the merge tool names, read with the tool's own parser (guard_merge._merge_flags:
+    a flag's value, such as `--session 7`, is no pull request). 0 when it names none. A call the parser refuses (an unknown flag, a
+    prefix) is a call the tool refuses, which merges nothing, so it names none. A parser that cannot load is UNKNOWN: the first
+    number among the words is read, as before."""
+    import guard_merge  # on the path once guard loaded
+    words = guard_merge._command_words(guard_merge.merge_tool_args(guard_merge.strip_redirections(segment)) or [])
+    if guard_merge.merge_module() is None:
+        print("queue-merge read: UNKNOWN, the merge tool's parser could not load, so the pull request is the first number "
+              "among the words of its call.", file=sys.stderr)
+        number = next((a.lstrip("#") for a in words if a.lstrip("#").isdigit()), "")
+    else:
+        try:
+            number = str(guard_merge._merge_flags(words).pr or "").lstrip("#")
+        except guard_merge._FlagsUnreadable:
+            return 0
+    return int(number) if number.isdigit() else 0
+
+
 def _pr_calls(command):
     """[(kind, pull request number)] for the segments of a Bash `command`: kind "merge" for a run of the merge tool
     (`merge 12 --confirm`), kind "read" for a read of one pull request's state: `gh pr view 12` (the number may follow the
@@ -591,9 +610,9 @@ def _pr_calls(command):
     for segment in guard.split_segments(guard.strip_heredoc_bodies(command)):
         merge_args = guard_merge.merge_tool_args(segment)   # the one reader of which segment runs the merge tool
         if merge_args is not None:
-            number = next((a.lstrip("#") for a in merge_args if a.lstrip("#").isdigit()), None)
+            number = _merge_tool_pr(segment)
             if number:
-                calls.append(("merge", int(number)))
+                calls.append(("merge", number))
             continue
         rest = guard.gh_call_of(segment)
         if rest is None:
@@ -656,9 +675,27 @@ def _read_says_merged(text):
 
 
 def _names_file(command, path):
-    """True when the Bash `command` names the file `path`: by its whole path, or by its bare name with its folder named too
-    (`cd <folder> && tail <name>`). A relative `cd` that names no folder is not read."""
-    return path in command or (os.path.basename(path) in command and os.path.dirname(path) in command)
+    """True when the Bash `command` names the file `path`: by its whole path, or by its bare name with its whole folder named
+    too (`cd <folder> && tail <name>`). A name is a whole word: a longer path that starts or ends with it is another file
+    (`tasks2/a.output`, `xa.output`), and a longer folder that starts with the folder is another folder. A relative `cd` that
+    names no folder is not read."""
+    folder = os.path.dirname(path)
+    return _names_path(command, path) or (_names_path(command, os.path.basename(path), bare=True)
+                                          and _names_path(command, folder, folder=True))
+
+
+def _names_path(command, name, bare=False, folder=False):
+    """True when `command` holds `name` as a whole path word. Before it stands no path character (a `./` may stand before a
+    bare name); after it stands no name character, and after a folder a `/` may stand when it ends the word."""
+    for found in re.finditer(re.escape(name), command):
+        before, after = command[:found.start()], command[found.end():]
+        if bare and before.endswith("./"):
+            before = before[:-2]
+        if before[-1:] and re.match(r"[\w.~/-]", before[-1]):
+            continue
+        if re.match(r"/?(?![\w.~/-])" if folder else r"(?![\w.~/-])", after):
+            return True
+    return False
 
 
 _firsts_memo = []   # [history, its length, its firsts]: one read per Stop, though two checks ask
@@ -668,7 +705,9 @@ def _merge_firsts(history):
     """{pull request number: index in `history` of the first main-session tool result that shows it merged}. A result shows a
     merge when it holds a merged line (queue_merged_line_res) for the pull request its call named, or reads a pull request of
     this session's own (own_prs) MERGED (_read_says_merged). A call is a Bash run of the merge tool, a read of the pull request,
-    or a read (Bash `tail`, `cat` or `grep`, or the Read tool) of the output file of a background run of the merge tool. A
+    or a read (Bash `tail`, `cat` or `grep`, or the Read tool) of the output file of a run of the merge tool that went to the
+    background: its start result says `Output is being written to: <file>`, whether the call typed run_in_background or the app
+    moved it there when a message arrived (BACKGROUND_OUTPUT_RE). A
     result that is an error still counts: the merge tool can print the line and then fail an after-merge step. A sidechain's
     calls are an agent's, not this session's."""
     if _firsts_memo and _firsts_memo[0] is history and _firsts_memo[1] == len(history):
@@ -683,9 +722,10 @@ def _merge_firsts(history):
             cmd, path = inp.get("command"), inp.get("file_path")
             if b.get("name") == "Bash" and isinstance(cmd, str) and cmd.strip():
                 found = _pr_calls(cmd)
-                if inp.get("run_in_background") is True:
-                    background[id_] = [n for kind, n in found if kind == "merge"]
-                else:
+                runs = [n for kind, n in found if kind == "merge"]
+                if runs:   # whether the output goes to a file is told by the start result's own text, not by the typed flag
+                    background[id_] = runs
+                if inp.get("run_in_background") is not True:
                     calls[id_] = found + [("merge", n) for out, ns in files.items() if _names_file(cmd, out) for n in ns]
             elif b.get("name") == "Read" and path in files:
                 calls[id_] = [("merge", n) for n in files[path]]
@@ -4618,11 +4658,13 @@ def _stop_hook():
     landed = False
     if last_human_idx is not None:
         # Git writes and landing tools are read over the owner's whole turn. A tool result that shows a merge is read only
-        # from the start of the turn that the last message began, a queued owner prompt or a notice included: one merge earns one
-        # report, and a turn that lands one ends with it whoever started it (rule output-landing-turn-ends-with-report).
+        # from the start of the turn that the last message after a closing reply began, a queued owner prompt or a notice
+        # included: a notice that arrives between two tool calls joins its turn and starts none, so the merge shown before it is
+        # not lost. One merge earns one report, and a turn that lands one ends with it whoever started it (rule
+        # output-landing-turn-ends-with-report).
         turn_start = last_human_idx
         try:
-            turn_start = max(turn_start, last_incoming_index(records, _turn_acks(records, hook), queued=True) or 0)
+            turn_start = max(turn_start, last_incoming_index(records, _turn_acks(records, hook), queued=True, after_reply=True) or 0)
         except Exception as exc:
             print("queue-merge read: UNKNOWN, the turn's start could not be read (%s), so a merge shown in a tool result "
                   "is read from the owner's last prompt." % type(exc).__name__, file=sys.stderr)
@@ -4637,7 +4679,8 @@ def _stop_hook():
             pass
         pick += relay
         try:  # the turn the cannot-claim check reads, with a queued message counted: a peer's ack of this turn's send left out. A pure lane (no owner message) is judged too.
-            pick.append(relay_reply_problem(records, last_incoming_index(records, _turn_acks(records, hook), queued=True), text))
+            pick.append(relay_reply_problem(
+                records, last_incoming_index(records, _turn_acks(records, hook), queued=True, after_reply=True), text))
         except Exception as exc:
             print("one-line relay guard: UNKNOWN, the check did not run (%s), so the reply went unchecked."
                   % type(exc).__name__, file=sys.stderr)
