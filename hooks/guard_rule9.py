@@ -352,8 +352,8 @@ def lane_start_settings_hit(tool: str, tool_input) -> str:
 
 def lane_title_hit(tool: str, tool_input) -> str:
     """The title of a lane `create_session` call that does not open with LANE_TITLE_FORM, or whose topic, the rest of
-    the title, is not one slug (LANE_SLUG_PATTERN): "(none)" when it is not text or is empty, else its first 80
-    characters; "" when it is right. The opening is read by LANE_TITLE_OPENING, after leading blanks. A call that is no
+    the title, is not one slug (LANE_SLUG_PATTERN): "(none)" when it is not text or is empty, else the title; "" when it
+    is right. The opening is read by LANE_TITLE_OPENING, after leading blanks. A call that is no
     lane start, and start_session, is not judged."""
     if not is_lane_create_session(tool, tool_input):
         return ""

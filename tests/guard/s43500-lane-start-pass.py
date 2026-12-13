@@ -13,7 +13,7 @@ FAMILY = "rule9"  # Change 1: the lane start rules, judged in one refusal
 
 LSP_TOKEN = "lane-start-pass"  # every label carries it, so MUTATE_ONLY=lane-start-pass runs these cases alone
 # The judge order of the six lane-start rules a create_session that starts a lane can break (guard.judge: brief_hit, brief_roster_hit,
-# floor_hit, lane_effort_hit, lane_repo_tag_hit, lane_start_settings_hit, lane_title_hit). The seventh, lane-step-dup, is judged after them.
+# floor_hit, lane_effort_hit, lane_start_settings_hit, lane_title_hit). The seventh, lane-step-dup, is judged after them.
 # copy-of: hooks/guard_lane_start.py: the order is stated here on its own, so the order cases compare each refusal with this list; the table is local to a function
 LSP_ORDER = ("lane-one-topic", "brief-ids-in-roster", "agent-model-floor", "lane-effort-pin",
              "lane-start-settings", "lane-title-slug")
