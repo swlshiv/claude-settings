@@ -4194,10 +4194,11 @@ import itertools
 _CALL_IDS = itertools.count(1)
 
 
-def lease_clone(folder, hat, holder=None, missing=False):
+def lease_clone(folder, hat, holder=None, missing=False, writer=None):
     """A clone under a new folder in `folder`, whose origin is a bare repo that holds the lease of `hat`, taken by `holder`
-    (no ref when None). `missing` sets an origin path that is not there, so the lease read fails. -> the clone's path. The one
-    builder of a lease clone (decision lease): a tag is no proof of a hat, so a case that needs the hat's proof runs in one.
+    (no ref when None). `missing` sets an origin path that is not there, so the lease read fails. `writer` names the page
+    writer in the clone's layout extras. -> the clone's path. The one builder of a lease clone (decision lease): a tag is
+    no proof of a hat, so a case that needs the hat's proof runs in one.
     The clone's layout extras name the waiting page QuestionReachesPageTests.PAGE."""
     base = tempfile.mkdtemp(dir=folder)
     clone = os.path.join(base, "clone")
@@ -4209,8 +4210,11 @@ def lease_clone(folder, hat, holder=None, missing=False):
     target = os.path.join(base, "no-such-origin.git") if missing else remote
     subprocess.run(["git", "-C", clone, "remote", "add", "origin", target], check=True)
     os.makedirs(os.path.join(clone, ".claude"))
+    keys = {"kinds": {}, "waiting-page": QuestionReachesPageTests.PAGE}
+    if writer:
+        keys["page-writer"] = writer
     with open(os.path.join(clone, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
-        json.dump({"kinds": {}, "waiting-page": QuestionReachesPageTests.PAGE}, handle)
+        json.dump(keys, handle)
     if holder:
         lease.take(clone, "origin", hat, holder)
     return clone
