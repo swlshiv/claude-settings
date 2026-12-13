@@ -109,7 +109,7 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 <!-- concept-rulings:begin -->
 Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit 38b41a2b1c8b0da27352ec8e5e356b7e74ee247c
+Built from records commit f1a62e94bc7f4c628a0e484daa39fd9702dc8bc0
 
 - owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
@@ -202,6 +202,8 @@ Built from records commit 38b41a2b1c8b0da27352ec8e5e356b7e74ee247c
 - record, no date: "Extend." — merge-lock, no step
 - record, no date: "Take over." — merge-lock, no step
 - record, no date: "Backends." — merge-lock, no step
+- record, 2026-12-12: "Under a merge queue (2026-12-12)." — merge-lock, no step
+- record, 2026-12-12: "A pull request the queue already merged (2026-12-12)." — merge-lock, no step
 - record, no date: "Release." — merge-lock, no step
 - record, no date: "Unlock." — merge-lock, no step
 - record, 2026-11-15: A merge needs a clean merge with the base tip, and a green run or a lane-lint PASS, ruling text: `Owner pick A for R42 part 2 (per-lane merge).` — merge-needs-current-base, no step

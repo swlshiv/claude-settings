@@ -20,16 +20,19 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        later rule (main() marks it after judge() returns, or fails open on a crash); a refused, asked or
                        override-lifted spawn marks nothing. The reason names the remedy. While the flag reads `sent` the
                        session is held (`audit_hold_judge`): every call but Read, Grep, an `Audit:` spawn, the helper command
-                       and a disk cleanup is refused with COMPACTION_AUDIT_HELD_REASON, which says to end the turn and names
-                       the Central time the hold opens by itself. The hold opens, and the rewrite flag is set, on the
-                       audit's report, the agent's own end notice, a spawn older than reread_check.AUDIT_HOLD_CAP_SECONDS,
-                       an unreadable transcript, or no spawn after the last compact_boundary; a denied spawn owes the
-                       audit again. A payload with `agent_id` passes and marks nothing. An override lifts it and keeps the
-                       flag. A failed import allows.
+                       and a disk cleanup is refused with COMPACTION_AUDIT_HELD_REASON, which says to end the turn. The
+                       hold opens, and the rewrite flag is set, on the audit's report, the agent's `completed` notice, or no
+                       spawn after the last compact_boundary; a denied spawn owes the audit again. No time opens it. The
+                       audit agent silent for reread_check.AUDIT_SILENCE_SECONDS, a TaskStop of it, a failed, killed or
+                       stopped notice with no report, an unreadable transcript or a flag that refuses a write pauses:
+                       every call is refused with COMPACTION_AUDIT_PAUSED_REASON. TaskStop, CronCreate and
+                       ScheduleWakeup are not in this guard's matcher, so they never reach it. A payload with `agent_id`
+                       passes and marks nothing. An override lifts one refusal and keeps the flag, `paused` included. A
+                       failed import allows.
                        While the handoff is unread, handoff-unread speaks first. Cost: two flag-file
                        reads on a call with no flag; one transcript read per call while the flag reads `sent`;
                        one small file written at compaction (reread_check --post-compact); no log line, hook,
-                       timer or process start on an allowed call. (precompact-handoff, item 16)
+                       timer or process start on an allowed call. (precompact-handoff, items 16 and 21)
   handoff-sections     deny. A Write, Edit or MultiEdit to a session handoff (a `.md` file in
                        `<config dir>/handoffs/`) whose resulting text lacks a section that step 4 of the
                        installed `precompact_handoff_prompt.md` lists on its `handoff-sections` marker
@@ -881,38 +884,47 @@ def audit_flag_clear_after_allow(payload) -> None:
         del HANDOFF_WARNINGS[:]
 
 
-# The refusal for a call while the audit agent runs: `%s` is the Central time the hold opens by itself. It ends with the
-# cite as a literal, as COMPACTION_AUDIT_REASON does.
+# The refusal for a call while the audit agent runs. It names no clock hour: the hold has no release by time (decision
+# precompact-handoff, item 21). `%s` is the agent's id, or "the agent" with none. It ends with the cite as a literal, as
+# COMPACTION_AUDIT_REASON does.
 COMPACTION_AUDIT_HELD_REASON = (
     "Rule (compaction audit): the handoff audit agent you sent is still running. "
     "Remedy: end your turn now. No other call runs until the audit reports, and the agent's end wakes you. Then rewrite "
     "the handoff whole from its report (step 3 and 4 of the handoff prompt). Reading the handoff, the audit-brief command, a "
-    "disk cleanup and a second Audit: spawn still pass. The audit-brief command should run alone, in its own call: "
-    "not chained, and not beside another call. If the agent never reports, this hold opens by itself at %s. "
-    "(decision precompact-handoff, item 16)"
+    "disk cleanup, a second Audit: spawn, a TaskStop of the agent and one one-time check-in (CronCreate with recurring false, "
+    "or ScheduleWakeup) whose text names %s, set about 11 minutes after the spawn, still pass. The audit-brief command "
+    "should run alone, in its own call: not chained, and not beside another call. If the agent writes nothing for 10 "
+    "minutes, or you stop it, this session pauses until the owner acts. (decision precompact-handoff, item 21)"
 )
-
-
+# The refusal for a call while the hold is paused. The owner's override line follows it, added by the refusal.
+COMPACTION_AUDIT_PAUSED_REASON = (
+    "Rule (compaction audit): the handoff audit is paused. Its agent was silent for 10 minutes, was stopped or ended "
+    "with no report, or its transcript cannot be read or its flag cannot be written, so this session stops until the "
+    "owner acts: no call runs, and no time releases it. Remedy: end your "
+    "turn and tell the owner the audit is paused. (decision precompact-handoff, item 21)"
+)
 def audit_hold_judge(payload, tool, tool_input, cleanup_hit) -> str:
-    """Judge a call while the session's audit flag reads `sent` (reread_check.audit_held). A report, the agent's end or a
-    stale spawn opens the hold there and the call goes on to the later rules. A call that is an `Audit:` spawn, the audit
-    helper command or a disk cleanup (`cleanup_hit`, guard_load_brake.audit_disk_cleanup_hit) passes while the agent runs;
-    any other call is refused. A denied spawn writes the flag back as owed, and the handoff path comes back so that
-    judge() runs its owed branch. "" otherwise. Read and Grep never reach here (judge() leaves them first). Never raises
-    but for the refusal."""
+    """Judge a call while the session's audit flag reads `sent` or `paused` (reread_check.audit_held). A report or the
+    `completed` notice opens the hold there and the call goes on to the later rules. Held: a call that is an `Audit:`
+    spawn, the audit helper command or a disk cleanup passes; any other call is refused. Paused: every call is refused.
+    A denied spawn writes the flag back as owed, and the handoff path comes back so that judge() runs its owed branch. ""
+    otherwise. Read and Grep never reach here (judge() leaves them first). Never raises but for the refusal."""
     held = getattr(reread_check, "audit_held", None)
     if held is None:
         return ""
-    state, path, opens = held(payload)
+    state, path, agent = held(payload)
     if state == "owed":
         return path
-    if state != "held":
+    if state not in ("held", "paused"):
+        return ""
+    if state == "paused":
+        refuse(tool, "deny", "compaction-audit", COMPACTION_AUDIT_PAUSED_REASON, path)
         return ""
     if reread_check.audit_spawn(payload, reread_check.SPAWN_NAMES) or audit_helper_hit(tool, tool_input, path) \
             or cleanup_hit(tool, tool_input):
         return ""
-    import local_time   # the time line's own clock and zone rule (decision local-time-central)
-    refuse(tool, "deny", "compaction-audit", COMPACTION_AUDIT_HELD_REASON % local_time.central_hhmm(opens), path)
+    refuse(tool, "deny", "compaction-audit", COMPACTION_AUDIT_HELD_REASON % (("agent " + agent) if agent else "the agent"),
+           path)
     return ""
 
 

@@ -27,7 +27,7 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 <!-- concept-rulings:begin -->
 Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit e41cb4f16d12087a71fbc71cc3cd6e0ea4d2a582
+Built from records commit f1a62e94bc7f4c628a0e484daa39fd9702dc8bc0
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -86,6 +86,8 @@ Built from records commit e41cb4f16d12087a71fbc71cc3cd6e0ea4d2a582
 - record, no date: "Extend." — merge-lock, no step
 - record, no date: "Take over." — merge-lock, no step
 - record, no date: "Backends." — merge-lock, no step
+- record, 2026-12-12: "Under a merge queue (2026-12-12)." — merge-lock, no step
+- record, 2026-12-12: "A pull request the queue already merged (2026-12-12)." — merge-lock, no step
 - record, no date: "Release." — merge-lock, no step
 - record, no date: "Unlock." — merge-lock, no step
 - record, 2026-11-24: Resource manager is planned, not built, ruling text: `The resource manager is PLANNED, NOT BUILT: one per machine, owning every shared resource there (sims, database branches).` — resource-manager, no step

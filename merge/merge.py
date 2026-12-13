@@ -163,8 +163,8 @@
                           (main_run_verdict). Outcomes: green; no verdict (a run that ran no suite); superseded (a push run cancelled before any job started, which a newer push run replaced, when that newest run is green: exit 0; any other state of the newest run is the line's outcome); carried (red with nothing new, or a red job skipped, marked `not re-run`);
                           first red (a new red check or test on a first attempt, or a red job that names no test: prints `gh run rerun <id> --failed`, blames nothing); new break
                           (the new name red again on the re-run: names this run's commit and pull request); cleared or did not clear (the run is a revert of a red main);
-                          unknown (a failed read, a run still going, no earlier run: exit 1). Stands alone; takes no lock and no merge role, merges and writes nothing.
-                          Cost: one runs read (one page of 50) and one jobs read for the run, one more for the run before and for each run stepped over; one log read per failed
+                          unknown (a failed read, a run still going, no earlier run, or a merge config on main that cannot be read: exit 1). A run of a workflow that merge.ignoreChecks names is not judged (main_run_judged). Stands alone; takes no lock and no merge role, merges and writes nothing.
+                          Cost: one fetch of main for the merge config, one runs read (one page of 100) and one jobs read for the run, one more for the run before and for each run stepped over; one log read per failed
                           job of a red run, and of the run before when it was red and the run is no revert; no file, process or timer.
   merge --touches [--run RUN_ID|URL] [--case TEXT ...] [--file PATH ...]
                           one line per open PR that touches a named file (a changed file of that path) or holds a named case in a `+` line of its
@@ -311,7 +311,8 @@ A cloud session runs the whole flow (c53): its proxy passes `gh api` reads, PUT 
 git push there (default_lock). Its proxy refuses a ref delete: the lock is released by an expired commit, and the branch deletes print "not deleted".
 Under a merge_queue rule on the base (Host.queue_rule, read under every merge.requiredChecks value) the merge call is an enqueue, not the PUT: after the same gates, on a green head only
 (no lane-lint lift), Host.enqueue sends the one GraphQL write, enqueuePullRequest at the proven head, and the run prints QUEUED_LINE and ends. A cloud session prints the MCP auto-merge call instead.
-`merge N --confirm` on a pull request the queue merged runs the after-merge steps alone (confirm_merged). Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
+`merge N --confirm` on a pull request the queue merged runs the after-merge steps alone (confirm_merged). It takes no merge lock; after_landed holds the clone's after-merge lock (after_merge_lock) around the local base and afterMerge, waiting for another run's turn at most AFTER_MERGE_LOCK_WAIT_SECONDS.
+An enqueue that meets a live merge lock waits for it at most ENQUEUE_LOCK_WAIT_SECONDS (take_merge_lock, patient); a PUT merge stops at once. Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
 """
 import argparse, ast, calendar, collections, concurrent.futures, contextlib, datetime, email.utils, fnmatch, functools, hashlib, importlib.util, inspect, io, json, math, os, pathlib, re, shlex, shutil, posixpath, signal, socket, subprocess, sys, tempfile, threading, time, urllib.parse, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
@@ -335,6 +336,7 @@ except Exception as e:  # a missing or broken module: one line, no traceback whe
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))  # required_check, pin_note and git_reads, loaded below
 from shared_names import GH_DEFAULT_LOGIN, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO  # noqa: E402  the owner's login and the two merged lines (hooks/shared_names.py)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
 import stale_cites  # noqa: E402  the one home of the rule dirs (lint/stale_cites.py); the lint dir is on sys.path from the records import above
 from ui_suffixes import SCREEN_SUFFIXES  # noqa: E402  the one home of the screen suffixes (lint/ui_suffixes.py); the type labels read it
@@ -414,7 +416,7 @@ RERUN_REMEDY = "gh run rerun"  # base_state names it for a cancelled run on the 
 RERUN_FAILED_ONLY = "--failed"  # the flag after `{RERUN_REMEDY} <id>` that re-runs a run's failed and cancelled jobs and keeps its passed ones (owner, 16:11 CST Dec 1, 2026, ruling 27c, beside Sim Manager's 15:21 CST Nov 25, 2026 lean "lean --failed", which the owner took as his yes at 16:11): a cancelled run gets it only beside a red run in the same verdict, a first red run always; the one home of the form
 RERUN_IN_FLIGHT = "is a re-run still going"  # base_state words an unknown re-run with it; red_base reads it back to give the re-run its own headline
 BREAKING_MERGE = "breaking merge:"  # base_state words the first red run with a green parent, once its re-run is red again, with it
-MAIN_RUNS_READ = 50  # the runs of the base one read holds: base_state and main_run_verdict read one page, never every page
+MAIN_RUNS_READ = 100  # the runs of the base one read holds: base_state and main_run_verdict read one page, never every page. 100 is the most a page gives, and what the CI alarm reads. The pages run adds a run to each push to main: at two runs a push 50 held 25 pushes, at three 100 hold 33, so no red leaves the window sooner than it did
 MAIN_RUN_BASE = "main"  # the branch `merge --main-run` judges
 RUN_OUTCOMES = RUN_GREEN, RUN_NO_VERDICT, RUN_CARRIED, RUN_FIRST_RED, RUN_NEW_BREAK, RUN_UNKNOWN, RUN_CLEARED, RUN_DID_NOT_CLEAR, RUN_SUPERSEDED = (
     "green", "no verdict", "carried", "first red", "new break", "unknown", "cleared", "did not clear", "superseded")  # the outcome words of a main run's verdict line; one spelling each
@@ -3157,6 +3159,7 @@ def ff_main(root, base, commit):
                    "Nothing was moved. Run `git fetch --unshallow` and run again. " + UNKNOWN_CITE)
     if not on_origin:
         raise Stop(f"{commit[:9]} is not on origin/{base}. Nothing was moved.")
+    held = ancestor(root, commit, f"refs/heads/{base}")  # True when an after-merge run of a later merge moved the local base past this commit already
     tree = holder(root, base)
     if tree:
         if git(tree, "rev-parse", "--abbrev-ref", "HEAD")[1] != base:
@@ -3169,7 +3172,7 @@ def ff_main(root, base, commit):
         kept = "\n".join(l for l in out.splitlines() if not l.startswith(("Please ", "Aborting")))
         where = os.path.realpath(tree or root)
         raise Stop(f"the local main did not move in {where}. {kept}\nFast-forward {base} there by hand.")
-    say(f"merge: local {base} is at {commit[:9]}.")
+    say(f"merge: local {base} " + ("already holds" if held else "is at") + f" {commit[:9]}.")
 
 def _keep_words(reason):
     """The sweep's keep reason in plain words for the `kept here` line."""
@@ -3226,8 +3229,12 @@ def cut_branch(root, branch, merged):
     janitor sweep's fast path judges it removable (`remove_held_tree`); otherwise it stays, with one
     line why. Never fails the merge."""
     c, out = git(root, "push", "-q", "origin", "--delete", branch)
-    # A gone remote ref is a deleted branch: the repo may set delete_branch_on_merge.
+    # A gone remote ref is a deleted branch: the repo may set delete_branch_on_merge. A push that failed with another text may have lost a race to a second run
+    # that deleted the branch first (the server refuses the delete of a ref that went between the advertisement and the update): one read of origin tells.
     gone = c and "remote ref does not exist" in out
+    if c and not gone:
+        rc, listed = git(root, "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
+        gone = rc == 0 and not listed.strip()
     say(f"merge: origin/{branch}: " + ("deleted." if not c else "already deleted." if gone else "not deleted: " + (out.splitlines() or ["?"])[-1]))
     cut_local(root, branch, merged)
 
@@ -3362,6 +3369,16 @@ def workflow_name(filename, text):
         elif in_jobs and (m := re.match(r"^ {4}name:\s*(.+?)\s*(?:#.*)?$", line)):
             jobs.add(m.group(1).strip("'\""))
     return name or f".github/workflows/{filename}", jobs
+
+def ignore_clashes(cwd, ignore):
+    """-> {name: [workflow files]} for each name of `ignore` ({name: reason}) that more than one workflow file of the checkout takes as its run name (workflow_name).
+    Every reader leaves a run out by its name, so a second workflow with an ignored name would have its failed runs read green. lint/check_stable_readers.py refuses a tree with one."""
+    flow = workflow_dir(cwd)
+    claims = {}
+    for p in sorted(flow.glob("*.y*ml")) if flow else ():
+        run_name, _jobs = workflow_name(p.name, p.read_text(encoding="utf-8"))
+        claims.setdefault(run_name, []).append(p.name)
+    return {name: files for name, files in sorted(claims.items()) if name in ignore and len(files) > 1}
 
 class JobCaps(dict):
     """{job id or job name: timeout-minutes}, read by `get`. A job named with an expression (a matrix job's `run (${{ matrix.os }})`) is keyed by that
@@ -6022,6 +6039,31 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None):
     except (Stop, subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError, AttributeError, ImportError) as e:
         return unknown(e)
 
+def main_run_ignored(sha, cwd):
+    """-> ({name: reason}, None) of merge.ignoreChecks read from the merge config on origin's MAIN_RUN_BASE, or (None, the unknown line) when it cannot be read: no run can then be left out
+    of the verdict, so a run of an ignored workflow (the pages run) could stand in for the checks run. The one read of that list for `merge --main-run` and the merge watch
+    (hooks/ci_wake.py), which reads it once and hands it to main_run_judged and to its own wait. Cost: one fetch of the base and one read of the merge config."""
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):  # load_config says its defaults; only merge.ignoreChecks is read here
+            return ignore_checks(load_config(cwd or ".", MAIN_RUN_BASE, DEFAULT_CONFIG, " " + UNKNOWN_CITE)), None
+    except (Stop, subprocess.TimeoutExpired, OSError) as e:
+        why = " ".join(str(e).split())
+        return None, f"main run {sha[:9]}: {RUN_UNKNOWN}. The merge config could not be read, so no run can be left out of the verdict: {why}" + ("" if UNKNOWN_CITE in why else " " + UNKNOWN_CITE)
+
+def main_run_judged(sha, cwd, host=None, ignore=None):
+    """-> (outcome, line) of main_run_verdict for commit `sha` on a Host that carries the repo's merge.ignoreChecks. The one home of that Host for `merge --main-run` and the merge
+    watch (hooks/ci_wake.py): a Host built bare ignores no run, so a green run of a workflow that ignoreChecks names (the pages run) would stand in for the checks run.
+    `ignore` is the list a caller has read already (main_run_ignored); none reads it here. A merge config that cannot be read gives an unknown line, never a verdict. `host` is a test host
+    that brings its own list. Cost: one fetch of the base and one read of the merge config when `ignore` is none, else none."""
+    if host is None:
+        host = Host(cwd=cwd)
+        if ignore is None:
+            ignore, line = main_run_ignored(sha, cwd)
+            if ignore is None:
+                return RUN_UNKNOWN, line
+        host.ignore = ignore
+    return main_run_verdict(host, sha)
+
 def red_beside(root, host, base, verdict):
     """True when a red base reads unknown for the merge: a merged revert would lift the red but for a cancelled or running run beside it, and unknown never reads clear.
     The one read red_base (confirm) and the preview share, so they print one verdict. Call it after base_verdict, which leaves the facts it reads on the host."""
@@ -6981,10 +7023,45 @@ def ready_page_state(root, n, host):
 LOCK_TTL_SECONDS = 1200  # unmeasured. confirm waits on no CI run under the lock. extend_for lengthens it for a rate wait and before each undo check (UNDO_CHECK_LOCK_SECONDS), so a crashed run frees the lock in 20 minutes before the first check and about 65 minutes once the undo check began, at any merge.deadlineMinutes
 UNDO_CHECK_LOCK_SECONDS = 3600  # unmeasured: undo_check has no time bound of its own. The lock covers this long before each call of it
 
-def take_merge_lock(lock, base):
-    """The one place the merge lock is taken, for every path (confirm, the re-take after a wait, confirm_merged), always for the fixed LOCK_TTL_SECONDS."""
-    token = lock.acquire(base, LOCK_TTL_SECONDS)
-    return token
+# The three merge-lock waits live in hooks/limits.json, each row holding its measure. They are read where used, never at import, so merge.py loads
+# in a tree that has no limits file (the lane lint's tool copy). A missing file or row stops the run that needs the wait, and says why.
+# ENQUEUE_LOCK_WAIT_SECONDS: an enqueue run meets a live lock and waits this long for it, then refuses as a PUT merge does at once.
+# ENQUEUE_LOCK_POLL_SECONDS: the pause between two takes of that wait (the lock's own pause).
+# AFTER_MERGE_LOCK_WAIT_SECONDS: one after-merge run waits this long for another's turn at the local base and afterMerge on this clone.
+LOCK_LIMIT_ROWS = {"ENQUEUE_LOCK_WAIT_SECONDS": "enqueue-lock-wait-seconds", "ENQUEUE_LOCK_POLL_SECONDS": "enqueue-lock-poll-seconds",
+                   "AFTER_MERGE_LOCK_WAIT_SECONDS": "after-merge-lock-wait"}
+
+def lock_limit(name):
+    """The value of the merge-lock wait `name` (a key of LOCK_LIMIT_ROWS): a module attribute of that name when one is set, else its row of hooks/limits.json.
+    The module's `__getattr__` (below) serves the same names, so `merge.ENQUEUE_LOCK_WAIT_SECONDS` reads its row on first look."""
+    if name in globals():
+        return globals()[name]
+    return limits.limit(LOCK_LIMIT_ROWS[name])
+
+def take_merge_lock(lock, base, patient=False):
+    """The one place the merge lock is taken, for every path (confirm, the re-take after a wait), always for the fixed LOCK_TTL_SECONDS.
+    `patient` (an enqueue under a merge queue, which holds the lock about 20 s): a live lock (Held) is waited for in tries of ENQUEUE_LOCK_POLL_SECONDS through the lock's own
+    pause, and the last Held stops the run as before. The wait ends at the first of two bounds: the monotonic deadline ENQUEUE_LOCK_WAIT_SECONDS from the first try (each try makes two
+    remote reads, so a count of pauses alone would run longer), and the count of tries, ENQUEUE_LOCK_WAIT_SECONDS // ENQUEUE_LOCK_POLL_SECONDS. The count is what ends a run whose pause
+    sleeps no real time (a test lock's stubbed pause, on a frozen clock). Any other stop ends the wait at once. Not patient (a PUT merge): the first Held stops."""
+    tries, deadline, wait_seconds, poll_seconds = 0, 0, 0, 0  # a PUT merge reads no row: the first Held stops it
+    if patient:
+        wait_seconds, poll_seconds = lock_limit("ENQUEUE_LOCK_WAIT_SECONDS"), lock_limit("ENQUEUE_LOCK_POLL_SECONDS")
+        tries = wait_seconds // poll_seconds
+        deadline = time.monotonic() + wait_seconds
+    said = False
+    while True:
+        try:
+            token = lock.acquire(base, LOCK_TTL_SECONDS)
+            return token
+        except Held as e:
+            if tries <= 0 or time.monotonic() >= deadline:
+                raise
+            if not said:
+                say(f"merge: {e}\nmerge: this run enqueues, which holds the lock about 20 s, so it waits up to {wait_seconds} s for it.")
+                said = True
+            tries -= 1
+            getattr(lock, "pause", time.sleep)(poll_seconds)
 
 def debt_check_lock_seconds():
     """The lock covers one Retire suite's bound before each debt_check: lint/check_debt_retire.py TIMEOUT, read at call time, never a copy."""
@@ -7239,11 +7316,12 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
     if info["draft"]:  # the records step: no lock, no claim, no wait, never a merge
         return draft_step(root, cfg, n, host, info)
     if queue_merged(host, info):  # the queue merged it: only the after-merge steps are left
-        return confirm_merged(root, cfg, n, host, lock, info, session)
+        return confirm_merged(root, cfg, n, host, info)
     lock.holder = {"pr": n, "branch": info["branch"], "session": session}
     lifts = {}  # each reason flag that lifts a check in this run, for the merge commit message
+    patient = bool(getattr(host, "queue_rule", lambda: None)())  # read before the lock: a run that enqueues waits for a live lock (take_merge_lock), a PUT merge does not. A failed read stops here, before any push. The read is kept for the run, so the one under the lock costs no call
     with timed_phase("lock"):
-        token = take_merge_lock(lock, base)
+        token = take_merge_lock(lock, base, patient)
     host.use_memo = False  # a merge under the lock reads each state fresh (Host.use_memo)
     host.before_wait = getattr(lock, "extend_for", None)  # a rate wait extends the lock first (standing-merge-grant), so the fixed TTL need not cover it
     tmp = wt = claim_sha = heal_sha = None  # heal_sha: the page commit a requiredChecks "none" run pushed and then merges. Never claim_sha: a failed run reverts a claim, never a heal
@@ -7308,7 +7386,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             lock.release(base, token)
             token = host.before_wait = None
             wait()
-            token = take_merge_lock(lock, base)
+            token = take_merge_lock(lock, base, patient=True)  # under a queue by construction: this run enqueues next
             host.before_wait = getattr(lock, "extend_for", None)
             again = host.pr(n)
             if again["head"] != pushed_sha or again["base"] != base:
@@ -7528,7 +7606,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
         except Exception as e:
             fail(f"unexpected {type(e).__name__} after the claim was pushed: {e}")
         say(MERGED_AS_LINE.format(n=n, commit=commit[:9]))
-        code, judge, where_else = after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c)
+        code, judge, where_else = after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, lock)
     finally:
         if wt:
             drop_worktree(root, tmp, wt)
@@ -7541,16 +7619,14 @@ def queue_merged(host, info):
     MERGED pull request still refuses (refuse_bad_pr). A host that reads no queue rule is False."""
     return bool(info["state"] == "MERGED" and info.get("merge_commit") and getattr(host, "queue_rule", lambda: None)())
 
-def confirm_merged(root, cfg, n, host, lock, info, session=""):
+def confirm_merged(root, cfg, n, host, info):
     """`merge N --confirm` on a pull request the merge queue already merged (merge_commit is the queue's commit): the after-merge steps and nothing else, through after_landed and
     after_lock, the PUT path's own. Nothing is claimed, pushed or enqueued; the head's checks are not read, because the group run proved the commit. The base tip before the
-    merge is the merge commit's first parent. Departs from refuse_bad_pr, which refuses a pull request that is not OPEN."""
+    merge is the merge commit's first parent. Departs from refuse_bad_pr, which refuses a pull request that is not OPEN.
+    It takes no merge lock: the queue orders the merges, and nothing here reads or writes what that lock guards (the base's records and a claim). What two of these runs must not do at once
+    is local to the clone, and after_landed holds the after-merge lock for it."""
     m, base, commit, sha = cfg.get("merge", {}), info["base"], info["merge_commit"], info["head"]
-    lock.holder = {"pr": n, "branch": info["branch"], "session": session}
-    with timed_phase("lock"):
-        token = take_merge_lock(lock, base)
     host.use_memo = False
-    host.before_wait = getattr(lock, "extend_for", None)
     tmp = wt = None
     try:
         say(MERGED_BY_QUEUE_LINE.format(n=n, commit=commit[:9]))
@@ -7572,14 +7648,52 @@ def confirm_merged(root, cfg, n, host, lock, info, session=""):
     finally:
         if wt:
             drop_worktree(root, tmp, wt)
-        lock.release(base, token)
     return after_lock(root, cfg, n, host, info, commit, plan_base, judge, where_else, code)
 
-def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c):
+def finish_after_merge(root, base, cmds):
+    """The one command that does what a skipped after-merge run left: the configured afterMerge, run from the clone root as after_merge runs it. merge/install_from_main.sh fast-forwards the
+    local base before it installs, so alone it finishes both steps; another afterMerge may not move the base, hence the last clause."""
+    if not cmds:
+        return f"No afterMerge is set, so only the local {base} is behind: fast-forward it there."
+    return f"Run `cd {shlex.quote(os.path.abspath(root))} && {' && '.join(cmds)}` to finish it (merge/install_from_main.sh fast-forwards {base} itself; with another afterMerge, fast-forward {base} first)."
+
+@contextlib.contextmanager
+def after_merge_lock(root, wait=None):
+    """Hold this clone's after-merge lock (the file `merge-after-merge.lock` in its git common dir) for the body, which moves the local base and runs afterMerge.
+    Yields True with the lock held, False when it stayed held for `wait` s (the body then does none of it). An unreadable git dir yields True with no lock and says so: the
+    install keeps its own lock (merge/install_from_main.sh), so the run is no worse than before this lock. Per clone, because the local base is the clone's.
+    The lock is janitor/agent_end_reap's `_log_lock`: of the repo's flock helpers (hooks/guard_core, hooks/ci_wake and hooks/compile_queue hold the others) it is the one that takes any path (it names a log, but locks `<path>.lock`) and a deadline of the caller's, and raises LogWaitTimeout when that passes; `wait` sets the deadline. The OS drops the lock when the run dies."""
+    wait = lock_limit("AFTER_MERGE_LOCK_WAIT_SECONDS") if wait is None else wait
+    c, common = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if c or not common.strip():
+        say("merge: the git dir of this clone cannot be read, so the after-merge steps run with no lock.")
+        yield True
+        return
+    janitor = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "janitor")
+    if janitor not in sys.path:
+        sys.path.insert(0, janitor)
+    import agent_end_reap  # janitor/agent_end_reap.py: its module-level imports are the janitor's and the hooks' own
+    path = os.path.join(common.strip(), "merge-after-merge")
+    with contextlib.ExitStack() as stack:
+        try:
+            try:
+                stack.enter_context(agent_end_reap._log_lock(path, time.monotonic()))  # one try, no wait: a free lock says nothing
+            except agent_end_reap.LogWaitTimeout:
+                say(f"merge: another after-merge run holds this clone's local base and afterMerge. Waiting up to {wait} s for its turn.")
+                stack.enter_context(agent_end_reap._log_lock(path, time.monotonic() + wait))
+            got = True
+        except agent_end_reap.LogWaitTimeout:
+            got = False
+        except OSError as e:  # the lock file cannot be opened: the merge has landed, so go on with no lock, as for an unreadable git dir
+            say(f"merge: the after-merge lock cannot be opened ({e}), so the after-merge steps run with no lock.")
+            got = True
+        yield got
+
+def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, lock=None):
     """The after-merge steps, under the lock, once the pull request is merged as `commit`: labels, the rule-file and page lines, the local base, afterMerge, the branch cut, and the plans of the
     two judges (their model calls run after the lock's release). The one home of those steps: the PUT path of confirm and confirm_merged (a pull request the merge queue merged) both call it.
     `sha` is the head that merged, `wt` a worktree at it (None when the head cannot be had), `plan_base` the base tip before the merge or None, `names` and `c` the changed-path read
-    (`git diff --name-only -z`, exit code). -> (exit code, prose judge plan, where-else plan). The merge landed either way, so a failed step is reported and never undoes it."""
+    (`git diff --name-only -z`, exit code). `lock` is the merge lock the PUT path still holds (None for a queue-merged pull request, which takes none): it is extended before the wait for the after-merge lock. -> (exit code, prose judge plan, where-else plan). The merge landed either way, so a failed step is reported and never undoes it."""
     base, branch = info["base"], info["branch"]
     rule_files = [x for x in names.split("\0") if x.lower() in RULE_FILES or x.lower().startswith(RULE_PREFIX)] if c == 0 else None
     sync_type_labels(host, n, info)  # after the merge: a refused label write prints one UNKNOWN line and never undoes it
@@ -7592,12 +7706,23 @@ def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c):
     elif PAGE_FILE in names.split("\0"):
         say(f'merge: #{n} changes {PAGE_FILE}: republish each live waiting page now (skill waiting-page, "Update a repo\'s pages"), and put "republished: <pages>" or a reason in the report.')
     ok = True
-    try:
-        ff_main(root, base, commit)
-    except Stop as e:  # the merge landed: report, go on, exit non-zero at the end
-        say(f"merge: the merge landed. The local {base} did not move: {e}")
-        ok = False
-    ok = after_merge(root, m.get("afterMerge", [])) and ok
+    wait = lock_limit("AFTER_MERGE_LOCK_WAIT_SECONDS")
+    try:  # the wait below can last this long inside the merge lock, so the lock covers it first, as before an undo check
+        extend_lock(lock, wait)
+    except NetStop as e:  # the merge has landed, so the run goes on: it waits for no other run on a merge lock that could expire (one try, no wait)
+        say(f"merge: the merge landed. {e}\nmerge: this run tries the after-merge lock once and does not wait for it.")
+        wait = 0  # time-pinned-ok: zero is one try with no wait, not a limit
+    with after_merge_lock(root, wait) as got:  # the local base and afterMerge (the install) are one clone's: a second run waits its turn, then finds the base already moved and the install current
+        if got:
+            try:
+                ff_main(root, base, commit)
+            except Stop as e:  # the merge landed: report, go on, exit non-zero at the end
+                say(f"merge: the merge landed. The local {base} did not move: {e}")
+                ok = False
+            ok = after_merge(root, m.get("afterMerge", [])) and ok
+        else:
+            say(f"merge: the merge landed. Another after-merge run on this clone held the local {base} and afterMerge for {wait} s, so this run did neither. {finish_after_merge(root, base, m.get('afterMerge', []))}")
+            ok = False
     if m.get("deleteBranch"):  # the pull request's own branch only: a branch its head merged is another lane's, and stays
         cut_branch(root, branch, sha)
     judge = prose_judge_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only: the merge has landed, whatever it says; the model calls wait for the lock's release. Last, so an interrupt in the tree read leaves the ff, afterMerge and the cuts done. `wt` is detached, so no cut removes it
@@ -7706,7 +7831,9 @@ def review_policy(kind, guard):
 def __getattr__(name):
     """REVIEW_FIX_GUARD_MODEL, the model every fix verifier runs (owner item 444 a; decision pr-review-record): the round row's fallback in the
     guard, read on use so this file holds no copy and does not load the guard at import. The checks read review_round_model, which also reads the record's row.
-    REVIEW_POLICY_FALLBACK, the review rows' built-in rule, is read the same way."""
+    REVIEW_POLICY_FALLBACK, the review rows' built-in rule, is read the same way. The three merge-lock waits (LOCK_LIMIT_ROWS) read their limits row on use too."""
+    if name in LOCK_LIMIT_ROWS:
+        return lock_limit(name)
     if name == "REVIEW_FIX_GUARD_MODEL":
         import guard as hook_guard
         return hook_guard.ROLE_ROUND_FALLBACK[(REVIEW_ROLES[0], REVIEW_FIX_ROW, "other")]
@@ -10161,7 +10288,7 @@ def main(argv, host=None, lock=None, hosts=None):
             raise Stop(f"-C names no folder: {a.repo_dir} " + REPO_CITE)
         refuse_closing_reason(a.undo_check_unknown_ok, a.base_red_ok)  # first: before the role check, any lock, host read or write
         if a.main_run:  # before the role check and any lock: it reads, merges and writes nothing
-            outcome, text = main_run_verdict(host or Host(cwd=a.repo_dir), a.main_run)
+            outcome, text = main_run_judged(a.main_run, a.repo_dir, host)
             say(text)
             return 1 if outcome == RUN_UNKNOWN else 0
         if a.touches:  # before the role check and any lock: it reads, merges and posts nothing
