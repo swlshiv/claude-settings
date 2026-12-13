@@ -5318,7 +5318,7 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assert_cheap_check_refuses_the_draft("lint/hook_catalog.py", "faults/stale-catalog-page")
 
     def test_cheap_check_retired_names_failing_refuses_the_draft(self):
-        """Retired names, one word per meaning: a retired word in a tracked file. Its step runs the check first, then its suite, lint/test_retired_names.py."""
+        """Retired names, one word per meaning: a retired word in a tracked file. Its check is lint/check_retired_names.py, which its own step runs; the fixture suite, lint/test_retired_names.py, is a separate step."""
         self.assert_cheap_check_refuses_the_draft("lint/check_retired_names.py", "faults/retired-word-in-tracked-file")
 
     def test_cheap_check_silent_undo_failing_refuses_the_draft(self):

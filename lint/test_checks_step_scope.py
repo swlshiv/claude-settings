@@ -268,6 +268,7 @@ DOC_STEPS = {
     'STE lint': ("any",),
     'STE lint action fixture suite': ("any",),
     'Retired names, one word per meaning': ("any",),
+    'Retired names fixture suite': ("any",),
     'Retired repo fixture suite': ("any",),
     'Record slug length': ("any",),
     'Cost line pins': ("any",),
@@ -529,6 +530,7 @@ MAIN_STEPS = [
     'Glossary fixture suite',
     'Glossary homes and avoided names',
     'Retired names, one word per meaning',
+    'Retired names fixture suite',
     'project-ops skill scaffold suite',
     'ios-apps skill starter suite',
     'sim-test fixture suite',
@@ -978,7 +980,6 @@ class StepNames(ChecksStepBase):
 CHECK_WORDS = ("check", "checks")
 SUITE_WORDS = ("suite", "suites")
 SUITE_NAME_EXCEPTIONS = {
-    ("checks", "Retired names, one word per meaning"): "runs a check and then its test file; the name is the ready-list name of the check",
     ("checks", "Windows split guard"): "the guard's own test file; the name is the ready-list name of that guard",
     ("checks-rest", "Scanner trap lint"): "a node test file named for the lint it runs; the name is a ready-list name",
 }
