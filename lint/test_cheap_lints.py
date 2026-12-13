@@ -408,7 +408,7 @@ class DiffFlag(unittest.TestCase):
         A fixture workflow holds each row as a step in the job its prefix names (`checks-3:` is job checks-3,
         a row with no prefix is job checks), each passing (the records step needs the PR body), so the run names each row it
         reads and no other. Red on a stamp that drops one of the new rows: the premise fails, named."""
-        new_rows = ("Glossary homes and avoided names", "Cost line pins", RECORDS_STEP, "Decisions on a concept page", TIME_PINNED)
+        new_rows = ("Glossary homes and avoided names", "Cost line pins", CODE_CHECK, RECORDS_STEP, "Decisions on a concept page", TIME_PINNED)
         rows = real_ready_checks("readyDiffChecks")
         for name in new_rows:
             self.assertIn(name, rows, "the stamp's readyDiffChecks does not hold %r: a --diff run cannot run that check" % name)
