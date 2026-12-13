@@ -9574,7 +9574,7 @@ class ReadyChecksRun(unittest.TestCase):
             self.fail("run_ready_checks refused before its checks ran: %s" % stop)
         return calls
 
-    def checks_run(self, checks, events=None, head=None, workflows=None, covered=None):
+    def checks_run(self, checks, events=None, head=None, workflows=None, covered=None, part=None):
         """Runs run_ready_checks as ci_job_calls does, with `covered` as its draft-run rows (draft_ready_covered's shape).
         -> (the argv of each ci-job call, the text of a refusal or None). A refusal is the answer, never an error with a traceback.
         What run_ready_checks prints is kept in self.printed."""
@@ -9599,7 +9599,7 @@ class ReadyChecksRun(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), unittest.mock.patch.object(merge, "sh", stub), cpu_wait.patched(cpu_wait.Recorder(events)):
             try:
-                merge.run_ready_checks(wt, 7, "main", checks, covered=covered)
+                merge.run_ready_checks(wt, 7, "main", checks, covered=covered, **({"part": part} if part else {}))  # part only when given
             except merge.Stop as e:  # a refusal is the answer, never an error with a traceback
                 stop = str(e)
         self.printed = out.getvalue()
@@ -9725,6 +9725,24 @@ class ReadyChecksRun(unittest.TestCase):
                                   workflows={"checks.yml": ready_workflow("checks", "check invariants")})
         self.assertEqual(run_steps(calls), [("checks", "records page"), ("checks", "debt retire")],
                          "a list that retires every name ran fewer names than it holds: %s" % (calls,))
+
+    def test_the_debt_part_ignores_covered_rows_and_runs_no_ci_job(self):
+        """run_ready_checks with part "debt" runs the debt-close lint alone: a covered fail row does not refuse it, no ci-job step runs,
+        and it takes no CPU wait, since the checks part met the disk floor and the wait (pre_ready_rows)."""
+        events = []
+        calls, stop = self.checks_run(["check invariants"], events=events, covered={"check invariants": ("fail", job_link(7, 3))}, part="debt")
+        self.assertIsNone(stop, "the debt part refused on a covered fail row: %s" % (stop,))
+        self.assertEqual(calls, [], "the debt part ran a ci-job step: %r" % (calls,))
+        self.assertEqual(events, [], "the debt part waited for the CPU or ran a job: %r" % (events,))
+
+    def test_a_covered_fail_on_a_name_the_head_retires_refuses_nothing(self):
+        """A draft-run fail on a row the head's merge.readyChecks retires is dropped before the covered-fail refusal (ready_list_at_head):
+        the refusal names no retired row, and the row that stands still runs once."""
+        calls, stop = self.checks_run(["check invariants", "retired step"], head=stamp(["check invariants"]),
+                                      workflows={"checks.yml": ready_workflow("checks", "check invariants")},
+                                      covered={"retired step": ("fail", job_link(7, 3))})
+        self.assertIsNone(stop, "a covered fail on a retired name refused the ready checks: %s" % (stop,))
+        self.assertEqual(run_steps(calls), [("checks", "check invariants")], "the row that stands did not run once: %s" % (calls,))
 
 class ReadyRecordCites(Env):
     """`merge <pr> --ready` runs the records-and-rules check before the ready mark: the cites action's checks.yml step, named in the base's
