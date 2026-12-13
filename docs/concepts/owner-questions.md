@@ -75,9 +75,9 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
+Built from store commit b60e966176c0044b0b04fda1d8d761a5278e4b00
 
-Built from records commit c4cf4c5a1a0fed19fd1f45c1e744809cf7daa7ce
+Built from records commit 2ae5c946645bd40f552790137b25747c4fbfb615
 
 - owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
 - owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
@@ -120,7 +120,7 @@ Built from records commit c4cf4c5a1a0fed19fd1f45c1e744809cf7daa7ce
 - waiting/answers/drain-3006-reply-form.json (2026-11-15T17:57:48Z = 11:57:48 CST Nov 15, choice a, optionId page-and-lines, no note). Owner; filed by triage., 2026-11-15T11:57:48-06:00, store text: Owner, page item 713 (drain-3006-reply-form), option a "Page item plus option lines", saved 11:57:48 CST Nov 15: when a reply to the owner holds options, chat keeps `Page item: <id>` plus the `a) <label>` lines, as main's guard option-labels-match-chat enforces; PR #3006 is rebuilt to match, not main changed to match it. This narrows R18's "chat holds one line, on the page, item N" for a reply that holds options only; a reply with no options keeps one line. Cost accepted: about one line per option (15 to 30 words each, unmeasured per reply). Covers the act a names, no variant. — store own-713-a-reply-page-item-plus-lines, step option-keys-match-chat
 - waiting/answers/answers-guard-allows-delete.json; outbox old line 969, 2026-11-12T15:46:25-06:00, store text: Owner page save, 15:46 CST Nov 12, item 635 (answers-guard-allows-delete), pick a: allow a delete. The guard refuses set, update and str_replace on the answers files; a delete passes. This is the widening option, which the owner picked over his earlier shared-tool ruling. PR 2971 still waits on item 636. — store answers-guard-delete-passes, step answers-session-write-guard
 - waiting/answers/pick-page-checks-narrow.json; outbox old line 953, 2026-11-12T15:26:23-06:00, store text: Owner page save, 15:26 CST Nov 12, item 616 (pick-page-checks-narrow), pick b: the owner overruled the narrow fix. The lane revives PR 1533's full fix, brings it up to date with main and sends it to review. Branch page-checks-reach-triage-narrow is dropped. — store page-checks-full-fix-revived, step page-checks-reach-triage
-- record, 2026-11-25: "A queued send counts only with a check-in or a reply" — questions-go-to-owner, no step
+- record, 2026-11-25: "A queued send counts only once it is cleared" — questions-go-to-owner, no step
 - record, 2026-11-10: "Queued sends: built, and what checks them" — questions-go-to-owner, no step
 - record, 2026-11-14: "Owner ruling `own-goal-dont-wait-on-me`" — questions-go-to-owner, no step
 - record, no date: "Limits that still wait for the owner." — questions-go-to-owner, no step
@@ -163,7 +163,7 @@ Built from records commit c4cf4c5a1a0fed19fd1f45c1e744809cf7daa7ce
 - record, 2026-10-27: A port keeps the existing app's behaviour, ruling text: `Owner, 2026-10-27 15:32 CDT: when a session ports or redesigns an existing app, the working app already answers most questions.` — port-keeps-behaviour, no step
 - record, 2026-10-27: A repo matches a shared format; the shared tool never grows a second form, ruling text: `Owner, 2026-10-27 12:51 CDT, topic t18 (one home, then variants): when a repo differs from a shared format, the repo changes to match it.` — uniform-over-variants, no step
 - record, 2026-11-02: A mockup that a waiting item or a roadmap step names lives in the design folder, ruling text: `Git is each artifact's home (owner ruling fb-1458-1, 2026-11-02 14:58 CST, option A).` — mockup-home, no step
-- record, 2026-12-11: An item the owner still owes comes back from Answered, ruling text: `A question that still waits on the owner does not stay in the Answered section.` — answered-returns-waiting, no step
+- record, 2026-11-13: An item the owner still owes comes back from Answered, ruling text: `A question that still waits on the owner does not stay in the Answered section.` — answered-returns-waiting, no step
 - record, 2026-12-06: The page moves off Claude artifacts, ruling text: `Status: accepted for host, as of 16:46 CST Dec 10, 2026.` — page-moves-off-claude-artifacts, no step
 - record, 2026-11-03: A parked line carries its own id, ruling text: `` A parked line is a `meta/page.parked` entry the owner can Unpark or Drop. `` — parked-line-id, no step
 <!-- concept-rulings:end -->
