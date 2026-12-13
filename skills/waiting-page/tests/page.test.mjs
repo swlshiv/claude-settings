@@ -4548,6 +4548,32 @@ test("strip polish: bar Send: a page Send after a page Send keeps each receipt a
   assert.equal(n, 2, `two page Sends left ${n} receipts in the box at 5 s, not 2: the earlier page Send's receipt was dropped before its 8 s ended`);
   await checkTwoReceipts(s);
 });
+// The same item sent twice from the bar, with a Change between: the older receipt's Undo must not take back the newer answer.
+test("strip polish: bar Send: the same item sent twice with a Change between: pressing the older receipt's Undo leaves the newer answer in place", async (t) => {
+  const a = mk("bar-a", 1);
+  const page = await open(t, { items: [a], timers: true }); if (!page) return;
+  await barSend(page, a);
+  const first = JSON.stringify((await answers(page))[a.id]);
+  const t1 = await page.evaluate(() => Date.now());
+  await page.clock.runFor(2000);
+  const change = card(page, a).getByRole("button", { name: "Change", exact: true });
+  await need(change, `No. ${a.n} has no Change after its bar Send`);
+  await change.click();
+  await choose(page, a, "b");
+  await send(page);
+  await page.waitForFunction(({ id, prior }) => JSON.stringify(window.__answers()[id]) !== prior, { id: a.id, prior: first });
+  // Scope first: the second Send lands inside the first receipt's 8 s window, and its pick is the newer one.
+  const newer = (await answers(page))[a.id];
+  const t2 = await page.evaluate(() => Date.now());
+  assert.ok(t2 - t1 < 8000, `the second Send came ${t2 - t1} ms after the first, outside the first receipt's 8 s window`);
+  assert.equal(newer.choice, "b", `the newer answer of No. ${a.n} is ${newer.choice}, not the Change's pick b`);
+  // The older receipt is first in the box. If it offers no Undo for No. 1, nothing can take back the newer answer.
+  const olderUndo = page.locator("#sent .sent-one").nth(0).getByRole("button", { name: /^Undo/ });
+  if ((await olderUndo.count()) === 0) return;
+  await olderUndo.click();
+  await page.waitForFunction(() => !state.sentPanels.some((p) => p.busy));
+  assert.deepEqual((await answers(page))[a.id], newer, `the older receipt's Undo for No. ${a.n} deleted or changed the newer answer`);
+});
 test("strip polish: bar Send: a page Send after a card's comment keeps the comment's receipt, and the earlier page receipt leaves only when its own 8 s ends", async (t) => {
   const a = mk("bar-a", 1), b = mk("bar-b", 2), c = mk("bar-c", 3);
   const page = await open(t, { items: [a, b, c], timers: true }); if (!page) return;
