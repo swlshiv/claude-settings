@@ -3073,6 +3073,18 @@ class CrossMeasure(LaneFixture):
                 self.assertIn("(no file name read)", fails, "the refusal in scope %s does not say that no file name was read: %s" % (scope, fails))
                 self.assertEqual(stop, "", "a conflict that names no file stopped in scope %s: %s" % (scope, stop))
 
+    def test_the_lane_lint_still_refuses_a_clash_only_on_the_records_page(self):  # a pin: the lane scope never skips a generated index page
+        head = self.own_writes({merge.RECORDS_PAGE: "lane 7\n"})
+        sib = self.pr_writes(8, {merge.RECORDS_PAGE: "lane 8\n"}, lane_body(OTHER))  # another session's PR, named by --with
+        self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
+        self.assertEqual(self.clash(sib, "origin/main"), "clean", "precondition: PR 8 does not merge clean with main")
+        self.use_ci_job(PASSING, 0)
+        rc, text, lints, _, _ = self.measured("--lane-lint", "7", "--with", "8")
+        self.assertEqual(rc, 1, "the lane lint did not refuse a clash only on the records page with --with 8: " + text)
+        self.assertTrue(names_pr(text, 8), "the refusal does not name PR #8: " + text)
+        self.assertIn(merge.RECORDS_PAGE, text, "the refusal does not name the records page: " + text)
+        self.assertEqual(lints, 0, "the ci-job lint ran beside the refusal: " + text)
+
     # The batch integration PRs (the integration rule). PR 7 is a batch integration PR when its body holds a freeze block and its branch is
     # merge.integration_branch of that block's name. A clash of its head with a same-lane PR is a report line, not a FAIL; a base conflict stays a FAIL.
 
