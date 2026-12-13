@@ -4280,7 +4280,7 @@ SCOPE_SKIP_TEXT = "CI's scope job skips it for this diff (.github/scripts/ci-sco
 SCOPE_NOT_RUN = "--step named it, but it did not run (skipped): " + SCOPE_SKIP_TEXT  # bin/ci-job's detail for a listed step the scope script skips, wrapped by its --step line
 REAL_MERGE_CONFIG = os.path.join(os.path.dirname(HERE), ".github", "stamp.json")  # merge.readyChecks lives here
 # The six CI-only checks a draft's ready run must read, so no CI rerun is paid to a cheap check. Each is one step of job checks, found by the script its run: line calls.
-CHEAP_CHECK_SCRIPTS = ("lint/hook_catalog.py", "lint/test_retired_names.py", "lint/check_silent_undo.py",
+CHEAP_CHECK_SCRIPTS = ("lint/hook_catalog.py", "lint/check_retired_names.py", "lint/check_silent_undo.py",
                        "lint/check_ruling_kind.py", "lint/test_check_skill_model_rows.py", "lint/test_check_project_ops_roles.py")
 
 
@@ -4289,6 +4289,21 @@ def cheap_check_steps(script):
     with open(CHECKS_YML, encoding="utf-8") as f:
         block = job_block(f.read(), "checks")
     return [step_key(st, "name") for st in step_blocks(block) if re.search(r"(?m)^\s*python3 %s(\s|$)" % re.escape(script), run_body(st) or "")]
+
+
+# A script that runs in more than one step of job checks: its cheap check is the step named here, by its declared name. The other step runs
+# the script in another mode (hook_catalog.py --decisions-listed, a lane's own row, decision lanes-run-no-full-ci-job).
+CHEAP_CHECK_STEP = {"lint/hook_catalog.py": "Hook catalog check"}
+
+
+def cheap_check_step(script):
+    """The cheap check's step of job checks for `script`: the step CHEAP_CHECK_STEP names when it runs `script`, else the script's only step. None when
+    there is no such step, so the caller's assert names the steps it read."""
+    names = cheap_check_steps(script)
+    want = CHEAP_CHECK_STEP.get(script)
+    if want is None:
+        return names[0] if len(names) == 1 else None
+    return want if want in names else None
 
 
 def suite_step_names():
@@ -4692,7 +4707,7 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertEqual(rc, 1, "a closed debt with a red Retire check did not refuse the pre-ready run: " + out)
         self.assertEqual(self.host.readies, [], "a draft that closes a red-retire debt was marked ready: " + out)
         feat_after = self.head("feat")  # the page goes first, even when the retire check refuses: the refusal names that push, at feat's new head
-        self.assertIn("only the rebuilt records page was pushed, to feat at %s, before the checks ran" % feat_after[:9], out, "the refusal does not name the records page push to feat at its new head: " + out)
+        self.assertIn("only the rebuilt records page was pushed, to feat at %s, before the debt retire row ran" % feat_after[:9], out, "the refusal does not name the records page push to feat at its new head, before the debt retire row: " + out)
         self.assertNotEqual(feat_after, feat_before, "the pre-ready run did not push the rebuilt records page to feat beside a red Retire check: " + out)
         self.assertEqual(self.refs_but(self.refs(), "feat"), self.refs_but(refs_before, "feat"), "the pre-ready run moved a ref other than feat beside a red Retire check: " + out)
         self.assertEqual(self.log1("%P", feat_after).split(), [feat_before], "feat's new commit does not have the old feat as its only parent: " + out)
@@ -5244,9 +5259,8 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         """The pre-ready run of the repo's real stamp list refuses a draft when the step that runs `script` FAILs. `fault` is a path the PR's
         head holds: the stub run of that step FAILs on it, standing for the check's own fault (each case names the case in its suite).
         Scope first: the real list must name the step, or the ready run never runs it."""
-        names = cheap_check_steps(script)
-        self.assertEqual(len(names), 1, "checks.yml job checks holds %d steps that run %s, want one: %r" % (len(names), script, names))
-        name, declared = names[0], real_ready_checks()
+        name, declared = cheap_check_step(script), real_ready_checks()
+        self.assertIsNotNone(name, "no cheap-check step of job checks runs %s: CHEAP_CHECK_STEP names %r, and its steps are %r" % (script, CHEAP_CHECK_STEP.get(script), cheap_check_steps(script)))
         self.assertIn(name, declared, "merge.readyChecks does not name %r, the step that runs %s, so the ready run never runs that check" % (name, script))
         self.on("feat", {fault: "the fault this check reports\n"})
         self.pre_ready_lane(declared=declared)
@@ -5318,8 +5332,8 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assert_cheap_check_refuses_the_draft("lint/hook_catalog.py", "faults/stale-catalog-page")
 
     def test_cheap_check_retired_names_failing_refuses_the_draft(self):
-        """Retired names, one word per meaning: a retired word in a tracked file. Its suite: lint/test_retired_names.py test_no_retired_name."""
-        self.assert_cheap_check_refuses_the_draft("lint/test_retired_names.py", "faults/retired-word-in-tracked-file")
+        """Retired names, one word per meaning: a retired word in a tracked file. Its check is lint/check_retired_names.py, which its own step runs; the fixture suite, lint/test_retired_names.py, is a separate step."""
+        self.assert_cheap_check_refuses_the_draft("lint/check_retired_names.py", "faults/retired-word-in-tracked-file")
 
     def test_cheap_check_silent_undo_failing_refuses_the_draft(self):
         """Silent undo check, a reversed hunk. Its suite: lint/test_check_silent_undo.py test_reversal_widened_by_an_adjacent_edit."""
@@ -5342,9 +5356,8 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         records page on a pull-request run (lint/hook_catalog.py pull_request_run, which reads GITHUB_BASE_REF: ci-job sets it from --base). A
         stale docs/catalog.md still fails (lint/test_hook_catalog.py
         test_b10_the_catalog_page_is_red_when_stale_on_a_pull_request_or_missing_unless_listed). Wanted: the step passes here and the draft goes ready."""
-        names = cheap_check_steps("lint/hook_catalog.py")
-        self.assertEqual(len(names), 1, "checks.yml job checks holds %d steps that run the catalog check, want one: %r" % (len(names), names))
-        name, declared = names[0], real_ready_checks()
+        name, declared = cheap_check_step("lint/hook_catalog.py"), real_ready_checks()
+        self.assertIsNotNone(name, "no cheap-check step of job checks runs the catalog check: CHEAP_CHECK_STEP names %r, and its steps are %r" % (CHEAP_CHECK_STEP["lint/hook_catalog.py"], cheap_check_steps("lint/hook_catalog.py")))
         self.assertIn(name, declared, "merge.readyChecks does not name %r, so the ready run never runs the catalog check on this branch" % name)
         self.on("feat", {"docs/decisions/cheap-check-note.md": "Owner ruling, 2026-11-23. Process only.\n\nKind: process\n"})
         self.pre_ready_lane(declared=declared)
@@ -5567,10 +5580,10 @@ class PreReadyDeclared(unittest.TestCase):
         declared = self.declared()
         for script in CHEAP_CHECK_SCRIPTS:
             with self.subTest(script=script):
-                names = cheap_check_steps(script)
-                self.assertEqual(len(names), 1, "checks.yml job checks holds %d steps that run %s, want one: %r" % (len(names), script, names))
-                self.assertIn(names[0], declared, "merge.readyChecks does not name %r, the step that runs %s, so the draft's ready run never reads it" % (names[0], script))
-                self.assert_ci_job_reads(names[0])
+                name = cheap_check_step(script)
+                self.assertIsNotNone(name, "no cheap-check step of job checks runs %s: CHEAP_CHECK_STEP names %r, and its steps are %r" % (script, CHEAP_CHECK_STEP.get(script), cheap_check_steps(script)))
+                self.assertIn(name, declared, "merge.readyChecks does not name %r, the step that runs %s, so the draft's ready run never reads it" % (name, script))
+                self.assert_ci_job_reads(name)
 
 
 class PreReadyBaseRun(CiJobStub, unittest.TestCase):

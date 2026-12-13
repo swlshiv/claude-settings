@@ -104,7 +104,7 @@
     "roles-brief-contents": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Judged by hooks/call_judge.py, a command hook on the Agent matcher that asks a model (claude-sonnet-5-5), for builder, reviewer and test-author briefs only. It passes a non-Explore brief under 60 words without judging it. Decision lane-brief-from-step covers every role's brief; record-writer, designer, design reviewer, refuter, Plan and Explore briefs have no brief-contents check. It moves to a mechanism after the hook makes a real catch."
+        "reason": "No spawn judge reads it now: the Agent judge in hooks/call_judge.py calls the model only for an Explore spawn on haiku or no model, or a brief that names the page (owner, 23:58 CST Dec 12, 2026: about 2 catches in 3,104 builder, reviewer and test-author spawns). Decision lane-brief-from-step covers every role's brief."
       }
     },
     "roles-third-round-steps-up": {
@@ -135,7 +135,7 @@
     "parallelism-no-mid-task-talk": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Judged by the SendMessage wording judge (model claude-sonnet-5-5, in hooks/sendmessage_state.py) for every send except a reply to a peer and a send to a standing session, which pass with no judge call, and no board state is read; it moves to a mechanism after the judge makes a real catch."
+        "reason": "Noted by the SendMessage wording judge (model claude-sonnet-5-5, in hooks/sendmessage_state.py) for every send except a reply to a peer, a send to a standing session, a send to an agent's id and a message that starts `Act:`, which pass with no judge call; no board state is read. A finding is a note and a guard.log line, never a refusal (owner, 23:58 CST Dec 12, 2026)."
       }
     },
     "parallelism-no-guessed-lane-cap": {
@@ -375,7 +375,7 @@
     "tokens-point-brief-at-files": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Judged by the Agent prompt hook (model claude-sonnet-5-5, in settings.json); it moves to a mechanism after the hook makes a real catch."
+        "reason": "No hook judges it now: the Agent judge in hooks/call_judge.py calls the model only for an Explore spawn on haiku or no model, or a brief that names the page (owner, 23:58 CST Dec 12, 2026)."
       }
     },
     "tokens-read-report-not-transcript": {
@@ -393,7 +393,7 @@
     "tokens-folder-rules-load-by-path": {
       "mechanism": {
         "kind": "judgment",
-        "reason": "Whether a section matters only under one folder, or is needed before the first file read, is a read of what the section governs. lint/check_claude_md_size.py warns past 200 lines, which prompts the move, but no check can judge which section moves."
+        "reason": "Whether a section matters only under one folder, or is needed before the first file read, is a read of what the section governs. No check can judge which section moves."
       }
     },
     "tokens-read-map-first": {
@@ -649,7 +649,7 @@
     "style-simple-answer-short": {
       "mechanism": {
         "kind": "judgment",
-        "reason": "Whether a question was simple, and whether the answer held to 1 to 3 sentences, is a content judgment."
+        "reason": "Whether an answer is in proportion to what was asked is a content judgment."
       }
     },
     "style-full-detail-on-request": {
@@ -680,7 +680,7 @@
       "mechanism": {
         "kind": "guard",
         "ref": "question-form",
-        "reason": "The one form check, hooks/question_form.py (decision question-form), refuses a chat question box (through hooks/call_judge.py, before any model call) and a waiting-page decision that lacks the Goal, Problem or Based on lines, a valid Departs from line (guard rule question-departs), an option's gain or loss, or marks a widening option as the pick or the recommendation. It reads words, so an unmarked widening option and a false stake pass; the question judge model reads what code cannot (a plain gain and lose, unexplained ids, a pointer outside the box); the reply judge (hooks/reply_judge.py, a model, never blocks) notes a reply whose recommended option widens what a shared tool accepts, and a finding writes one guard.log line."
+        "reason": "The one form check, hooks/question_form.py (decision question-form), refuses a chat question box (through hooks/call_judge.py, before any model call) and a waiting-page decision that lacks the Goal, Problem or Based on lines, a valid Departs from line (guard rule question-departs), an option's gain or loss, or marks a widening option as the pick or the recommendation. It also refuses a form line, a `why`, or an option's how, gain or lose that holds more than one sentence (a set added before 20:55 CST Dec 11, 2026 is exempt), and a chat question line with no form label other than an Unvetted line or a Sheet check line; code spans, paired quotes, ellipses, abbreviations and the widening mark sentence hide a break. The Stop hook (lint/report_guard.py) also refuses a reply's Input Needed pick whose Goal, Problem or Based on lines break the form, and a `Based on (read)` or `(measured)` line that names no source or one this session did not read since its last compaction. It reads words, so an unmarked widening option and a false stake pass; it also refuses a bare `item N` or `feature N` pointer and a chat box with no recommended option (owner, 23:58 CST Dec 12, 2026); the question judge model reads what code cannot (a plain gain and lose, unexplained ids, any other pointer outside the box); the reply judge (hooks/reply_judge.py, a model, never blocks) notes a reply whose recommended option widens what a shared tool accepts, and a finding writes one guard.log line."
       },
       "test": "hooks/test_question_form.py::guard.data_tool_hit gives item 92 the verdict question_form.item_hit gives (one home)"
     },
