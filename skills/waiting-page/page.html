@@ -614,7 +614,12 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .dfitwrap .dsizer { display: block; position: relative; overflow: hidden; }
 /* .dcue is the cue that more lies below: a picture that scrolls has it, and so does the overview rail on the wide layout. */
 .dfitwrap .dtop, .dcue { display: none; }
-.dfitwrap.scroll { overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable; }
+/* macOS draws a `scrollbar-width` bar over the content with no gutter, so a press on it would count as a press on the picture. A styled bar takes 8px of its own. */
+.dfitwrap.scroll { overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; }
+.dfitwrap.scroll::-webkit-scrollbar { width: 8px; }
+.dfitwrap.scroll::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--pic-cue) 55%, #fff); border-radius: 4px; }
+@media (forced-colors: active) { .dfitwrap.scroll::-webkit-scrollbar-thumb { background: CanvasText; } }
+@supports not selector(::-webkit-scrollbar) { .dfitwrap.scroll { scrollbar-width: thin; } }
 .dfitwrap.scroll .dtop { display: block; position: sticky; top: 0; z-index: 1; height: 12px; margin-bottom: -12px; background: linear-gradient(rgb(22 27 34 / 0.28), rgb(22 27 34 / 0)); opacity: 0; pointer-events: none; }
 .dfitwrap.scroll.scrolled .dtop { opacity: 1; }
 .scroll .dcue { display: flex; position: sticky; bottom: 0; z-index: 1; height: 40px; margin-top: -40px; align-items: flex-end; justify-content: center; padding-bottom: 8px; background: linear-gradient(rgb(22 27 34 / 0), rgb(22 27 34 / 0.28)); pointer-events: none; }
