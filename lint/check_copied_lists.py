@@ -74,10 +74,10 @@ not UTF-8 text, does not parse, or that git shows only as binary or untracked. A
 SHARE and FLOOR are the two fixed numbers. The comment on each says what the next value up and down does on this tree. No path is
 skipped: docs, mods, fixtures and lock files change no copy of the 342 on this tree.
 
-Cost: no hook, no log, no timer, no process left running. With --base: one `git diff`, one `git merge-base`, one `git ls-files`, one `git grep` for the markers, a
+Cost: no hook, no log, no timer, no process left running. With --base: one `git diff`, one `git diff -G copy-of:` for the deleted markers, one `git merge-base`, one `git ls-files`, one `git grep` for the markers, a
 read of the text of each tracked .py, .json and workflow file, a parse of the files that spell enough of the judged strings to hold
 a home (may_hold; a file that spells a string another way, such as an escape, counts as spelling it), and one `git log` over the
-files of the lists that hold each other. Values add, with --base, a parse of the constants of each changed non-test .py file and of
+files of the lists that hold each other. A file whose text does not hold a key is read once more with each pair of adjacent string literals joined (`joined`), one regex pass over its text. Values add, with --base, a parse of the constants of each changed non-test .py file and of
 each other non-test .py file whose text spells a judged name or a piece of a judged long string (value_homes, from the texts already
 read), and no process. With --all: a parse of every tracked file, the constants of every non-test .py file, and the same `git log`.
 Measured on this tree, Dec 12, 2026, on a busy machine (load average 95), one run for each of the last 100 first-parent merges of
@@ -606,8 +606,16 @@ def wants_text(candidates):
             else:
                 pieces.append(piece)
     pattern = re.compile(r"\b(?:%s)\b" % "|".join(map(re.escape, sorted(names)))) if names else None
-    return lambda text: (every or bool(pattern and pattern.search(text)) or any(p in text for p in pieces)
-                         or bool(pieces) and any(p in joined(text) for p in pieces))
+
+    def wanted(text):
+        if every or bool(pattern and pattern.search(text)) or any(p in text for p in pieces):
+            return True
+        if not pieces:
+            return False
+        whole = joined(text)  # one join for the file, not one for each piece
+        return any(p in whole for p in pieces)
+
+    return wanted
 
 
 def by_place(row):
