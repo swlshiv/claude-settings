@@ -460,7 +460,8 @@ def handoff_ruling_hit(result, cwd, before=None):
             return ""
         sys.path.append(guard_core.lint_dir())   # appended: a module already in sys.modules wins
         layout = importlib.import_module("layout")
-        folders = [layout.path(cwd, kind).strip("/") + "/" for kind in ("decisions", "debts", "plans")]
+        root = guard_core._checkout_root_by_stat(cwd) or cwd   # a repo's layout is read at its root, not a subfolder
+        folders = [layout.path(root, kind).strip("/") + "/" for kind in ("decisions", "debts", "plans")]
         prefixes = tuple(folders) + RULING_ROADMAP_PREFIXES
         templates = [folders[0] + "%s.md", folders[1] + "%s.md"] + list(RULING_ROADMAP_FILES)
         old = swlshiv_precompaction.premise_stamps(before if isinstance(before, str) else "", name)

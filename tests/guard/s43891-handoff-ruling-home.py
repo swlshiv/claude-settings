@@ -68,3 +68,21 @@ add("handoff-ruling-home: an Edit that leaves the ruling alone passes, silently"
 add("handoff-ruling-home: an Edit that rewrites the ruling's Source to another bare one is refused",
     "deny", HRH_RULE, tool="Edit", cwd=HRH_REPO, session=HRH_SID, config=HRH_CFG,
     file_path=HRH_HANDOFF, old_string="Source: owner, 2026-12-11.", new_string="Source: owner, 2026-12-12.")
+
+# A rolled-out repo keeps its records under docs/. A session standing in a subfolder is judged against the checkout
+# root, so the same Source passes from there.
+HRH_ROLLED = os.path.join(ROOT, "hrh-rolled")
+
+
+def _build_hrh_rolled():
+    make_repo(HRH_ROLLED, {".claude/layout-extras.json": '{"rolled-out": true, "kinds": {}}\n',
+                           "docs/decisions/rolled-ruling.md": "# rolled\n", "hooks/real.py": "x = 1\n"})
+
+
+lazy_fixture([HRH_ROLLED], _build_hrh_rolled)
+for hrh_where, hrh_cwd in (("the root", HRH_ROLLED), ("a subfolder", os.path.join(HRH_ROLLED, "hooks"))):
+    for hrh_label, hrh_source in (("a decision slug", "owner, 2026-12-11, decision `rolled-ruling`"),
+                                  ("a record path", "owner, 2026-12-11, docs/decisions/rolled-ruling.md")):
+        add("handoff-ruling-home: from %s of a rolled-out repo, %s passes, silently" % (hrh_where, hrh_label),
+            "allow", tool="Write", cwd=hrh_cwd, session=HS_SID, config=HS_CFG, silent=True,
+            file_path=HS_HANDOFF, content=hrh_handoff(hrh_source))
