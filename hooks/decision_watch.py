@@ -119,7 +119,7 @@ from _transcript import last_human_epoch, head_moved_since, is_last_human  # noq
 # a run first. A direct run with no split flag also makes one model call (MODEL_TIMEOUT, 120s).
 # Changing these numbers means re-checking the mod's timers. A model timeout is an error from
 # invoke_model, which the caller reports as UNKNOWN, never ALLOW.
-from guard_agent_spawn import JUDGE_FALLBACK_MODEL as MODEL  # noqa: E402  the model of a table that cannot be read; the model table holds every other
+from guard_agent_spawn import JUDGE_FALLBACK_MODEL as MODEL  # noqa: E402, F401  decision_watch.MODEL is read by the module-constant case in lint/test_check_agent_models.py (a call that types it is red); the fallback model of a table that cannot be read, the model table holds every other
 DECISION_WATCH_ROW = "decision watch"  # the row of a call that names none: this script's own judge
 DECISION_WATCH_MOD_ROW = "decision watch mod"  # the row the split run's emitted model is read from. The mod only prints it in its trace; its call types its own model, which lint/check_agent_models.py keeps equal to this row
 MODEL_TIMEOUT = 120

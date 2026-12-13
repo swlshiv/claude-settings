@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""At Stop, a model (Haiku) reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking or a claim about main, and against two rules on every other Stop. It never refuses. A finding on one of the eleven older rules comes back as a note on the next turn and writes one guard.log line; a finding on one of the two newer rules writes one line per finding and prints nothing.
+"""At Stop, a model reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking or a claim about main, and against two rules on every other Stop. It never refuses. A finding on one of the eleven older rules comes back as a note on the next turn and writes one guard.log line; a finding on one of the two newer rules writes one line per finding and prints nothing.
 
 It is a command hook, not a `type: prompt` hook, because a prompt hook cannot exit on a field
 in code. This hook does: `stop_hook_active` true means this Stop is already a rewrite, so it
 exits 0 at once and never calls the model.
 
-The model call is `decision_watch.invoke_model`, the one home for it: Haiku at effort xhigh,
+The model call is `decision_watch.invoke_model`, the one home for it: the model and effort of this judge's row in the model table (decision agent-model-cap),
 `--safe-mode`, no tools, and an empty config dir and scratch cwd, so the child cannot fire this
 hook again. This file passes its own accepted answer, `{"ok": true|false}`; any other key rides along unchecked. A Stop that sends only the two newer rules accepts an answer with no `ok`, since
 it reads none; the prompt with the older rules still needs `ok`.
