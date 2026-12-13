@@ -33123,6 +33123,23 @@ class DraftReady(CloudSession):
         self.assertTrue(self.host.batch_pulls[101]["draft"], "the draft left draft after its rebuild diff failed: " + out)
         self.assertNotEqual(rc, 0, "the ready pass exited 0 after its rebuild diff failed: " + out)
 
+    def test_a_ready_pass_that_git_cannot_put_back_a_page_the_base_dropped_stops_and_pushes_nothing(self):  # red on the old code: the restore's return code is never read
+        self.untracked_lane(rels=(merge.RECORDS_PAGE,))  # main dropped the records page, which the lane still tracks
+        real_git, reached = merge.git, []
+
+        def unrestorable(cwd, *a, input=None):
+            if a[:3] == ("checkout", "HEAD", "--") and merge.RECORDS_PAGE in a:
+                reached.append(a)
+                return 128, "fatal: cannot restore the page"
+            return real_git(cwd, *a, input=input)
+        with unittest.mock.patch.object(merge, "git", side_effect=unrestorable):
+            rc, out = self.ready_text()
+        self.assertTrue(reached, "fixture: the restore of the dropped records page never ran, so the stop below tests nothing: " + out)
+        self.assertIn("cannot put back " + merge.RECORDS_PAGE, out, "the ready pass does not name the page git could not put back: " + out)
+        self.assertEqual(self.lane_pushes(), [], "the ready pass pushed after git could not put back a page the base dropped: " + out)
+        self.assertEqual(self.host.readies, [], "the ready pass marked #101 ready after git could not put back a page the base dropped: " + out)
+        self.assertNotEqual(rc, 0, "the ready pass exited 0 after git could not put back a page the base dropped: " + out)
+
     def test_a_ready_pass_whose_concept_page_the_rebuild_leaves_stale_refuses_on_the_hook_catalog_check(self):  # control: green on the old code
         concept_store(self, "Keep the merge pilot small.")
         self.hook_catalog_check_on_main()
