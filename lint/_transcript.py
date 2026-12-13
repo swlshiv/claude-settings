@@ -14,8 +14,8 @@ import re
 import sys
 
 
-def _db_prefix():
-    """CLAUDE_ARTIFACTS_DB of hooks/shared_names.py beside this file, its one home; None when it cannot be read. Loaded by
+def _shared_names():
+    """hooks/shared_names.py beside this file, its one home, as a module; None when it cannot be read. Loaded by
     path under a private name, with no sys.path entry: a `shared_names` this import registered would win over the stamped
     guard.d copy that report_guard puts on the path after it imports this module."""
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks", "shared_names.py")
@@ -23,13 +23,16 @@ def _db_prefix():
         spec = importlib.util.spec_from_file_location("_transcript_shared_names", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        return module.CLAUDE_ARTIFACTS_DB
+        return module
     except Exception as error:  # an older or missing copy: every reader here still loads, and reads no claude-artifacts db call
-        sys.stderr.write("_transcript: cannot read the claude-artifacts db prefix: %s\n" % error)
+        sys.stderr.write("_transcript: cannot read shared_names: %s\n" % error)
         return None
 
 
-CLAUDE_ARTIFACTS_DB = _db_prefix()
+_SHARED_NAMES = _shared_names()
+
+
+CLAUDE_ARTIFACTS_DB = getattr(_SHARED_NAMES, "CLAUDE_ARTIFACTS_DB", None)
 
 SEND_TOOLS = ("mcp__claude-code-remote__send_message", "mcp__ccd_session_mgmt__send_message", "SendMessage")
 
@@ -457,7 +460,7 @@ def one_time_checkin(use, failed, checkin_tools):
 
 def _local_tzinfo():
     """The tzinfo of hooks/local_time.py's clock (the one home of the clock, which LOCAL_TIME_NOW replaces in tests), loaded
-    by path as _db_prefix loads shared_names; None when it cannot be read."""
+    by path as _shared_names loads shared_names; None when it cannot be read."""
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks", "local_time.py")
     try:
         spec = importlib.util.spec_from_file_location("_transcript_local_time", path)
@@ -573,6 +576,17 @@ def queued_send_cleared(records, use_id, failed, checkin_tools):
     return False
 
 
+def _is_notice(rec):
+    """True for a queued message that is a machine's or a peer's, never the owner's typed words: a peer note, or text that opens
+    with a machine tag or a notice frame (shared_names MACHINE_TAGS, NOTICE_FRAMES), past the app blocks at its start. A
+    shared_names that cannot be read (an older install) leaves only the peer test."""
+    if is_peer(rec):
+        return True
+    names = _SHARED_NAMES
+    frames = tuple(getattr(names, "MACHINE_TAGS", ())) + tuple(getattr(names, "NOTICE_FRAMES", ()))
+    return bool(frames) and opens_with_frame(rec, frames)
+
+
 def _holds_tool_result(rec):
     """True when the user record `rec` carries a tool_result block."""
     content = (rec.get("message") or {}).get("content")
@@ -582,10 +596,11 @@ def _holds_tool_result(rec):
 def last_incoming_index(records, acks=None, queued=False, after_reply=False):
     """Index of the last incoming message (is_incoming), or None when the transcript has none. With `queued` true, a
     queued_command attachment (queued_prompt) counts as incoming too: the message that reached the session while it ran.
-    With `after_reply` true, a queued message counts only when it follows an assistant's closing reply: one that arrives
-    between two tool calls (the last main-session assistant or user record before it holds a tool call or a tool result)
-    joins the turn it arrives in and starts none. A user message record starts a turn as before, except a Stop hook's
-    feedback record, which starts none: the correction answers the turn the hook refused.
+    With `after_reply` true, a queued notice or peer note (_is_notice) counts only when it follows an assistant's closing
+    reply: one that arrives between two tool calls (the last main-session assistant or user record before it holds a tool call
+    or a tool result) joins the turn it arrives in and starts none. The owner's queued prompt always starts a turn. A user
+    message record starts a turn as before, except a Stop hook's feedback record, which starts none: the correction answers
+    the turn the hook refused.
 
     `acks` maps a sender id to the send targets that reach it. A peer message from that sender, after a
     send of the same turn to one of those targets, is the ack of that send: it starts no turn, and the
@@ -595,7 +610,7 @@ def last_incoming_index(records, acks=None, queued=False, after_reply=False):
     for i, rec in enumerate(records):
         queued_here = queued and queued_prompt(rec) is not None
         if is_incoming(rec) or queued_here:
-            if after_reply and ((queued_here and between_calls) or is_stop_feedback(rec)):
+            if after_reply and ((queued_here and between_calls and _is_notice(rec)) or is_stop_feedback(rec)):
                 continue
             reach = acks.get(peer_sender(rec), set()) if acks else set()
             if reach & sent:

@@ -587,10 +587,15 @@ ANY_PR = "any"
 def _merge_tool_pr(segment):
     """The pull request number a segment that runs the merge tool names, read with the tool's own parser (guard_merge._merge_flags:
     a flag's value, such as `--session 7`, is no pull request). ANY_PR when it names a shell variable, 0 when it names none. A call the parser refuses (an unknown flag, a
-    prefix) is a call the tool refuses, which merges nothing, so it names none. A parser that cannot load is UNKNOWN: the first
+    prefix) is a call the tool refuses, which merges nothing, so it names none. The launcher's `--dev` is stripped first, as the launcher does. A parser that cannot load is UNKNOWN: the first
     number among the words is read, as before."""
     import guard_merge  # on the path once guard loaded
     words = guard_merge._command_words(guard_merge.merge_tool_args(guard_merge.strip_redirections(segment)) or [])
+    try:   # the launcher strips its own flag before the parser reads the rest; a shared_names without it (an older install) strips none
+        from shared_names import MERGE_DEV_FLAG
+        words = [w for w in words if w != MERGE_DEV_FLAG]
+    except ImportError:
+        pass
     if guard_merge.merge_module() is None:
         print("queue-merge read: UNKNOWN, the merge tool's parser could not load, so the pull request is the first number "
               "among the words of its call.", file=sys.stderr)
@@ -4675,13 +4680,16 @@ def _stop_hook():
         # included: a notice that arrives between two tool calls joins its turn and starts none, so the merge shown before it is
         # not lost. One merge earns one report, and a turn that lands one ends with it whoever started it (rule
         # output-landing-turn-ends-with-report).
-        turn_start = last_human_idx
+        # A Stop hook's feedback record is a human record to the checks above, but it begins no turn here (the correction
+        # answers the turn the hook refused), so the turn starts at the last human record that is not that feedback.
+        human_start = max((i for i, rec in enumerate(records) if is_last_human(rec) and not is_stop_feedback(rec)), default=last_human_idx)
+        turn_start = human_start
         try:
             turn_start = max(turn_start, last_incoming_index(records, _turn_acks(records, hook), queued=True, after_reply=True) or 0)
         except Exception as exc:
             print("queue-merge read: UNKNOWN, the turn's start could not be read (%s), so a merge shown in a tool result "
                   "is read from the owner's last prompt." % type(exc).__name__, file=sys.stderr)
-        landed = turn_landed(after, history=records, start=turn_start)
+        landed = turn_landed(records[human_start + 1:], history=records, start=turn_start)
     if last_human_idx is None or not landed:
         # An unlanded turn is judged on the question check and the Departs from check alone. An error in
         # either fails open on its own: the Departs from check never drops the question refusal.
