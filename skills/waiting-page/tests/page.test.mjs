@@ -3958,21 +3958,17 @@ for (const value of ["stay", "sink"]) {
   });
 }
 
-// Case 2, sink: a card sent on this visit moves to the Answered section, folded. The next open card takes its slot in the tier.
-test("answered-sink: a card sent on this visit moves to the Answered section, folded, and the open cards keep their order (SENT_MOVE sink)", async (t) => {
+// Case 2, sink: a card sent on this visit with a plain pick moves to the Answered section. The next open card takes its slot in the tier.
+// Owner, Dec 13 CST: a pick sent with a note is a follow-up and goes to Waiting on triage, so this case sends no note.
+test("answered-sink: a card sent on this visit with a plain pick moves to the Answered section, and the open cards keep their order (SENT_MOVE sink)", async (t) => {
   // The sent card is the newest, so it heads its tier; the next open card takes its slot. Newest first puts o1 above o2.
   const sent = mk("send-sink", 1, { added: at(3) }), o1 = mk("send-open-1", 2, { added: at(2) }), o2 = mk("send-open-2", 3, { added: at(1) });
   const page = await open(t, { items: [sent, o1, o2], pageHtml: withSentMove("sink") }); if (!page) return;
-  // A note gives the sunk card a fold with something in it; a fold with nothing to hide would say something false.
   await choose(page, sent, "a");
-  await addNote(page, sent, "Kept it.");
   await send(page);
   await waitAnswered(page, [sent.id]);
   await card(page, sent).locator(".receipt").waitFor();
   assert.equal(await sectionOf(page, sent), "tier-answered", `No. ${sent.n} did not move to the Answered section after its Send`);
-  const fold = card(page, sent).locator("button.unfold");
-  await need(fold, `No. ${sent.n} has no fold control in the Answered section`);
-  assert.equal(await fold.getAttribute("aria-expanded"), "false", `No. ${sent.n} is not folded after its Send`);
   assert.deepEqual(await cardsIn(page, "#tier-calm"), [o1.id, o2.id], `the open cards of the tier do not hold their order above the sent card`);
   assert.deepEqual(await railChipsIn(page, "calm"), [o1.id, o2.id], "the open tier's rail chips do not follow its cards");
   assert.ok((await railChipsIn(page, "answered")).includes(sent.id), `No. ${sent.n}'s rail chip is not in the Answered row`);
@@ -3992,11 +3988,11 @@ test("answered-sink: a card sent on this visit keeps its place in its tier, and 
 });
 
 // Change on a card sent this visit (SENT_MOVE sink): the card reopens in place, in the Answered section, as a Change on a sunk card does.
-test("answered-sink: a Change on a card sent this visit reopens it in place in the Answered section, its fold locked open (SENT_MOVE sink)", async (t) => {
+// Owner, Dec 13 CST: a pick sent with a note is a follow-up and goes to Waiting on triage, so this case sends a plain pick, with no note and no fold.
+test("answered-sink: a Change on a plain pick sent this visit reopens it in place in the Answered section, with its options open (SENT_MOVE sink)", async (t) => {
   const sent = mk("change-sent", 1, { added: at(1) }), o1 = mk("change-open", 2, { added: at(2) });
   const page = await open(t, { items: [sent, o1], pageHtml: withSentMove("sink") }); if (!page) return;
   await choose(page, sent, "a");
-  await addNote(page, sent, "Kept it."); // a note gives the sunk card a fold, as in the case above
   await send(page);
   await waitAnswered(page, [sent.id]);
   await card(page, sent).locator(".receipt").waitFor();
@@ -4006,10 +4002,6 @@ test("answered-sink: a Change on a card sent this visit reopens it in place in t
   await c.getByRole("button", { name: "Change" }).click();
   assert.equal(await sectionOf(page, sent), "tier-answered", `Change moved No. ${sent.n} out of the Answered section`);
   assert.deepEqual(await cardsIn(page, "#tier-answered"), answeredBefore, "Change moved a card within the Answered section");
-  const fold = c.locator("button.unfold");
-  await need(fold, `No. ${sent.n} has no fold control after Change`);
-  assert.equal(await fold.getAttribute("aria-expanded"), "true", "Change left the fold closed");
-  assert.equal(await fold.getAttribute("aria-disabled"), "true", "Change left the fold unlocked");
   assert.equal(await c.locator(".opts").isVisible(), true, "the options did not open under Change");
 });
 
