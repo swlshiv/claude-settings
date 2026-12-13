@@ -103,6 +103,17 @@ SRC_BOUND = "page item 18"
 AT_GRANT = "2026-12-12T10:05:00-06:00"
 GRANT_QUOTE = "Yes, grant the lane Opus for this one run."  # his exact words on a grant: the brief prints them, whole
 GRANT_SOURCE = "owner chat, 10:05 CST Dec 12; typed in lane chat, then relayed by the coordinator to the batch runner"
+# The grant words, one row each: a sentence that holds the word, a quote that holds it, and the word as an id part. The
+# owner's word "exception" marks a grant too.
+GRANT_WORD_ROWS = (
+    ("Owner: allow the lane one more run.", "Yes, allow the lane one more run.", "allow"),
+    ("Owner: the lane is allowed one more run.", "Yes, the lane is allowed one more run.", "allowed"),
+    ("Owner: the lane is approved for one more run.", "Yes, approved for one more run.", "approved"),
+    ("Owner: give the lane a go ahead for one more run.", "Yes, go ahead for one more run.", "go-ahead"),
+    ("Owner: the lane has permissions for one more run.", "Yes, the permissions hold for one more run.", "permissions"),
+    ("Owner: this run is an exception to the brief.", "Yes, an exception for one more run.", "exception"),
+)
+BARE_LABEL_STATEMENT = "Owner: grant a fourth round on PR 5 only; no other PR."  # a stored quote of "c" is a bare label
 Q_QUOTED = "Owner: the drain waits for the brief."  # the plain statement of a ruling that also stores a quote
 NONCE_QUOTE = "Zeppelin marmalade, pennant quorum."  # a stored quote; none of its words is in any other line of a brief
 NONCE_WORDS = ("zeppelin", "marmalade", "pennant", "quorum")
@@ -511,18 +522,44 @@ class RulingLines(BriefCase):
                           "a quote that starts and ends with quotation marks is not one pair in its grant line")
         self.assertNotIn(tool_const(self, "CUT_MARK"), out, "a grant's line is marked [cut]")
 
-    def test_grant_without_quote_prints_its_statement_whole_with_no_cut(self):
+    def test_grant_words_in_statement_id_or_quote_print_the_statement_whole_with_no_cut(self):
         near = tool_const(self, "CUT_NEAR")
         statement = long_statement(near)
         self.assertGreater(len(statement), near, "control: the grant's statement is not over the cut bound")
-        repo = self.make_repo(step=step_doc(), rulings={
+        rulings = {
             "lane-grant-plain": fixture.entry("lane-grant-plain", step=SLUG, ruling=statement, quote=None, at=AT_GRANT,
-                                              source=GRANT_SOURCE)})
+                                              source=GRANT_SOURCE),
+            "r1": fixture.entry("r1", step=SLUG, ruling=BARE_LABEL_STATEMENT, quote="c", at=AT_GRANT,
+                                source=GRANT_SOURCE)}
+        wanted = []  # (id, the grant line the brief must print for it)
+        for index, (sentence, quote, id_word) in enumerate(GRANT_WORD_ROWS):
+            body = "%s %s" % (sentence, statement)
+            rid = "statement-cell-%d" % index
+            rulings[rid] = fixture.entry(rid, step=SLUG, ruling=body, quote=None, at=AT_GRANT, source=GRANT_SOURCE)
+            wanted.append((rid, "- %s [grant]: %s (%s, %s)" % (rid, body, AT_GRANT, GRANT_SOURCE)))
+            rid = "quote-cell-%d" % index
+            rulings[rid] = fixture.entry(rid, step=SLUG, ruling=statement, quote=quote, at=AT_GRANT,
+                                         source=GRANT_SOURCE)
+            wanted.append((rid, '- %s [grant]: %s His words: "%s" (%s, %s)' % (rid, statement, quote, AT_GRANT,
+                                                                             GRANT_SOURCE)))
+            rid = "%s-cell" % id_word
+            rulings[rid] = fixture.entry(rid, step=SLUG, ruling=statement, quote=None, at=AT_GRANT, source=GRANT_SOURCE)
+            wanted.append((rid, "- %s [grant]: %s (%s, %s)" % (rid, statement, AT_GRANT, GRANT_SOURCE)))
+        repo = self.make_repo(step=step_doc(), rulings=rulings)
         self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
         out = self.build(repo)
-        self.assertIn("- lane-grant-plain [grant]: %s (%s, %s)" % (statement, AT_GRANT, GRANT_SOURCE), out.splitlines(),
-                      "a grant with no quote is not one line of its statement whole and its whole source")
-        self.assertNotIn(tool_const(self, "CUT_MARK"), out, "a grant with no quote is marked [cut]")
+        lines = out.splitlines()
+        with self.subTest(case="grant words in the statement, the id or the quote"):
+            missing = [rid for rid, line in wanted if line not in lines]
+            self.assertEqual(missing, [], "a grant word in the statement, id or quote does not make a grant line whole "
+                                          "for these rulings")
+        with self.subTest(case="bare label quote"):
+            self.assertIn("- r1 [grant]: %s (%s, %s)" % (BARE_LABEL_STATEMENT, AT_GRANT, GRANT_SOURCE), lines,
+                          "a grant whose quote is a bare label does not print its whole statement and no his words")
+        with self.subTest(case="no quote"):
+            self.assertIn("- lane-grant-plain [grant]: %s (%s, %s)" % (statement, AT_GRANT, GRANT_SOURCE), lines,
+                          "a grant with no quote is not one line of its statement whole and its whole source")
+        self.assertNotIn(tool_const(self, "CUT_MARK"), out, "a grant's line is marked [cut]")
 
     def test_ruling_for_another_step_is_left_out(self):
         repo = self.make_repo(step=step_doc(), rulings={
