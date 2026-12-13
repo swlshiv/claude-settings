@@ -3057,6 +3057,16 @@ def reads_sentence(run):
     return "Reads list below" in prompt_head(run.prompt())
 
 
+def new_rules_and_claim_only(run):
+    """True when the Stop made exactly one model call whose prompt holds both new rules and the bare-claim check (the
+    verification-report-unknown-reads sentence), and no older rule but that one: the call a Stop the sample skips makes."""
+    if len(run.calls) != 1:
+        return False
+    head = prompt_head(run.prompt())
+    others = [rule for rule in older_rules() if rule != MAIN_RULE]
+    return all(rule in head for rule in NEW_RULES) and MAIN_RULE in head and not any(rule in head for rule in others)
+
+
 def case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim():
     reads = [read_of("hooks/reply_judge.py"), ("Bash", {"command": "git log --oneline -3"}),
              read_of("docs/decisions/reply-judge-samples-never-refuses.md")]
@@ -3074,17 +3084,22 @@ def case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim():
 
 
 def case_unreadable_transcript_sends_no_list_and_no_note():
-    # Four shapes the hook cannot read: no transcript key, a missing file, a folder, and bytes that are not UTF-8.
+    # Five shapes the hook cannot read: no transcript key, a missing file, a folder, bytes that are not UTF-8, and lines
+    # that all fail to parse as JSON (no record parses, so the reads are unknown, not zero).
     folder = os.path.join(ROOT, "reads-folder")
     os.makedirs(folder, exist_ok=True)
     not_utf8 = os.path.join(ROOT, "reads-not-utf8.jsonl")
     with open(not_utf8, "wb") as f:
         f.write(b'{"type": "assistant"}\n\xff\xfe\x80 not UTF-8\n')
+    unparseable = os.path.join(ROOT, "reads-unparseable.jsonl")
+    with open(unparseable, "w", encoding="utf-8") as f:
+        f.write('not a transcript record\n{"type": \n')
     shapes = (
         ("no transcript key", None),
         ("a missing file", os.path.join(ROOT, "reads-missing.jsonl")),
         ("a folder", folder),
         ("bytes that are not UTF-8", not_utf8),
+        ("lines that all fail to parse", unparseable),
     )
     for label, transcript in shapes:
         config = sample_config("unreadable-" + label.replace(" ", "-"))
@@ -3100,17 +3115,50 @@ def case_unreadable_transcript_sends_no_list_and_no_note():
               finding_lines(config))
 
 
-def case_reads_list_rides_the_older_prompt_only():
-    config = sample_config("reads-older-only")
+def case_reads_list_rides_every_judged_stop():
+    config = sample_config("reads-every-stop")
     reads = read_records([read_of("hooks/reply_judge.py")])
-    run1 = run_hook(MARK, answer=OK_ANSWER, config=config, session="reads-older-only", transcript=reads)
-    check("older only: Stop 1 judges the older rules", carries_older_rules(run1), run1.calls)
-    check("older only: Stop 1 carries the Reads list", "hooks/reply_judge.py" in reads_in_prompt(run1, MARK),
+    run1 = run_hook(MARK, answer=OK_ANSWER, config=config, session="reads-every-stop", transcript=reads)
+    check("every stop: Stop 1 judges the older rules", carries_older_rules(run1), run1.calls)
+    check("every stop: Stop 1 carries the Reads list", "hooks/reply_judge.py" in reads_in_prompt(run1, MARK),
           reads_in_prompt(run1, MARK))
-    run2 = run_hook(MARK, answer=OK_ANSWER, config=config, session="reads-older-only", transcript=reads)
-    check("older only: Stop 2 makes one call, for the new rules only", new_rules_only(run2), run2.calls)
-    check("older only: Stop 2 carries no Reads list entry and no bare-claim sentence",
-          reads_in_prompt(run2, MARK) == [] and not reads_sentence(run2), reads_in_prompt(run2, MARK))
+    run2 = run_hook(MARK, answer=OK_ANSWER, config=config, session="reads-every-stop", transcript=reads)
+    check("every stop: Stop 2 makes one call, for the two new rules and the bare-claim check",
+          new_rules_and_claim_only(run2), run2.calls)
+    check("every stop: Stop 2 carries the Reads list entry and the bare-claim sentence",
+          "hooks/reply_judge.py" in reads_in_prompt(run2, MARK) and reads_sentence(run2),
+          reads_in_prompt(run2, MARK))
+
+
+def case_unsampled_bare_claim_is_flagged_with_the_correction_line():
+    config = sample_config("reads-unsampled-claim")
+    reads = read_records([read_of("hooks/reply_judge.py")])
+    run_hook(MARK, answer=OK_ANSWER, config=config, session="reads-unsampled-claim", transcript=reads)  # Stop 1 is sampled
+    run = run_hook(BARE_REPLY, answer=json.dumps({"ok": False, "reason": BARE_FLAG, "new_rules": []}), config=config,
+                   session="reads-unsampled-claim", transcript=reads)
+    check("unsampled claim: Stop 2 makes one call, for the two new rules and the bare-claim check",
+          new_rules_and_claim_only(run), run.calls)
+    check("unsampled claim: the Reads list rides Stop 2, so the judge can see the session's read",
+          "hooks/reply_judge.py" in reads_in_prompt(run, BARE_REPLY), reads_in_prompt(run, BARE_REPLY))
+    note = note_of(run)
+    check("unsampled claim: a flagged note, exit 0", run.code == 0 and isinstance(note, str)
+          and note.startswith(BARE_FLAG), (run.code, run.out))
+    check("unsampled claim: the note asks for a visible correction line, not a quiet fix",
+          isinstance(note, str) and "correction line" in note.lower() and "quietly" in note.lower(), note)
+
+
+def case_unsampled_finding_on_another_rule_is_ignored():
+    config = sample_config("reads-unsampled-other")
+    reads = read_records([read_of("hooks/reply_judge.py")])
+    run_hook(MARK, answer=OK_ANSWER, config=config, session="reads-unsampled-other", transcript=reads)  # Stop 1 is sampled
+    run = run_hook(BARE_REPLY, answer=json.dumps({"ok": False, "reason": BLOCK_REASON, "new_rules": []}), config=config,
+                   session="reads-unsampled-other", transcript=reads)
+    check("unsampled other rule: Stop 2 makes one call, for the two new rules and the bare-claim check",
+          new_rules_and_claim_only(run), run.calls)
+    check("unsampled other rule: an ok false that names another rule prints no note, exit 0",
+          run.code == 0 and run.out.strip() == "", run.out)
+    check("unsampled other rule: an ok false that names another rule writes no finding line",
+          finding_lines(config) == [], finding_lines(config))
 
 
 def case_reads_claim_backed_by_a_listed_read_sends_that_read():
@@ -3310,7 +3358,9 @@ CASES = (
     case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim,
     case_reads_claim_backed_by_a_listed_read_sends_that_read,
     case_unreadable_transcript_sends_no_list_and_no_note,
-    case_reads_list_rides_the_older_prompt_only,
+    case_reads_list_rides_every_judged_stop,
+    case_unsampled_bare_claim_is_flagged_with_the_correction_line,
+    case_unsampled_finding_on_another_rule_is_ignored,
     case_reads_list_keeps_the_newest_entries_cut_to_the_item_cap,
     case_readable_transcript_with_no_reads_still_carries_the_sentence,
 )
