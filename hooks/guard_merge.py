@@ -1611,15 +1611,19 @@ def red_run_reason(matched, commit=False):
         # conflict_markers_hit never builds this shape; the deny check still answers, with the remedy and no rows.
         found, tip, rewritten = [], "", False
     check_red_run = _red_run_module()
-    *rows, total = cut_list.render(["%s %s: adds lines to %s" % row for row in found] or ["a pushed test commit"],
-                                   RED_RUN_SHOWN)
+    if found:
+        *rows, total = cut_list.render(["%s %s: adds lines to %s" % row for row in found], RED_RUN_SHOWN)
+        flagged = cap_safe("; ".join(rows), 600) + "; " + total
+    else:  # the placeholder is no list, so it takes no total
+        rows = ["a pushed test commit"]
+        flagged = rows[0]
     lines = [line.removeprefix("check_red_run: ")[:1].upper() + line.removeprefix("check_red_run: ")[1:]
              for line in check_red_run.REMEDY[:2]]
     if commit and found:
         return RED_RUN_COMMIT_REASON.format(paths=cap_safe(found[0][2], 300), form=lines[0]), cap_safe(rows[0], 120)
     below = any(row[0] not in (tip, "new") for row in found)
     fix = RED_RUN_PUSHED_FIX if rewritten else " ".join(lines[:1] + [RED_RUN_BELOW_FIX] if below else lines)
-    return RED_RUN_PUSH_REASON.format(flagged=cap_safe("; ".join(rows), 600) + "; " + total, fix=fix), cap_safe(rows[0], 120)
+    return RED_RUN_PUSH_REASON.format(flagged=flagged, fix=fix), cap_safe(rows[0], 120)
 
 
 def _rewritten(where, tracking, base, source):

@@ -3973,7 +3973,7 @@ def build_dir_names(optout):
     return None if optout is None else set(DEFAULT_BUILD_DIRS) | set(optout.get("buildDirs", []))
 
 
-IGNORED_SHOWN = 3  # ignored entries a keep reason names before it counts the rest
+IGNORED_SHOWN = 3  # ignored entries a keep reason names before its total line
 
 
 # The `stat` module defines this tag on Windows builds only; the literal is the Windows mount-point tag, so POSIX

@@ -8,13 +8,16 @@ A tool that prints part of a list hides the rest, and a reader takes the part fo
 goes through hooks/cut_list.py, whose last line is the list's total. This check flags, with `path:line: cause`:
 - a slice with an upper bound (rows[:20], rows[:LIMIT], rows[:args.limit], rows[:n + 1]) whose result reaches the text a
   reader sees: an argument of print(), of a join by a text separator (", ", "; ", "\\n": a literal with a space or a
-  newline, or ""), or of map(), list(), sorted() and the like on the way there; the iterable of a for whose body prints; a
-  comprehension in such an argument; or a name the slice was assigned to, used in one of those places;
+  newline, or ""), or of map(), list(), sorted() and the like on the way there; the iterable of a for whose body prints an
+  item of the loop; a comprehension in such an argument; a branch of a conditional or a sum with a list of constants
+  (`rows[:5] + ["..."]`) on the way; or a name that keeps the slice (`n = cut`, `n += cut`, `n.extend(cut)`,
+  `a, b = cut, rest`), used in one of those places on a later line and before the name takes another value;
 - a string literal, not a docstring, that holds a hand-written "and N more", "... N more" or "+N more" (N a number or a placeholder).
   Prose of that shape ("needs +1 more reviewer") is flagged too and takes the marker.
 A name is followed inside one function (or the module) only: a nested function or lambda is another scope.
 A slice that feeds logic, or cuts one string inside an f-string or a `%` format, is not flagged. Nor is a join that
 builds a path, an argv, a slug or a key (os.path.join, shlex.join, "-".join, ",".join): its separator is no text separator.
+Nor is `"".join(<piece> for x in cut)` when the piece holds no newline: it fuses a piece of each item (initials, kept characters).
 A line with a real comment `# cut-ok: <reason>` is not flagged: the reason says why the reader is not misled. A marker
 with no reason is flagged. Comments come from the tokenizer, so a `#` inside a string is no marker.
 
@@ -36,8 +39,8 @@ MARKER = re.compile(r"#\s*cut-ok:(.*)$")
 AND_MORE = re.compile(r"(?:\band\s+|\.\.\.\s*|\+\s*)(?:\d+|%[ds]|\{[^}]*\})\s+more\b")
 ROOT = os.path.dirname(HERE)
 # A folder walk skips these files and says so. Each holds cut lists that move to cut_list.render in a later change;
-# take its entry out then. A file named on the command line is always read.
-EXEMPT = {"merge/merge.py": "another branch changes this file; its hand-cut lists move to cut_list.render when it lands"}
+# take its entry out then (the debt `cut-lists-lack-totals` closes). A file named on the command line is always read.
+EXEMPT = {"merge/merge.py": "its hand-cut lists are a debt (cut-lists-lack-totals) and move to cut_list.render in a change to that file"}
 SKIP_FOLDERS = {".git", "node_modules", "__pycache__", ".claude", ".venv", "venv"}
 TEST_FOLDERS = {"tests"}
 # A join by one of these builds a command line, not a list for a reader.
@@ -85,37 +88,76 @@ def prints(call):
     return sep.value not in PHRASE_SEPARATORS and (sep.value == "" or any(c.isspace() for c in sep.value))
 
 
+def hands_on(child, parent):
+    """True when PARENT passes the list CHILD on to what holds it: a call to map(), list(), sorted() and the like, a
+    branch of a conditional (`rows[:5] if n else rows`), or a sum with a list of constants (`rows[:5] + ["..."]`)."""
+    if isinstance(parent, ast.Call):
+        return isinstance(parent.func, ast.Name) and parent.func.id in PASS_CALLS and child in parent.args
+    if isinstance(parent, ast.IfExp):
+        return child is not parent.test
+    if isinstance(parent, ast.BinOp) and isinstance(parent.op, ast.Add):
+        other = parent.right if child is parent.left else parent.left
+        return isinstance(other, ast.List) and bool(other.elts) and all(isinstance(e, ast.Constant) for e in other.elts)
+    return False
+
+
+def climb(node, parents):
+    """(child, parent): the node after it has gone up through every parent that hands it on (see hands_on)."""
+    child, parent = node, parents.get(id(node))
+    while parent is not None and hands_on(child, parent):
+        child, parent = parent, parents.get(id(parent))
+    return child, parent
+
+
+def fuses(call, arg):
+    """True for `"".join(<piece> for x in cut)` where the piece holds no newline: the join fuses one piece of each item
+    into a single run of text (initials, kept characters), so no list shows."""
+    if not (isinstance(call.func.value, ast.Constant) and call.func.value.value == "" and isinstance(arg, COMPS)):
+        return False
+    return not any(isinstance(n, ast.Constant) and isinstance(n.value, str) and "\n" in n.value for n in ast.walk(arg.elt))
+
+
 def feeds_text(node, parents):
-    """True when the cut slice reaches a join() or print() argument, passing only through PASSES and PASS_CALLS."""
+    """True when the cut slice reaches a join() or print() argument, passing only through PASSES and what hands_on passes."""
     child, parent = node, parents.get(id(node))
     while parent is not None:
         if isinstance(parent, ast.comprehension) and parent.iter is not child:
             return False  # a condition of the loop: logic
         if isinstance(parent, COMPS) and parent.elt is child:
             return False  # a slice of each element cuts one string, not the list
-        if isinstance(parent, ast.Call):
-            if prints(parent):
-                return child in parent.args
-            if not (isinstance(parent.func, ast.Name) and parent.func.id in PASS_CALLS and child in parent.args):
-                return False
-        elif not isinstance(parent, PASSES):
+        if isinstance(parent, ast.Call) and prints(parent):
+            return child in parent.args and not (isinstance(parent.func, ast.Attribute) and fuses(parent, child))
+        if not (isinstance(parent, PASSES) or hands_on(child, parent)):
             return False
         child, parent = parent, parents.get(id(parent))
     return False
 
 
 def loop_prints(loop):
+    """True when a print in the loop body shows an item of the loop: its arguments name the loop's target, or a name
+    assigned from it in the body (`line = fmt(row)`, then `print(line)`)."""
+    names = {n.id for n in ast.walk(loop.target) if isinstance(n, ast.Name)}
+    assigns = [n for stmt in loop.body for n in ast.walk(stmt) if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign))
+               and n.value is not None]
+    grew = True
+    while grew:
+        grew = False
+        for assign in assigns:
+            if any(isinstance(m, ast.Name) and m.id in names for m in ast.walk(assign.value)):
+                for target in (assign.targets if isinstance(assign, ast.Assign) else [assign.target]):
+                    for m in ast.walk(target):
+                        if isinstance(m, ast.Name) and m.id not in names:
+                            names.add(m.id)
+                            grew = True
     return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "print"
+               and any(isinstance(m, ast.Name) and m.id in names for arg in n.args for m in ast.walk(arg))
                for stmt in loop.body for n in ast.walk(stmt))
 
 
 def feeds_printing_loop(node, parents):
-    """True when the node is the iterable of a for whose body prints, directly or through PASS_CALLS
-    (`for i, r in enumerate(rows[:5])`, `for r in sorted(shown)`)."""
-    child, parent = node, parents.get(id(node))
-    while isinstance(parent, ast.Call) and isinstance(parent.func, ast.Name) and parent.func.id in PASS_CALLS \
-            and child in parent.args:
-        child, parent = parent, parents.get(id(parent))
+    """True when the node is the iterable of a for whose body prints an item of the loop, directly or through what
+    hands_on passes (`for i, r in enumerate(rows[:5])`, `for r in sorted(shown)`)."""
+    child, parent = climb(node, parents)
     return isinstance(parent, ast.For) and parent.iter is child and loop_prints(parent)
 
 
@@ -137,30 +179,55 @@ def scope_nodes(scope):
             stack.extend(ast.iter_child_nodes(node))
 
 
-def assigned_to(cut, parents):
-    """The assignment that takes the cut slice as its value, directly or through PASS_CALLS (`shown = sorted(rows[:20])`)."""
-    child, parent = cut, parents.get(id(cut))
-    while isinstance(parent, ast.Call) and isinstance(parent.func, ast.Name) and parent.func.id in PASS_CALLS \
-            and child in parent.args:
-        child, parent = parent, parents.get(id(parent))
+def kept_in(cut, parents):
+    """(statement, names): the statement that keeps the cut slice, and the names it keeps it under, or None. It reads
+    `n = cut`, `n: T = cut`, `n += cut`, `n.extend(cut)` and `a, b = cut, rest`, through what hands_on passes."""
+    child, parent = climb(cut, parents)
     if isinstance(parent, (ast.Assign, ast.AnnAssign)) and parent.value is child:
-        return parent
-    return None
+        targets = parent.targets if isinstance(parent, ast.Assign) else [parent.target]
+        return parent, {t.id for t in targets if isinstance(t, ast.Name)}
+    if isinstance(parent, ast.AugAssign) and parent.value is child and isinstance(parent.op, ast.Add) \
+            and isinstance(parent.target, ast.Name):
+        return parent, {parent.target.id}
+    if isinstance(parent, ast.Call) and isinstance(parent.func, ast.Attribute) and parent.func.attr == "extend" \
+            and isinstance(parent.func.value, ast.Name) and child in parent.args:
+        statement = parents.get(id(parent))
+        if isinstance(statement, ast.Expr):
+            return statement, {parent.func.value.id}
+    if isinstance(parent, ast.Tuple):
+        statement = parents.get(id(parent))
+        if isinstance(statement, ast.Assign) and statement.value is parent:
+            names = {t.elts[parent.elts.index(child)].id for t in statement.targets
+                     if isinstance(t, (ast.Tuple, ast.List)) and len(t.elts) == len(parent.elts)
+                     and isinstance(t.elts[parent.elts.index(child)], ast.Name)}
+            return statement, names
+    return None, set()
+
+
+def rebinds(scope, statement, name, parents):
+    """The first line after STATEMENT where the scope stores a new value under NAME, or None. `+=` keeps the old value."""
+    lines = [n.lineno for n in scope_nodes(scope) if isinstance(n, ast.Name) and n.id == name
+             and isinstance(n.ctx, ast.Store) and not isinstance(parents.get(id(n)), ast.AugAssign)
+             and n.lineno > statement.end_lineno]
+    return min(lines) if lines else None
 
 
 def kept_cuts(tree, parents):
-    """{id of a cut slice: the cut} for each `name = rows[:N]` whose name later feeds text or a printing loop in its scope."""
+    """{id of a cut slice: the cut} for each cut that a name keeps and that name later feeds text or a printing loop in its
+    scope, on a line after the cut and before the name takes another value."""
     kept = {}
     for cut in ast.walk(tree):
-        node = assigned_to(cut, parents) if is_cut(cut) else None
-        if node is None:
+        statement, names = kept_in(cut, parents) if is_cut(cut) else (None, set())
+        if not names:
             continue
-        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-        names = {t.id for t in targets if isinstance(t, ast.Name)}
-        for use in scope_nodes(scope_of(node, parents)):
-            if isinstance(use, ast.Name) and use.id in names and isinstance(use.ctx, ast.Load):
-                if feeds_text(use, parents) or feeds_printing_loop(use, parents):
-                    kept[id(cut)] = cut
+        scope = scope_of(statement, parents)
+        for name in names:
+            end = rebinds(scope, statement, name, parents) or float("inf")
+            for use in scope_nodes(scope):
+                if isinstance(use, ast.Name) and use.id == name and isinstance(use.ctx, ast.Load) \
+                        and statement.end_lineno < use.lineno < end:
+                    if feeds_text(use, parents) or feeds_printing_loop(use, parents):
+                        kept[id(cut)] = cut
     return kept
 
 
@@ -276,7 +343,10 @@ def main(argv):
         except (OSError, UnicodeDecodeError, SyntaxError, ValueError, tokenize.TokenError) as error:
             unread += 1
             print("%s: cannot read (%s)" % (shown, type(error).__name__))
-    for line in cut_list.render(flags, len(flags)):
+    lines = cut_list.render(flags, len(flags))
+    if unread:  # the total counts the files read: "none" would read as a clean tree
+        lines[-1] += " in the files read; %d could not be read" % unread
+    for line in lines:
         print(line)
     return 2 if unread else (1 if flags else 0)
 
