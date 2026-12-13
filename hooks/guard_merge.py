@@ -1344,7 +1344,7 @@ RED_RUN_CASE_NEW = "A commit of this call has not landed: run the call again wit
 # A Case-fix line counts only for a commit the remote holds, so no refusal offers one for a commit the push sends.
 RED_RUN_CASE_FIXING = (
     "A correction commit takes, in place of the Red-run and Case lines, one right `Case-fix:` line per wrong cite of a "
-    "commit the remote holds, and no line for any other commit."
+    "commit the remote holds."
 )
 RED_RUN_SHOWN = 3   # flagged commits a red-run refusal lists, the rest counted
 OCTOPUS_PUSH_REASON = (
