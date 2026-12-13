@@ -4450,6 +4450,24 @@ class CostTests(unittest.TestCase):
         self.assertTrue(any(name.startswith("state/override/") for name in run["files"]),
                         "a granted plain override writes its grant file; got %r" % (run["files"],))
 
+    def test_each_owner_word_judge_call_writes_one_judge_call_line(self):
+        """Every model call an owner word makes writes one judge-call line for its session (decision owner-override):
+        the override ask, the model ask, and the scope read that follows a yes."""
+        runs = [
+            ("the override ask", self.fire("yes override that", [[{"ok": True}, None]])),
+            ("the model ask", self.fire("send opus judges", [[{"ok": False}, None]])),
+            ("the model ask and its scope read",
+             self.fire("send opus judges", [[{"ok": True, "model": "opus"}, None], [{"ok": True, "roles": ["builder"]}, None]],
+                       earlier=[owner_turn("builders should review the refactor")])),
+        ]
+        for label, run in runs:
+            lines = judge_call_lines(run["log"])
+            self.assertEqual(len(lines), len(run["models"]),
+                             "%s: one judge-call line per model call; models %r, log %r"
+                             % (label, run["models"], run["log"]))
+            self.assertTrue(all(line.split("\t")[-1] == OV_SESSION for line in lines),
+                            "%s: each judge-call line names the owner's session; got %r" % (label, lines))
+
 
 # MODEL WORD (decision agent-model-cap, the owner's model name). A typed turn that names sonnet, haiku, fable or opus is
 # judged once by a model. A yes holds that model for the session: the Opus pass file (state/override/opus/<session>.json)
