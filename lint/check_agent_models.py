@@ -23,9 +23,10 @@ with the guard's LANE_EFFORT.
 
 With no argument it also reads the judge calls of the repository (decision agent-model-cap, "All should be in one spot only"):
 a Python call to invoke_model names its row of the model table with a literal `row=` key and types no model or effort, a typed
-`--model` argument, a mod's `$.model.complete` model and a settings.json env copy are each compared with the row that names
-them, and a row whose file is gone is red. Exit 1 names each red as file:line. Exit 2 means a row or model that is no literal
-could not be read; a red wins over it.
+`--model` or `--effort` argument (two words, or one `--flag=value` word), a mod's `$.model.complete` model and effort and a
+settings.json env copy are each compared with the row that names them (an effort that the row does not set is red, as one that
+differs), and a row whose file is gone is red. Exit 1 names each red as file:line. Exit 2 means a row, model or effort that is no
+literal, a source file or settings.json that cannot be read, could not be read; a red wins over it.
 """
 import ast
 import glob
@@ -263,12 +264,14 @@ MOD_FOLDER = "mods"  # a mod's source is read here; a mod cannot read the table
 JS_SUFFIXES = (".mjs", ".js", ".cjs")
 JS_REGEX_AFTER_CHARS = "(,=:[!&|?{;+-*<>%^~"  # a `/` after one of these opens a regex; after a name, a number, `)`, `]` or `}` it divides
 JS_REGEX_AFTER = ("return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do")
-MOD_CALL = re.compile(r"\$\s*\.\s*model\s*\.\s*complete\s*\(")
-MOD_MODEL_KEY = re.compile(r"model\s*:")
+MOD_CALL = re.compile(r"\$\s*\??\.\s*model\s*\??\.\s*complete\s*(?:\?\.\s*)?\(")  # also the optional-chain forms `$.model?.complete(`
+MOD_KEY = {"model": re.compile(r"model\s*:"), "effort": re.compile(r"effort\s*:")}
 PATH_TOKEN = re.compile(r"`([^`\s]+)`")
 JUDGE_CALL_WORDS = ("invoke_model", "model.complete", "set in the call")  # a row's model cell says it is a call's model
 FILE_SUFFIX = re.compile(r"\.(?:py|mjs|js|cjs|sh|md|json)$")
 MODEL_ARGV_FLAG = "--model"
+EFFORT_ARGV_FLAG = "--effort"
+UNTYPED = object()  # a mod call that has no such key: nothing typed, nothing to compare
 FALLBACK_NAME = "JUDGE_FALLBACK_MODEL"  # the reader's one fallback (hooks/guard_agent_spawn.py); a call that uses it is a copy
 assert hasattr(_spawn, FALLBACK_NAME), "hooks/guard_agent_spawn.py no longer holds %s" % FALLBACK_NAME
 
@@ -278,10 +281,11 @@ def rel_path(path):
 
 
 def source_files():
-    """[(relative path, text)] of each file the call scan reads: every .py file but a test file, and the extensionless scripts of bin/
+    """([(relative path, text)], [relative path of each file that could not be read]) of the files the call scan reads: every .py file but a test file, and the extensionless scripts of bin/
     that start with a python shebang; the mods' .mjs, .js and .cjs files but a test file. A dot folder, node_modules, testing/ and a
-    symlink loop are skipped. A symlinked folder is followed."""
-    found, seen = [], set()
+    symlink loop are skipped. A symlinked folder is followed. A wanted file that cannot be read is listed, never passed over; an
+    extensionless bin/ file that cannot be read and starts with no python shebang is no script of ours and is passed over."""
+    found, unread, seen = [], [], set()
     for folder, dirs, names in os.walk(ROOT, followlinks=True):
         real = os.path.realpath(folder)
         if real in seen:
@@ -303,11 +307,23 @@ def source_files():
                 with open(path, encoding="utf-8-sig") as handle:
                     text = handle.read()
             except (OSError, UnicodeDecodeError):
+                if "." in name or python_shebang(path):
+                    unread.append(rel)
                 continue
             if "." not in name and not text.startswith("#!") or ("." not in name and "python" not in text.split("\n", 1)[0]):
                 continue
             found.append((rel, text))
-    return found
+    return found, unread
+
+
+def python_shebang(path):
+    """Whether the first bytes of the file are a python shebang line; False when it cannot be read."""
+    try:
+        with open(path, "rb") as handle:
+            first = handle.readline(200)
+    except OSError:
+        return False
+    return first.startswith(b"#!") and b"python" in first
 
 
 def postfix_step(text, i):
@@ -423,9 +439,10 @@ def js_call_end(masked, start):
     return None
 
 
-def mod_model_literal(masked, text, open_at, end):
-    """The string literal that the `model:` key of the call whose `(` is at open_at holds, or None when the key is missing, shorthand
-    or holds anything but a quoted string. `masked` is js_code_only(text), so a key inside a string or a comment is never read."""
+def mod_key_literal(masked, text, open_at, end, key):
+    """The string literal that the `key:` entry (`model` or `effort`) of the call whose `(` is at open_at holds; None when the entry is
+    shorthand or holds anything but a quoted string; UNTYPED when the call has no such entry. `masked` is js_code_only(text), so a key
+    inside a string or a comment is never read."""
     depth, k = 0, open_at + 1
     while k < end - 1:
         ch = masked[k]
@@ -434,7 +451,7 @@ def mod_model_literal(masked, text, open_at, end):
         elif ch in ")]}":
             depth -= 1
         elif depth == 1:
-            found = MOD_MODEL_KEY.match(masked, k) if not (masked[k - 1].isalnum() or masked[k - 1] in "_$.") else None
+            found = MOD_KEY[key].match(masked, k) if not (masked[k - 1].isalnum() or masked[k - 1] in "_$.") else None
             if found:
                 stop, inner = found.end(), 0
                 while stop < end - 1:
@@ -451,22 +468,34 @@ def mod_model_literal(masked, text, open_at, end):
                 literal = re.fullmatch(r"""\s*(['"])([^'"]*)\1\s*""", text[found.end():stop])
                 return literal.group(2) if literal else None
         k += 1
-    return None
+    return UNTYPED
 
 
 def mod_calls(text):
-    """[(line, model literal or None)] for each `$.model.complete(` call of a mod source. None: the call's `model` is no string literal, or
-    it has none to read."""
+    """[(line, model, effort)] for each `$.model.complete(` call of a mod source. model None: the call's `model` is no string literal, or
+    it has none to read. effort UNTYPED: the call types none; None: its `effort` is no string literal."""
     masked, calls = js_code_only(text), []
     for hit in MOD_CALL.finditer(masked):
         end = js_call_end(masked, hit.end() - 1)
-        model = mod_model_literal(masked, text, hit.end() - 1, end) if end is not None else None
-        calls.append((text.count("\n", 0, hit.start()) + 1, model))
+        model = mod_key_literal(masked, text, hit.end() - 1, end, "model") if end is not None else None
+        effort = mod_key_literal(masked, text, hit.end() - 1, end, "effort") if end is not None else None
+        calls.append((text.count("\n", 0, hit.start()) + 1, None if model is UNTYPED else model, effort))
     return calls
 
 
+def effort_problem(typed, rows):
+    """What the rows say that a typed effort differs from ("its row sets none", "its row says high"), or "" when it matches one. `rows` is
+    [(model, effort)]; a row's effort None means the row sets none, so any typed effort is red."""
+    efforts = sorted({effort for _model, effort in rows if effort})
+    if str(typed).lower() in efforts:
+        return ""
+    if not efforts:
+        return "its row sets none"
+    return "its row says %s" % " or ".join(efforts)
+
+
 def judge_call_rows():
-    """({key: (model, effort)}, {file path: [model words of the rows that name it]}, [problems]) of the model record, or (None, {}, []) when
+    """({key: (model, effort)}, {file path: [(model, effort) of the rows that name it, lower case]}, [problems]) of the model record, or (None, {}, []) when
     it cannot be read (role_list_problems says so). A row names a file in a backticked path of its first cell. A row that is a call's row
     (its model cell says so) whose file is gone is a problem."""
     cells = _spawn.judge_row_cells(ROOT)
@@ -479,7 +508,7 @@ def judge_call_rows():
         for token in PATH_TOKEN.findall(row[0]):
             if "/" not in token and not FILE_SUFFIX.search(token):
                 continue
-            by_file.setdefault(token, []).append(model)
+            by_file.setdefault(token, []).append((model.lower(), effort))
             if any(word in row[1] for word in JUDGE_CALL_WORDS) and not os.path.exists(os.path.join(ROOT, token)):
                 problems.append("%s: judge row %r names %s, which does not exist." % (record, key, token))
     return rows, by_file, problems
@@ -642,24 +671,53 @@ class CallScan(ast.NodeVisitor):
 
     visit_Tuple = visit_List
 
-    def argv(self, node):
-        for index, element in enumerate(node.elts[:-1]):
-            if not (isinstance(element, ast.Constant) and element.value == MODEL_ARGV_FLAG):
+    def argv_values(self, node, flag):
+        """The value of each `flag` of a command line list, as a node: the element after `"--flag"`, or the text of a one-word `"--flag=x"`."""
+        found = []
+        for index, element in enumerate(node.elts):
+            if not (isinstance(element, ast.Constant) and isinstance(element.value, str)):
                 continue
-            nxt = node.elts[index + 1]
+            if element.value == flag and index + 1 < len(node.elts):
+                found.append(node.elts[index + 1])
+            elif element.value.startswith(flag + "="):
+                found.append(ast.copy_location(ast.Constant(value=element.value[len(flag) + 1:]), element))
+        return found
+
+    def argv(self, node):
+        """A list that holds a `--model` or an `--effort` is a model call's command line: each typed value is compared with the row that
+        names this file, or the row the function around it names. Typed models and efforts are read as `--flag x` and as `--flag=x`."""
+        models, efforts = self.argv_values(node, MODEL_ARGV_FLAG), self.argv_values(node, EFFORT_ARGV_FLAG)
+        rows = self.by_file.get(self.rel)
+        named = self.named_rows()
+        if named and rows:
+            rows = [(self.rows[key][0].lower(), self.rows[key][1]) for key in named]  # a call that names its row meets that row only
+        typed = []
+        for nxt in models:
             if isinstance(nxt, ast.Name) and any(nxt.id in frame for frame in self.params):
                 continue  # the one model caller passes the model it was handed; its callers are judged
             kind, value = self.resolve(nxt)
             if kind == "unknown":
                 self.add(node, "unknown", "`%s` argument's model is no literal, so it cannot be read" % MODEL_ARGV_FLAG)
                 continue
-            rows = self.by_file.get(self.rel)
-            named = self.named_rows()
-            rows = [self.rows[key][0].lower() for key in named] if named and rows else rows  # a call that names its row meets that row only
+            typed.append(str(value).lower())
             if not rows:
                 self.add(node, "red", "`%s %s` is a model call, and no row of the model table names this file." % (MODEL_ARGV_FLAG, value))
-            elif str(value).lower() not in rows:
-                self.add(node, "red", "`%s %s` differs from its row, which says %s." % (MODEL_ARGV_FLAG, value, " or ".join(rows)))
+            elif str(value).lower() not in {model for model, _ in rows}:
+                self.add(node, "red", "`%s %s` differs from its row, which says %s." % (MODEL_ARGV_FLAG, value, " or ".join(sorted({model for model, _ in rows}))))
+        for nxt in efforts:
+            if isinstance(nxt, ast.Name) and any(nxt.id in frame for frame in self.params):
+                continue  # the one caller passes the effort it was handed; its callers are judged
+            kind, value = self.resolve(nxt)
+            if kind == "unknown":
+                self.add(node, "unknown", "`%s` argument's effort is no literal, so it cannot be read" % EFFORT_ARGV_FLAG)
+            elif not rows:
+                if not models:
+                    self.add(node, "red", "`%s %s` is a model call, and no row of the model table names this file." % (EFFORT_ARGV_FLAG, value))
+            else:
+                held = [row for row in rows if row[0] in typed] or rows
+                problem = effort_problem(value, held)
+                if problem:
+                    self.add(node, "red", "`%s %s` differs from its row: %s." % (EFFORT_ARGV_FLAG, value, problem))
 
     def named_rows(self):
         """The row keys that a string literal of the function around the call spells; none outside a function."""
@@ -699,7 +757,7 @@ def exception_problems(rows, entries=NO_POINTER_EXCEPTIONS):
             problems.append("%s: the named exception %s names %s, which cannot be read." % (record, name, rel))
             continue
         if field == "call scan":
-            if name not in text:
+            if name not in text and not (name == "$.model.complete" and MOD_CALL.search(text)):  # MOD_CALL reads the optional-chain forms too
                 problems.append("%s: the named exception %s is gone from %s." % (rel, name, rel))
             continue
         line, value = None, None
@@ -726,17 +784,29 @@ def judge_call_problems():
     if os.path.realpath(ROOT) == THIS_REPO:  # the list names this repository's files; a fixture tree holds none of them
         red += exception_problems(rows)
     parsed, modules = [], {}
-    for rel, text in source_files():
+    sources, unread = source_files()
+    for rel in unread:
+        unknown.append("%s: unknown: this file cannot be read, so its model calls cannot be read." % rel)
+    for rel, text in sources:
         if rel.endswith(JS_SUFFIXES):
-            for line, model in mod_calls(text):
+            for line, model, effort in mod_calls(text):
                 where = "%s:%d" % (rel, line)
                 named = by_file.get(rel)
                 if model is None:
                     unknown.append("%s: unknown: this mod call's model is no string literal, so it cannot be compared with its row." % where)
                 elif not named:
                     red.append("%s: this mod call types model %r, and no row of the model table names this file." % (where, model))
-                elif model.lower() not in named:
-                    red.append("%s: this mod call types model %r, and its row says %s." % (where, model, " or ".join(named)))
+                elif model.lower() not in {m for m, _ in named}:
+                    red.append("%s: this mod call types model %r, and its row says %s." % (where, model, " or ".join(sorted({m for m, _ in named}))))
+                if effort is None:
+                    unknown.append("%s: unknown: this mod call's effort is no string literal, so it cannot be compared with its row." % where)
+                elif effort is not UNTYPED and not named and model is None:
+                    red.append("%s: this mod call types effort %r, and no row of the model table names this file." % (where, effort))
+                elif effort is not UNTYPED and named:
+                    held = [row for row in named if model is None or row[0] == str(model).lower()] or named
+                    problem = effort_problem(effort, held)
+                    if problem:
+                        red.append("%s: this mod call types effort %r, and %s." % (where, effort, problem))
             continue
         try:
             tree = ast.parse(text)
@@ -751,11 +821,17 @@ def judge_call_problems():
         for line, kind, text in sorted(scan.found):
             (red if kind == "red" else unknown).append("%s:%d: %s%s" % (rel, line, "unknown: " if kind == "unknown" else "", text))
     settings = os.path.join(ROOT, "settings.json")
+    env = None
     try:
         with open(settings, encoding="utf-8-sig") as handle:
-            env = json.load(handle).get("env")
-    except (OSError, ValueError, AttributeError):
-        env = None
+            loaded = json.load(handle)
+        env = loaded.get("env") if isinstance(loaded, dict) else None
+        if not isinstance(loaded, dict):
+            unknown.append("settings.json: unknown: its top level is no object, so its env cannot be read.")
+    except FileNotFoundError:
+        pass  # a fixture tree holds none; this repository's own settings.json is held to exist by the named exceptions
+    except (OSError, ValueError):
+        unknown.append("settings.json: unknown: this file cannot be read, so its env model cannot be compared with its row.")
     for name, value in (env.items() if isinstance(env, dict) else ()):
         row = rows.get(name.lower())
         if row and isinstance(value, str) and value.strip().lower() != row[0].lower():
