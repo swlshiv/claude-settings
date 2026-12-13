@@ -34,7 +34,10 @@ const TASK = {
   ref: "c2, a test task", title: "Plug in the Mac", owner: "test thread", home: "c2", context: "Plug it in.",
   steps: ["Find the cable", "Plug it in"], links: [], minutes: 1,
 };
-const mk = (id, n, over = {}) => ({ ...DECISION, id, n, title: "Question " + n, ...over });
+// A writer's rank carries the time it was written (rankAt). A ranked item with no rankAt set gets RANK_WRITTEN, which is after every activity the
+// fixtures give, so the ordering cases keep their lift. A case that needs an absent or dead rankAt sets it: `rankAt: null` is no rankAt.
+const RANK_WRITTEN = "2026-11-01T00:00:00Z";
+const mk = (id, n, over = {}) => ({ ...DECISION, id, n, title: "Question " + n, ...over, ...(Number.isFinite(over.rank) && over.rankAt === undefined ? { rankAt: RANK_WRITTEN } : {}) });
 const LONG = "A long context that runs past three lines on a phone. ".repeat(8);
 // Later than the sends these cases use (the latest is LA_AT, 2026-10-29T19:05Z). An item added then is new, not seen, so its parts stay unfolded.
 const ASKED_AFTER_SEND = "2026-10-30T00:00:00Z";
@@ -72,7 +75,8 @@ function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, f
   window.__answers = () => data.answers;
   // Pushes one item through the items listener, as a session adding an item after the page loaded would.
   // Writes one document as the store holds it, and tells its listeners: a session's write after the page loaded.
-  window.__putDoc = (name, id, body) => { (data[name] = data[name] || {})[id] = body; fire(name, id); };
+  // With keepItems, a written item is kept too, so a reload finds it as the store holds it (the same as an update write).
+  window.__putDoc = (name, id, body) => { (data[name] = data[name] || {})[id] = body; if (name === "items") keepItemsStore(); fire(name, id); };
   window.__putItem = (it) => window.__putDoc("items", it.id, it);
   // holdReceipts: the receipts' first snapshot waits for window.__releaseReceipts(), so a case can act before receipts arrive.
   // holdAsks: the asks' first snapshot waits for window.__releaseAsks(), so a case can act while the answers list reads Loading.
@@ -420,7 +424,7 @@ test("a card's own Send sends that card alone, folds it to a receipt with Undo a
   assert.notEqual(await sectionOf(page, d1), "tier-answered", `No. ${d1.n} moved to Answered at once, not from its own slot`);
   await need(card(page, d1).locator(".receipt"), `No. ${d1.n} shows no receipt in its own slot`);
   assert.match(await card(page, d1).locator(".receipt").innerText(), /^Sent alone\. You picked B/, `No. ${d1.n}'s receipt does not say what was sent alone`);
-  assert.match(await card(page, d1).locator(".receipt").innerText(), /moves to Answered in \d+ s/, `No. ${d1.n}'s receipt holds no count`);
+  assert.match(await card(page, d1).locator(".receipt").innerText(), /moves to Sent in \d+ s/, `No. ${d1.n}'s receipt does not count down to Sent`);
   await need(card(page, d1).getByRole("button", { name: "Undo", exact: true }), `No. ${d1.n}'s receipt has no Undo`);
   await page.clock.runFor(9000); // the count runs out, with the page's timers on a fake clock
   assert.equal(await sectionOf(page, d1), "tier-answered", `No. ${d1.n} did not move to Answered when its count ended`);
@@ -763,6 +767,7 @@ test("an answered item with a filed receipt shows one line in the Answered secti
   const page = await open(t, { items: [TASK, DECISION], answers: SAVED_A, receipts: { [DECISION.id]: { read: "2026-10-26T02:00:00Z", filed: "2026-10-26T03:00:00Z" } } }); if (!page) return;
   await mustHave(page, `#tier-answered #line-${DECISION.n}`, `the one line of No. ${DECISION.n} in the Answered section`);
   assert.match((await page.locator(`#tier-answered #line-${DECISION.n}`).textContent()) || "", /c1/, `the line of No. ${DECISION.n} does not name its home c1`);
+  assert.match((await page.locator(`#tier-answered #line-${DECISION.n}`).textContent()) || "", /You picked:?\s*Red/i, `the line of No. ${DECISION.n} does not say what he picked, in words`);
   assert.match(await page.locator("#c-" + DECISION.id).getAttribute("aria-label"), /answered, filed$/);
   assert.match(await page.locator("#c-" + DECISION.id).getAttribute("class"), /filed/);
 });
@@ -1108,6 +1113,140 @@ test("the viewer counts options times widths, steps with Prev and Next, wraps at
   assert.equal(await page.evaluate(() => window.__opened.length), 1, "Open full size opened nothing");
   await page.click("#dClose");
   assert.equal(await page.locator("#dsheet").isHidden(), true);
+});
+
+// ---------------------------------------------------------------- the owner's picks for pictures in questions (lane page-mockup-crop)
+// Notes: docs/design/page-mockup-crop-notes.md on design-mockup-crop-picks. Reading size is 0.68 of a picture's scale (the blind mockup's FLOOR).
+// Each pick has a red case and a green control beside it.
+const READING = 0.68;
+const PHONE_PIC = '<body style="margin:0"><div style="height:300px;background:#2a6"></div></body>';
+const WIDE_PIC = '<body style="margin:0"><div style="width:900px;height:300px;background:linear-gradient(90deg,#2a6,#26a)"></div></body>';
+const DUO_PIC = '<body style="margin:0;position:relative;width:900px;height:600px"><div style="position:absolute;left:0;top:0;width:450px;height:600px;background:#2a6"></div><div style="position:absolute;left:450px;top:0;width:450px;height:600px;background:#26a"></div><div id="left" style="position:absolute;left:20px;top:20px;width:400px;height:200px;background:#a62"></div><div id="across" style="position:absolute;left:380px;top:300px;width:140px;height:120px;background:#fa0"></div></body>';
+const SAMPLE_PIC = '<body style="margin:0"><div data-sample style="padding:6px;background:#eee">Sample: no figure here is real.</div><div style="height:200px;background:#2a6"></div></body>';
+const DARK_PIC = '<style>body{margin:0;background:#fff;color:#111}@media (prefers-color-scheme: dark){body{background:#000;color:#eee}}</style><div id="drawn-as" style="height:200px;background:#eef">Drawn as</div>';
+const duoItem = (id, n, focus) => mk(id, n, { options: LOOK_OPTS, pick: "a", designs: LOOK_OPTS.map((o) => ({ slug: o.design, label: o.label, ...(o.key === "a" ? { device: "Duo, open", drawn: 900, focus } : {}) })) });
+const wideItem = (id, n) => mk(id, n, { options: LOOK_OPTS, pick: "a", designs: LOOK_OPTS.map((o) => ({ slug: o.design, label: o.label, ...(o.key === "a" ? { drawn: 900 } : {}) })) });
+// The scale a picture is drawn at, read from its frame's transform.
+const scaleOf = (page, id) => page.locator(boxSel(id)).evaluate((w) => { const m = /scale\(([\d.]+)\)/.exec(w.querySelector("iframe").style.transform); return m ? +m[1] : null; });
+// The frame of the picture that draws the element with this id. A sandboxed frame is read through Playwright, not the page's DOM.
+async function frameWith(page, id) {
+  for (const f of page.frames().filter((x) => x !== page.mainFrame())) if (await f.evaluate((i) => !!document.getElementById(i), id)) return f;
+  return null;
+}
+
+// Pick 1 (owner, 16:12 CST Dec 11, "a"): a tap on a picture opens a full-screen view on that part, with a button to see the whole screen.
+test("a tap on a picture opens the full-screen view on its part, and Whole screen shows the whole design, at 390 wide", async (t) => {
+  const it = picItem("view-part", 52, { focus: "#panel" });
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": FOCUS_TALL }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 2600);
+  await card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic`).click();
+  await page.locator("#dsheet").waitFor({ state: "visible" });
+  const part = await page.evaluate(() => document.querySelector("#dStage iframe")?.style.transform || "");
+  assert.match(part, /translate\(/, "the full-screen view draws the whole design, not the part its option is about");
+  await need(page.getByRole("button", { name: "Whole screen" }), "the full-screen view has no Whole screen button");
+  await page.getByRole("button", { name: "Whole screen" }).click();
+  const whole = await page.evaluate(() => document.querySelector("#dStage iframe")?.style.transform || "");
+  assert.doesNotMatch(whole, /translate\(/, "Whole screen still draws the part");
+});
+
+test("a tap on a picture with a focus opens the full-screen view with its title and an Open full size button, at 390 wide", async (t) => {
+  const it = picItem("view-part-ok", 63, { focus: "#panel" });
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": FOCUS_TALL }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 2600);
+  await card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic`).click();
+  await page.locator("#dsheet").waitFor({ state: "visible" });
+  assert.equal(await page.locator("#dTitle").textContent(), "Layout a (Phone)");
+  assert.equal(await page.locator("#dFull").count(), 1, "the full-screen view has no Open full size button");
+});
+
+// Pick 2 (owner, 16:14 CST Dec 11, "2. b"): two options compared on a wide screen are one picture with a draggable wipe line.
+test("on a wide screen, the full-screen view of two options offers Wipe, one picture with a draggable line, at 1280 wide", async (t) => {
+  const it = viewerItem();
+  const page = await open(t, { items: [it], designData: VIEWER_DATA, viewport: { width: 1280, height: 900 } }); if (!page) return;
+  await card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic`).click();
+  await page.locator("#dsheet").waitFor({ state: "visible" });
+  await need(page.getByRole("button", { name: "Wipe", exact: true }), "the full-screen view of two options has no Wipe button");
+  await page.getByRole("button", { name: "Wipe", exact: true }).click();
+  await need(page.getByText("Drag the line to wipe between two options.", { exact: true }), "Wipe does not say to drag the line");
+  const line = page.getByRole("separator", { name: "Wipe line" });
+  await need(line, "the wipe has no draggable line named Wipe line");
+  const b = await line.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2 + 120, b.y + b.height / 2, { steps: 6 });
+  await page.mouse.up();
+  const moved = (await line.boundingBox()).x - b.x;
+  assert.ok(Math.abs(moved - 120) <= 3, `dragging the line 120px moved it ${moved}px`);
+});
+
+// Pick 3 (owner, 16:12 CST Dec 11): the sample label is a badge on the question card, not on a picture. Its text is "samples/mockup".
+test("a question whose picture carries the sample marker shows a samples/mockup badge on its card, not on the picture, at 390 wide", async (t) => {
+  const it = picItem("sample-badge", 55);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": SAMPLE_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await need(card(page, it).getByText("samples/mockup", { exact: true }), "the question card has no samples/mockup badge");
+  assert.equal(await card(page, it).locator(".opic").getByText("samples/mockup", { exact: true }).count(), 0, "the samples/mockup badge is on the picture");
+});
+
+test("a question whose picture has no sample marker shows no samples/mockup badge, and keeps its picture, at 390 wide", async (t) => {
+  const it = picItem("sample-none", 56);
+  const page = await open(t, { items: [it], designData: PICS, viewport: { width: 390, height: 900 } }); if (!page) return;
+  assert.equal(await card(page, it).getByText("samples/mockup", { exact: true }).count(), 0, "a card with no sample marker shows the badge");
+  await need(card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic iframe.dframe`), "the option's picture is not on its card");
+});
+
+// Pick 4 (owner, 16:12 CST Dec 11, "a"): a wide picture on a phone keeps its text at reading size and slides sideways.
+test("a picture drawn wider than the phone keeps reading size and slides sideways in its box, at 390 wide", async (t) => {
+  const it = wideItem("wide-pic", 57);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": WIDE_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 300);
+  const s = await scaleOf(page, it.id);
+  assert.ok(s !== null && s >= READING, `the wide picture is drawn at scale ${s}, under the ${READING} reading size`);
+  const ov = await page.locator(boxSel(it.id)).evaluate((w) => getComputedStyle(w).overflowX);
+  assert.match(ov, /^(auto|scroll)$/, `the wide picture's box does not slide sideways (overflow-x ${ov})`);
+});
+
+test("a picture drawn at phone width keeps reading size and fits its card, at 390 wide", async (t) => {
+  const it = picItem("phone-pic", 58);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": PHONE_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 300);
+  const s = await scaleOf(page, it.id);
+  assert.ok(s !== null && s >= READING, `the phone picture is drawn at scale ${s}, under the ${READING} reading size`);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the page scrolls sideways");
+});
+
+// Pick 5 (owner, 16:12 CST Dec 11): picture colours are always as drawn, since each picture shows another screen.
+test("a picture keeps its drawn colours in dark mode, not the colours of the page, at 390 wide", async (t) => {
+  const it = picItem("dark-pic", 62);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": DARK_PIC }, scheme: "dark", viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 200);
+  const f = await frameWith(page, "drawn-as");
+  assert.ok(f, "the picture is not on the page");
+  assert.equal(await f.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(255, 255, 255)", "the picture is drawn in dark colours in dark mode, not as drawn");
+});
+
+test("a picture keeps its drawn colours in light mode, at 390 wide", async (t) => {
+  const it = picItem("light-pic", 64);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": DARK_PIC }, scheme: "light", viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 200);
+  const f = await frameWith(page, "drawn-as");
+  assert.ok(f, "the picture is not on the page");
+  assert.equal(await f.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(255, 255, 255)", "the picture is not drawn in its own colours in light mode");
+});
+
+// The fold pick (owner, 15:36 CST Dec 11, "approved"): a two-screen shot on a phone card shows the part when it fits one half; otherwise it says "open to read".
+test("a two-screen shot says open to read when its part crosses the fold, at 390 wide", async (t) => {
+  const it = duoItem("duo-across", 60, "#across");
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": DUO_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 600);
+  await need(card(page, it).locator(`label.opt[for="o-${it.id}-a"]`).getByText(/open to read/i), "a part across the fold does not say open to read");
+});
+
+test("a two-screen shot shows its part when the part fits one half, at 390 wide", async (t) => {
+  const it = duoItem("duo-left", 61, "#left");
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": DUO_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 600);
+  assert.equal(await card(page, it).locator(`label.opt[for="o-${it.id}-a"]`).getByText(/open to read/i).count(), 0, "a part that fits one half says open to read");
+  assert.match(await page.locator(boxSel(it.id)).evaluate((w) => w.querySelector("iframe").style.transform), /translate\(/, "the part that fits one half is not drawn");
 });
 
 for (const width of [390, 1440]) {
@@ -2438,25 +2577,29 @@ test("a note typed on a stands item sends the note with no pick", async (t) => {
 
 const order = (page) => page.evaluate(() => [...document.querySelectorAll("section.tier")].map((sec) => [sec.id, [...sec.querySelectorAll("article.card")].map((c) => c.id.slice(5))]));
 const at = (day) => `2026-10-${String(day).padStart(2, "0")}T00:00:00Z`;
-// A rank lifts an item only while meta/page.woke (the writer's last wake) is within 12 hours of the page's clock. The clock is LOAD_AT (a fixed
-// time, set in open's clock option), so no case reads the real one. WOKE_LIVE is 9 hours before it, WOKE_STALE 13 hours before it; neither sits on the 12-hour line.
+// meta/page.woke (the writer's last wake) does not gate a rank: rankAt does (see the rankAt block below). WOKE_LIVE and WOKE_STALE are two
+// woke values the ordering and the rankAt cases use to show the rank holds either way. The clock is LOAD_AT (a fixed time, set in open's clock option).
 const WOKE_LIVE = "2026-11-06T09:00:00Z", WOKE_STALE = "2026-11-06T05:00:00Z";
 // open's options for a rank case: the fixed clock and a meta/page holding woke (and the meta the case already passes, if any). Pass woke undefined for no woke.
 const rankClock = (woke, meta = {}) => ({ clock: LOAD_AT, meta: { ...meta, woke } });
 // The ids of one tier's cards, in order. A missing tier reads as none, so a membership assert, not a crash, names it.
 const orderIds = (sections, id) => (sections.find((x) => x[0] === id) || [id, []])[1];
 
-test("inside a tier, rank overrides age, and an item with no rank sorts after the ranked ones by age", async (t) => {
+// old-rank1 is the oldest row, and its later reply (at(2)) is still older than new-none, so only its rank leads that newer item.
+test("inside a tier, rank overrides latest activity, and an item with no rank sorts after the ranked ones by latest activity", async (t) => {
   const items = [
-    mk("old-rank2", 1, { added: at(1), rank: 2 }), mk("new-rank1", 2, { added: at(5), rank: 1 }),
-    mk("old-none", 3, { added: at(2) }), mk("new-none", 4, { added: at(6) }),
+    mk("old-rank1", 1, { added: at(1), rank: 1, reply: "Red, not grey.", replied: at(2) }), mk("new-rank2", 2, { added: at(5), rank: 2 }),
+    mk("old-none", 3, { added: at(3) }), mk("new-none", 4, { added: at(9) }),
   ];
   const page = await open(t, { items, ...rankClock(WOKE_LIVE) }); if (!page) return;
-  assert.deepEqual((await order(page)).find((x) => x[0] === "tier-calm")[1], ["new-rank1", "old-rank2", "new-none", "old-none"]);
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), items.map((it) => it.id).sort(), "the Whenever tier does not hold all four items");
+  assert.deepEqual(calm.slice(0, 2), ["old-rank1", "new-rank2"], "in Whenever, rank did not lead latest activity: the ranked rows did not sort by rank");
+  assert.deepEqual(calm.slice(2), ["new-none", "old-none"], "in Whenever, an item with no rank did not sort after the ranked ones by latest activity");
 });
 
-// Inside a tier the newest ask comes first, so the freshest asks are the ones answered first.
-test("inside a tier, the newest item comes first, and rank still leads", async (t) => {
+// Inside a tier the latest activity comes first, so the item with the newest activity is the one answered first.
+test("inside a tier, the latest activity comes first, and rank still leads", async (t) => {
   const items = [
     mk("calm-old", 1, { added: at(1) }), mk("calm-new", 2, { added: at(9) }), mk("calm-mid", 3, { added: at(5) }),
     mk("hold-old", 4, { added: at(1), holds: "A lane waits." }), mk("hold-new", 5, { added: at(9), holds: "A lane waits." }),
@@ -2464,18 +2607,40 @@ test("inside a tier, the newest item comes first, and rank still leads", async (
   ];
   const page = await open(t, { items, ...rankClock(WOKE_LIVE) }); if (!page) return;
   const by = Object.fromEntries(await order(page));
-  assert.deepEqual(by["tier-calm"], ["rank-old", "rank-new", "calm-new", "calm-mid", "calm-old"], "rank must still lead age");
+  assert.deepEqual(by["tier-calm"], ["rank-old", "rank-new", "calm-new", "calm-mid", "calm-old"], "rank must still lead latest activity");
   assert.deepEqual(by["tier-holds"], ["hold-new", "hold-old"]);
 });
 
-// A group sits at its newest member's time, as the Answered section does; an item with no valid date comes last among the new items.
-test("inside a tier, a group sits at its newest member, and an undated item comes last among the new items", async (t) => {
+// An item with no valid time (an `added` that does not parse, or none) has no activity, so it is never seen, even once a Send exists: main's rule, kept by
+// page.html's freezeSeen. It counts as new, so it sorts among the new items, ahead of the seen ones. The dated solo is the control: it is seen.
+test("an undated item is never seen once a Send exists, and sorts among the new ones, ahead of the seen ones", async (t) => {
+  const solo = [mk("solo-mid", 1, { added: at(5) }), mk("solo-old", 2, { added: at(1) })];
+  const undated = [mk("undated", 3, { added: "garbage" }), mk("undated-none", 6, { added: undefined })];
+  const items = [...solo, ...undated, sentItem()];
+  const errors = [];
+  const page = await open(t, { items, errors }); if (!page) return;
+  assert.deepEqual(errors, [], "the page threw an error on an item with no valid time");
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), items.filter((it) => it.status !== "closed").map((it) => it.id).sort(), "the Whenever tier does not hold all four open items");
+  assert.equal(await seenOf(page, solo[1]), "true", "control: the dated item added before the last Send is not marked seen");
+  for (const it of undated) assert.notEqual(await seenOf(page, it), "true", `${it.id}, with no valid time, is marked seen once a Send exists`);
+  assert.deepEqual(calm.slice(0, 2).sort(), ["undated", "undated-none"], "the undated items did not sort among the new ones, ahead of the seen ones");
+  assert.deepEqual(calm.slice(2), ["solo-mid", "solo-old"], "the seen solos did not keep their order");
+});
+
+// A group sits at its latest member's activity: the reply on grp-reply (its older member, after the last Send) makes the group new and lifts it above
+// the seen solos, which an `added` time alone would not.
+test("inside a tier, a group sits at its latest member's activity, so a reply on its older member lifts it above the seen solos", async (t) => {
   const items = [
-    mk("solo-mid", 1, { added: at(5) }), mk("solo-old", 2, { added: at(1) }), mk("undated", 3, { added: "garbage" }),
-    mk("grp-old", 4, { added: at(2), group: "g" }), mk("grp-new", 5, { added: at(9), group: "g" }),
+    mk("solo-mid", 1, { added: at(5) }), mk("solo-old", 2, { added: at(1) }),
+    mk("grp-reply", 4, { added: at(1), reply: "Red, not grey.", replied: at(12), group: "g" }), mk("grp-added", 5, { added: at(4), group: "g" }),
+    sentItem(),
   ];
   const page = await open(t, { items }); if (!page) return;
-  assert.deepEqual((await order(page)).find((x) => x[0] === "tier-calm")[1], ["grp-new", "grp-old", "solo-mid", "solo-old", "undated"]);
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), items.filter((it) => it.status !== "closed").map((it) => it.id).sort(), "the Whenever tier does not hold all four open items");
+  assert.deepEqual(calm.slice(0, 2), ["grp-reply", "grp-added"], "the group did not sit at its latest member's activity: the reply on its older member did not count");
+  assert.deepEqual(calm.slice(2, 4), ["solo-mid", "solo-old"], "the solo items did not keep their order");
 });
 
 test("a group stays together at its best member's rank", async (t) => {
@@ -2498,11 +2663,18 @@ test("rank never moves an item across tiers", async (t) => {
   assert.deepEqual(sections.map((x) => x[1]), [["hold-rank9"], ["due-rank0"], ["calm-rank0"]]);
 });
 
-// ---------------------------------------------------------------- list order: the floor, and the live rank that lifts above it
-// With no live rank, each tier has its own floor. Blocking: the item that stops more work first, then the nearer deadline (a dated item before an
-// undated one), then the newer item. Upcoming: the nearer deadline, then the newer item; what an item stops does not count. Whenever: decisions
-// first, then the newer item; what an item stops does not count. A live rank sorts above the floor in its own tier, in rank order.
+// ---------------------------------------------------------------- list order: the floor, and the trusted rank that lifts above it
+// With no trusted rank, each tier has its own floor. Blocking: the item that stops more work first, then the nearer deadline (a dated item before an
+// undated one), then the latest activity. Upcoming: the nearer deadline, then the latest activity; what an item stops does not count. Whenever: decisions
+// first, then the latest activity; what an item stops does not count. An item's activity is the latest of its own times: `added`, the owner's answer
+// `lastAnswer.at`, each owner message `lastAnswer.messages[].at`, the writer's `replied`, and each earlier exchange's `replied` and `answer.at`. A missing or
+// unparseable time counts as nothing. A trusted rank (one its rankAt trusts) sorts above the floor in its own tier, in rank order.
 // Each claim has its own case, so a red names one cause. Membership is asserted before the order (P7).
+// EARLY is the owner's answer time where a case needs one. It sits before every `added` here, so it moves no last Send (freezeSeen reads lastAnswer.at) and
+// no card is seen: every item of a tier sorts in the same new-or-seen part, and only the activity time decides.
+const EARLY = "2026-09-01T00:00:00Z";
+// An owner answer whose second message is at `later`: the first message is at EARLY, so only the second can lift its item.
+const answerWithMessage = (later) => ({ choice: "a", at: EARLY, messages: [{ text: "Which shade?", at: EARLY }, { text: "Blue would also do.", at: later }] });
 
 test("floor order: in Upcoming, the nearer deadline sorts before an item that stops work", async (t) => {
   // The stopped item is listed first, so the list order is not the expected order and a tier with no sort fails here.
@@ -2527,12 +2699,122 @@ test("floor order: in Blocking with equal stops, a dated item sorts before an un
   assert.deepEqual(blocking, ["hold-dated", "hold-undated"], "in Blocking, with equal stops, the undated item sorted before the dated one");
 });
 
-test("floor order: in Whenever with no stops and no deadline, the newest item comes first", async (t) => {
-  const items = [mk("calm-old", 1, { added: at(1) }), mk("calm-new", 2, { added: at(9) }), mk("calm-mid", 3, { added: at(5) })];
+test("floor order: in Whenever with no stops and no deadline, the item with the latest activity comes first", async (t) => {
+  // calm-old is the oldest by added. Its owner's second message is the latest time in the tier, so the floor puts it first.
+  const items = [mk("calm-old", 1, { added: at(1), lastAnswer: answerWithMessage(at(12)) }), mk("calm-new", 2, { added: at(9) }), mk("calm-mid", 3, { added: at(5) })];
   const page = await open(t, { items }); if (!page) return;
   const calm = orderIds(await order(page),"tier-calm");
   assert.deepEqual([...calm].sort(), ["calm-mid", "calm-new", "calm-old"], "the Whenever tier does not hold the three items");
-  assert.deepEqual(calm, ["calm-new", "calm-mid", "calm-old"], "in Whenever, the floor did not put the newest item first");
+  assert.deepEqual(calm, ["calm-old", "calm-new", "calm-mid"], "in Whenever, the floor did not put the item with the latest activity first");
+});
+
+test("floor order: in Blocking with equal stops and no deadline, the older item with a newer writer reply comes first", async (t) => {
+  const items = [
+    mk("hold-new", 1, { holds: "A lane waits.", added: at(9) }),
+    mk("hold-old", 2, { holds: "A lane waits.", added: at(1), reply: "Red, not grey.", replied: at(12) }),
+  ];
+  const page = await open(t, { items }); if (!page) return;
+  const blocking = orderIds(await order(page), "tier-holds");
+  assert.deepEqual([...blocking].sort(), ["hold-new", "hold-old"], "the Blocking tier does not hold both items");
+  assert.deepEqual(blocking, ["hold-old", "hold-new"], "in Blocking, the writer's reply did not lift the older item above the newer one");
+});
+
+test("floor order: in Upcoming with equal deadlines, the older item with a newer owner message comes first", async (t) => {
+  const items = [
+    mk("due-new", 1, { by: "2030-01-01T00:00:00Z", added: at(9) }),
+    mk("due-old", 2, { by: "2030-01-01T00:00:00Z", added: at(1), lastAnswer: answerWithMessage(at(12)) }),
+  ];
+  const page = await open(t, { items }); if (!page) return;
+  const due = orderIds(await order(page), "tier-due");
+  assert.deepEqual([...due].sort(), ["due-new", "due-old"], "the Upcoming tier does not hold both items");
+  assert.deepEqual(due, ["due-old", "due-new"], "in Upcoming, the owner's message did not lift the older item above the newer one");
+});
+
+// Each source of activity alone: the item that carries it is the older by added, and the newer item has no comment time.
+test("floor order: the owner's answer time counts, so an older item answered later leads in Whenever", async (t) => {
+  // The answer is at(12), after both items' added, so both are seen and sort in one part.
+  const items = [mk("ans-new", 1, { added: at(9) }), mk("ans-old", 2, { added: at(1), lastAnswer: { choice: "a", at: at(12) } })];
+  const page = await open(t, { items }); if (!page) return;
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), ["ans-new", "ans-old"], "the Whenever tier does not hold both items");
+  assert.deepEqual(calm, ["ans-old", "ans-new"], "in Whenever, the owner's answer time did not lift the older item above the newer one");
+});
+
+test("floor order: an earlier exchange's reply time counts, so an older item with a later old reply leads in Whenever", async (t) => {
+  const items = [mk("ear-new", 1, { added: at(9) }), mk("ear-old", 2, { added: at(1), earlier: [{ reply: "Red, not grey.", replied: at(12) }] })];
+  const page = await open(t, { items }); if (!page) return;
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), ["ear-new", "ear-old"], "the Whenever tier does not hold both items");
+  assert.deepEqual(calm, ["ear-old", "ear-new"], "in Whenever, an earlier exchange's reply time did not lift the older item above the newer one");
+});
+
+test("floor order: an earlier exchange's answer time counts, so an older item with a later old answer leads in Whenever", async (t) => {
+  const items = [mk("eans-new", 1, { added: at(9) }), mk("eans-old", 2, { added: at(1), earlier: [{ answer: { choice: "a", at: at(12) } }] })];
+  const page = await open(t, { items }); if (!page) return;
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), ["eans-new", "eans-old"], "the Whenever tier does not hold both items");
+  assert.deepEqual(calm, ["eans-old", "eans-new"], "in Whenever, an earlier exchange's answer time did not lift the older item above the newer one");
+});
+
+// The freeze: a reply written after load moves no card until a reload, and the reload then sorts it by its activity. Both items are seen at load:
+// sentItem's last answer (at(10)) is the last Send, and both were added before it. The reply is after that Send, so only a reload makes its card new.
+test("seen and last activity are frozen at first sight: a reply written after load moves no card until a reload, and the reload makes it new", async (t) => {
+  const newer = mk("frz-newer", 1, { added: at(5) }), older = mk("frz-older", 2, { added: at(1) });
+  const SYNC = mk("frz-sync", 50, { added: at(20) }); // a card written after the reply, so the page has drawn the reply's write before the order is read
+  const page = await open(t, { items: [newer, older, sentItem()], keepItems: true }); if (!page) return;
+  const before = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...before].sort(), [newer.id, older.id].sort(), "the Whenever tier does not hold both items");
+  assert.deepEqual(before, [newer.id, older.id], "at load, the newer item did not lead");
+  assert.equal(await seenOf(page, older), "true", "at load, the older item is not seen");
+  await page.evaluate((it) => window.__putItem(it), { ...older, reply: "Red, not grey.", replied: at(12) });
+  await page.evaluate((it) => window.__putItem(it), SYNC);
+  await card(page, SYNC).waitFor();
+  const after = orderIds(await order(page), "tier-calm").filter((id) => id !== SYNC.id);
+  assert.deepEqual(after, [newer.id, older.id], "a reply written after load moved its card before a reload");
+  assert.equal(await seenOf(page, older), "true", "a reply written after load made its card new before a reload");
+  await page.reload();
+  await page.waitForFunction("state.items.length > 0");
+  await card(page, newer).waitFor();
+  const reloaded = orderIds(await order(page), "tier-calm").filter((id) => id !== SYNC.id);
+  assert.deepEqual(reloaded, [older.id, newer.id], "after a reload the item with the later reply did not lead");
+  assert.notEqual(await seenOf(page, older), "true", "after a reload the item with a reply after the last Send is still marked seen");
+});
+
+// A comment time that is missing or unparseable counts as nothing (never NaN): the item keeps its added time as its activity.
+test("garbage comment times count as nothing: an item whose comment times are all unparseable sorts by its added", async (t) => {
+  const items = [
+    mk("junk-new", 1, { added: at(5) }),
+    mk("junk-old", 2, { added: at(1), reply: "Red, not grey.", replied: "soon", lastAnswer: { choice: "a", at: "soon", messages: [{ text: "Blue would also do.", at: "soon" }] } }),
+  ];
+  const errors = [];
+  const page = await open(t, { items, errors }); if (!page) return;
+  assert.deepEqual(errors, [], "the page threw an error on a garbage comment time");
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), ["junk-new", "junk-old"], "the Whenever tier does not hold both items");
+  assert.deepEqual(calm, ["junk-new", "junk-old"], "a garbage comment time moved its item above a newer one: it did not fall back to its added time");
+});
+
+test("a garbage comment time counts as nothing while a valid comment time on the same item still counts", async (t) => {
+  const items = [
+    mk("mixed-new", 1, { added: at(5) }),
+    mk("mixed-old", 2, { added: at(1), lastAnswer: { choice: "a", at: EARLY, messages: [{ text: "Which shade?", at: "soon" }, { text: "Blue would also do.", at: at(12) }] } }),
+  ];
+  const errors = [];
+  const page = await open(t, { items, errors }); if (!page) return;
+  assert.deepEqual(errors, [], "the page threw an error on a garbage message time beside a valid one");
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), ["mixed-new", "mixed-old"], "the Whenever tier does not hold both items");
+  assert.deepEqual(calm, ["mixed-old", "mixed-new"], "a garbage message time hid the valid later message: the item did not lead on it");
+});
+
+// The latest of an item's times, not one of them alone: an early reply does not replace a later added time.
+test("last activity is the latest of an item's times: a late added with an early reply leads an older item", async (t) => {
+  const late = mk("latest-added", 1, { added: at(9), reply: "Red, not grey.", replied: at(2) });
+  const older = mk("latest-older", 2, { added: at(5) });
+  const page = await open(t, { items: [older, late] }); if (!page) return;
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), [late.id, older.id].sort(), "the Whenever tier does not hold both items");
+  assert.deepEqual(calm, [late.id, older.id], "an early reply replaced the later added time, so the older item led");
 });
 
 test("a live rank lifts an item above the floor: in Blocking, a ranked item that stops less work sorts above one that stops more", async (t) => {
@@ -2546,8 +2828,8 @@ test("a live rank lifts an item above the floor: in Blocking, a ranked item that
   assert.deepEqual(blocking, ["hold-ranked", "hold-stops3"], "a live rank did not lift its item above the item that stops more work");
 });
 
-// A rank whose woke is stale, or missing, lifts nothing: the floor orders the tier, so the nearer deadline leads.
-test("a stale woke lifts no rank: in Upcoming, a rank from more than 12 hours before the page's clock does not lift its item above the nearer deadline", async (t) => {
+// A rank that its rankAt trusts lifts above the floor whatever the woke says: a stale woke and a missing woke both leave the nearer deadline behind it.
+test("rankAt: a stale woke does not stop a trusted rank: in Upcoming, a rank with its rankAt lifts its item above the nearer deadline with a woke 13 h old", async (t) => {
   const items = [
     mk("due-ranked", 1, { by: "2030-06-01T00:00:00Z", added: at(1), rank: 0 }),
     mk("due-stops", 2, { by: "2030-01-01T00:00:00Z", added: at(9), stops: ["a merge"] }),
@@ -2555,10 +2837,10 @@ test("a stale woke lifts no rank: in Upcoming, a rank from more than 12 hours be
   const page = await open(t, { items, ...rankClock(WOKE_STALE) }); if (!page) return;
   const due = orderIds(await order(page),"tier-due");
   assert.deepEqual([...due].sort(), ["due-ranked", "due-stops"], "the Upcoming tier does not hold both items");
-  assert.deepEqual(due, ["due-stops", "due-ranked"], "a rank from a stale woke still lifted its item above the floor");
+  assert.deepEqual(due, ["due-ranked", "due-stops"], "a trusted rank did not lift its item above the nearer deadline when the woke was stale");
 });
 
-test("a missing woke lifts no rank: in Upcoming, a rank with no woke does not lift its item above the nearer deadline", async (t) => {
+test("rankAt: a missing woke does not stop a trusted rank: in Upcoming, a rank with its rankAt lifts its item above the nearer deadline with no woke", async (t) => {
   const items = [
     mk("due-ranked", 1, { by: "2030-06-01T00:00:00Z", added: at(1), rank: 0 }),
     mk("due-stops", 2, { by: "2030-01-01T00:00:00Z", added: at(9), stops: ["a merge"] }),
@@ -2566,7 +2848,7 @@ test("a missing woke lifts no rank: in Upcoming, a rank with no woke does not li
   const page = await open(t, { items, ...rankClock(undefined) }); if (!page) return;
   const due = orderIds(await order(page),"tier-due");
   assert.deepEqual([...due].sort(), ["due-ranked", "due-stops"], "the Upcoming tier does not hold both items");
-  assert.deepEqual(due, ["due-stops", "due-ranked"], "a rank with no woke still lifted its item above the floor");
+  assert.deepEqual(due, ["due-ranked", "due-stops"], "a trusted rank did not lift its item above the nearer deadline with no woke");
 });
 
 // Equal live ranks fall to the floor, which in Upcoming is the nearer deadline. The nearest item is listed second, is the oldest, and has the
@@ -2597,13 +2879,14 @@ test("a group with a live-ranked member sits above a newer solo, and stays whole
   assert.deepEqual(calm.slice(0, 2).sort(), ["grp-plain", "grp-ranked"], "the group is split: its members are not together above the solo");
 });
 
-// ---------------------------------------------------------------- woke liveness: the 12-hour line, the woke's form, Why here, and the freeze
-// A rank is live while the writer's woke is less than 12 hours before the page's clock; a woke ahead of the clock is live (clock skew). The clock is
-// LOAD_AT (rankClock), and each woke below is written against it, so no case reads the real date (P5).
-// A lift pair: a stops-heavy item with no rank and a one-stop item with a rank, both in Blocking. The ranked one leads only while its rank is live.
-const liftPair = () => [
+// ---------------------------------------------------------------- rankAt: a rank is trusted by its own time, never by the writer's wake or a clock
+// A rank carries the time it was written (rankAt, ISO with an offset). The page trusts it unless the item's latest activity is later than rankAt.
+// No woke and no clock count, so no number of hours governs a rank. An item with no rankAt falls to the floor order. Each case below names what it
+// checks, and each dead case carries a live woke, so the woke cannot be what makes it dead. The clock is LOAD_AT (rankClock), so no case reads the real date (P5).
+// A lift pair: a stops-heavy item with no rank and a one-stop item with a rank, both in Blocking. The ranked one leads only while its rank is trusted.
+const liftPair = (over = {}) => [
   mk("hold-heavy", 1, { holds: "A lane waits.", added: at(9), stops: ["a", "b", "c"] }),
-  mk("hold-ranked", 2, { holds: "A lane waits.", added: at(1), stops: ["a"], rank: 0 }),
+  mk("hold-ranked", 2, { holds: "A lane waits.", added: at(1), stops: ["a"], rank: 0, ...over }),
 ];
 const LIFTED = ["hold-ranked", "hold-heavy"], NOT_LIFTED = ["hold-heavy", "hold-ranked"];
 // The Blocking order under open's options, with membership asserted first (P7). Null when no browser runs.
@@ -2616,64 +2899,81 @@ async function liftOrder(t, options, items = liftPair()) {
 // A card the page draws after any write made before it: the page draws writes in the order they arrive.
 const SYNC_CARD = mk("sync-card", 30, { added: at(20) });
 
-test("woke liveness: a woke 11 h 59 min before the clock is live, so its rank lifts", async (t) => {
-  const got = await liftOrder(t, rankClock("2026-11-06T06:01:00Z")); if (!got) return;
-  assert.deepEqual(got.blocking, LIFTED, "a woke 11 h 59 min old did not lift its rank");
+// A rank that its rankAt trusts lifts with no woke at all: the woke is not what lifts it.
+test("rankAt: a rank with its rankAt lifts with no woke at all", async (t) => {
+  const got = await liftOrder(t, rankClock(undefined)); if (!got) return;
+  assert.deepEqual(got.blocking, LIFTED, "a rank with a rankAt and no woke did not lift its item above the item that stops more work");
 });
 
-test("woke liveness: a woke exactly 12 h before the clock is dead, so its rank does not lift", async (t) => {
-  const got = await liftOrder(t, rankClock("2026-11-06T06:00:00Z")); if (!got) return;
-  assert.deepEqual(got.blocking, NOT_LIFTED, "a woke exactly 12 h old still lifted its rank: the line is under 12 hours");
+test("rankAt: a stale woke, 13 h before the clock, does not stop a rank its rankAt trusts", async (t) => {
+  const got = await liftOrder(t, rankClock(WOKE_STALE)); if (!got) return;
+  assert.deepEqual(got.blocking, LIFTED, "a rank with a rankAt lost its lift to a woke 13 h old");
 });
 
-test("woke liveness: a woke 12 h 1 min before the clock is dead, so its rank does not lift", async (t) => {
-  const got = await liftOrder(t, rankClock("2026-11-06T05:59:00Z")); if (!got) return;
-  assert.deepEqual(got.blocking, NOT_LIFTED, "a woke 12 h 1 min old still lifted its rank");
+// The rankAt is trusted when the item's latest activity is not later than it, so equal is trusted: a rank written in the same instant as its item.
+test("rankAt: a rankAt equal to the item's latest activity is trusted, so the rank lifts", async (t) => {
+  const got = await liftOrder(t, rankClock(undefined), liftPair({ rankAt: at(1) })); if (!got) return;
+  assert.deepEqual(got.blocking, LIFTED, "a rankAt equal to the item's latest activity was not trusted: later is the only dead case");
 });
 
-test("woke liveness: a woke 6 h after the clock is live, so its rank lifts", async (t) => {
-  const got = await liftOrder(t, rankClock("2026-11-07T00:00:00Z")); if (!got) return;
-  assert.deepEqual(got.blocking, LIFTED, "a woke 6 h ahead of the clock did not lift its rank: clock skew is live");
+// A reply one minute after the rankAt is activity later than it, so the rank is dead, even with a live woke.
+test("rankAt: a reply one minute after the rankAt makes the rank dead, so it does not lift even with a live woke", async (t) => {
+  const got = await liftOrder(t, rankClock(WOKE_LIVE), liftPair({ rankAt: "2026-10-02T00:00:00Z", reply: "Blue, not red.", replied: "2026-10-02T00:01:00Z" })); if (!got) return;
+  assert.deepEqual(got.blocking, NOT_LIFTED, "a rank whose item got a reply after its rankAt still lifted: the later activity did not kill it");
 });
 
-test("woke liveness: a woke 13 h after the clock is live, so its rank lifts", async (t) => {
-  const got = await liftOrder(t, rankClock("2026-11-07T07:00:00Z")); if (!got) return;
-  assert.deepEqual(got.blocking, LIFTED, "a woke 13 h ahead of the clock did not lift its rank: any woke ahead of the clock is live");
+// No hours: a rank written 35 days before the clock, with no activity since, is still trusted.
+test("rankAt: a rank written 35 days before the clock, with no activity since, still lifts", async (t) => {
+  const got = await liftOrder(t, rankClock(undefined), liftPair({ rankAt: "2026-10-02T00:00:00Z" })); if (!got) return;
+  assert.deepEqual(got.blocking, LIFTED, "a rank 35 days old, with no activity since, did not lift: no number of hours applies");
 });
 
-// The woke's form: only a string with an explicit offset that parses counts. Any other value is dead, so its rank does not lift.
-const NOT_A_WOKE = [
-  ["a number", Date.parse("2026-11-06T09:00:00Z")],
-  ["an array that holds an ISO string", ["2026-11-06T09:00:00Z"]],
-  ["an object", { at: "2026-11-06T09:00:00Z" }],
+// Clock skew does not matter either: a rankAt ahead of the page's clock is trusted when no activity is later than it.
+test("rankAt: a rankAt 13 h ahead of the clock is trusted, so the rank lifts", async (t) => {
+  const got = await liftOrder(t, rankClock(undefined), liftPair({ rankAt: "2026-11-07T07:00:00Z" })); if (!got) return;
+  assert.deepEqual(got.blocking, LIFTED, "a rankAt ahead of the clock did not lift its rank: no clock applies to a rankAt");
+});
+
+// An item with no rankAt is not trusted, whatever the woke says: the floor orders it.
+test("rankAt: a rank with no rankAt falls to the floor, so it does not lift even with a live woke", async (t) => {
+  const got = await liftOrder(t, rankClock(WOKE_LIVE), liftPair({ rankAt: null })); if (!got) return;
+  assert.deepEqual(got.blocking, NOT_LIFTED, "a rank with no rankAt lifted its item: only a rankAt makes a rank trusted");
+});
+
+// The rankAt's form: only a string with an explicit offset that parses counts. Any other value is dead, so its rank does not lift, with a live woke.
+const NOT_A_RANK_AT = [
+  ["a number", Date.parse("2026-10-02T00:00:00Z")],
+  ["an array that holds an ISO string", ["2026-10-02T00:00:00Z"]],
+  ["an object", { at: "2026-10-02T00:00:00Z" }],
   ["an empty string", ""],
   ["an unparsable string", "soon"],
 ];
-for (const [what, woke] of NOT_A_WOKE) {
-  test(`woke format: ${what} is not a woke, so its rank does not lift`, async (t) => {
-    const got = await liftOrder(t, rankClock(woke)); if (!got) return;
-    assert.deepEqual(got.blocking, NOT_LIFTED, `a woke that is ${what} still lifted its rank`);
+for (const [what, rankAt] of NOT_A_RANK_AT) {
+  test(`rankAt format: ${what} is not a rankAt, so its rank does not lift, even with a live woke`, async (t) => {
+    const got = await liftOrder(t, rankClock(WOKE_LIVE), liftPair({ rankAt })); if (!got) return;
+    assert.deepEqual(got.blocking, NOT_LIFTED, `a rankAt that is ${what} still lifted its rank`);
   });
 }
 
-// An offset-less string is dead. In America/Chicago, 03:00 with no offset would mean 09:00Z, 9 h before the clock: live if the page read it as local time.
-// Read as UTC it is 15 h before the clock: dead.
-test("woke format: an offset-less string is dead, even in America/Chicago where it would read as local time", async (t) => {
-  const got = await liftOrder(t, { ...rankClock("2026-11-06T03:00:00"), timezone: "America/Chicago" }); if (!got) return;
-  assert.deepEqual(got.blocking, NOT_LIFTED, "an offset-less woke read as Chicago local time lifted its rank");
+// An offset-less string is dead. Read in America/Chicago it would be a local time, and the page must not trust it either way: any read that
+// accepts it lifts the rank, so this case fails on any accepting read.
+test("rankAt format: an offset-less string is dead, even in America/Chicago where it would read as local time", async (t) => {
+  const got = await liftOrder(t, { ...rankClock(WOKE_LIVE), timezone: "America/Chicago" }, liftPair({ rankAt: "2026-10-02T03:00:00" })); if (!got) return;
+  assert.deepEqual(got.blocking, NOT_LIFTED, "an offset-less rankAt read as Chicago local time lifted its rank");
 });
 
-// A string with an explicit offset parses to its instant: 03:00 at -06:00 is 09:00Z, 9 h before the clock, so live.
-test("woke format: a string with a -06:00 offset is read at that offset, and its rank lifts", async (t) => {
-  const got = await liftOrder(t, rankClock("2026-11-06T03:00:00-06:00")); if (!got) return;
-  assert.deepEqual(got.blocking, LIFTED, "a woke with a -06:00 offset did not read as that offset");
+// A string with an explicit offset parses to its instant: 03:00 at -06:00 is 09:00Z. The item's activity is 05:00Z, which is before 09:00Z and after 03:00Z,
+// so only a read that honours the offset trusts it. With no woke, the case is red on a base that gates the rank by the woke.
+test("rankAt format: a string with a -06:00 offset is read at that offset, and its rank lifts", async (t) => {
+  const got = await liftOrder(t, rankClock(undefined), liftPair({ rankAt: "2026-10-01T03:00:00-06:00", added: "2026-10-01T05:00:00Z" })); if (!got) return;
+  assert.deepEqual(got.blocking, LIFTED, "a rankAt with a -06:00 offset did not read as that offset");
 });
 
-// Why here shows only while the item's rank is live. The words come from rankWhy; a dead rank shows the item with no Why here.
+// Why here shows only while the item's rank is trusted. The words come from rankWhy; a rank with no rankAt shows the item with no Why here.
 const WHY_CARD = () => mk("why-card", 1, { rank: 1, rankWhy: "Blocks the release." });
-test("why here: with no woke, a rank 1 card with a reason shows no Why here", async (t) => {
-  const it = WHY_CARD(); const page = await open(t, { items: [it] }); if (!page) return;
-  assert.equal(await card(page, it).locator(".whyhere").count(), 0, `No. ${it.n} shows Why here with no live woke`);
+test("why here: a rank with its rankAt shows Why here with no woke at all", async (t) => {
+  const it = WHY_CARD(); const page = await open(t, { items: [it], ...rankClock(undefined) }); if (!page) return;
+  assert.equal(await card(page, it).locator(".whyhere").count(), 1, `No. ${it.n} shows no Why here for a rank its rankAt trusts`);
 });
 
 test("why here: with a live woke, the same card shows Why here with its reason", async (t) => {
@@ -2682,75 +2982,78 @@ test("why here: with a live woke, the same card shows Why here with its reason",
   assert.match(await card(page, it).locator(".whyhere").textContent(), /Blocks the release\./, `No. ${it.n}'s Why here does not carry its reason`);
 });
 
-test("why here: a rank the writer adds mid-visit, with no live woke, shows no Why here and the card stays put", async (t) => {
+test("why here: a rank with no rankAt shows no Why here, even with a live woke", async (t) => {
+  const it = { ...WHY_CARD(), rankAt: null }; const page = await open(t, { items: [it], ...rankClock(WOKE_LIVE) }); if (!page) return;
+  assert.equal(await card(page, it).locator(".whyhere").count(), 0, `No. ${it.n} shows Why here for a rank with no rankAt`);
+});
+
+test("why here: a rank the writer adds mid-visit, with its rankAt, shows no Why here and the card stays put", async (t) => {
   const A = mk("why-mid-a", 1, { added: at(2) }), B = mk("why-mid-b", 2, { added: at(1) });
   const page = await open(t, { items: [A, B] }); if (!page) return;
   const before = orderIds(await order(page), "tier-calm");
   assert.deepEqual([...before].sort(), ["why-mid-a", "why-mid-b"], "the Whenever tier does not hold both items");
-  await page.evaluate((it) => window.__putItem(it), { ...B, rank: 0, rankWhy: "Blocks the release." });
+  await page.evaluate((it) => window.__putItem(it), { ...B, rank: 0, rankAt: RANK_WRITTEN, rankWhy: "Blocks the release." });
   await page.evaluate((it) => window.__putItem(it), SYNC_CARD);
   await card(page, SYNC_CARD).waitFor();
   const after = orderIds(await order(page), "tier-calm").filter((id) => id !== SYNC_CARD.id);
   assert.deepEqual(after, before, "the card moved when the writer added its rank");
-  assert.equal(await card(page, B).locator(".whyhere").count(), 0, `No. ${B.n} shows Why here for a rank with no live woke`);
+  assert.equal(await card(page, B).locator(".whyhere").count(), 0, `No. ${B.n} shows Why here for a rank the page did not see at load`);
 });
 
-// A dead rank with a reason is placed by the floor: no Not placed warning.
+// A rank with no rankAt is dead, so a rank with a reason is placed by the floor: no Not placed warning.
 test("not placed: a dead-rank item with a reason draws no Not placed warning", async (t) => {
-  const it = WHY_CARD(); const page = await open(t, { items: [it] }); if (!page) return;
-  assert.doesNotMatch(await card(page, it).textContent(), /Not placed/, `No. ${it.n} has a rank and a reason and draws Not placed with no live woke`);
+  const it = { ...WHY_CARD(), rankAt: null }; const page = await open(t, { items: [it] }); if (!page) return;
+  assert.doesNotMatch(await card(page, it).textContent(), /Not placed/, `No. ${it.n} has a rank and a reason and draws Not placed with no rankAt`);
 });
 
 // A dead rank with no reason is told only what it lacks: the reason. It is not told a rank is missing.
 test("not placed: a dead-rank item with no reason names only the reason, never a rank", async (t) => {
-  const it = mk("dead-noreason", 4, { rank: 1 }); const page = await open(t, { items: [it] }); if (!page) return;
+  const it = mk("dead-noreason", 4, { rank: 1, rankAt: null }); const page = await open(t, { items: [it] }); if (!page) return;
   const named = await card(page, it).locator(".unplaced li").allTextContents();
   assert.deepEqual(named, ["a one-line reason"], `No. ${it.n} is told it lacks something other than its reason: ${JSON.stringify(named)}`);
 });
 
-// The freeze: a rank live at load keeps its lift after the clock passes the 12-hour line and the page re-renders on a meta write.
-test("freeze: a rank live at load keeps its lift after the clock passes the 12-hour line and a meta write re-renders", async (t) => {
-  const got = await liftOrder(t, rankClock(WOKE_LIVE)); if (!got) return;
-  assert.deepEqual(got.blocking, LIFTED, "the rank was not live at load");
-  await jump(got.page, 4 * 3600e3); // the clock is now 13 h past the woke
+// The freeze: a rank trusted at load keeps its lift when the writer's woke is written later and the page re-renders on a meta write.
+test("freeze: a rank trusted at load keeps its lift after a meta write with a woke re-renders the page", async (t) => {
+  const got = await liftOrder(t, rankClock(undefined)); if (!got) return;
+  assert.deepEqual(got.blocking, LIFTED, "the rank with its rankAt was not trusted at load, with no woke");
   await got.page.evaluate(() => window.__putDoc("meta", "page", { woke: "2026-11-06T09:00:00Z" }));
   await got.page.evaluate((it) => window.__putItem(it), SYNC_CARD);
   await card(got.page, SYNC_CARD).waitFor();
-  assert.deepEqual(orderIds(await order(got.page), "tier-holds"), LIFTED, "the lift did not hold after the clock passed the 12-hour line and the page re-rendered");
+  assert.deepEqual(orderIds(await order(got.page), "tier-holds"), LIFTED, "the lift did not hold after the page re-rendered on a meta write");
 });
 
-// An arrival gets its liveness at its own first sight and keeps it. Two arrivals are both first in Blocking, so their own ranks decide between them.
+// An arrival gets its trust at its own first sight and keeps it. Two arrivals are both first in Blocking, so their own ranks decide between them.
 const ANCHOR = () => mk("anchor-calm", 10, { added: at(1) });
-test("arrival: an arrival first seen while its woke is live keeps its lift after the clock passes the 12-hour line", async (t) => {
-  const page = await open(t, { items: [ANCHOR()], ...rankClock(WOKE_LIVE) }); if (!page) return;
+test("arrival: an arrival with a trusted rank lifts at its first sight, with no woke, and keeps the lift when the page re-renders", async (t) => {
+  const page = await open(t, { items: [ANCHOR()], ...rankClock(undefined) }); if (!page) return;
   const [heavy, ranked] = liftPair();
   await page.evaluate((it) => window.__putItem(it), heavy); await card(page, heavy).waitFor();
   await page.evaluate((it) => window.__putItem(it), ranked); await card(page, ranked).waitFor();
-  assert.deepEqual(orderIds(await order(page), "tier-holds"), LIFTED, "the arrival with a live rank was not lifted at its first sight");
-  await jump(page, 4 * 3600e3);
+  assert.deepEqual(orderIds(await order(page), "tier-holds"), LIFTED, "the arrival with a trusted rank was not lifted at its first sight");
   await page.evaluate((it) => window.__putItem(it), SYNC_CARD); await card(page, SYNC_CARD).waitFor();
-  assert.deepEqual(orderIds(await order(page), "tier-holds"), LIFTED, "the arrival lost its lift when the clock passed the 12-hour line: an arrival keeps its first sight's liveness");
+  assert.deepEqual(orderIds(await order(page), "tier-holds"), LIFTED, "the arrival lost its lift when the page re-rendered: an arrival keeps its first sight's trust");
 });
 
-test("arrival: an arrival first seen while its woke is dead gets no lift when the writer's woke turns live", async (t) => {
-  const page = await open(t, { items: [ANCHOR()], ...rankClock(WOKE_STALE) }); if (!page) return;
-  const [heavy, ranked] = liftPair();
+// An arrival whose rankAt is older than its activity is dead at its first sight, with a live woke. A later rankAt the writer sends does not move it.
+test("arrival: an arrival whose rankAt is older than its activity gets no lift at its first sight, and a later rankAt does not move it", async (t) => {
+  const page = await open(t, { items: [ANCHOR()], ...rankClock(WOKE_LIVE) }); if (!page) return;
+  const [heavy, ranked] = liftPair({ rankAt: "2026-09-30T00:00:00Z" });
   await page.evaluate((it) => window.__putItem(it), heavy); await card(page, heavy).waitFor();
   await page.evaluate((it) => window.__putItem(it), ranked); await card(page, ranked).waitFor();
-  assert.deepEqual(orderIds(await order(page), "tier-holds"), NOT_LIFTED, "a dead arrival was lifted at its first sight");
-  await page.evaluate(() => window.__putDoc("meta", "page", { woke: "2026-11-06T09:00:00Z" }));
+  assert.deepEqual(orderIds(await order(page), "tier-holds"), NOT_LIFTED, "a dead arrival was lifted at its first sight with a live woke");
+  await page.evaluate((it) => window.__putItem(it), { ...ranked, rankAt: RANK_WRITTEN });
   await page.evaluate((it) => window.__putItem(it), SYNC_CARD); await card(page, SYNC_CARD).waitFor();
-  assert.deepEqual(orderIds(await order(page), "tier-holds"), NOT_LIFTED, "the arrival's rank lifted when the writer's woke turned live: an arrival keeps the liveness of its first sight");
+  assert.deepEqual(orderIds(await order(page), "tier-holds"), NOT_LIFTED, "the arrival's rank lifted when the writer re-sent it with a newer rankAt: an arrival keeps the trust of its first sight");
 });
 
 // A loaded card with a live rank keeps its visible Why here when a dead-rank arrival sorts first in its tier. The arrival draws no Why here, so the
 // words belong to the loaded card: only showsWhy's rank clause keeps the arrival from taking them.
 test("why here: a loaded card with a live rank keeps its visible words when a dead-rank arrival sorts first in its tier", async (t) => {
   const LOADED = mk("mix-loaded", 1, { added: at(1), rank: 1, rankWhy: "Blocks the release." });
-  const ARRIVAL = mk("mix-arrival", 2, { added: at(28), rank: 0, rankWhy: "Holds the lane." });
+  const ARRIVAL = mk("mix-arrival", 2, { added: at(28), rank: 0, rankWhy: "Holds the lane.", rankAt: null }); // no rankAt: a dead rank
   const page = await open(t, { items: [LOADED], ...rankClock(WOKE_LIVE) }); if (!page) return;
   assert.equal(await card(page, LOADED).locator(".whyhere .w").count(), 1, `No. ${LOADED.n} shows no visible Why here at load with a live woke`);
-  await jump(page, 4 * 3600e3); // the clock is now 13 h past the woke
   await page.evaluate((it) => window.__putItem(it), ARRIVAL);
   await card(page, ARRIVAL).waitFor();
   assert.equal((await cardsIn(page, "#tier-calm"))[0], ARRIVAL.id, `No. ${ARRIVAL.n} is not first in its tier, so the mixed page is not set up`);
@@ -2789,7 +3092,7 @@ test("the skill answers a comment by rewriting the item, never in a comment thre
 
 // ---------------------------------------------------------------- seen items sink
 
-// A seen item is open, has no answer, and was added before the last send. Inside its tier it sinks
+// A seen item is open, has no answer, and its latest activity is at or before the last Send. Inside its tier it sinks
 // below the new items and folds until the owner unfolds it. lastSend here is a closed item's last answer.
 const SENT_AT = at(10);
 const sentItem = () => mk("sent-closed", 90, { status: "closed", lastAnswer: { choice: "a", at: SENT_AT, note: "" } });
@@ -2799,10 +3102,11 @@ const optsShown = (page, it) => card(page, it).locator(".opts").isVisible();
 
 // An item the owner still owes never folds: only an answered card folds. Its options show with no fold control.
 // The new item is a task: a seen decision would lead a task on kind alone, so only the seen sink puts it last.
+// The seen item also carries the owner's comment (at(8)), sent before the last Send (sentItem, at(10)), so its latest activity is still at or before that Send and it stays seen.
 test("a seen, owed decision sinks under a new one in Whenever, and its options show with no fold press", async (t) => {
-  const seen = mk("seen-old", 1, { added: at(5) }), fresh = { ...TASK, id: "fresh-new", n: 2, added: at(20) };
+  const seen = mk("seen-old", 1, { added: at(5), lastAnswer: { choice: "a", at: at(8), messages: [{ text: "Which shade?", at: at(8) }] } }), fresh = { ...TASK, id: "fresh-new", n: 2, added: at(20) };
   const page = await open(t, { items: [seen, fresh, sentItem()] }); if (!page) return;
-  assert.equal(await seenOf(page, seen), "true", "the seen item is not marked seen");
+  assert.equal(await seenOf(page, seen), "true", "the seen item with the owner's comment before the last Send is not marked seen");
   assert.notEqual(await seenOf(page, fresh), "true", "the new item is marked seen");
   assert.deepEqual(await idsInSection(page, "calm"), ["fresh-new", "seen-old"], "the seen decision leads the new task in Whenever");
   assert.equal(await card(page, fresh).locator("ol.steps").isVisible(), true, "a new task's steps are hidden");
@@ -2942,7 +3246,7 @@ test("a seen item with a draft keeps its options open and still sinks", async (t
   assert.equal(await optsShown(page, seen), true, "a seen item with a draft is folded");
 });
 
-test("with no answer anywhere, nothing is seen and Whenever stays newest first", async (t) => {
+test("with no answer anywhere, nothing is seen and Whenever stays latest activity first", async (t) => {
   const older = mk("no-send-old", 1, { added: at(5) }), newer = mk("no-send-new", 2, { added: at(20) });
   const page = await open(t, { items: [older, newer] }); if (!page) return;
   assert.deepEqual(await idsInSection(page, "calm"), ["no-send-new", "no-send-old"]);
@@ -3219,8 +3523,8 @@ test("repo sub-groups answered: the rail's Answered row draws one run per repo, 
   assert.deepEqual(runs.map((r) => r.chips), [["ans-61", "ans-59", "ans-55"], ["ans-60", "ans-57"], ["ans-58"]], "the Answered row's runs do not follow the answered order inside each repo");
 });
 
-// Case 8: inside a repo's sub-group the order stays: an arrival first, then new before seen, then rank, then age.
-test("repo sub-groups: inside a repo's sub-group the order stays: an arrival first, then new before seen, rank, and newest first", async (t) => {
+// Case 8: inside a repo's sub-group the order stays: an arrival first, then new before seen, then rank, then latest activity.
+test("repo sub-groups: inside a repo's sub-group the order stays: an arrival first, then new before seen, rank, and latest activity first", async (t) => {
   const items = [
     inRepo("own-1", 9, "acme/sample-repo", { added: at(1), rank: 0 }),
     inRepo("a-seen", 1, "acme/alpha", { added: at(5), rank: 0 }), inRepo("a-r2", 2, "acme/alpha", { added: at(20), rank: 2 }),
@@ -3236,7 +3540,7 @@ test("repo sub-groups: inside a repo's sub-group the order stays: an arrival fir
   assert.equal(groups.length, 2, `tier-calm draws ${groups.length} repo sub-groups, not 2`);
   const alpha = groups.find((g) => g.cards.includes("a-r1"));
   assert.ok(alpha, "no sub-group holds alpha's cards");
-  assert.deepEqual(alpha.cards, ["a-arrival", "a-r1", "a-r2", "a-young", "a-old", "a-seen"], "alpha's sub-group does not keep arrival, new before seen, rank, then newest first");
+  assert.deepEqual(alpha.cards, ["a-arrival", "a-r1", "a-r2", "a-young", "a-old", "a-seen"], "alpha's sub-group does not keep arrival, new before seen, rank, then latest activity first");
 });
 
 // ---------------------------------------------------------------- a reply or a step since the last visit
@@ -3375,16 +3679,37 @@ test("a step updated before the last visit stays closed, with no Updated words",
   assert.doesNotMatch(await row.getAttribute("aria-label"), /Updated since your last visit/, "a2's row names an update before the visit");
 });
 
-// Case 6: a replied time moves no card. The same page with and without replied draws every card in the same section and order.
-test("card order is the same with and without replied", async (t) => {
-  const plain = [mk("order-seen", 1, { added: at(5) }), mk("order-new", 2, { added: NEW_ADDED }), mk("order-sunk", 3, { added: at(6), reply: "Thanks, noted." })];
-  const dated = plain.map((it) => ({ ...it, replied: REPLIED_AT }));
+// Case 6a: a replied time with no comment moves no card, before or after the last Send (ANSWERED_AT). A waits change sets `replied` and no comment
+// text (SKILL.md, `replied` and `waits`), and main pins that it moves nothing. The early one is the control: it is at or before the last Send.
+// A `replied` on an item that already carries comment text cannot be told from a comment in the snapshot, so that form is not pinned here.
+test("a replied time with no comment moves no card, before or after the last Send", async (t) => {
+  const plain = [mk("order-seen", 1, { added: at(5) }), mk("order-new", 2, { added: NEW_ADDED }), mk("order-sunk", 3, { added: at(6), reply: "Thanks, noted." }), mk("order-still", 4, { added: at(3) })];
   const answers = answerOf(plain[2]);
   const before = await open(t, { items: plain, answers, storage: VISIT }); if (!before) return;
   const layoutBefore = await layout(before);
-  assert.equal(layoutBefore.length, 3, "the page did not draw the three cards");
-  const after = await open(t, { items: dated, answers, storage: VISIT }); if (!after) return;
-  assert.deepEqual(await layout(after), layoutBefore, "a replied time moved a card");
+  assert.equal(layoutBefore.length, 4, "the page did not draw the four cards");
+  // Control, green on the old code: a bare replied at 2026-10-26T00:30Z is before the last Send, so the card stays where it was.
+  const early = plain.map((it) => (it.id === "order-seen" ? { ...it, replied: "2026-10-26T00:30:00Z" } : it));
+  const earlyPage = await open(t, { items: early, answers, storage: VISIT }); if (!earlyPage) return;
+  assert.deepEqual(await layout(earlyPage), layoutBefore, "a replied time before the last Send moved a card");
+  // REPLIED_AT is after the last Send, and with no comment text the card must still stay where it was.
+  const late = plain.map((it) => (it.id === "order-seen" ? { ...it, replied: REPLIED_AT } : it));
+  const latePage = await open(t, { items: late, answers, storage: VISIT }); if (!latePage) return;
+  assert.deepEqual(await layout(latePage), layoutBefore, "a replied time with no comment moved a card after the last Send");
+  assert.equal(await seenOf(latePage, plain[0]), "true", "a replied time with no comment made its card new");
+});
+
+// Case 6: a writer's comment moves a card. Ruling page-newest-first (owner, 13:35 CST Dec 11) reverses main's pin "a replied time moves no card"
+// for a comment: a reply with text after the last Send (ANSWERED_AT) moves its card, and it leads the new cards by its latest activity. The bare
+// replied in case 6a still moves nothing. The card sits above the "Asked before" divider that keeps the seen ones.
+test("a writer's reply after the last Send moves its card, and it leads the new cards", async (t) => {
+  const items = [mk("order-seen", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), mk("order-new", 2, { added: NEW_ADDED }), mk("order-sunk", 3, { added: at(6), reply: "Thanks, noted." }), mk("order-still", 4, { added: at(3) })];
+  const page = await open(t, { items, answers: answerOf(items[2]), storage: VISIT }); if (!page) return;
+  assert.equal((await layout(page)).length, 4, "the page did not draw the four cards");
+  assert.deepEqual(await idsInSection(page, "calm"), ["order-seen", "order-new", "order-still"], "a writer's reply after the last Send did not lead its card above the newer question");
+  assert.notEqual(await seenOf(page, items[0]), "true", "a card with a writer's reply after the last Send is still marked seen");
+  const ids = await page.evaluate(() => [...document.querySelectorAll("article.card, #seen-div")].map((e) => e.id));
+  assert.ok(ids.indexOf("item-order-seen") < ids.indexOf("seen-div") && ids.indexOf("seen-div") < ids.indexOf("item-order-still"), "the Asked before divider does not sit between the new card and the seen one");
 });
 
 // Case 7: after load, waiting.visit holds the load's time. The page's clock is fixed at LOAD_AT, so the time the page writes is
@@ -3532,9 +3857,9 @@ test("answered-sink: a Change on a card sent this visit reopens it in place in t
   assert.equal(await c.locator(".opts").isVisible(), true, "the options did not open under Change");
 });
 
-// Case 3: the arrival is first before a reload. After a reload with the same data it is in its normal rank and age place, and the cards
+// Case 3: the arrival is first before a reload. After a reload with the same data it is in its normal rank and latest activity place, and the cards
 // saved before the load sit in the Answered section.
-test("answered-sink: a reload with the same data puts the former arrival in its normal rank and age place, and the sunk cards in the Answered section", async (t) => {
+test("answered-sink: a reload with the same data puts the former arrival in its normal rank and latest activity place, and the sunk cards in the Answered section", async (t) => {
   const sent = [1, 2].map((n) => mk("rl-sent-" + n, n, { added: at(n) }));
   const open1 = mk("rl-open", 3, { added: at(3), rank: 1 });
   const page = await open(t, { items: [...sent, open1], ...rankClock(WOKE_LIVE) }); if (!page) return;
@@ -3547,7 +3872,7 @@ test("answered-sink: a reload with the same data puts the former arrival in its 
   assert.equal((await cardsIn(page, "#tier-calm"))[0], arrival.id, `No. ${arrival.n} is not first in its tier before the reload`);
   const again = await open(t, { items: [...sent, open1, arrival], answers: await answers(page), ...rankClock(WOKE_LIVE) }); if (!again) return;
   for (const it of sent) assert.equal(await sectionOf(again, it), "tier-answered", `No. ${it.n}, saved before the load, is not in the Answered section`);
-  assert.deepEqual(await cardsIn(again, "#tier-calm"), [open1.id, arrival.id], "after the reload the former arrival is not in its normal rank and age place");
+  assert.deepEqual(await cardsIn(again, "#tier-calm"), [open1.id, arrival.id], "after the reload the former arrival is not in its normal rank and latest activity place");
 });
 
 // Case 4 (regression): a saved card with a lane sinks at load, folded, with its Filing pending pill and "waits on lane" said once.
@@ -3592,6 +3917,9 @@ test("an answered item sinks to the Answered section, after the open tiers and b
   const page = await open(t, { items: [ans, open1, ARBITER], answers: answerOf(ans, "a", { note: "Kept the red one." }) }); if (!page) return;
   assert.equal(await sectionOf(page, ans), "tier-answered", `No. ${ans.n} is not in the Answered section`);
   assert.deepEqual(await sectionIds(page), ["tier-calm", "tier-answered", "tier-ruled"], "the Answered section is not between the open tiers and Arbiter rulings");
+  // Ruling 1123 a: the section is headed Sent. Its id stays tier-answered. Scope first: the head is drawn, then read.
+  await need(page.locator("#th-answered"), `the Answered section of No. ${ans.n} has no head`);
+  assert.equal(((await page.locator("#th-answered").textContent()) || "").replace(/\d+$/, ""), "Sent", "the section that holds the answered item is not headed Sent");
   assert.deepEqual(await cardsIn(page, "#tier-calm"), [open1.id], "the open item left its tier, or the answered item stayed in it");
   const c = page.locator(`#tier-answered #item-${ans.id}`), fold = c.locator("button.unfold");
   assert.doesNotMatch(await c.getAttribute("class"), /\b(holds|due|calm|stands)\b/, "the answered card keeps its tier class");
@@ -3601,6 +3929,14 @@ test("an answered item sinks to the Answered section, after the open tiers and b
   assert.match(await c.locator(".receipt").textContent(), /You chose A: Red/, "the answer line is missing from the folded card");
 });
 
+// Control for the Sent heading above: the Arbiter rulings head keeps its own name while an answered item sits above it.
+test("control: the Arbiter rulings head reads Arbiter rulings while an answered item sits above it", async (t) => {
+  const ans = mk("sink-ctl", 1, { added: at(5) }), open1 = mk("sink-ctl-open", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [ans, open1, ARBITER], answers: answerOf(ans) }); if (!page) return;
+  await need(page.locator("#th-ruled"), "the Arbiter rulings section has no head");
+  assert.equal(((await page.locator("#th-ruled").textContent()) || "").replace(/\d+$/, ""), "Arbiter rulings", "the Arbiter rulings head does not read Arbiter rulings");
+});
+
 test("an answered item already filed shows one line in the Answered section, with its home", async (t) => {
   const filed = mk("filed-sunk", 1, { added: at(5) }), open1 = mk("filed-open", 2, { added: NEW_ADDED });
   const page = await open(t, { items: [open1, filed], answers: answerOf(filed), receipts: { [filed.id]: { read: "2026-10-26T02:00:00Z", filed: "2026-10-26T03:00:00Z" } } }); if (!page) return;
@@ -3608,6 +3944,7 @@ test("an answered item already filed shows one line in the Answered section, wit
   await mustHave(page, `#tier-answered #line-${filed.n}`, `the one line of No. ${filed.n} in the Answered section`);
   const words = ((await page.locator(`#tier-answered #line-${filed.n}`).textContent()) || "").replace(/\s+/g, " ").trim();
   assert.ok(words.includes("c1"), `the line of No. ${filed.n} does not name its home c1: "${words}"`);
+  assert.match(words, /You picked:?\s*Red/i, `the line of No. ${filed.n} does not say what he picked, in words: "${words}"`);
 });
 
 test("an open card answered on the page stays in its tier until reload, and a fresh load sinks it to the Answered section", async (t) => {
@@ -3677,6 +4014,7 @@ test("the rail gives the Answered section its own row, takes answered items out 
   assert.equal(home, "#tier-answered", `the chip for No. ${ans.n} sits in the rail row ${home}, not the Answered row`);
   const row = page.locator('#rail a.ov-head[href="#tier-answered"]');
   await need(row, "the rail has no Answered row");
+  assert.equal(((await row.textContent()) || "").replace(/\d+$/, ""), "Sent", "the rail row of the section is not headed Sent");
   const sectionCount = (await cardsIn(page, "#tier-answered")).length;
   assert.equal((await row.locator(".ct").textContent()).trim(), String(sectionCount), "the Answered row count is not the section's size");
   assert.equal((await page.locator('#rail a.ov-head[href="#tier-calm"] .ct').textContent()).trim(), "2", "the Whenever row does not count only the open items left in it");
@@ -3870,14 +4208,26 @@ test("reopen: a question answer with a newer reply, on an item that waits on a C
   assert.equal(await sectionOf(page, it), "tier-answered", `No. ${it.n} left the Answered section, though it waits on a CI run`);
 });
 
-// The line of a routed item: its id is line-<n>, not item-<id>, so the section is read from the line.
-const lineSection = (page, it) => page.evaluate((n) => { const el = document.getElementById("line-" + n); const s = el && el.closest("section.tier"); return s ? s.id : null; }, it.n);
-// A routed answer (filed) is one line in the Answered section, and a reply newer than the answer does not move it.
-test("reopen: a routed question answer with a newer reply stays in the Answered section as its line", async (t) => {
-  const it = mk("reopen-asked-routed", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("reopen-asked-routed-o", 2, { added: NEW_ADDED });
-  // open() waits for its first item's card, and a routed item draws as a line, so the open card leads.
-  const page = await open(t, { items: [other, it], answers: answerOf(it, "none", { note: "Which shade?" }), receipts: { [it.id]: { read: REPLIED_AT, filed: REPLIED_AT } }, clock: LOAD_AT }); if (!page) return;
-  assert.equal(await lineSection(page, it), "tier-answered", `No. ${it.n}'s routed line is not in the Answered section`);
+// A filed answer is one line in the Answered section, and a reply newer than it does not move it, for a question with a note or a pick. A comment
+// alone is the exception: its filing and a newer reply return it to its tier (owner, 20:34 CST Dec 11, 2026: open items sat under the sent section
+// with only a comment). The pick and the None of these are the controls: the same filing and reply still sink them.
+test("reopen: a filed answer with a newer reply stays in the Answered section, except a comment alone, which returns to its tier", async (t) => {
+  const FILED_AT = "2026-10-27T00:00:00Z";
+  const shapes = [
+    ["none", "a None of these with a note", "none", { note: "Which shade?" }, "tier-answered"],
+    ["pick", "a pick with a note", "a", { note: "Kept it." }, "tier-answered"],
+    ["comment", "a comment alone", "none", { note: "Can we keep the old rail?", commentOnly: true, label: "comment" }, null],
+  ];
+  for (const [slug, label, choice, over, stays] of shapes) {
+    await t.test(label, async (st) => {
+      const it = mk("reopen-filed-" + slug, 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("reopen-filed-" + slug + "-o", 2, { added: NEW_ADDED });
+      // open() waits for its first item's card, and a filed item draws as a line, so the open card leads.
+      const page = await open(st, { items: [other, it], answers: answerOf(it, choice, over), receipts: { [it.id]: { filed: FILED_AT } }, clock: LOAD_AT }); if (!page) return;
+      const group = await groupOf(page, it);
+      if (stays) assert.equal(group, stays, `No. ${it.n}, ${label} that was filed and then replied to, is in ${group}, not ${stays}`);
+      else assert.ok(["tier-holds", "tier-due", "tier-calm"].includes(group), `No. ${it.n}, ${label} that was filed and then replied to, is in ${group} (the Answered section), though its reply is newer than the comment: it should return to its tier`);
+    });
+  }
 });
 
 // An arbiter ruling is not a question the owner waits on: a reply to it leaves it in the Arbiter rulings section.
@@ -5732,14 +6082,14 @@ test("Answered section: with the receipts held, an item whose reply to its quest
   assert.equal(await sectionOf(page, asked), held, `No. ${asked.n} moved when the receipts arrived, though no receipt files it`);
 });
 
-test("Answered section: a fully answered group's bundle head reads Answered together, not Answer these together", async (t) => {
+test("Sent section: a fully answered group's bundle head reads Sent together, not Answer these together", async (t) => {
   const all = [mk("bundle-a", 1, { group: "all", added: at(5) }), mk("bundle-b", 2, { group: "all", added: at(6) })];
   const page = await open(t, { items: [...all, mk("bundle-open", 3, { added: NEW_ADDED })], answers: { ...answerOf(all[0]), ...answerOf(all[1]) } }); if (!page) return;
   assert.equal(await sectionOf(page, all[0]), "tier-answered", `No. ${all[0].n} is not in the Answered section`);
   const head = page.locator("#tier-answered #group-all > header > b");
   await need(head, "the fully answered group has no bundle head in the Answered section");
   const words = (await head.textContent()).trim();
-  assert.equal(words, "Answered together", `the bundle head reads "${words}"`);
+  assert.equal(words, "Sent together", `the bundle head reads "${words}"`);
 });
 
 // ---------------------------------------------------------------- round 2 looks
@@ -5848,7 +6198,7 @@ const askWrites = (page) => page.evaluate(() => window.__log.filter((l) => l[0] 
 const waitAskWrites = (page, n) => page.waitForFunction((k) => window.__log.filter((l) => l[0] === "set" && l[1] === "asks").length >= k, n, { timeout: 1500 }).catch(() => {});
 const waitAskDeletes = (page, n) => page.waitForFunction((k) => window.__log.filter((l) => l[0] === "delete" && l[1] === "asks").length >= k, n, { timeout: 1500 }).catch(() => {});
 // Whether the line under the buttons holds the words, once it shows them or at 3 s. Never throws, so a missing line fails by name.
-const lineHas = (page, words) => page.waitForFunction((w) => { const l = document.querySelector("#asks .sline"); return !!l && l.textContent.includes(w); }, words, { timeout: 3000 }).then(() => true, () => false);
+const lineHas = (page, words) => page.waitForFunction((w) => { const l = document.querySelector("#askLine .sline"); return !!l && l.textContent.includes(w); }, words, { timeout: 3000 }).then(() => true, () => false);
 // A button found by its accessible name. A missing one fails by name, as mustHave does.
 async function mustHaveNamed(scope, name, what) {
   const n = await scope.getByRole("button", { name, exact: true }).first().waitFor({ state: "attached", timeout: 3000 }).then(() => 1, () => 0);
@@ -5856,6 +6206,7 @@ async function mustHaveNamed(scope, name, what) {
 }
 // Types an ask and presses Add to list: the words leave the box and wait in the list, and nothing is written.
 async function addToList(page, text) {
+  await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
   await page.fill(ASK.box, text);
   await mustHave(page, ASK.add, "Add to list button");
@@ -5863,6 +6214,7 @@ async function addToList(page, text) {
 }
 // Types an ask and presses Send, then waits for its write. The button must be on, so a press that cannot go fails by name.
 async function sendTyped(page, text) {
+  await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
   await page.fill(ASK.box, text);
   await mustHave(page, ASK.send, "Send ask button");
@@ -5872,8 +6224,26 @@ async function sendTyped(page, text) {
   await waitAskWrites(page, before + 1);
 }
 
-test("Send ask writes asks/<id> with only the id, the text and the time", async (t) => {
-  const page = await open(t); if (!page) return;
+// The standing Ask button and its sheet (mockup A, replies-and-settled-notes items 4, 5 and 7). The button is named by its label and the
+// sheet by its name; the box, Send and Add to list keep their ids inside the sheet.
+const ASK_BUTTON = /^Ask\b/;
+const ASK_SHEET = (page) => page.getByRole("dialog", { name: "Ask", exact: true });
+const askButtonLabels = (page) => page.getByRole("button", { name: ASK_BUTTON }).allInnerTexts().then((ls) => ls.map((s) => s.replace(/\s+/g, " ").trim()));
+// How many of the located elements are drawn (a hidden sheet counts 0). Never waits, so a missing element is a count, not a timeout.
+const drawnCount = (loc) => loc.evaluateAll((els) => els.filter((e) => e.getClientRects().length > 0).length);
+// Presses the standing Ask button when the ask box is not drawn. A box already drawn (today's Ask area) is used as it is, so a case about
+// what Send ask writes fails on its own claim. With no button, the caller's own assert names it.
+async function openAskSheet(page) {
+  if ((await drawnCount(page.locator(ASK.box))) > 0) return;
+  const btn = page.getByRole("button", { name: ASK_BUTTON });
+  if ((await btn.count()) === 1) await btn.click();
+}
+const CARD_1130 = mk("ask-card", 1130);
+const SIDE_TEXT = "Would morning merges catch lanes that sit idle for days?";
+
+test("Send ask writes asks/<id> with the id, the text, the time and about, the item the card in view is", async (t) => {
+  const page = await open(t, { items: [CARD_1130] }); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", ASK_TEXT);
   await mustHave(page, "#askSend", "Send ask button");
@@ -5884,7 +6254,8 @@ test("Send ask writes asks/<id> with only the id, the text and the time", async 
   assert.equal(asks.length, 1, "Send wrote " + asks.length + " asks records");
   const [, , key, body] = asks[0];
   assert.match(key, /^ask-[0-9a-z]+$/, "the key is not ask-<id>: " + key);
-  assert.deepEqual(Object.keys(body).sort(), ["at", "id", "text"], "the record holds " + Object.keys(body).join(", "));
+  assert.deepEqual(Object.keys(body).sort(), ["about", "at", "id", "text"], "the record holds " + Object.keys(body).join(", "));
+  assert.equal(body.about, 1130, "about is " + JSON.stringify(body.about) + ", not the item number 1130");
   assert.equal(body.id, key, "the id field is not the key");
   assert.equal(body.text, ASK_TEXT, "the text is not the owner's words");
   assert.match(body.at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/, "at is not an ISO time: " + body.at);
@@ -5893,6 +6264,7 @@ test("Send ask writes asks/<id> with only the id, the text and the time", async 
 
 test("Undo deletes asks/<id> and puts the ask back in the list, and the box keeps what was typed", async (t) => {
   const page = await open(t); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", ASK_TEXT);
   await mustHave(page, "#askSend", "Send ask button");
@@ -5932,10 +6304,11 @@ test("a seen answer folds to one button row, and Show answer opens its reply", a
   await shownBox(page, ASK_ANSWERED.reply);
 });
 
-test("an answer the viewer has not seen stays open, with the New answer mark", async (t) => {
+test("an answer the viewer has not seen stays open, under the New reply heading", async (t) => {
   const page = await open(t, { dbExtra: { asks: { [ASK_ANSWERED.id]: ASK_ANSWERED } }, storage: { "waiting.askSeen": "2026-10-29T00:00:00Z" } }); if (!page) return;
   await shownBox(page, ASK_ANSWERED.reply);
-  await shownBox(page, "New answer");
+  // Notes item 16: a row carries no New answer mark of its own; its group heading says New reply.
+  await shownBox(page, "New reply", "#askList");
 });
 
 test("a waiting ask says who has not read it, or who read it and is working on it", async (t) => {
@@ -5962,6 +6335,7 @@ test("the Ask section never shows the text null, in the waiting, answered and se
   const stray = () => page.evaluate(() => { const s = document.getElementById("asks").textContent, i = s.indexOf("null"); return i < 0 ? "" : s.slice(Math.max(0, i - 60), i + 10); });
   const waiting = await stray();
   assert.equal(waiting, "", "the waiting and answered states show the text null: " + JSON.stringify(waiting));
+  await openAskSheet(page);
   await page.fill("#askText", "A new ask for the list");
   await mustHave(page, "#askSend", "Send ask button");
   await page.click("#askSend");
@@ -5971,8 +6345,8 @@ test("the Ask section never shows the text null, in the waiting, answered and se
   assert.equal(sent, "", "the sent state shows the text null: " + JSON.stringify(sent));
 });
 
-test("a new answer to an ask older than the newest 3 answered asks stays open in view, not behind Show older asks", async (t) => {
-  // Three answers seen at the last visit fill the cap. The new answer is older by at, so it sits fourth in the list.
+test("no counted limit: the seen answer past the newest 3 is listed, with no Show older asks control", async (t) => {
+  // Three answers seen at the last visit are the newest seen. The seen answer past them has no cap over it (item 15).
   const seen = (n, at) => ({ id: "ask-s" + n, text: "Seen answer " + n, at, owner: "triage", answered: "2026-10-30T10:00:00Z", reply: "Seen reply " + n + "." });
   const asks = {
     "ask-s1": seen(1, "2026-10-30T08:00:00Z"),
@@ -5983,8 +6357,10 @@ test("a new answer to an ask older than the newest 3 answered asks stays open in
   };
   const page = await open(t, { dbExtra: { asks }, storage: { "waiting.askSeen": "2026-10-31T00:00:00Z" } }); if (!page) return;
   await shownBox(page, "The answer that came after the last visit.");
-  // Only the seen answer past the cap stays behind the button.
-  assert.equal(await page.getByRole("button", { name: "Show 1 older ask", exact: true }).count(), 1, "the button does not say Show 1 older ask");
+  // Item 15 drops the cap: no counted fold is drawn, and the seen answer past the old cap is listed.
+  const folds = await page.getByRole("button", { name: /^Show \d+ older asks?$/ }).allInnerTexts();
+  assert.deepEqual(folds, [], "the Ask area draws a counted fold: " + JSON.stringify(folds));
+  await shownBox(page, "Oldest seen answer");
 });
 
 // The Ask seen stamp is written only while the Ask section is on screen, so the owner has seen the asks. On a hidden tab an answer
@@ -6072,9 +6448,10 @@ const BELOW_ASK = { id: "ask-below", text: "An answer listed below the fold", at
 const PHONE_SHORT = { width: 390, height: 700 };
 const scrollTopTo = (page, sel, px) => page.evaluate(([s, p]) => window.scrollTo(0, document.querySelector(s).getBoundingClientRect().top + scrollY - p), [sel, px]);
 
-test("an answer listed below the fold is not seen when the tab hides, so its New answer mark survives the next load", async (t) => {
+test("an answer listed below the fold is not seen when the tab hides, so it stays under New reply at the next load", async (t) => {
   const page = await open(t, { dbExtra: { asks: { ...TAB_ASKS(), [BELOW_ASK.id]: BELOW_ASK } }, storage: { "waiting.askSeen": TAB_SEED }, keepStorage: true, clock: TAB_HIDE, viewport: PHONE_SHORT }); if (!page) return;
-  await scrollTopTo(page, "#asks", 300);
+  // The list's top sits just below the phone's fold, and the Ask section's head is still on screen.
+  await scrollTopTo(page, "#askList", PHONE_SHORT.height + 20);
   assert.equal(await asksOnScreen(page), true, "the Ask section is off screen, so this case cannot show a hidden tab's stamp");
   assert.equal(await listOnScreen(page), false, "the answers list is on screen, so this case cannot show an answer below the fold");
   await hideTab(page);
@@ -6082,7 +6459,7 @@ test("an answer listed below the fold is not seen when the tab hides, so its New
   await page.clock.setFixedTime(new Date(TAB_CLOSE));
   await page.reload();
   await shownBox(page, "Seen answer 1");
-  assert.equal(await page.locator(`#row-${BELOW_ASK.id} .newmark`).count(), 1, "the answer below the fold has no New answer mark at the next load");
+  assert.equal(await inNewGroup(page, BELOW_ASK.id), 1, "the answer below the fold left the New reply group at the next load");
 });
 test("the Ask seen stamp moves when the tab hides with the answers list on screen, at a phone height", async (t) => {
   const page = await open(t, { dbExtra: { asks: { ...TAB_ASKS(), [BELOW_ASK.id]: BELOW_ASK } }, storage: { "waiting.askSeen": TAB_SEED }, keepStorage: true, clock: TAB_HIDE, viewport: PHONE_SHORT }); if (!page) return;
@@ -6159,9 +6536,13 @@ test("the Ask seen stamp moves when the tab hides with rows shown after the asks
 // A fresh answer on an older thread sorts below the newer threads, so it can sit under the fold while the list still overlaps the viewport.
 const FRESH_OLD = { id: "ask-fresh-old", text: "Old ask, answered after the seen mark", at: "2026-10-01T09:00:00Z", owner: "triage", answered: "2026-10-31T04:00:00Z", reply: "The answer that came after the seen mark, on an older thread." };
 const rowOnScreen = (page, id) => page.evaluate((k) => { const r = document.getElementById("row-" + k).getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight; }, id);
-test("a fresh answer below the fold keeps its New answer mark when the answers list only overlaps the fold", async (t) => {
+// Scrolls so the row's top sits 20 px below the fold: its group's list still overlaps the fold, and the row is below it.
+const rowBelowFold = (page, id) => page.evaluate((k) => { const r = document.getElementById("row-" + k).getBoundingClientRect(); window.scrollTo(0, window.scrollY + r.top - window.innerHeight - 20); }, id);
+// How many rows of the id sit under the New reply heading (the group's list follows its heading, notes item 16).
+const inNewGroup = (page, id) => page.locator(`#askg-new + ol li#row-${id}`).count();
+test("a fresh answer below the fold keeps its place under New reply when the answers list only overlaps the fold", async (t) => {
   const page = await open(t, { dbExtra: { asks: { ...TAB_ASKS(), [FRESH_OLD.id]: FRESH_OLD } }, storage: { "waiting.askSeen": TAB_SEED }, keepStorage: true, clock: TAB_HIDE, viewport: TAB_SHORT }); if (!page) return;
-  await scrollTopTo(page, "#askList", TAB_SHORT.height - 40);
+  await rowBelowFold(page, FRESH_OLD.id);
   assert.equal(await listOnScreen(page), true, "the answers list is off screen, so this case cannot show an overlap with the fold");
   assert.equal(await page.locator(`#row-${FRESH_OLD.id}`).count(), 1, "the fresh answer is not listed, so this case cannot show it below the fold");
   assert.equal(await rowOnScreen(page, FRESH_OLD.id), false, "the fresh answer is in view, so this case cannot show an answer below the fold");
@@ -6169,7 +6550,7 @@ test("a fresh answer below the fold keeps its New answer mark when the answers l
   await page.clock.setFixedTime(new Date(TAB_CLOSE));
   await page.reload();
   await shownBox(page, "Seen answer 1");
-  assert.equal(await page.locator(`#row-${FRESH_OLD.id} .newmark`).count(), 1, "the fresh answer below the fold lost its New answer mark: the hide stamped it as seen");
+  assert.equal(await inNewGroup(page, FRESH_OLD.id), 1, "the fresh answer below the fold left the New reply group: the hide stamped it as seen");
 });
 test("the Ask seen stamp moves when the tab hides with a fresh answer in view: control", async (t) => {
   const page = await open(t, { dbExtra: { asks: { ...TAB_ASKS(), [FRESH_OLD.id]: FRESH_OLD } }, storage: { "waiting.askSeen": TAB_SEED }, keepStorage: true, clock: TAB_HIDE, viewport: TAB_SHORT }); if (!page) return;
@@ -6186,7 +6567,7 @@ test("a newer answer to a row already seen, listed below the fold, does not move
   await page.locator(`#row-${FRESH_OLD.id}`).scrollIntoViewIfNeeded();
   assert.equal(await rowOnScreen(page, FRESH_OLD.id), true, "the row is not in view, so the owner has not seen it");
   await page.waitForFunction((k) => [...askSeenNew].some((s) => s.startsWith(k)), FRESH_OLD.id);
-  await scrollTopTo(page, "#askList", TAB_SHORT.height - 40);
+  await rowBelowFold(page, FRESH_OLD.id);
   assert.equal(await listOnScreen(page), true, "the answers list is off screen, so this case cannot show a hide that stamps");
   assert.equal(await rowOnScreen(page, FRESH_OLD.id), false, "the row is in view, so this case cannot show a newer answer below the fold");
   // A newer answer to the same row lands while the tab is still visible. Its time is before the hide.
@@ -6195,7 +6576,7 @@ test("a newer answer to a row already seen, listed below the fold, does not move
   await page.waitForFunction((k) => /Answer 2 on the same older thread/.test(document.getElementById("row-" + k).textContent), FRESH_OLD.id);
   assert.equal(await listOnScreen(page), true, "the newer answer moved the answers list off screen, so this case cannot show a hide that stamps");
   assert.equal(await rowOnScreen(page, FRESH_OLD.id), false, "the newer answer brought the row into view, so this case cannot show an answer below the fold");
-  assert.equal(await page.locator(`#row-${FRESH_OLD.id} .newmark`).count(), 1, "the newer answer has no New answer mark, so it is not a new answer");
+  assert.equal(await inNewGroup(page, FRESH_OLD.id), 1, "the newer answer is not under New reply, so it is not a new answer");
   await hideTab(page);
   assert.equal(await seenStamp(page), TAB_SEED, "hiding the tab with a newer answer below the fold moved the Ask seen stamp past it");
   await page.evaluate((asks) => localStorage.setItem("__stub.asks", JSON.stringify(asks)), { ...TAB_ASKS(), [FRESH_OLD.id]: NEWER });
@@ -6285,6 +6666,7 @@ test("the Ask seen stamp moves on a tab hide that runs before the queued pagesho
 
 test("Send ask never cuts a text over 4000 characters: it stores the full text, or writes nothing and shows a notice", async (t) => {
   const page = await open(t); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", ASK_TEXT);
   const short = await page.textContent("#askHint");
@@ -6318,6 +6700,7 @@ test("Send ask never cuts a text over 4000 characters: it stores the full text, 
 
 test("Undo after more typing in the 8-second window keeps the typed words in the box and puts the whole ask back in the list", async (t) => {
   const page = await open(t); if (!page) return;
+  await openAskSheet(page);
   const sent = "0123456789".repeat(395); // 3950 characters: under the limit, so Send takes it whole
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", sent);
@@ -6326,6 +6709,7 @@ test("Undo after more typing in the 8-second window keeps the typed words in the
   await page.waitForFunction(() => window.__log.some((l) => l[0] === "set" && l[1] === "asks"));
   await mustHave(page, "#askUndo", "Undo control");
   const typed = "Typed after the send. ".repeat(6); // 126 characters, typed inside the window
+  await openAskSheet(page);
   await page.fill("#askText", typed);
   await page.click("#askUndo");
   await page.waitForFunction(() => window.__log.some((l) => l[0] === "delete" && l[1] === "asks"));
@@ -6339,6 +6723,7 @@ test("Ctrl+Enter with focus on Send ask writes no answer while an answer is stag
   const page = await open(t, { items: [DECISION] }); if (!page) return;
   await card(page, DECISION).locator(".title").click();
   await page.keyboard.press("b");
+  await openAskSheet(page);
   await page.fill("#askText", ASK_TEXT);
   await mustHave(page, "#askSend", "Send ask button");
   assert.equal(await page.locator("#send").isDisabled(), false, "no answer is staged, so the case proves nothing");
@@ -6351,6 +6736,7 @@ test("Ctrl+Enter with focus on Send ask writes no answer while an answer is stag
 
 test("pasting 4200 characters into the ask box keeps all of them and shows the over-limit notice", async (t) => {
   const page = await open(t); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", ASK_TEXT);
   const short = (await page.textContent("#askHint")).trim();
@@ -6385,6 +6771,7 @@ test("over the limit, Send ask is disabled, or a press changes the hint to the n
 
 test("Copy ask after a failed write changes the hint to the copy result", async (t) => {
   const page = await open(t, { failSet: true }); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", ASK_TEXT);
   await mustHave(page, "#askSend", "Send ask button");
@@ -6396,6 +6783,163 @@ test("Copy ask after a failed write changes the hint to the copy result", async 
   await page.waitForFunction(() => /Copied\. Paste it in chat\.|Select and copy the text in the box\./.test(document.getElementById("askHint").textContent), null, { timeout: 1500 }).catch(() => {});
   const hint = (await page.textContent("#askHint")).trim();
   assert.match(hint, /Copied\. Paste it in chat\.|Select and copy the text in the box\./, "after Copy ask the hint still says: " + JSON.stringify(hint));
+});
+
+// ---------------------------------------------------------------- the Ask button, its sheet and the Ask area (mockup A)
+// Contract: docs/design/replies-and-settled-notes.md on design/replies-and-settled-kept, items 4, 5, 7, 9, 15 and 16; the mockup is
+// docs/design/replies-and-settled.html, states fab, fab-open, fab-sent, side-reply and asks. Each red fails on a value the page shows,
+// never on a wait for an element the page does not have. Each red has a (control) beside it that passes on today's page.
+for (const width of [390, 1100]) {
+  test(`ask sheet: the standing Ask button sits above the Send bar at ${width} wide`, async (t) => {
+    const page = await open(t, { items: [CARD_1130], viewport: { width, height: 844 } }); if (!page) return;
+    const labels = await askButtonLabels(page);
+    assert.equal(labels.length, 1, "the buttons named Ask are " + JSON.stringify(labels) + ", not one standing button");
+    const btn = await page.getByRole("button", { name: ASK_BUTTON }).first().boundingBox();
+    const bar = await page.locator("#bar").boundingBox();
+    assert.ok(btn.y + btn.height <= bar.y, `the Ask button ends at ${Math.round(btn.y + btn.height)} px, below the Send bar's top at ${Math.round(bar.y)} px`);
+  });
+  test(`ask sheet: control: the Send bar holds its Send button at ${width} wide`, async (t) => {
+    const page = await open(t, { items: [CARD_1130], viewport: { width, height: 844 } }); if (!page) return;
+    assert.equal(await page.locator("#bar #send").count(), 1, "the Send bar holds no Send button");
+  });
+}
+
+test("ask sheet: the Ask button reads Ask about No. 1130 while that card is in view", async (t) => {
+  const page = await open(t, { items: [CARD_1130] }); if (!page) return;
+  const labels = await askButtonLabels(page);
+  assert.ok(labels.includes("Ask about No. 1130"), "the Ask buttons read " + JSON.stringify(labels) + ", not Ask about No. 1130");
+});
+
+test("ask sheet: the Ask button's label follows the card most in view as he scrolls", async (t) => {
+  const far = [1131, 1132, 1133, 1134, 1135, 1136].map((n) => mk("ask-far-" + n, n, { context: LONG }));
+  const page = await open(t, { items: [CARD_1130, ...far], viewport: { width: 1100, height: 600 } }); if (!page) return;
+  await page.evaluate(() => document.getElementById("item-ask-far-1136")?.scrollIntoView({ block: "center" }));
+  await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => /^Ask/.test(b.textContent.trim()) && b.textContent.includes("1136")), null, { timeout: 3000 }).catch(() => {});
+  const labels = await askButtonLabels(page);
+  assert.ok(labels.includes("Ask about No. 1136"), "after scrolling to No. 1136 the Ask buttons read " + JSON.stringify(labels));
+});
+
+test("ask sheet: an empty page's one control is the Ask button, reading Ask", async (t) => {
+  // The store holds no item, so open waits for the page to load, not for an item card.
+  const page = await open(t, { items: [], noStore: true }); if (!page) return;
+  const labels = await askButtonLabels(page);
+  assert.deepEqual(labels, ["Ask"], "the Ask buttons read " + JSON.stringify(labels) + " on an empty page, not Ask");
+});
+
+test("ask sheet: control: card 1130 is on the page at load", async (t) => {
+  const page = await open(t, { items: [CARD_1130] }); if (!page) return;
+  assert.equal(await page.locator("#item-ask-card").count(), 1, "card 1130 is not on the page");
+});
+
+test("ask sheet: the Ask button opens one dialog named Ask, with About on No. 1130, the ask box, Add to list and Send ask", async (t) => {
+  const page = await open(t, { items: [CARD_1130] }); if (!page) return;
+  await openAskSheet(page);
+  const sheet = ASK_SHEET(page);
+  const drawn = await drawnCount(sheet);
+  assert.equal(drawn, 1, "after Ask the drawn dialogs named Ask are " + drawn + ", not one");
+  const checked = await sheet.getByRole("radio", { name: /No\. 1130/ }).evaluateAll((els) => els.map((e) => e.checked));
+  assert.deepEqual(checked, [true], "About does not start on No. 1130: " + JSON.stringify(checked));
+  const none = await sheet.getByRole("radio", { name: "Nothing in particular", exact: true }).count();
+  assert.equal(none, 1, "About has " + none + " Nothing in particular choices, not one");
+  for (const name of ["Add to list", "Send ask"]) {
+    const n = await sheet.getByRole("button", { name, exact: true }).count();
+    assert.equal(n, 1, `the sheet has ${n} ${name} buttons, not one`);
+  }
+  assert.equal(await sheet.locator("#askText").count(), 1, "the sheet holds no ask box");
+});
+
+test("ask sheet: Send ask is off, with its reason Type your ask first., until the box has words", async (t) => {
+  const page = await open(t, { items: [CARD_1130] }); if (!page) return;
+  await openAskSheet(page);
+  const sheet = ASK_SHEET(page);
+  const sendOff = () => sheet.getByRole("button", { name: "Send ask", exact: true }).evaluateAll((els) => els.map((e) => e.disabled || e.getAttribute("aria-disabled") === "true"));
+  const empty = await sendOff();
+  assert.deepEqual(empty, [true], "Send ask is " + JSON.stringify(empty) + " with the box empty, not off");
+  const reason = await drawnCount(sheet.getByText("Type your ask first.", { exact: true }));
+  assert.equal(reason, 1, "the sheet shows " + reason + " reasons Type your ask first., not one");
+  await page.fill("#askText", ASK_TEXT);
+  const typed = await sendOff();
+  assert.deepEqual(typed, [false], "Send ask stays " + JSON.stringify(typed) + " with words typed, not on");
+});
+
+test("ask sheet: the Ask area holds no ask box, and its New ask button opens the same one dialog", async (t) => {
+  const page = await open(t, { items: [CARD_1130] }); if (!page) return;
+  const boxes = await page.locator("#asks textarea").count();
+  assert.equal(boxes, 0, "the Ask area holds " + boxes + " ask box(es), not none");
+  const newAsk = page.locator("#asks").getByRole("button", { name: "New ask", exact: true });
+  assert.equal(await newAsk.count(), 1, "the Ask area has no New ask button");
+  await newAsk.click();
+  const drawn = await drawnCount(ASK_SHEET(page));
+  assert.equal(drawn, 1, "New ask opened " + drawn + " dialogs named Ask, not one");
+  const pageBoxes = await page.locator("#askText").count();
+  assert.equal(pageBoxes, 1, "the page holds " + pageBoxes + " ask boxes, not one");
+});
+
+test("ask sheet: after Send ask the receipt sits in the bar above Send, with Undo, and the button reads 1 waiting", async (t) => {
+  const page = await open(t, { items: [CARD_1130] }); if (!page) return;
+  await openAskSheet(page);
+  await mustHave(page, "#askText", "Ask box");
+  await page.fill("#askText", SIDE_TEXT);
+  const before = (await askWrites(page)).length;
+  await page.click("#askSend");
+  await waitAskWrites(page, before + 1);
+  const bar = await page.locator("#bar").innerText();
+  assert.match(bar, /Sent\.[\s\S]*has your ask about No\. 1130\. The reply shows at the top of the page\./, "the bar does not hold the receipt: " + JSON.stringify(bar.slice(0, 160)));
+  const undo = await page.locator("#bar").getByRole("button", { name: "Undo", exact: true }).count();
+  assert.equal(undo, 1, "the receipt has " + undo + " Undo buttons, not one");
+  const receipt = await page.locator("#bar").getByText(/^Sent\./).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().bottom));
+  const send = await page.locator("#bar #send").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
+  assert.ok(receipt.length > 0 && send.length === 1 && Math.max(...receipt) <= send[0], "the receipt is not above the Send row: receipt bottoms " + JSON.stringify(receipt) + ", Send top " + JSON.stringify(send));
+  const labels = await askButtonLabels(page);
+  assert.ok(labels.some((l) => /1 waiting/.test(l)), "the Ask button reads " + JSON.stringify(labels) + ", not 1 waiting");
+});
+
+test("ask sheet: control: a sent ask lists in the Ask area with its words", async (t) => {
+  const page = await open(t, { items: [CARD_1130] }); if (!page) return;
+  await openAskSheet(page);
+  await mustHave(page, "#askText", "Ask box");
+  await page.fill("#askText", SIDE_TEXT);
+  const before = (await askWrites(page)).length;
+  await page.click("#askSend");
+  await waitAskWrites(page, before + 1);
+  await shownBox(page, SIDE_TEXT, "#asks");
+});
+
+test("ask sheet: a side ask about No. 1130 puts one line on card 1130, with its words and Waiting for", async (t) => {
+  const asks = { "ask-side": { id: "ask-side", text: SIDE_TEXT, at: "2026-10-31T08:00:00Z", about: 1130 } };
+  const page = await open(t, { items: [CARD_1130], dbExtra: { asks } }); if (!page) return;
+  const card = await page.locator("#item-ask-card").evaluate((el) => el.textContent.replace(/\s+/g, " "));
+  assert.ok(card.includes(SIDE_TEXT), "card 1130 holds no line with the side ask's words: " + JSON.stringify(card.slice(-160)));
+  assert.match(card, /Waiting for /, "card 1130 does not say its side ask is Waiting for a reply");
+});
+
+test("ask sheet: control: an ask with no about puts no line on card 1130", async (t) => {
+  const asks = { "ask-free": { id: "ask-free", text: SIDE_TEXT, at: "2026-10-31T08:00:00Z" } };
+  const page = await open(t, { items: [CARD_1130], dbExtra: { asks } }); if (!page) return;
+  const card = await page.locator("#item-ask-card").evaluate((el) => el.textContent.replace(/\s+/g, " "));
+  assert.ok(!card.includes(SIDE_TEXT), "card 1130 holds an ask that is not about it: " + JSON.stringify(card.slice(-160)));
+});
+
+test("ask sheet: the Ask area's group headings read New reply, then Waiting, each word once", async (t) => {
+  const asks = {
+    "ask-g-new": { id: "ask-g-new", text: "A reply that came in", at: "2026-10-30T08:00:00Z", owner: "triage", answered: "2026-10-31T10:00:00Z", reply: "Yes." },
+    "ask-g-wait": { id: "ask-g-wait", text: "A question still waiting", at: "2026-10-31T08:00:00Z" },
+  };
+  const page = await open(t, { dbExtra: { asks }, storage: RPL_NEW }); if (!page) return;
+  const heads = (await page.locator("#asks h3").allInnerTexts()).map((s) => s.replace(/\s+/g, " ").trim());
+  assert.deepEqual(heads, ["New reply", "Waiting"], "the Ask area's group headings are " + JSON.stringify(heads));
+  const count = await page.locator("#asks").evaluate((el) => el.textContent.split("New reply").length - 1);
+  assert.equal(count, 1, "New reply shows " + count + " times in the Ask area, not once");
+});
+
+test("ask sheet: control: a new reply and a waiting question both list in the Ask area", async (t) => {
+  const asks = {
+    "ask-g-new": { id: "ask-g-new", text: "A reply that came in", at: "2026-10-30T08:00:00Z", owner: "triage", answered: "2026-10-31T10:00:00Z", reply: "Yes." },
+    "ask-g-wait": { id: "ask-g-wait", text: "A question still waiting", at: "2026-10-31T08:00:00Z" },
+  };
+  const page = await open(t, { dbExtra: { asks }, storage: RPL_NEW }); if (!page) return;
+  await shownBox(page, "A reply that came in", "#asks");
+  await shownBox(page, "A question still waiting", "#asks");
 });
 
 // ---------------------------------------------------------------- reply to an answered ask (step ask-reply-back)
@@ -6516,6 +7060,7 @@ test("reply to an answer: Undo within 8 s deletes only the reply's record, never
 test("reply to an answer: a reply's Undo count holds Send ask off, with the hint that says so", async (t) => {
   const page = await open(t, { dbExtra: { asks: { [RPL_ROOT]: ASK_ANSWERED } }, storage: RPL_NEW }); if (!page) return;
   await replyTo(page, RPL_ROOT, RPL_TEXT);
+  await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
   await page.fill(ASK.box, ASK_TEXT);
   await mustHave(page, ASK.send, "Send ask button");
@@ -6657,14 +7202,12 @@ test("reply to an answer: a refused reply keeps focus in the reply form", async 
   assert.ok([`rt-${RPL_ROOT}`, `rs-${RPL_ROOT}`].includes(active), "after the refused reply focus is on " + active + ", not the reply form");
 });
 
-// ---------------------------------------------------------------- Mark read on an answered ask (step ask-dismiss)
-// Contract: docs/design/ask-dismiss-notes.md, sections 1-8; the mockup is docs/design/ask-dismiss.html.
-// Mark read writes `dismissed` (an ISO time) on the thread's root ask, with update. Mark unread writes `dismissed: null`. Nothing is deleted.
-// Per thread, keyed by the root ask id <k>: #dis-<k> (Mark read), #dw-<k> (the reason while it is off), #res-<k> (Mark unread),
-// li#row-<k>.askc.dropped (the Marked read line). The unfold is #askDismissed, and the read list is ol#askDList.
+// ---------------------------------------------------------------- Read on open, and Mark unread, on an answered ask (step ask-dismiss; sheet design)
+// Contract: docs/design/replies-and-settled-notes.md, items 3, 11, 12, 14, 15 and 16 (the design branch design/replies-and-settled-kept).
+// Opening an answered ask writes `dismissed` (an ISO time) on the thread's root ask, with update. Mark unread writes `dismissed: null`. Nothing is deleted.
+// Per thread, keyed by the root ask id <k>: #res-<k> (Mark unread on the opened ask). There is no Mark read button, no read-asks fold
+// (#askDismissed) and no read list: a read ask leaves the page at the next load.
 const DIS_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
-const DIS_OFF = "your reply waits: no Mark read until it has its answer";
-const DIS_EMPTY = "No ask on the list. Type above, and a session answers here.";
 // The rows of the main list that are asks, not a Marked read line (its .dt holds the root text) and not the read list.
 const DIS_SHOWN = "ol.asklist:not(.dlist) > li.askc:not(.dropped)";
 // DIS_KEEP is the control: it has no dismissed field, so it shows on load in every case.
@@ -6689,14 +7232,6 @@ const dismissWrites = (page) => page.evaluate(() => window.__log.filter((l) => l
 const waitUpdates = (page, n) => page.waitForFunction((k) => window.__log.filter((l) => l[0] === "update" && l[1] === "asks").length >= k, n, { timeout: 1500 }).catch(() => {});
 // The record as the store holds it, from the stub's kept copy. Null when the store has no such record.
 const storedAsk = (page, id) => page.evaluate((k) => ((JSON.parse(localStorage.getItem("__stub.asks") || "null")) || {})[k] || null, id);
-// Presses Mark read on the thread and waits for its update. The button must be on, so a press that cannot go fails by name.
-async function pressDismiss(page, root) {
-  await mustHave(page, `#dis-${root}`, "Mark read on the answered ask");
-  assert.notEqual(await page.getAttribute(`#dis-${root}`, "aria-disabled"), "true", "Mark read is off on the answered ask");
-  const before = (await dismissWrites(page)).length;
-  await page.click(`#dis-${root}`);
-  await waitUpdates(page, before + 1);
-}
 
 test("dismiss control: a thread with no dismissed field shows on load, and no Show read unfold draws", async (t) => {
   const page = await open(t, { dbExtra: { asks: { [ASK_ANSWERED.id]: ASK_ANSWERED, [DIS_KEEP.id]: DIS_KEEP } }, storage: RPL_NEW }); if (!page) return;
@@ -6705,61 +7240,51 @@ test("dismiss control: a thread with no dismissed field shows on load, and no Sh
   assert.equal(await page.locator("#askDismissed").count(), 0, "a Show read unfold draws with nothing dismissed");
 });
 
-test("dismiss: the open card's Mark read sits at the thread's end beside Reply, Reply first, and names its ask", async (t) => {
+// Opening the answered ask's one line reads it (notes item 3; the Frame's "an Ask entry opens and marks read"). It waits for the update and
+// fails by name when opening wrote none, so a case built on it fails on the open, not on a later locator.
+async function openAsk(page, root) {
+  await mustHave(page, `button.frow[data-ask="${root}"]`, "the one line of the answered ask");
+  const before = (await dismissWrites(page)).length;
+  await page.click(`button.frow[data-ask="${root}"]`);
+  await waitUpdates(page, before + 1);
+  assert.ok((await dismissWrites(page)).length > before, "opening the answered ask wrote no update on asks: it does not mark read");
+}
+
+test("dismiss: an open ask card has no Mark read: Reply is its last control, at the thread's end", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW }); if (!page) return;
-  // A routed ask is one line until it is opened: its card, with Reply and Mark read at the end, is what this case reads.
+  // A routed ask is one line until it is opened: its card, with Reply at the end, is what this case reads.
   await mustHave(page, `button.frow[data-ask="${root}"]`, "the one line of the routed ask");
   await page.click(`button.frow[data-ask="${root}"]`);
-  await mustHave(page, `#dis-${root}`, "Mark read on the answered ask");
-  const at = await page.locator(`#dis-${root}`).evaluate((b, id) => {
-    const row = b.closest(".endrow"), end = b.closest(".replyend"), reply = document.getElementById("reply-" + id);
-    return { tag: b.tagName, inRow: !!row && !!end && end.contains(row), replyFirst: !!reply && !!row && row.contains(reply) && !!(reply.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING), label: b.getAttribute("aria-label") };
-  }, root);
-  assert.equal(at.tag, "BUTTON", "Mark read is a " + at.tag + ", not a button");
-  assert.equal(at.inRow, true, "Mark read is not in the thread's .endrow, under .replyend");
-  assert.equal(at.replyFirst, true, "Mark read does not come after Reply in the same .endrow");
-  assert.equal(at.label, "Mark read: " + AP_ASK.text, "Mark read is labelled " + JSON.stringify(at.label));
+  await mustHave(page, `#reply-${root}`, "Reply on the open card");
+  assert.equal(await page.locator(`#dis-${root}`).count(), 0, "the open card draws a Mark read; the sheet design has none (notes items 3 and 11)");
+  const atEnd = await page.locator(`#reply-${root}`).evaluate((b) => !!b.closest(".replyend"));
+  assert.equal(atEnd, true, "Reply is not at the thread's end, under .replyend");
 });
 
-test("dismiss: Mark read writes dismissed, an ISO time, on the root ask with update, never set or delete, and the owner's text and the reply survive", async (t) => {
+test("dismiss: opening an answered ask writes dismissed, an ISO time, on the root ask with update, never set or delete, and the owner's text and the reply survive", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW }); if (!page) return;
-  await pressDismiss(page, root);
+  await openAsk(page, root);
   const ups = await dismissWrites(page);
-  assert.equal(ups.length, 1, "Mark read made " + ups.length + " update writes on asks, not one");
-  assert.equal(ups[0].id, root, "Mark read updated " + ups[0].id + ", not the root ask " + root);
+  assert.equal(ups.length, 1, "opening made " + ups.length + " update writes on asks, not one");
+  assert.equal(ups[0].id, root, "opening updated " + ups[0].id + ", not the root ask " + root);
   assert.deepEqual(Object.keys(ups[0].body), ["dismissed"], "the update writes " + Object.keys(ups[0].body).join(", ") + ", not only dismissed");
   assert.match(ups[0].body.dismissed, DIS_ISO, "dismissed is not an ISO time: " + ups[0].body.dismissed);
   const bad = await page.evaluate(() => window.__log.filter((l) => (l[0] === "set" || l[0] === "delete") && l[1] === "asks"));
-  assert.deepEqual(bad, [], "Mark read made set or delete writes on asks: " + JSON.stringify(bad.map((l) => [l[0], l[2]])));
+  assert.deepEqual(bad, [], "opening made set or delete writes on asks: " + JSON.stringify(bad.map((l) => [l[0], l[2]])));
   const kept = await storedAsk(page, root);
   assert.equal(kept && kept.text, AP_ASK.text, "the stored text is " + JSON.stringify(kept && kept.text) + ", not the owner's words");
   assert.equal(kept && kept.reply, AP_ASK.reply, "the stored reply is " + JSON.stringify(kept && kept.reply) + ", not the session's reply");
   assert.equal(kept && kept.dismissed, ups[0].body.dismissed, "the stored dismissed is " + JSON.stringify(kept && kept.dismissed));
 });
 
-test("dismiss: the thread stays in place as a Marked read line with Mark unread and no Undo count, and focus moves to the line", async (t) => {
+test("dismiss: an opened ask stays in place, with Mark unread, and no Marked read line replaces it", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW }); if (!page) return;
-  // Each focus move from the press on, so a miss names where focus went and what took it.
-  await page.evaluate(() => {
-    const name = (e) => (e ? (e.id ? "#" + e.id : e.tagName.toLowerCase()) + (e.isConnected ? "" : "(removed)") : "none");
-    window.__focusMoves = [];
-    for (const k of ["focusin", "focusout"]) document.addEventListener(k, (e) => window.__focusMoves.push(k.slice(5) + " " + name(e.target)), true);
-    for (const k of ["blur", "focus"]) window.addEventListener(k, (e) => { if (e.target === window) window.__focusMoves.push("window " + k); });
-  });
-  await pressDismiss(page, root);
-  await mustHave(page, `li#row-${root}.askc.dropped`, "the Marked read line in the thread's place");
-  // One step reads the line and focus together. A locator found in one step and read in a second can hold a line a re-render has replaced.
-  const line = await page.evaluate((id) => { const r = document.getElementById("row-" + id), sl = r ? r.querySelector(":scope > p.sline:not(.dline)") : null, a = document.activeElement; return { text: r ? r.textContent.replace(/\s+/g, " ").trim() : "", tabindex: r ? r.getAttribute("tabindex") : null, liRole: r ? r.getAttribute("role") : null, lineRole: sl ? sl.getAttribute("role") : null, focused: !!r && a === r, at: a ? (a.id ? "#" + a.id : a.tagName.toLowerCase()) : "none", moves: (window.__focusMoves ? window.__focusMoves.join(", ") : "trace lost, the page reloaded") + " (document has focus: " + document.hasFocus() + ")", restore: !!r && !!r.querySelector("#res-" + id), undo: !!document.getElementById("dun-" + id) }; }, root);
-  assert.ok(line.text.startsWith("Marked read. " + AP_ASK.text), "the Marked read line reads " + JSON.stringify(line.text));
-  assert.equal(line.restore, true, "the Marked read line has no Mark unread");
-  assert.equal(line.undo, false, "the Marked read line has an Undo count, not Mark unread alone");
-  assert.equal(line.tabindex, "-1", "the Marked read line has tabindex " + line.tabindex + ", not -1");
-  assert.equal(line.lineRole, "status", "the Marked read line's p.sline has role " + line.lineRole + ", not status");
-  assert.equal(line.liRole, null, "the Marked read line's li has role " + line.liRole + ", not none: its p.sline carries status");
-  assert.equal(line.focused, true, "focus is not on the Marked read line: it is on " + line.at + "; focus moves: " + line.moves);
+  await openAsk(page, root);
+  assert.equal(await page.locator(`li#row-${root}.askc.dropped`).count(), 0, "the opened ask became a Marked read line in its place; the sheet design keeps the row in place until Close or reload (notes item 3)");
+  await mustHave(page, `#res-${root}`, "Mark unread on the opened ask");
 });
 
 test("dismiss: a dismissed thread is hidden on load, and one with an answer later than its dismissed, or a reply waiting, shows again", async (t) => {
@@ -6773,141 +7298,93 @@ test("dismiss: a dismissed thread is hidden on load, and one with an answer late
   await shownBox(page, DIS_WAITED.text, DIS_SHOWN);
 });
 
-test("dismiss: Show N read asks opens the read list, newest first, with Mark unread beside each thread", async (t) => {
+test("dismiss: a read ask leaves the Ask area at the next load, with no Show read asks control", async (t) => {
   const page = await open(t, { dbExtra: { asks: { [DIS_KEEP.id]: DIS_KEEP, [DIS_HIDDEN.id]: DIS_HIDDEN, [DIS_OLD.id]: DIS_OLD } }, storage: RPL_NEW }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
-  await mustHave(page, "#askDismissed", "Show read asks unfold");
-  const label = ((await page.textContent("#askDismissed")) || "").replace(/\s+/g, " ").trim();
-  assert.ok(label.includes("Show 2 read asks"), "the unfold reads " + JSON.stringify(label));
-  await page.click("#askDismissed");
-  await mustHave(page, "ol#askDList.asklist.dlist", "read list");
-  assert.equal(await page.getAttribute("ol#askDList", "aria-label"), "Read asks, newest first", "the read list has the wrong label");
-  const order = await page.$$eval("ol#askDList .frow", (rows) => rows.map((r) => r.dataset.ask));
-  assert.deepEqual(order, [DIS_HIDDEN.id, DIS_OLD.id], "the read list holds " + JSON.stringify(order) + ", not the two threads newest first");
-  for (const it of [DIS_HIDDEN, DIS_OLD]) assert.equal(await page.locator(`ol#askDList #res-${it.id}`).count(), 1, "no Mark unread beside " + JSON.stringify(it.text) + " in the read list");
+  // Item 15: no counted fold. A read ask leaves at the next load, as a filed Answered line does.
+  const folds = await page.getByRole("button", { name: /^Show \d+ read asks?$/ }).allInnerTexts();
+  assert.deepEqual(folds, [], "the Ask area draws a read-asks fold: " + JSON.stringify(folds));
+  assert.equal(await page.locator("#asks").getByText(DIS_HIDDEN.text, { exact: true }).count(), 0, "a read ask still shows at the next load");
 });
 
-test("dismiss: Mark unread writes dismissed null with update, the line says the thread joins the list at the next load, and it returns after a reload", async (t) => {
+test("dismiss: Mark unread on an opened ask writes dismissed null with update, and the ask is back on the list after the next load", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW }); if (!page) return;
-  await pressDismiss(page, root);
-  await mustHave(page, `#res-${root}`, "Mark unread on the Marked read line");
+  await openAsk(page, root);
+  await mustHave(page, `#res-${root}`, "Mark unread on the opened ask");
   const before = (await dismissWrites(page)).length;
   await page.click(`#res-${root}`);
   await waitUpdates(page, before + 1);
   const ups = await dismissWrites(page);
   assert.equal(ups.length - before, 1, "Mark unread made " + (ups.length - before) + " update writes, not one");
   assert.deepEqual(ups.at(-1).body, { dismissed: null }, "Mark unread wrote " + JSON.stringify(ups.at(-1).body) + ", not dismissed: null");
-  // The line stays where it is and says when the thread returns. Mark read takes Mark unread's place.
-  await mustHave(page, `li#row-${root} #dis-${root}`, "Mark read in place of Mark unread on the line");
-  assert.equal(await page.locator(`li#row-${root} #res-${root}`).count(), 0, "Mark unread is still on the line");
-  const said = ((await page.locator(`li#row-${root}`).textContent()) || "").replace(/\s+/g, " ").trim();
-  assert.ok(said.includes("It joins the list at the next load."), "the line reads " + JSON.stringify(said));
-  // The next load draws the thread again, and the stored record has dismissed null.
+  // The next load draws the thread again, with no read-asks fold for it (notes item 15), and the stored record has dismissed null.
   await page.reload();
   await shownBox(page, AP_ASK.text, DIS_SHOWN);
-  assert.equal(await page.locator("#askDismissed").count(), 0, "the restored thread is still under Show read asks after a reload");
+  assert.equal(await page.locator("#askDismissed").count(), 0, "a read-asks fold draws after the next load; the sheet design has none (notes item 15)");
   const kept = await storedAsk(page, root);
   assert.ok(kept && kept.dismissed === null, "the stored dismissed is " + JSON.stringify(kept && kept.dismissed) + ", not null");
 });
 
-test("dismiss: a thread dismissed at load and restored this visit shows in the main list when a reply in it then waits", async (t) => {
+test("dismiss: a read ask that gets a reply this visit shows in the main list, with no read-asks fold", async (t) => {
   const page = await open(t, { dbExtra: { asks: { [DIS_KEEP.id]: DIS_KEEP, [DIS_HIDDEN.id]: DIS_HIDDEN } }, storage: RPL_NEW }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
-  await mustHave(page, "#askDismissed", "Show read asks unfold");
-  await page.click("#askDismissed");
-  await mustHave(page, `ol#askDList #res-${DIS_HIDDEN.id}`, "Mark unread in the read list");
-  const before = (await dismissWrites(page)).length;
-  await page.click(`ol#askDList #res-${DIS_HIDDEN.id}`);
-  await waitUpdates(page, before + 1);
-  const said = await page.waitForFunction(() => document.body.textContent.includes("It joins the list at the next load."), null, { timeout: 3000 }).then(() => true, () => false);
-  assert.equal(said, true, "the restore does not say It joins the list at the next load.");
-  // A reply comes in after the restore, as a session's write after the page loaded, and waits for its answer.
+  assert.equal(await page.locator("#askDismissed").count(), 0, "a read-asks fold draws over the read ask; the sheet design has none (notes item 15)");
+  // A reply comes in after the page loaded, as a session's write, and waits for its answer: the thread shows in the main list again.
   await page.evaluate((r) => window.__putDoc("asks", r.id, r), DIS_HIDDEN_REPLY);
-  // The main list is the scope, so it is asserted before the read list is checked away.
-  await mustHave(page, `${DIS_SHOWN}#row-${DIS_HIDDEN.id}`, "restored thread in the main list");
-  assert.equal(await page.locator("#askDismissed").count(), 0, "the restored thread is still under Show read asks");
+  await mustHave(page, `${DIS_SHOWN}#row-${DIS_HIDDEN.id}`, "the read ask in the main list once its reply waits");
 });
 
-test("dismiss: while a reply in the thread waits, Mark read is off and says why, and a folded row with that reply has no Mark read", async (t) => {
+test("dismiss: a thread with a reply waiting draws no Mark read, on its open card or its folded row", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK, [DIS_WAIT.id]: DIS_WAIT } }, storage: RPL_NEW }); if (!page) return;
-  await mustHave(page, `#dis-${root}`, "Mark read on the answered ask with a reply waiting");
-  assert.equal(await page.getAttribute(`#dis-${root}`, "aria-disabled"), "true", "Mark read is on while its reply waits");
-  const reason = ((await page.textContent(`#dw-${root}`)) || "").trim();
-  assert.equal(reason, DIS_OFF, "the reason reads " + JSON.stringify(reason));
-  assert.ok(((await page.getAttribute(`#dis-${root}`, "aria-describedby")) || "").split(" ").includes(`dw-${root}`), "Mark read is not described by its reason");
-  // The press is read straight after it, in a second evaluate, so a write the handler makes has landed.
-  await page.evaluate((id) => document.getElementById(id).click(), `dis-${root}`);
-  const writes = await page.evaluate(() => window.__log.filter((l) => l[0] === "update").length);
-  assert.equal(writes, 0, "a press on the off Mark read wrote " + writes + " update(s)");
+  await mustHave(page, `button.frow[data-ask="${root}"]`, "the one line of the answered ask");
+  await page.click(`button.frow[data-ask="${root}"]`);
+  await mustHave(page, `#reply-${root}`, "Reply on the open card, with a reply waiting");
+  assert.equal(await page.locator(`#dis-${root}`).count(), 0, "the open card draws a Mark read while its reply waits; the sheet design has none (notes item 11)");
   const folded = await open(t, { dbExtra: { asks: { [root]: AP_ASK, [DIS_WAIT.id]: DIS_WAIT } }, storage: RPL_SEEN_AP }); if (!folded) return;
   await mustHave(folded, `button.frow[data-ask="${root}"]`, "the folded row of the answered ask");
   await mustHave(folded, "li.askc.folded .fwait", "the waiting reply line under the folded row");
   assert.equal(await folded.locator(`[id="dis-${root}"]`).count(), 0, "a folded row with a waiting reply has a Mark read");
 });
 
-test("dismiss: on a folded answered row, Mark read sits beside the row button, never inside it, and writes dismissed", async (t) => {
+test("dismiss: opening a folded answered row writes dismissed, and no Mark read sits beside its button", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_SEEN_AP }); if (!page) return;
   await mustHave(page, `button.frow[data-ask="${root}"]`, "folded row of the answered ask");
-  await mustHave(page, `#dis-${root}`, "Mark read on the folded row");
-  const at = await page.locator(`#dis-${root}`).evaluate((b) => { const li = b.closest("li.askc"), row = li && li.querySelector(".frow"); return { withd: !!li && li.classList.contains("folded") && li.classList.contains("withd"), inRow: !!row && row.contains(b), beside: !!row && b.parentElement === row.parentElement }; });
-  assert.equal(at.withd, true, "the folded row lacks the li.askc.folded.withd classes");
-  assert.equal(at.inRow, false, "Mark read is inside the folded row's button");
-  assert.equal(at.beside, true, "Mark read is not beside the folded row's button");
-  await pressDismiss(page, root);
+  assert.equal(await page.locator(`#dis-${root}`).count(), 0, "the folded row draws a Mark read beside its button; the sheet design has none (notes items 3 and 11)");
+  await openAsk(page, root);
   const ups = await dismissWrites(page);
-  assert.equal(ups.length, 1, "Mark read on the folded row made " + ups.length + " update writes, not one");
-  assert.equal(ups[0].id, root, "Mark read on the folded row updated " + ups[0].id + ", not " + root);
+  assert.equal(ups.length, 1, "opening the folded row made " + ups.length + " update writes, not one");
+  assert.equal(ups[0].id, root, "opening the folded row updated " + ups[0].id + ", not " + root);
   assert.match(ups[0].body.dismissed, DIS_ISO, "dismissed is not an ISO time: " + ups[0].body.dismissed);
 });
 
-test("dismiss: when the write is refused, the thread stays on the list, Mark read stays on, and the line says why", async (t) => {
+test("dismiss: when the write of opening is refused, the thread stays on the list and the line says why", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW, failUpdate: true }); if (!page) return;
-  // The refused line sits in the open card's reply end, so the one line is opened first.
+  // The refused line sits in the open card's reply end, so the one line is opened, and that open is the write that is refused.
   await mustHave(page, `button.frow[data-ask="${root}"]`, "the one line of the routed ask");
   await page.click(`button.frow[data-ask="${root}"]`);
-  await mustHave(page, `#dis-${root}`, "Mark read on the answered ask");
-  await page.click(`#dis-${root}`);
-  assert.equal(await rplLineHas(page, "Not marked read (permission-denied)"), true, "the refused Mark read does not say Not marked read (permission-denied)");
-  assert.equal(await rplLineHas(page, "It stays on the list."), true, "the refused Mark read does not say It stays on the list.");
+  assert.equal(await rplLineHas(page, "Not marked read (permission-denied)"), true, "the refused open does not say Not marked read (permission-denied)");
+  assert.equal(await rplLineHas(page, "It stays on the list."), true, "the refused open does not say It stays on the list.");
   await shownBox(page, AP_ASK.text, DIS_SHOWN);
-  assert.notEqual(await page.getAttribute(`#dis-${root}`, "aria-disabled"), "true", "Mark read is off after a refused write, so it cannot try again");
 });
 
-test("dismiss: when Mark unread is refused, the thread stays read and the line says it stays read", async (t) => {
-  const page = await open(t, { dbExtra: { asks: { [DIS_HIDDEN.id]: DIS_HIDDEN } }, storage: RPL_NEW, failUpdate: true }); if (!page) return;
-  await mustHave(page, "#askDismissed", "Show read asks unfold");
-  await page.click("#askDismissed");
-  await mustHave(page, `ol#askDList #res-${DIS_HIDDEN.id}`, "Mark unread in the read list");
-  await page.click(`ol#askDList #res-${DIS_HIDDEN.id}`);
-  const said = await page.waitForFunction(() => document.body.textContent.includes("Not marked unread (permission-denied). It stays read."), null, { timeout: 3000 }).then(() => true, () => false);
-  assert.equal(said, true, "the refused Mark unread does not say Not marked unread (permission-denied). It stays read.");
-  await mustHave(page, `ol#askDList #res-${DIS_HIDDEN.id}`, "the thread still in the read list after the refused Mark unread");
-});
-
-test("dismiss: with every ask dismissed, the list says No ask on the list, and the Show read unfold stays", async (t) => {
+test("dismiss: with every ask dismissed, the Ask area says No ask is open. and draws no read-asks fold", async (t) => {
   const page = await open(t, { dbExtra: { asks: { [DIS_HIDDEN.id]: DIS_HIDDEN, [DIS_OLD.id]: DIS_OLD } }, storage: RPL_NEW }); if (!page) return;
-  await mustHave(page, "#askDismissed", "Show read asks unfold, with nothing else on the list");
+  assert.equal(await page.locator("#askDismissed").count(), 0, "a read-asks fold draws with every ask dismissed; the sheet design has none (notes item 15)");
   const list = ((await page.textContent("#askList")) || "").replace(/\s+/g, " ").trim();
-  assert.ok(list.includes(DIS_EMPTY), "the list reads " + JSON.stringify(list) + ", not the empty sentence");
-  assert.equal(await page.locator("#askList li.askc").count(), 0, "a thread is still drawn on the list");
+  assert.ok(list.includes("No ask is open."), "the Ask area reads " + JSON.stringify(list) + ", not No ask is open. (notes item 19)");
 });
 
-test("dismiss: a read list of 12 threads draws all 12, newest first", async (t) => {
+test("dismiss: twelve read asks leave the page at load, with no read-asks fold and no read list", async (t) => {
   const many = Array.from({ length: 12 }, (_, i) => ({ id: "ask-dis-m" + String(i).padStart(2, "0"), text: "Dismissed ask " + (i + 1), at: new Date(Date.UTC(2026, 8, 1 + i, 9)).toISOString(), owner: "triage", answered: new Date(Date.UTC(2026, 8, 1 + i, 10)).toISOString(), reply: "Answer " + (i + 1), dismissed: new Date(Date.UTC(2026, 8, 1 + i, 11)).toISOString() }));
   const asks = Object.fromEntries([DIS_KEEP, ...many].map((a) => [a.id, a]));
   const page = await open(t, { dbExtra: { asks }, storage: RPL_NEW }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
-  await mustHave(page, "#askDismissed", "Show read asks unfold");
-  const label = ((await page.textContent("#askDismissed")) || "").replace(/\s+/g, " ").trim();
-  assert.ok(label.includes("Show 12 read asks"), "the unfold reads " + JSON.stringify(label));
-  await page.click("#askDismissed");
-  await mustHave(page, "ol#askDList.asklist.dlist", "read list");
-  const order = await page.$$eval("ol#askDList .frow", (rows) => rows.map((r) => r.dataset.ask));
-  assert.deepEqual(order, [...many].reverse().map((a) => a.id), "the read list holds " + order.length + " rows, not the 12 threads newest first");
+  assert.equal(await page.locator("#askDismissed").count(), 0, "a read-asks fold draws over the twelve read asks; the sheet design has none (notes item 15)");
+  assert.equal(await page.locator(DIS_SHOWN).count(), 1, "a read ask of the twelve is drawn on the list at load, not only " + DIS_KEEP.text);
 });
 
 test("dismiss: with no store, the list says it cannot be read and no Mark read is drawn", async (t) => {
@@ -6919,15 +7396,133 @@ test("dismiss: with no store, the list says it cannot be read and no Mark read i
 // Owner pick 480 a (09:14 CST Nov 10): Mark read follows the reply's home. An answered ask with no home draws no Mark read. The routed
 // ask on the same page is the control: its Mark read must be there, so the no-home check cannot pass on an empty list.
 for (const [label, storage] of [["a new answer", RPL_NEW], ["a seen answer", RPL_SEEN_AP]]) {
-  test(`ask-no-home: an answered ask with no home draws no Mark read, and the routed ask beside it does (${label})`, async (t) => {
+  test(`ask-no-home: an answered ask with no home draws no Mark read, and the routed ask beside it shows its Show answer press (${label})`, async (t) => {
     const page = await open(t, { dbExtra: { asks: { [AP_ASK.id]: AP_ASK, [ASK_ANSWERED.id]: ASK_ANSWERED } }, storage }); if (!page) return;
     await mustHave(page, `li#row-${AP_ASK.id}`, `the row of the routed ask ${AP_ASK.id}`);
     await mustHave(page, `li#row-${ASK_ANSWERED.id}`, `the row of the ask with no home ${ASK_ANSWERED.id}`);
-    await needButton(page.locator(`li#row-${AP_ASK.id}`), /^Mark read/, `Mark read on the routed ask ${AP_ASK.id}, the control`);
+    // Notes item 3: the routed ask's press is Show answer, and opening it marks it read.
+    await needButton(page.locator(`li#row-${AP_ASK.id}`), /Show answer/, `Show answer on the routed ask ${AP_ASK.id}, the control`);
     const bare = await page.locator(`li#row-${ASK_ANSWERED.id}`).getByRole("button", { name: /^Mark read/ }).count();
     assert.equal(bare, 0, `the ask with no home ${ASK_ANSWERED.id} draws a Mark read control, and pick 480 a draws none`);
   });
 }
+
+// ---------------------------------------------------------------- replies strip (step page-reply-strip)
+// Contract: docs/design/replies-and-settled-notes.md on design/replies-and-settled-kept, mockup A (the kept design), items 1, 2, 3, 8, 10 and 11.
+// The page draws these. The cases find them by what a reader sees, never by a class:
+//   - the strip is a <section> whose <h2> starts "New replies". It sits above the first section.tier, and it is absent when no reply is unread;
+//   - each unread reply is one <li> in the strip. The row's first button is its head, named by "No. N" for an item's reply and by "Your ask" for an ask's reply;
+//   - an open row (aria-expanded true) says "You picked: <pick>" in words, then the reply. Opening it writes `dismissed` (an ISO time) with update on the item (items) or the ask (asks), and sets and deletes nothing. The row stays, with a "Mark unread" button, until "Close";
+//   - a reply that lands while the strip is out of view draws, in the bar, "A reply came from cs triage" and a "Read it" button. Read it brings the strip to the top of the view and focuses it. Opening the reply's row clears the nudge;
+//   - an answered line draws no "Mark read" button (item 11).
+// Names start "replies strip:". The remolded cases below keep their own names and are listed in the commit.
+const STRIP_REPLY = "Filed. The guard now blocks a young agent once, then lets the spawner wake it.";
+const STRIP_ITEM = mk("strip-item", 1, { added: at(5), reply: STRIP_REPLY, replied: "2026-10-28T09:00:00Z" });
+const STRIP_ASK = { id: "ask-strip-reply", text: "After a merge to main, does the lane's checkout catch up?", at: "2026-10-30T09:00:00Z", owner: "triage", answered: "2026-11-10T18:01:00Z", reply: "No, not by itself. A lane merges main in only on a conflict.", home: "step:lane-catch-up" };
+const LIVE_ASK = { ...STRIP_ASK, id: "ask-strip-live" };
+// Enough open items to scroll the page, so a strip at its top can be out of view.
+const STRIP_FILL = Array.from({ length: 6 }, (_, i) => mk("strip-fill-" + i, 30 + i, { added: at(5) }));
+// The strip, found by its heading. A page with no strip has no such section.
+const stripOf = (page) => page.locator("section").filter({ has: page.locator("h2", { hasText: /New replies/ }) });
+const stripRow = (page, words) => stripOf(page).locator("li").filter({ hasText: words }).first();
+const headOf = (row) => row.getByRole("button").first();
+// The strip is asserted by name before any row is looked for, so a page with no strip fails here, by name.
+async function stripMust(page) {
+  const n = await stripOf(page).first().waitFor({ state: "attached", timeout: 3000 }).then(() => 1, () => 0);
+  assert.equal(n, 1, `no replies strip: no section with an h2 "New replies" is on the page`);
+}
+// True when the strip's heading is in the top of the view. Waits up to 3 s for the page to scroll there.
+const stripAtTop = (page) => page.waitForFunction(() => { const h = [...document.querySelectorAll("h2")].find((x) => x.textContent.includes("New replies")); if (!h) return false; const r = h.getBoundingClientRect(); return r.top >= 0 && r.top < window.innerHeight; }, null, { timeout: 3000 }).then(() => true, () => false);
+
+test("replies strip: an unread item reply and an unread ask reply sit in one strip above the open tiers, one row each", async (t) => {
+  const page = await open(t, { items: [TASK, STRIP_ITEM], answers: answerOf(STRIP_ITEM, "a"), dbExtra: { asks: { [STRIP_ASK.id]: STRIP_ASK } } }); if (!page) return;
+  await stripMust(page);
+  const n = await stripOf(page).locator("li").count();
+  assert.equal(n, 2, `the strip holds ${n} rows, not one per unread reply`);
+  assert.equal(await stripRow(page, `No. ${STRIP_ITEM.n}`).count(), 1, `the strip has no row for No. ${STRIP_ITEM.n}`);
+  assert.equal(await stripRow(page, "Your ask").count(), 1, "the strip has no row for the ask's reply");
+  const above = await page.evaluate(() => { const h = [...document.querySelectorAll("h2")].find((x) => x.textContent.includes("New replies")); const tier = document.querySelector("section.tier"); return !!h && !!tier && h.getBoundingClientRect().top < tier.getBoundingClientRect().top; });
+  assert.equal(above, true, "the strip is not above the first open tier");
+});
+
+test("replies strip: a row opens in place to his pick in words, then the reply", async (t) => {
+  const page = await open(t, { items: [TASK, STRIP_ITEM], answers: answerOf(STRIP_ITEM, "a") }); if (!page) return;
+  await stripMust(page);
+  const row = stripRow(page, `No. ${STRIP_ITEM.n}`);
+  assert.equal(await row.count(), 1, `the strip has no row for No. ${STRIP_ITEM.n}`);
+  const head = headOf(row);
+  assert.equal(await head.getAttribute("aria-expanded"), "false", `the row of No. ${STRIP_ITEM.n} is open at load`);
+  await head.click();
+  assert.equal(await head.getAttribute("aria-expanded"), "true", `the row of No. ${STRIP_ITEM.n} did not open in place`);
+  const said = ((await row.innerText()) || "").replace(/\s+/g, " ");
+  const pick = said.search(/You picked:?\s*Red/i), reply = said.indexOf(STRIP_REPLY);
+  assert.ok(pick >= 0, `the open row does not say what he picked, in words: "${said}"`);
+  assert.ok(reply > pick, `the open row does not show the reply after his pick: "${said}"`);
+});
+
+test("replies strip: opening an item's row writes dismissed on the item with update, and the row stays with Mark unread until Close", async (t) => {
+  const page = await open(t, { items: [TASK, STRIP_ITEM], answers: answerOf(STRIP_ITEM, "a") }); if (!page) return;
+  await stripMust(page);
+  const row = stripRow(page, `No. ${STRIP_ITEM.n}`);
+  assert.equal(await row.count(), 1, `the strip has no row for No. ${STRIP_ITEM.n}`);
+  await headOf(row).click();
+  await apWaitUpdates(page, "items", 1);
+  const ups = await apWrites(page, "items");
+  assert.equal(ups.length, 1, `opening the row made ${ups.length} update writes on items, not one`);
+  assert.equal(ups[0].id, STRIP_ITEM.id, `opening the row updated ${ups[0].id}, not ${STRIP_ITEM.id}`);
+  assert.deepEqual(Object.keys(ups[0].body), ["dismissed"], `the update writes ${Object.keys(ups[0].body).join(", ")}, not only dismissed`);
+  assert.match(ups[0].body.dismissed, DIS_ISO, `dismissed is not an ISO time: ${ups[0].body.dismissed}`);
+  assert.deepEqual(await apBad(page, "items"), [], "opening the row made a set or a delete on items");
+  await needButton(row, /^Mark unread/, `Mark unread on the open row of No. ${STRIP_ITEM.n}, which stays until Close`);
+});
+
+test("replies strip: opening an ask's row writes dismissed on the ask with update, and sets and deletes nothing", async (t) => {
+  const page = await open(t, { items: [TASK], dbExtra: { asks: { [STRIP_ASK.id]: STRIP_ASK } } }); if (!page) return;
+  await stripMust(page);
+  const row = stripRow(page, "Your ask");
+  assert.equal(await row.count(), 1, "the strip has no row for the ask's reply");
+  await headOf(row).click();
+  await waitUpdates(page, 1);
+  const ups = await dismissWrites(page);
+  assert.equal(ups.length, 1, `opening the ask's row made ${ups.length} update writes on asks, not one`);
+  assert.equal(ups[0].id, STRIP_ASK.id, `opening the ask's row updated ${ups[0].id}, not ${STRIP_ASK.id}`);
+  assert.deepEqual(Object.keys(ups[0].body), ["dismissed"], `the update writes ${Object.keys(ups[0].body).join(", ")}, not only dismissed`);
+  assert.match(ups[0].body.dismissed, DIS_ISO, `dismissed is not an ISO time: ${ups[0].body.dismissed}`);
+  assert.deepEqual(await apBad(page, "asks"), [], "opening the ask's row made a set or a delete on asks");
+});
+
+test("replies strip: an ask reply that lands while the page is open adds its row at once, with no reload", async (t) => {
+  const page = await open(t, { items: [TASK] }); if (!page) return;
+  assert.equal(await stripOf(page).count(), 0, "a replies strip shows with no unread reply");
+  await page.evaluate((a) => window.__putDoc("asks", a.id, a), LIVE_ASK);
+  await stripMust(page);
+  assert.equal(await stripRow(page, "Your ask").count(), 1, "the strip has no row for the ask's reply that landed");
+});
+
+test("replies strip: a reply that lands while the strip is out of view draws one nudge in the bar, and Read it brings the strip to the top and focuses it", async (t) => {
+  const page = await open(t, { items: [TASK, ...STRIP_FILL] }); if (!page) return;
+  const scrolls = await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight);
+  assert.equal(scrolls, true, "the page does not scroll, so a strip at its top cannot be out of view");
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.evaluate((it) => window.__putItem(it), STRIP_ITEM);
+  await stripMust(page);
+  assert.equal(await page.getByText("A reply came from").count(), 1, "no nudge in the bar for the reply that landed while the strip was out of view");
+  const readIt = page.getByRole("button", { name: "Read it" });
+  assert.equal(await readIt.count(), 1, "no Read it button in the bar");
+  await readIt.click();
+  assert.equal(await stripAtTop(page), true, "Read it did not bring the strip to the top of the view");
+  const focused = await page.evaluate(() => { const h = [...document.querySelectorAll("h2")].find((x) => x.textContent.includes("New replies")); const s = h && h.closest("section"); return !!s && s.contains(document.activeElement); });
+  assert.equal(focused, true, "Read it did not focus the strip");
+  await headOf(stripRow(page, `No. ${STRIP_ITEM.n}`)).click();
+  const cleared = await page.waitForFunction(() => !document.body.innerText.includes("A reply came from"), null, { timeout: 3000 }).then(() => true, () => false);
+  assert.equal(cleared, true, "the nudge stays after its row is read");
+});
+
+test("replies strip: control: with no unread reply the page draws no strip and no nudge", async (t) => {
+  const page = await open(t, { items: [TASK, DECISION] }); if (!page) return;
+  assert.equal(await stripOf(page).count(), 0, "a replies strip shows with no unread reply");
+  assert.equal(await page.getByText("A reply came from").count(), 0, "a nudge shows with no unread reply");
+});
 
 // ---------------------------------------------------------------- ask-phase-out: one line, then Mark read (step ask-phase-out)
 // Contract: docs/design/ask-phase-out-notes.md, sections 2 to 5 and 7; the mockup is docs/design/ask-phase-out.html.
@@ -6944,7 +7539,7 @@ const AP_EARLY = { id: "ask-ap-early", text: "Was the one-line rule routed befor
 const AP_CLOSED = mk("ap-closed", 70, { status: "closed", closed: "2026-11-09T15:00:00Z", home: "step:ask-phase-out", reply: "Filed as step ask-phase-out. The record stays there." });
 // Closed before the ship time: no `closed` field, so it counts as read.
 const AP_CLOSED_OLD = mk("ap-closed-old", 71, { status: "closed", home: "step:ask-phase-out", reply: "Old answer, closed before the ship time." });
-// Closed and already marked read: it sits under Show read items.
+// Closed and already marked read: it leaves the page at load, with no Show read items fold.
 const AP_READ = mk("ap-read", 72, { status: "closed", closed: "2026-11-09T15:00:00Z", dismissed: "2026-11-09T16:00:00Z", home: "step:ask-phase-out", reply: "Read already. It is on the Status tab." });
 // An open item that carries the two new fields: the page must draw both, so no field warning shows on its card.
 const AP_FIELDS = mk("ap-fields", 73, { closed: "2026-11-09T15:00:00Z", dismissed: "2026-11-09T16:00:00Z" });
@@ -6970,39 +7565,39 @@ async function needButton(scope, re, what) {
   return scope.getByRole("button", { name: re }).first();
 }
 
-test("ask-phase-out: a routed ask shows one line with its home and its short reply, and the line has Mark read, not the full card", async (t) => {
+test("ask-phase-out: a routed ask shows one line with its home and its short reply, and the line has its Show answer press, not the full card", async (t) => {
   const page = await open(t, { items: [AP_OPEN], dbExtra: { asks: { [AP_ASK.id]: AP_ASK } }, storage: RPL_SEEN }); if (!page) return;
   await mustHave(page, `li#row-${AP_ASK.id}`, `row of the routed ask ${AP_ASK.id}`);
   const row = page.locator(`li#row-${AP_ASK.id}`);
-  await needButton(row, /^Mark read/, "Mark read button on the routed ask");
+  await needButton(row, /Show answer/, "Show answer press on the routed ask");
+  // Notes item 3: the press opens the ask and marks it read, so the line draws no Mark read of its own.
+  assert.equal(await row.getByRole("button", { name: /^Mark read/ }).count(), 0, "the routed line still draws Mark read, not only its Show answer press");
   const said = ((await row.textContent()) || "").replace(/\s+/g, " ");
   assert.ok(said.includes(AP_ASK.home), `the line of the routed ask does not show its home ${AP_ASK.home}`);
   assert.ok(said.includes("Routed to step ask-phase-out."), "the line of the routed ask does not show its short reply");
   assert.equal(await row.locator(`#reply-${AP_ASK.id}`).count(), 0, "the routed ask is drawn in full, with its Reply button, not as one line");
 });
 
-test("ask-phase-out: a routed ask answered before READ_FROM reads as read: no line on the list, and it sits under Show read asks", async (t) => {
+test("ask-phase-out: a routed ask answered before READ_FROM reads as read: no line on the list, and no read-asks fold draws", async (t) => {
   const page = await open(t, { items: [AP_OPEN], dbExtra: { asks: { [AP_EARLY.id]: AP_EARLY, [DIS_KEEP.id]: DIS_KEEP } }, storage: RPL_SEEN }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN); // the list has drawn, so the absence below is real
   assert.equal(await page.locator(`${DIS_SHOWN}#row-${AP_EARLY.id}`).count(), 0, `the routed ask ${AP_EARLY.id}, answered before READ_FROM, is drawn as a line on the list`);
-  await mustHave(page, "#askDismissed", "Show read asks unfold, which holds the read asks");
-  await page.click("#askDismissed");
-  await mustHave(page, `ol#askDList li#row-${AP_EARLY.id}`, `the routed ask ${AP_EARLY.id} in the read list`);
+  assert.equal(await page.locator("#askDismissed").count(), 0, "a read-asks fold draws over the read ask; the sheet design has none (notes item 15)");
 });
 
-test("ask-phase-out: Mark read on a routed ask writes dismissed with update, deletes nothing, keeps the record, and the ask leaves the list at the next load", async (t) => {
+test("ask-phase-out: opening a routed ask writes dismissed with update, deletes nothing, keeps the record, and the ask leaves the list at the next load", async (t) => {
   const page = await open(t, { items: [AP_OPEN], dbExtra: { asks: { [AP_ASK.id]: AP_ASK, [DIS_KEEP.id]: DIS_KEEP } }, storage: RPL_SEEN }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
-  const press = await needButton(page.locator(`li#row-${AP_ASK.id}`), /^Mark read/, "Mark read button on the routed ask");
+  const press = await needButton(page.locator(`li#row-${AP_ASK.id}`), /Show answer/, "Show answer press on the routed ask");
   const before = (await apWrites(page, "asks")).length;
   await press.click();
   await apWaitUpdates(page, "asks", before + 1);
   const ups = (await apWrites(page, "asks")).slice(before);
-  assert.equal(ups.length, 1, `Mark read made ${ups.length} update writes on asks, not one`);
-  assert.equal(ups[0].id, AP_ASK.id, `Mark read updated ${ups[0].id}, not ${AP_ASK.id}`);
+  assert.equal(ups.length, 1, `the press made ${ups.length} update writes on asks, not one`);
+  assert.equal(ups[0].id, AP_ASK.id, `the press updated ${ups[0].id}, not ${AP_ASK.id}`);
   assert.deepEqual(Object.keys(ups[0].body), ["dismissed"], `the update writes ${Object.keys(ups[0].body).join(", ")}, not only dismissed`);
   assert.match(ups[0].body.dismissed, DIS_ISO, `dismissed is not an ISO time: ${ups[0].body.dismissed}`);
-  assert.deepEqual(await apBad(page, "asks"), [], "Mark read made a set or a delete on asks");
+  assert.deepEqual(await apBad(page, "asks"), [], "the press made a set or a delete on asks");
   const kept = await storedAsk(page, AP_ASK.id);
   assert.equal(kept && kept.text, AP_ASK.text, `the stored text is ${JSON.stringify(kept && kept.text)}, not the owner's words`);
   assert.equal(kept && kept.reply, AP_ASK.reply, `the stored reply is ${JSON.stringify(kept && kept.reply)}, not the session's reply`);
@@ -7012,20 +7607,16 @@ test("ask-phase-out: Mark read on a routed ask writes dismissed with update, del
   assert.equal(await page.locator(`${DIS_SHOWN}#row-${AP_ASK.id}`).count(), 0, "the marked ask is still on the list after the next load");
 });
 
-test("ask-phase-out: the read asks list is labelled Read asks, each row says Mark unread, and no Dismiss or Restore word is on the Ask area", async (t) => {
+test("ask-phase-out: the Ask area draws no read-asks fold, and no Dismiss or Restore word is on it", async (t) => {
   const page = await open(t, { items: [AP_OPEN], dbExtra: { asks: { [DIS_KEEP.id]: DIS_KEEP, [DIS_HIDDEN.id]: DIS_HIDDEN, [DIS_OLD.id]: DIS_OLD } }, storage: RPL_NEW }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
   const fold = page.getByRole("button", { name: /Show \d+ read asks?/ });
-  assert.equal(await fold.count(), 1, "no Show read asks fold: the read threads are not behind one button");
-  await fold.click();
-  const list = page.locator('ol[aria-label="Read asks, newest first"]');
-  assert.equal(await list.count(), 1, "the read list is not labelled Read asks, newest first");
-  assert.equal(await list.getByRole("button", { name: /^Mark unread/ }).count(), 2, "read list rows do not each have a Mark unread");
+  assert.equal(await fold.count(), 0, "a Show read asks fold is drawn; the sheet design has none (notes item 15)");
   const words = (await page.locator("#askList").textContent()) || "";
   assert.doesNotMatch(words, /Dismiss|Restore|Dismissed/, "the Ask area still says Dismiss, Dismissed or Restore");
 });
 
-test("ask-phase-out: a closed item with a closed time shows as one line in the Answered section, with its home, its short reply and Mark read", async (t) => {
+test("ask-phase-out: a closed item with a closed time shows as one line in the Answered section, with its home, its short reply, and no Mark read on the line", async (t) => {
   const page = await open(t, { items: [AP_OPEN, AP_CLOSED] }); if (!page) return;
   await mustHave(page, "#tier-answered", `an Answered section for No. ${AP_CLOSED.n}, a closed item with a closed time`);
   await mustHave(page, `#tier-answered #line-${AP_CLOSED.n}`, `one line of No. ${AP_CLOSED.n} in the Answered section`);
@@ -7033,93 +7624,49 @@ test("ask-phase-out: a closed item with a closed time shows as one line in the A
   const said = ((await line.textContent()) || "").replace(/\s+/g, " ");
   assert.ok(said.includes("step:ask-phase-out"), `the line of No. ${AP_CLOSED.n} does not show its home`);
   assert.ok(said.includes("Filed as step ask-phase-out."), `the line of No. ${AP_CLOSED.n} does not show its short reply`);
-  await needButton(line, new RegExp(`^Mark read: No\\. ${AP_CLOSED.n},`), `Mark read on the line of No. ${AP_CLOSED.n}`);
+  assert.equal(await line.getByRole("button", { name: /^Mark read/ }).count(), 0, `the line of No. ${AP_CLOSED.n} draws a Mark read button`);
   assert.equal(await line.locator(".opts").count(), 0, `the line of No. ${AP_CLOSED.n} draws options`);
 });
 
-test("ask-phase-out: Mark read on a closed item's line writes dismissed with update on items, sets and deletes nothing, and the line has no Mark read after the press", async (t) => {
+test("ask-phase-out: a closed item's line has no Mark read, and opening its row in the replies strip writes dismissed with update on items, sets and deletes nothing", async (t) => {
   const page = await open(t, { items: [AP_OPEN, AP_CLOSED] }); if (!page) return;
   await mustHave(page, `#tier-answered #line-${AP_CLOSED.n}`, `one line of No. ${AP_CLOSED.n}`);
-  const press = await needButton(page.locator(`#tier-answered #line-${AP_CLOSED.n}`), new RegExp(`^Mark read: No\\. ${AP_CLOSED.n},`), `Mark read on the line of No. ${AP_CLOSED.n}`);
-  await press.click();
+  assert.equal(await page.locator(`#tier-answered #line-${AP_CLOSED.n}`).getByRole("button", { name: /^Mark read/ }).count(), 0, `the line of No. ${AP_CLOSED.n} draws a Mark read button`);
+  await stripMust(page);
+  const row = stripRow(page, `No. ${AP_CLOSED.n}`);
+  assert.equal(await row.count(), 1, `the strip has no row for No. ${AP_CLOSED.n}`);
+  await headOf(row).click();
   await apWaitUpdates(page, "items", 1);
   const ups = await apWrites(page, "items");
-  assert.equal(ups.length, 1, `Mark read made ${ups.length} update writes on items, not one`);
-  assert.equal(ups[0].id, AP_CLOSED.id, `Mark read updated ${ups[0].id}, not ${AP_CLOSED.id}`);
+  assert.equal(ups.length, 1, `opening the row made ${ups.length} update writes on items, not one`);
+  assert.equal(ups[0].id, AP_CLOSED.id, `opening the row updated ${ups[0].id}, not ${AP_CLOSED.id}`);
   assert.deepEqual(Object.keys(ups[0].body), ["dismissed"], `the update writes ${Object.keys(ups[0].body).join(", ")}, not only dismissed`);
   assert.match(ups[0].body.dismissed, DIS_ISO, `dismissed is not an ISO time: ${ups[0].body.dismissed}`);
-  assert.deepEqual(await apBad(page, "items"), [], "Mark read made a set or a delete on items");
-  assert.equal(await page.locator("#tier-answered").getByRole("button", { name: new RegExp(`^Mark read: No\\. ${AP_CLOSED.n},`) }).count(), 0, `the line of No. ${AP_CLOSED.n} still has Mark read after the press`);
+  assert.deepEqual(await apBad(page, "items"), [], "opening the row made a set or a delete on items");
 });
 
-test("ask-phase-out: a closed line marked read leaves the Answered list on reload, and sits behind Show read items", async (t) => {
-  const page = await open(t, { items: [AP_OPEN, AP_CLOSED], keepItems: true }); if (!page) return;
-  // Setup: before Mark read, the line of No. 70 is in the Answered list.
-  await mustHave(page, `#tier-answered #line-${AP_CLOSED.n}`, `the line of No. ${AP_CLOSED.n} in the Answered section before Mark read`);
-  const press = await needButton(page.locator(`#tier-answered #line-${AP_CLOSED.n}`), new RegExp(`^Mark read: No\\. ${AP_CLOSED.n},`), `Mark read on the line of No. ${AP_CLOSED.n}`);
-  await press.click();
-  await apWaitUpdates(page, "items", 1);
-  const ups = await apWrites(page, "items");
-  assert.equal(ups.length, 1, `Mark read made ${ups.length} update writes on items, not one, so the reload below would not hold the mark`);
-  await page.reload();
-  await page.waitForFunction("state.items.length > 0");
-  await mustHave(page, `#item-${TASK.id}`, `the open task ${TASK.id} after the reload`);
-  // Scope first: the Answered section is drawn, with the read item behind its fold, so the absence below is real.
-  await mustHave(page, "#tier-answered", "the Answered section after the reload");
-  await mustHave(page, "#readItems", "the Show read items fold in the Answered section after the reload");
-  assert.equal(await page.locator(`#tier-answered #line-${AP_CLOSED.n}`).count(), 0, `the line of No. ${AP_CLOSED.n}, marked read, is in the Answered list after a reload`);
-  // Control: the line sits behind the fold, so it is moved, not lost.
-  await page.click("#readItems");
-  await mustHave(page, `#readItemList #line-${AP_CLOSED.n}`, `the line of No. ${AP_CLOSED.n} in the read items list after the reload`);
+test("ask-phase-out: a filed item read at load leaves the page, and no Show read items fold draws", async (t) => {
+  const page = await aprOpen(t, APR_ROUTED); if (!page) return;
+  // Scope first: the open task is drawn, so the absences below are real.
+  await mustHave(page, `#item-${TASK.id}`, `the open task ${TASK.id} on the page`);
+  assert.equal(await page.locator(`[id="line-${APR_ROUTED.n}"], [id="item-${APR_ROUTED.id}"]`).count(), 0, `No. ${APR_ROUTED.n}, a filed item read at load, is on the page`);
+  assert.equal(await page.locator("#readItems").count(), 0, `a Show read items fold draws for No. ${APR_ROUTED.n}, a filed item read at load`);
 });
 
-test("ask-phase-out: Mark read on a closed item's line leaves a Marked read. line in its place this visit, with Mark unread", async (t) => {
+test("ask-phase-out: the Sent sub-line says read items clear on their own at the next load", async (t) => {
   const page = await open(t, { items: [AP_OPEN, AP_CLOSED] }); if (!page) return;
-  const press = await needButton(page.locator(`#tier-answered #line-${AP_CLOSED.n}`), new RegExp(`^Mark read: No\\. ${AP_CLOSED.n},`), `Mark read on the line of No. ${AP_CLOSED.n}`);
-  await press.click();
-  await apWaitUpdates(page, "items", 1);
-  await mustHave(page, `#tier-answered article#line-${AP_CLOSED.n}.askc.dropped`, `the Marked read line of No. ${AP_CLOSED.n} in its place in the Answered section`);
-  // One step reads the line, so a re-render between two reads cannot split them.
-  const line = await page.evaluate(({ n, id }) => {
-    const r = document.getElementById("line-" + n), sl = r ? r.querySelector(":scope > p.sline") : null;
-    return { text: r ? r.textContent.replace(/\s+/g, " ").trim() : "", tabindex: r ? r.getAttribute("tabindex") : null, lineRole: sl ? sl.getAttribute("role") : null,
-      restore: !!r && !!r.querySelector("#ires-" + id) };
-  }, { n: AP_CLOSED.n, id: AP_CLOSED.id });
-  assert.ok(line.text.startsWith(`Marked read. No. ${AP_CLOSED.n}, ${AP_CLOSED.title}`), `the Marked read line reads ${JSON.stringify(line.text)}`);
-  assert.equal(line.restore, true, `the Marked read line of No. ${AP_CLOSED.n} has no Mark unread`);
-  assert.equal(line.tabindex, "-1", `the Marked read line of No. ${AP_CLOSED.n} has tabindex ${line.tabindex}, not -1`);
-  assert.equal(line.lineRole, "status", `the Marked read line's p.sline has role ${line.lineRole}, not status`);
-});
-
-test("ask-phase-out: Mark read on a closed item's line moves focus to its Marked read line, and the Answered sub-line says a marked line stays until the next load", async (t) => {
-  const page = await open(t, { items: [AP_OPEN, AP_CLOSED] }); if (!page) return;
-  // Scope first: the press is the Mark read button of the line of No. 70, and no other element.
-  const press = await needButton(page.locator(`#tier-answered #line-${AP_CLOSED.n}`), new RegExp(`^Mark read: No\\. ${AP_CLOSED.n},`), `Mark read on the line of No. ${AP_CLOSED.n}`);
-  assert.equal(await press.evaluate((b, n) => { const l = b.closest("article"); return !!l && l.id === "line-" + n; }, AP_CLOSED.n), true, `the Mark read press is not on the line of No. ${AP_CLOSED.n}`);
-  await press.click();
-  await apWaitUpdates(page, "items", 1);
-  await mustHave(page, `#tier-answered article#line-${AP_CLOSED.n}.askc.dropped`, `the Marked read line of No. ${AP_CLOSED.n} in its place`);
-  const focused = await page.evaluate(() => (document.activeElement && document.activeElement.id) || "");
-  assert.equal(focused, `line-${AP_CLOSED.n}`, `focus is on ${focused ? "#" + focused : "the body"} after Mark read, not on the Marked read line of No. ${AP_CLOSED.n}`);
   // Scope first: the sub-line sits in the Answered section's header.
   await mustHave(page, "#tier-answered header .rsub", "the sub-line of the Answered section");
   const sub = ((await page.locator("#tier-answered header .rsub").textContent()) || "").replace(/\s+/g, " ").trim();
-  assert.ok(sub.includes("A line you mark read stays as Marked read until the next load."), `the Answered sub-line reads ${JSON.stringify(sub)}, not the line-stays sentence`);
+  assert.ok(sub.includes("Read items clear on their own at the next load."), `the Sent sub-line reads ${JSON.stringify(sub)}, not the clear-at-load sentence`);
 });
 
-test("ask-phase-out: a read item sits under Show read items, and Mark unread on it writes dismissed null with update", async (t) => {
+test("ask-phase-out: a read item at load is nowhere on the page, and no Show read items fold draws", async (t) => {
   const page = await open(t, { items: [AP_OPEN, AP_READ] }); if (!page) return;
-  const fold = page.getByRole("button", { name: /Show \d+ read items?/ });
-  assert.equal(await fold.count(), 1, `no Show read items fold: No. ${AP_READ.n}, a read item, is not behind one button`);
-  await fold.click();
-  await mustHave(page, "#readItemList", "read items list");
-  const press = await needButton(page.locator("#readItemList"), new RegExp(`^Mark unread: No\\. ${AP_READ.n},`), `Mark unread on No. ${AP_READ.n} in the read items list`);
-  await press.click();
-  await apWaitUpdates(page, "items", 1);
-  const ups = await apWrites(page, "items");
-  assert.equal(ups.length, 1, `Mark unread made ${ups.length} update writes on items, not one`);
-  assert.equal(ups[0].id, AP_READ.id, `Mark unread updated ${ups[0].id}, not ${AP_READ.id}`);
-  assert.deepEqual(ups[0].body, { dismissed: null }, `Mark unread wrote ${JSON.stringify(ups[0].body)}, not dismissed: null`);
+  // Scope first: the open task is drawn, so the absences below are real.
+  await mustHave(page, `#item-${TASK.id}`, `the open task ${TASK.id} on the page`);
+  assert.equal(await page.getByRole("button", { name: /Show \d+ read items?/ }).count(), 0, `a Show read items fold draws for No. ${AP_READ.n}, a read item`);
+  assert.equal(await page.locator(`[id="line-${AP_READ.n}"], [id="item-${AP_READ.id}"]`).count(), 0, `No. ${AP_READ.n}, a read item, is on the page`);
 });
 
 test("ask-phase-out: control: a closed item with no closed time counts as read, and it is nowhere on the page", async (t) => {
@@ -7127,7 +7674,7 @@ test("ask-phase-out: control: a closed item with no closed time counts as read, 
   assert.equal(await page.locator("#tier-answered").count(), 0, "the Answered section is drawn for a closed item with no closed time");
   assert.equal(await page.getByText("Old answer, closed before the ship time.").count(), 0, "the reply of a closed item with no closed time is on the page");
   assert.equal(await page.getByRole("button", { name: /^Mark read/ }).count(), 0, "a closed item with no closed time has a Mark read");
-  assert.equal(await page.getByRole("button", { name: /Show \d+ read items?/ }).count(), 0, "a closed item with no closed time is behind Show read items");
+  assert.equal(await page.getByRole("button", { name: /Show \d+ read items?/ }).count(), 0, "a closed item with no closed time draws a Show read items fold");
 });
 
 test("ask-phase-out: the itemFields block names closed and dismissed, so the page draws them and the guard accepts their write", () => {
@@ -7174,9 +7721,9 @@ test("ask-phase-out: control: no Mark all control is drawn with a routed ask and
 });
 
 // ---------------------------------------------------------------- ask-phase-out: a read item is counted where it is drawn (step ask-phase-out)
-// A routed item is answered and filed, with no lane and no waits, so it draws as one line. Read at load (`dismissed` on its record), it sits
-// behind Show read items. Taken to Change there, it draws as a card, and the Answered header and the rail count that card. A read item that a
-// session gives a lane or waits is a card from the load on, and it is counted where it is drawn too.
+// A routed item is answered and filed, with no lane and no waits, so it draws as one line. Read at load (`dismissed` on its record), it leaves
+// the page: a filed item he has read clears on its own at the next load, with no Show read items fold. A read item that a session gives a lane
+// or waits is a card from the load on, and it is counted where it is drawn too.
 const APR_FILED = { read: "2026-10-26T02:00:00Z", filed: "2026-10-26T03:00:00Z" };
 const APR_ROUTED = mk("apr-routed", 77, { added: at(7), dismissed: "2026-11-09T16:00:00Z" });
 const APR_LANE = mk("apr-lane", 78, { added: at(8), dismissed: "2026-11-09T16:00:00Z", lane: "ci-done-comment" });
@@ -7185,22 +7732,12 @@ const APR_UNREAD = mk("apr-unread", 80, { added: at(10) });
 // A page whose store holds one answered, filed item as `it`, with no read mark unless `it` carries one. The open TASK keeps open() waiting for a card.
 const aprOpen = (t, it) => open(t, { items: [AP_OPEN], rawItems: { [it.id]: it }, answers: answerOf(it), receipts: { [it.id]: APR_FILED } });
 const answeredHeader = async (page) => ((await page.locator("#tier-answered .rhead .ct").textContent()) || "").trim();
-// The owner's way to a read item's card: Show read items, Show answer on its line, then Change on the answer.
-async function changeReadItem(page, it) {
-  await mustHave(page, "#readItems", `the Show read items fold that holds No. ${it.n}`);
-  await page.click("#readItems");
-  await mustHave(page, `#readItemList #lrow-${it.id}`, `the line of No. ${it.n} in Show read items`);
-  await page.click(`#readItemList #lrow-${it.id}`);
-  await mustHave(page, `#readItemList #line-${it.n} button.changebtn`, `Change on the answer of No. ${it.n}`);
-  await page.click(`#readItemList #line-${it.n} button.changebtn`);
-  await mustHave(page, `#tier-answered #item-${it.id}`, `the card of No. ${it.n} in the Answered section after Change`);
-}
-
-test("ask-phase-out: control: a routed item read at load counts 0 in the Answered header while it sits behind Show read items", async (t) => {
+test("ask-phase-out: a routed item read at load is nowhere on the page, and draws no Sent section or rail row", async (t) => {
   const page = await aprOpen(t, APR_ROUTED); if (!page) return;
-  await mustHave(page, "#readItems", `the Show read items fold that holds No. ${APR_ROUTED.n}`);
-  const got = await answeredHeader(page);
-  assert.equal(got, "0", `the Answered header counts ${got} while No. ${APR_ROUTED.n} is behind Show read items`);
+  // Scope first: the open task is drawn, so the absences below are real.
+  await mustHave(page, `#item-${TASK.id}`, `the open task ${TASK.id} on the page`);
+  assert.equal(await page.locator("#tier-answered").count(), 0, `the Answered section is drawn for No. ${APR_ROUTED.n}, a filed item read at load`);
+  assert.equal(await page.locator('#rail a.ov-head[href="#tier-answered"]').count(), 0, `the rail has an Answered row for No. ${APR_ROUTED.n}, a filed item read at load`);
 });
 
 test("ask-phase-out: control: an unread routed item counts 1 in the Answered header before and after Change", async (t) => {
@@ -7215,22 +7752,6 @@ test("ask-phase-out: control: an unread routed item counts 1 in the Answered hea
   await mustHave(page, `#tier-answered #item-${APR_UNREAD.id}`, `the card of No. ${APR_UNREAD.n} after Change`);
   const after = await answeredHeader(page);
   assert.equal(after, "1", `the Answered header counts ${after} after Change, with No. ${APR_UNREAD.n} drawn as a card`);
-});
-
-test("ask-phase-out: a routed item read at load, taken to Change from Show read items, is counted in the Answered header", async (t) => {
-  const page = await aprOpen(t, APR_ROUTED); if (!page) return;
-  await changeReadItem(page, APR_ROUTED);
-  const got = await answeredHeader(page);
-  assert.equal(got, "1", `the Answered header counts ${got}, but No. ${APR_ROUTED.n} is drawn as a card in the section`);
-});
-
-test("ask-phase-out: the rail's Answered row counts the card of a read routed item taken to Change", async (t) => {
-  const page = await aprOpen(t, APR_ROUTED); if (!page) return;
-  await changeReadItem(page, APR_ROUTED);
-  const row = page.locator('#rail a.ov-head[href="#tier-answered"]');
-  await need(row, `the rail has no Answered row, but No. ${APR_ROUTED.n} is drawn as a card in the Answered section`);
-  const got = (await row.locator(".ct").textContent()).trim();
-  assert.equal(got, "1", `the rail's Answered row counts ${got}, but No. ${APR_ROUTED.n} is drawn as a card`);
 });
 
 test("ask-phase-out: a read item that a session gives a lane is counted in the Answered header where it is drawn", async (t) => {
@@ -7248,20 +7769,13 @@ test("ask-phase-out: a read item that a session gives waits is counted in the An
 });
 
 // ---------------------------------------------------------------- ask-phase-out: the line head, the read list's Mark unread, the rail's order
-test("ask-phase-out: Mark unread in the read asks list is quiet, as it is in the read items list", async (t) => {
-  const page = await open(t, { items: [AP_OPEN, AP_READ], dbExtra: { asks: { [DIS_KEEP.id]: DIS_KEEP, [DIS_HIDDEN.id]: DIS_HIDDEN } }, storage: RPL_NEW }); if (!page) return;
-  await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
-  await mustHave(page, "#askDismissed", "Show read asks unfold");
-  await page.click("#askDismissed");
-  await mustHave(page, `ol#askDList #res-${DIS_HIDDEN.id}`, "Mark unread in the read asks list");
-  const askCls = await page.locator(`ol#askDList #res-${DIS_HIDDEN.id}`).getAttribute("class");
-  await mustHave(page, "#readItems", "Show read items unfold");
-  await page.click("#readItems");
-  await mustHave(page, `#ires-${AP_READ.id}`, "Mark unread in the read items list");
-  const itemCls = await page.locator(`#ires-${AP_READ.id}`).getAttribute("class");
-  assert.match(itemCls, /\bquiet\b/, "the read items list does not draw Mark unread quiet, so it is no reference: " + itemCls);
-  assert.doesNotMatch(askCls, /\balt\b/, "Mark unread in the read asks list is the loud bordered press: " + askCls);
-  assert.match(askCls, /\bquiet\b/, "Mark unread in the read asks list is not quiet: " + askCls);
+test("ask-phase-out: Mark unread on an opened ask in the Ask area is quiet, not the loud bordered press", async (t) => {
+  const page = await open(t, { items: [AP_OPEN, AP_READ], dbExtra: { asks: { [AP_ASK.id]: AP_ASK, [DIS_KEEP.id]: DIS_KEEP } }, storage: RPL_NEW }); if (!page) return;
+  await openAsk(page, AP_ASK.id);
+  await mustHave(page, `#res-${AP_ASK.id}`, "Mark unread on the opened ask in the Ask area");
+  const askCls = await page.locator(`#res-${AP_ASK.id}`).getAttribute("class");
+  assert.doesNotMatch(askCls, /\balt\b/, "Mark unread on the opened ask is the loud bordered press: " + askCls);
+  assert.match(askCls, /\bquiet\b/, "Mark unread on the opened ask is not quiet: " + askCls);
 });
 
 for (const width of [768, 1280]) {
@@ -7420,6 +7934,7 @@ test("the stack survives a reload: stacked asks show under Not sent yet again, a
   await page.waitForFunction("state.items.length > 0");
   await page.waitForSelector(`#item-${DECISION.id}`);
   await page.waitForFunction((sel) => document.querySelectorAll(sel).length > 0, ASK.rows, { timeout: 3000 }).catch(() => {});
+  await openAskSheet(page);
   await shownBox(page, "Not sent yet");
   const after = await stackWords(page);
   assert.deepEqual(after, ["Survives the reload, first", "Survives the reload, second"], "after a reload the stack shows " + JSON.stringify(after));
@@ -7448,6 +7963,7 @@ test("one 8-second Undo takes back the send and puts the ask back in the list, a
   await mustHave(page, ASK.undo, "Undo control");
   // Typing inside the window keeps the count on view: 7 s in, about one second is left.
   await jump(page, 7000);
+  await openAskSheet(page);
   await page.fill(ASK.box, "Typed after the send");
   await mustHave(page, ASK.undo, "Undo control 7 s in");
   await page.click(ASK.undo);
@@ -7463,6 +7979,7 @@ test("one 8-second Undo takes back the send and puts the ask back in the list, a
 test("Send stays off while the Undo count runs, so a second send cannot end the first Undo", async (t) => {
   const page = await open(t); if (!page) return;
   await sendTyped(page, "First ask, in the Undo window");
+  await openAskSheet(page);
   await page.fill(ASK.box, "Second ask, typed while Undo counts");
   // Scope first: the Undo is still counting, so the Send button is the subject.
   await mustHave(page, ASK.undo, "Undo control while typing");
@@ -7484,7 +8001,7 @@ test("each sent ask shows its own reach, and the told fact shows once on the lin
   await page.waitForFunction(([sel, w]) => [...document.querySelectorAll(sel)].some((c) => c.textContent.includes(w) && c.textContent.includes("Read by")), [ASK.ask, "Reach ask one"], { timeout: 3000 }).catch(() => {});
   assert.match(await reachOf(page, "Reach ask one"), /^Read by lane status-fold /, "the first ask does not show its own reach");
   assert.equal(await reachOf(page, "Reach ask two"), `Waiting for ${WRITER} to read it.`, "the second ask does not show its own reach");
-  const line = await page.evaluate(() => { const l = document.querySelector("#asks .sline"); return l ? l.textContent.trim() : ""; });
+  const line = await page.evaluate(() => { const l = document.querySelector("#askLine .sline"); return l ? l.textContent.trim() : ""; });
   assert.match(line, /A wake was sent\./, "the told fact is not on the line under the buttons: " + JSON.stringify(line));
   const repeats = await page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((c) => /wake was sent|No session was told/.test(c.textContent)).length, ASK.ask);
   assert.equal(repeats, 0, `${repeats} ask row(s) repeat the told fact`);
@@ -7532,7 +8049,7 @@ const askDeletes = (page) => page.evaluate(() => window.__log.filter((l) => l[0]
 const storedTexts = (page) => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("__stub.asks") || "{}")).map((a) => a.text));
 const hintText = async (page) => (await page.textContent("#askHint")).trim();
 // The words of the line under the buttons, without its Undo button, whose count is not part of the words.
-const lineWords = (page) => page.evaluate(() => { const l = document.querySelector("#asks .sline"); if (!l) return ""; const c = l.cloneNode(true); c.querySelectorAll("button").forEach((b) => b.remove()); return c.textContent.trim(); });
+const lineWords = (page) => page.evaluate(() => { const l = document.querySelector("#askLine .sline"); if (!l) return ""; const c = l.cloneNode(true); c.querySelectorAll("button").forEach((b) => b.remove()); return c.textContent.trim(); });
 // True once a stacked ask that Send could not save shows its row with Not saved. False when no row says so.
 const failedRowShown = (page) => page.waitForFunction(() => [...document.querySelectorAll("ol.stack > li")].some((li) => li.textContent.includes("Not saved")), null, { timeout: 3000 }).then(() => true, () => false);
 const MID = ["Mid-send ask one", "Mid-send ask two", "Mid-send ask three"];
@@ -7553,6 +8070,7 @@ test("the Send after a reload writes an ask already written once, not twice", as
   await page.click(ASK.send);
   await page.waitForFunction(() => window.__held >= 1);
   await reopen(page);
+  await openAskSheet(page);
   assert.equal(await page.locator(ASK.send).isDisabled(), false, "Send is off after the reload, with asks still in the stack");
   await page.click(ASK.send);
   await sendDone(page);
@@ -7648,6 +8166,7 @@ test("Ctrl+Enter while the Undo count runs writes no ask", async (t) => {
   const page = await open(t); if (!page) return;
   await sendTyped(page, "Counting ask one");
   await mustHave(page, ASK.undo, "Undo control");
+  await openAskSheet(page);
   await page.fill(ASK.box, "Ctrl+Enter ask two");
   await page.focus(ASK.box);
   await page.keyboard.press("Control+Enter");
@@ -7687,6 +8206,7 @@ test("when every ask fails to save, the line says so and Copy ask shows in the s
 
 test("with no store, Add to list is off, as Send is", async (t) => {
   const page = await open(t, { noStore: true }); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
   await page.fill(ASK.box, "Typed box words");
   assert.equal(await page.locator(ASK.send).isDisabled(), true, "Send ask is on with no store");
@@ -7695,6 +8215,7 @@ test("with no store, Add to list is off, as Send is", async (t) => {
 
 test("with no store, Copy ask copies only the box, not the asks stacked on this view", async (t) => {
   const page = await open(t, { noStore: true, storage: { "waiting.askStack": JSON.stringify(["Kept stack words"]) } }); if (!page) return;
+  await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
   await page.fill(ASK.box, "Typed box words");
   await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => { window.__copied = s; } } }); });
@@ -7881,7 +8402,8 @@ test("when the Undo count ends while the Undo button has focus, focus moves to t
   await page.waitForFunction(spent, null, { timeout: 3000 }).catch(() => {});
   assert.equal(await page.evaluate(spent), true, "the Undo count ended but Undo is not spent");
   const focused = await page.evaluate(() => document.activeElement.id || document.activeElement.tagName);
-  assert.equal(focused, "askText", `after the Undo count ends with Undo focused, focus is on ${focused}, not the ask box`);
+  // The send closed the sheet, so the focus goes to the standing Ask button, not the hidden box (page.html, the Undo spent rule).
+  assert.equal(focused, "askFab", `after the Undo count ends with Undo focused, focus is on ${focused}, not the Ask button`);
 });
 
 test("after a failed Undo, focus is on the ask box, not the body", async (t) => {
@@ -7938,6 +8460,7 @@ test("an edit still open when the page reloads comes back open, with the words t
   await page.getByRole("button", { name: "Edit ask 1", exact: true }).click();
   await page.getByRole("textbox", { name: "Ask 1", exact: true }).fill("Edit survives, changed");
   await reopen(page);
+  await openAskSheet(page);
   const edit = page.getByRole("textbox", { name: "Ask 1", exact: true });
   assert.equal(await edit.count(), 1, "the edit left open did not come back after the reload");
   assert.equal(await edit.inputValue(), "Edit survives, changed", "the edit came back with other words");
@@ -9017,6 +9540,108 @@ for (const scheme of ["light", "dark"]) for (const width of SIZES) {
     }
   });
 }
+
+// The overview rail is the sticky column beside the list on the wide layout. The rail cases share one list of 30 rows, taller than the window, and one read of the rail.
+const tallRailRows = Array.from({ length: 30 }, (_, i) => mk("rail-row-" + (i + 1), i + 1, { title: "Rail row " + (i + 1) }));
+const railBox = (page) => page.evaluate(() => {
+  const rail = document.querySelector(".rail"), cs = getComputedStyle(rail);
+  return { position: cs.position, overflowY: cs.overflowY, top: parseFloat(cs.top), height: rail.getBoundingClientRect().height, content: rail.scrollHeight, vh: innerHeight };
+});
+// The rail's rect and its sticky top, and the send bar's top, read as they stand. Shared by the rail cases that clear the bar.
+const railEdges = (page) => page.evaluate(() => {
+  const rail = document.getElementById("rail"), r = rail.getBoundingClientRect();
+  return { top: r.top, stuck: parseFloat(getComputedStyle(rail).top), bottom: r.bottom, bar: document.getElementById("bar").getBoundingClientRect().top };
+});
+// Two frames, so a page that re-sizes the rail on a scroll or a fold has done so before the read. No timer.
+const twoFrames = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+// Scrolls to the page's end and reads the rail's top against the sticky header's bottom. Shared by the rail cases that clear the header.
+const railAtPageEnd = async (page) => {
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await twoFrames(page);
+  return page.evaluate(() => ({ y: scrollY, max: document.documentElement.scrollHeight - innerHeight, doc: document.documentElement.scrollHeight, vh: innerHeight, top: document.getElementById("rail").getBoundingClientRect().top, hdr: document.querySelector(".hdr").getBoundingClientRect().bottom }));
+};
+// A rail taller than the window scrolls on its own: its max-height is the window less its top offset, with overflow-y auto. The narrow layout stacks it above the list, so it stays static and unclipped.
+test("the overview rail scrolls on its own when it is taller than the window on the wide layout, and stays static and unclipped on the narrow layout", async (t) => {
+  const narrow = await open(t, { items: tallRailRows, viewport: { width: 390, height: 844 } }); if (!narrow) return;
+  const n = await railBox(narrow);
+  assert.equal(n.position, "static", `on the narrow layout the rail's position is ${n.position}, not static`);
+  assert.equal(n.overflowY, "visible", `on the narrow layout the rail's overflow-y is ${n.overflowY}, not visible: its content is clipped`);
+  assert.ok(n.height >= n.content - 0.5, `on the narrow layout the rail is ${Math.round(n.height)} px tall under ${n.content} px of content: it is clipped`);
+  const wide = await open(t, { items: tallRailRows, viewport: { width: 1280, height: 900 } }); if (!wide) return;
+  const w = await railBox(wide);
+  assert.ok(w.content > w.vh, `on the wide layout the rail's content is ${w.content} px, not taller than the ${w.vh} px window, so the case shows no overflow`);
+  assert.match(w.overflowY, /^(auto|scroll)$/, `on the wide layout the rail's overflow-y is ${w.overflowY}, not auto or scroll: a rail taller than the window cannot scroll on its own`);
+  assert.ok(w.height <= w.vh - w.top + 0.5, `on the wide layout the rail is ${Math.round(w.height)} px tall, more than the ${w.vh - w.top} px under its ${w.top} px top offset`);
+  // The send bar covers the window's bottom edge. Scrolled down the list, the rail is stuck at its top offset, and its bottom must clear the bar.
+  await wide.evaluate(() => window.scrollTo(0, 300));
+  const s = await railEdges(wide);
+  assert.ok(Math.abs(s.top - s.stuck) <= 1, `scrolled to 300 px the rail's top is ${Math.round(s.top)} px, not its ${s.stuck} px sticky top: the rail is not stuck, so the bar is not measured against it`);
+  assert.ok(s.bottom <= s.bar + 0.5, `on the wide layout the rail's bottom is ${Math.round(s.bottom)} px, under the send bar's top at ${Math.round(s.bar)} px`);
+});
+
+// The picture sheet shows that it scrolls with a .dcue cue over its bottom edge, a thin scrollbar and a stable gutter. The rail uses that same cue: the case
+// reads #rail's own .dcue, so the builder reuses the picture sheet's cue home and adds none.
+test("the overview rail shows that it scrolls on the wide layout: a .dcue cue over its bottom edge shows until its end, with a thin scrollbar and a stable gutter", async (t) => {
+  const page = await open(t, { items: tallRailRows, viewport: { width: 1280, height: 900 } }); if (!page) return;
+  const scroll = await page.evaluate(() => { const rail = document.getElementById("rail"); return { overflowY: getComputedStyle(rail).overflowY, scrolls: rail.scrollHeight > rail.clientHeight }; });
+  assert.match(scroll.overflowY, /^(auto|scroll)$/, `on the wide layout the rail's overflow-y is ${scroll.overflowY}, not auto or scroll: it cannot scroll on its own`);
+  assert.ok(scroll.scrolls, "the rail's content fits its box, so the case shows no scroll");
+  // Null when the rail has no .dcue: the case fails on its assert, not on a read of a missing element.
+  const cue = () => page.evaluate(() => {
+    const rail = document.getElementById("rail"), c = rail.querySelector(".dcue");
+    if (!c) return null;
+    const r = rail.getBoundingClientRect(), cr = c.getBoundingClientRect(), cs = getComputedStyle(c);
+    return { display: cs.display, opacity: +cs.opacity, top: cr.top, bottom: cr.bottom, visTop: r.top + rail.clientTop, visBottom: r.top + rail.clientTop + rail.clientHeight };
+  });
+  const before = await cue();
+  assert.ok(before, "the rail draws no .dcue cue, so nothing shows that more of it lies below");
+  assert.ok(before.display !== "none" && before.opacity === 1, `the rail's .dcue cue is not shown before its end: display ${before.display}, opacity ${before.opacity}`);
+  assert.ok(before.bottom > before.visTop && before.top < before.visBottom, `the rail's .dcue cue sits at ${Math.round(before.top)} to ${Math.round(before.bottom)} px, off the rail's visible box at ${Math.round(before.visTop)} to ${Math.round(before.visBottom)} px`);
+  await page.evaluate(() => { const rail = document.getElementById("rail"); rail.scrollTop = rail.scrollHeight; });
+  // Two frames: the page's scroll handler runs before the first frame's callbacks, so the cue is read after it has updated.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const after = await cue();
+  assert.ok(after && after.opacity === 0, `the rail's .dcue cue is still shown at its end: opacity ${after && after.opacity}`);
+  const box = await page.evaluate(() => { const cs = getComputedStyle(document.getElementById("rail")); return { width: cs.scrollbarWidth, gutter: cs.scrollbarGutter }; });
+  assert.equal(box.width, "thin", `the rail's scrollbar is ${box.width}, not thin as the picture sheet's is`);
+  assert.match(box.gutter, /^stable/, `the rail's scrollbar gutter is ${box.gutter}, not stable as the picture sheet's is`);
+});
+
+// At the page's end the list stops short of the window's bottom: .main's bottom sits above the body's bar padding and .main's own bottom padding. A rail as
+// tall as the window is held inside that box, so it runs up under the sticky header unless its height leaves room for that space.
+test("at the page's end the overview rail stays below the sticky header on the wide layout", async (t) => {
+  const page = await open(t, { items: tallRailRows, viewport: { width: 1280, height: 900 } }); if (!page) return;
+  const long = await page.evaluate(() => ({ doc: document.documentElement.scrollHeight, vh: innerHeight, rail: document.getElementById("rail").scrollHeight }));
+  assert.ok(long.doc > long.vh, `the page is ${long.doc} px tall, not taller than the ${long.vh} px window, so it has no end to scroll to`);
+  assert.ok(long.rail > long.vh, `the rail's content is ${long.rail} px, not taller than the ${long.vh} px window, so the rail is not as tall as the window`);
+  const end = await railAtPageEnd(page);
+  assert.ok(end.y >= end.max - 1, `the page scrolled to ${Math.round(end.y)} px, not to its end at ${Math.round(end.max)} px`);
+  assert.ok(end.top >= end.hdr - 0.5, `at the page's end the rail's top is ${Math.round(end.top)} px, under the sticky header's bottom at ${Math.round(end.hdr)} px`);
+});
+
+// A short list: one open card and 20 answered items under a folded Answered section. The rail is then about the window's height, and its bottom reaches
+// the send bar at rest, where the rail's scroll cue sits. No case covered a short list: the rail cases above all use the 30-row list.
+const SHORT_RAIL_ANSWERED = Array.from({ length: 20 }, (_, i) => mk("short-rail-ans-" + (i + 1), 100 + i, { added: at(5) }));
+test("overview rail: with one open card, 20 answered items and Answered folded, the rail clears the send bar at rest and stays under the sticky header at the page's end, on the wide layout", async (t) => {
+  const page = await open(t, { items: [TASK, ...SHORT_RAIL_ANSWERED], answers: Object.assign({}, ...SHORT_RAIL_ANSWERED.map((it) => answerOf(it))), viewport: { width: 1280, height: 900 } }); if (!page) return;
+  // Scope first: the wide layout, the Answered section folded, and the list's one open card.
+  assert.equal(await page.evaluate(() => matchMedia("(min-width: 961px)").matches), true, "the page is not on the wide layout at 1280 wide");
+  const head = page.locator("#b-answered");
+  await need(head, "the Answered section has no head to fold");
+  // A script click folds the section without the scroll a real click brings, so the rail is read where the page starts.
+  if ((await head.getAttribute("aria-expanded")) === "true") await page.evaluate(() => document.getElementById("b-answered").click());
+  assert.equal(await head.getAttribute("aria-expanded"), "false", "the Answered section did not fold");
+  assert.equal(await page.locator("#tier-calm article.card").count(), 1, "the list does not hold the one open card");
+  assert.equal(await page.evaluate(() => scrollY), 0, "the page is not at its top when the rail is read at rest");
+  // The rail refits a frame after the fold, so two frames pass before its rect is read at the top of the page. No timer.
+  await twoFrames(page);
+  const rest = await railEdges(page);
+  assert.ok(rest.bottom <= rest.bar + 0.5, `at rest the rail's bottom is ${Math.round(rest.bottom)} px, under the send bar's top at ${Math.round(rest.bar)} px, so its scroll cue is hidden`);
+  const end = await railAtPageEnd(page);
+  assert.ok(end.doc > end.vh, `the page is ${end.doc} px tall, not taller than the ${end.vh} px window, so it has no end to scroll to`);
+  assert.ok(end.y >= end.max - 1, `the page scrolled to ${Math.round(end.y)} px, not to its end at ${Math.round(end.max)} px`);
+  assert.ok(end.top >= end.hdr - 0.5, `at the page's end the rail's top is ${Math.round(end.top)} px, under the sticky header's bottom at ${Math.round(end.hdr)} px`);
+});
 
 test("a rail jump after Send lands on its card", async (t) => {
   const items = Array.from({ length: 14 }, (_, i) => noRec(mk("q" + i, i + 1, { context: LONG })));
@@ -12528,15 +13153,16 @@ const NOT_TOLD_TEXT = "No session was told. It waits for " + WRITER + "'s next w
 const ANSWER_NOT_TOLD = "No session was told. Each owner reads its answer at its next wake or turn start.";
 // The ask hint says "Telling Claude…" while the wake result is pending. A test waits for that result, not for a clock.
 // The told words sit on the line under the buttons, so a test waits for that line's result, not for a clock.
-const sentLineSettled = (page) => page.waitForFunction(() => { const l = document.querySelector("#asks .sline"); const s = l ? l.textContent : ""; return s.includes("Sent") && !s.includes("Telling"); }, null, { timeout: 3000 }).catch(() => {});
+const sentLineSettled = (page) => page.waitForFunction(() => { const l = document.querySelector("#askLine .sline"); const s = l ? l.textContent : ""; return s.includes("Sent") && !s.includes("Telling"); }, null, { timeout: 3000 }).catch(() => {});
 // Types an ask and sends it, then returns the line under the buttons once the wake result has landed. "" when the page has no such line.
 async function sentLine(page, text) {
+  await openAskSheet(page);
   await mustHave(page, "#askText", "Ask box");
   await page.fill("#askText", text);
   await mustHave(page, "#askSend", "Send ask button");
   await page.click("#askSend");
   await sentLineSettled(page);
-  return page.evaluate(() => { const l = document.querySelector("#asks .sline"); return l ? l.textContent.trim() : ""; });
+  return page.evaluate(() => { const l = document.querySelector("#askLine .sline"); return l ? l.textContent.trim() : ""; });
 }
 
 test("an ask sent while a session can take a comment says a wake was sent, never that Claude was told", async (t) => {
@@ -13465,12 +14091,12 @@ test("page-tier-key: a tier holding a ranked item names triage's order, and a ti
   }
 });
 
-// A rank that does not lift (its woke is stale) puts no triage's order in the tier key: the key names only the order the page shows.
-test("page-tier-key: a tier whose only rank is not live does not name triage's order", async (t) => {
-  const RANKED = mk("key-stale", 95, { rank: 1, rankWhy: "Blocks the release." });
-  const page = await open(t, { items: [RANKED], ...rankClock(WOKE_STALE) }); if (!page) return;
+// A rank with no rankAt does not lift, so it puts no triage's order in the tier key, even with a live woke: the key names only the order the page shows.
+test("page-tier-key: a tier whose only rank has no rankAt does not name triage's order, even with a live woke", async (t) => {
+  const RANKED = mk("key-stale", 95, { rank: 1, rankWhy: "Blocks the release.", rankAt: null });
+  const page = await open(t, { items: [RANKED], ...rankClock(WOKE_LIVE) }); if (!page) return;
   await need(page.locator("#tier-calm"), "the tier holding the item is not drawn");
-  assert.doesNotMatch(await page.locator("#tier-calm .tsub").textContent(), /triage['’]s order/i, "a tier whose rank is not live names triage's order");
+  assert.doesNotMatch(await page.locator("#tier-calm .tsub").textContent(), /triage['’]s order/i, "a tier whose only rank has no rankAt names triage's order");
 });
 
 // The lucidity cases build seven-item pages: their claim items, then FILLER (added before any placing time, so never an arrival) to seven.

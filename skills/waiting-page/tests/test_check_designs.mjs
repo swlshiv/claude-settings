@@ -25,7 +25,7 @@ const SLOT = '<script type="application/json" id="designData">{}</script>';
 
 const html = fs.readFileSync(PAGE, "utf8");
 assert.equal(html.split(SLOT).length, 2, "page.html holds its designData slot exactly once");
-// Read from the page, never copied: the strip case must sit below the page's own floor.
+// Read from the page, never copied: the still-refused case must sit below the page's own floor.
 const MIN_PIC = Number(/const MIN_PIC = (\d+);/.exec(html)?.[1]);
 assert.ok(MIN_PIC > 0, "page.html names MIN_PIC");
 
@@ -39,13 +39,16 @@ const write = (name, text) => {
 
 // A phone-shaped mockup. Its text holds an apostrophe and comment openers, which must reach the page as text.
 const PHONE = '<div id="vol" data-state="full" style="width:390px;height:844px">Don\'t // /* # full</div>';
-// A strip: 2400 px wide and 300 high, drawn at 2400, so the card scales it down to a thin band.
+// A wide strip: 2400 px wide and 300 high, drawn at 2400. On a phone the card keeps reading size and slides it sideways.
 const STRIP = '<div id="vol" data-state="full" style="width:2400px;height:300px">x</div>';
 // A phone-shaped mockup whose focus is a 300x40 bar. The page scales it near 1, so the one-half floor does not apply.
 const SMALL = '<div style="width:390px;height:844px"><div id="bar" style="width:300px;height:40px">x</div></div>';
 // A full-width band, 390 wide and 56 high, as a phone-width focus: the page scales it near 1, never below one half.
 const BAND = '<div style="width:390px;height:844px"><div id="band" style="width:390px;height:56px">x</div></div>';
-const MOCKS = { m1: PHONE, m2: STRIP, m3: SMALL, m4: BAND };
+// A focus 1000 px wide and 60 high, in a phone-width mockup: it is no wider than a phone picture is drawn, so the page
+// still shrinks it, to about one third, and it draws under MIN_PIC high. The page still refuses it.
+const WIDE_FOCUS = '<div style="width:390px;height:844px"><div id="wide" style="width:1000px;height:60px">x</div></div>';
+const MOCKS = { m1: PHONE, m2: STRIP, m3: SMALL, m4: BAND, m5: WIDE_FOCUS };
 
 const pageWith = (designs) => html.replace(SLOT, () =>
   '<script type="application/json" id="designData">' + JSON.stringify(designs).replace(/</g, "\\u003c") + "</script>");
@@ -111,13 +114,10 @@ test("a missing mockup slug is not flagged here: the page warns in the frame", a
   assert.equal(answer("missing", pageWith(MOCKS), item({ focus: "#vol", state: "full", slug: "m9" }), 0), null);
 });
 
-test("a strip mockup, 2400 wide and 300 high drawn at 2400, is a miss below MIN_PIC, naming option A and the height", async (t) => {
+// On a phone a picture drawn wider than a phone keeps reading size and slides sideways, so the card does not shrink it to a band.
+test("a wide strip, 2400 wide and 300 high drawn at 2400, slides sideways at reading size on a phone, passes with problem null", async (t) => {
   if ((await needEnv(t, "chromium", chromium)) === null) return;
-  const problem = answer("strip", pageWith(MOCKS), item({ focus: "#vol", state: "full", slug: "m2", drawn: 2400 }), 1);
-  assert.equal(typeof problem, "string");
-  assert.match(problem, /option A/);
-  const heights = (problem.match(/\d+(\.\d+)?/g) ?? []).map(Number);
-  assert.ok(heights.some((h) => h < MIN_PIC), `the problem names no height below MIN_PIC (${MIN_PIC}): ${problem}`);
+  assert.equal(answer("strip", pageWith(MOCKS), item({ focus: "#vol", state: "full", slug: "m2", drawn: 2400 }), 0), null);
 });
 
 // Exit 3 is unknown: the checker could not read its input. Neither case needs Chromium.
@@ -131,15 +131,11 @@ test("a missing --item is unknown, exit 3", () => {
   assert.equal(got.code, 3, `exit code, stderr: ${got.stderr.slice(0, 200)}`);
 });
 
-// A ranked item (div.opt.ranked) holds its option picture in a card too. A strip there is refused as a pick-one strip is.
-test("a ranked item whose option picture is a strip is a miss, exit 1, not unknown", async (t) => {
+// A ranked item (div.opt.ranked) holds its option picture in a card too. A wide strip there slides at reading size, as a pick-one one does.
+test("a ranked item whose option picture is a wide strip slides at reading size, passes with exit 0, not unknown", async (t) => {
   if ((await needEnv(t, "chromium", chromium)) === null) return;
-  const problem = answer("ranked-strip", pageWith(MOCKS),
-    item({ focus: "#vol", state: "full", slug: "m2", drawn: 2400 }, { ranked: true }), 1);
-  assert.equal(typeof problem, "string");
-  assert.match(problem, /option A/);
-  const heights = (problem.match(/\d+(\.\d+)?/g) ?? []).map(Number);
-  assert.ok(heights.some((h) => h < MIN_PIC), `the problem names no height below MIN_PIC (${MIN_PIC}): ${problem}`);
+  assert.equal(answer("ranked-strip", pageWith(MOCKS),
+    item({ focus: "#vol", state: "full", slug: "m2", drawn: 2400 }, { ranked: true }), 0), null);
 });
 
 // A picture under MIN_PIC high is refused only when the page scales it below one half. Scaled near 1, it passes.
@@ -163,13 +159,15 @@ test("a 390x56 full-width focus at 390 is not a miss: scaled near 1, not below o
 });
 
 // A guard update may carry options and designs with no kind. The checker still measures the picture.
-test("an item with options and designs but no kind is still measured: a strip is exit 1, not unknown", async (t) => {
+test("an item with options and designs but no kind is still measured: a focus the page shrinks below one half is exit 1, not unknown", async (t) => {
   if ((await needEnv(t, "chromium", chromium)) === null) return;
-  const noKind = item({ focus: "#vol", state: "full", slug: "m2", drawn: 2400 });
+  const noKind = item({ focus: "#wide", slug: "m5" });
   delete noKind.kind;
-  const problem = answer("no-kind-strip", pageWith(MOCKS), noKind, 1);
+  const problem = answer("no-kind-wide", pageWith(MOCKS), noKind, 1);
   assert.equal(typeof problem, "string");
   assert.match(problem, /option A/);
+  const heights = (problem.match(/\d+(\.\d+)?/g) ?? []).map(Number);
+  assert.ok(heights.some((h) => h < MIN_PIC), `the problem names no height below MIN_PIC (${MIN_PIC}): ${problem}`);
 });
 
 // The page draws an item with a saved answer as answered, so the checker does not judge its picture. Export gives the

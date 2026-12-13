@@ -64,7 +64,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   - `arbiter: true` marks a ruling: an item the arbiter decided (decision `session-tiers`, Arbiter, "On the page").
     The arbiter hands each ruling to the writer. The writer writes it closed, with the item's `status` `closed`,
     `home` the ruling's record id, `recommended` (old name `pick`) the ruled option's key, `why`, and `ruled` (an ISO time). It cites the ruling.
-    The page shows it in "Arbiter rulings", newest first, with one Overturn button. Every other closed item with a `closed` time stays as one line in "Answered" until the owner marks it read. A closed item with no `closed` time counts as read and stays hidden.
+    The page shows it in "Arbiter rulings", newest first, with one Overturn button. Every other closed item with a `closed` time stays as one line in "Sent" until the owner marks it read and the page is loaded again. A closed item with no `closed` time counts as read and stays hidden.
     A ruling is never in a tier and never counts as open. It keeps `n`, `title` and `options` (and `owner`, on an older ruling that has one):
     the card names the ruled option from `options`. Write a ruling only on a page that `stale_pages.py` reports
     current (see "Update a repo's pages"). An older page hides closed items, so the ruling would not show.
@@ -73,28 +73,29 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     `stops` entry that `holds` does not name. It does not see a later reword of `holds` alone (debt `stops-holds-reword-gap`). In Blocking only, the count of `stops` sorts most first on the floor (see `rank`); the card shows "stops N" there and nowhere else. A group counts each entry once across its members.
     An update that sets `stops` carries `holds` too.
   - `rank` (an integer, lower first) lifts an item above the floor of its tier. Only the page's writer sets it
-    (see "The writer"), except that a session that reopens an item sends it in that write. It never moves an item to another tier. A rank lifts only while it is live. It is live when the writer's last wake, `woke` in `meta/page` (see "Read the answers"), is a string with an explicit offset (`Z` or `±hh:mm`, an ISO date-time) that parses, and the page clock minus `woke` is under `RANK_LIVE_HOURS`. `RANK_LIVE_HOURS` is 12 in `page.html`, a guess, unmeasured. A `woke` ahead of the clock is live (clock skew). Exactly 12 hours old is dead. With no `meta/page` (not loaded, or failed to load), no `woke`, or a `woke` that fails that test, no rank lifts. Liveness is fixed at each item's first sight (see "Frozen at first sight" below). A placed item whose rank is dead shows no "Why here" and no "Not placed" box; the floor places it.
-    - Order inside a tier (owner's pick d on waiting-page item 1084, 2026-12-10 16:57 CST). One sub-group per repo, this repo first. A group never splits. A rank lifts an item only inside its own repo's sub-group, so no rank in another repo passes this repo's items. Inside a sub-group, items that arrive after load come first, then new items, then seen ones. Inside each of those parts, a live rank sorts first, lower first. Items with equal live ranks, and items with none, fall to the floor.
-    - The floor, with no live rank, by tier. A live rank comes before each of these. Blocking: the count of `stops`, most first (a group counts each entry once across its members); then the nearer `by`, a dated item before an undated one; then the newer `added`, then the higher `n`. Upcoming: the nearer `by`, a dated item before an undated one; then the newer `added`, then the higher `n`. Whenever: decisions before tasks; then the newer `added`, then the higher `n`. A group sorts on its best member: its lowest rank, its nearest `by`, its newest `added`, and in Blocking the union of its members' `stops`. It sits at its best member's place.
-    - Frozen at first sight. The page keeps each item's `rank`, `stops`, `by`, `added` and `repo`, and its rank liveness, from the first render that sees the item (at load, or on arrival). An update on the open page moves no card. A reload works them out again. The tier is not frozen.
+    (see "The writer"), except that a session that reopens an item sends it in that write. It never moves an item to another tier. Each write that sets `rank` sends `rankAt`, the time of that write, ISO UTC with a trailing `Z`. A rank lifts unless the item's latest activity (see "Latest activity" below) is later than its `rankAt`; an equal time lifts (owner, 2026-12-11 14:35 CST). No clock, no `woke` and no number of hours counts. `rankAt` counts only as an ISO date-time string with an explicit offset (`Z` or `±hh:mm`) that parses. With no such `rankAt`, the rank does not lift. Whether a rank lifts is fixed at each item's first sight (see "Frozen at first sight" below). A placed item whose rank does not lift shows no "Why here" and no "Not placed" box; the floor places it.
+    - Order inside a tier (owner's pick d on waiting-page item 1084, 2026-12-10 16:57 CST). One sub-group per repo, this repo first. A group never splits. A rank lifts an item only inside its own repo's sub-group, so no rank in another repo passes this repo's items. Inside a sub-group, items that arrive after load come first, then new items, then seen ones. Inside each of those parts, a rank that lifts sorts first, lower first. Items with equal such ranks, and items with none, fall to the floor.
+    - The floor, with no rank that lifts, by tier. A rank that lifts comes before each of these. Blocking: the count of `stops`, most first (a group counts each entry once across its members); then the nearer `by`, a dated item before an undated one; then latest activity first, then the higher `n`. Upcoming: the nearer `by`, a dated item before an undated one; then latest activity first, then the higher `n`. Whenever: decisions before tasks; then latest activity first, then the higher `n`. A group sorts on its best member: its lowest rank, its nearest `by`, its latest activity, and in Blocking the union of its members' `stops`. It sits at its best member's place.
+    - Latest activity. An item's latest activity is the latest of these times: its `added`; the owner's answer, `lastAnswer.at`; each owner message, `lastAnswer.messages[].at`; the writer's reply, `replied`, only while `reply` holds text (a `waits` change on an item with no `reply` moves no card); and each earlier exchange's `replied` and `answer.at` (see `earlier`). A missing or unparseable time counts as nothing. It is frozen at first sight (see below). Ruling `page-newest-first` (the page lists items newest first by latest activity inside each tier; owner, 2026-12-11 13:35 CST): comment times move an item's place, not just the time its question was `added`.
+    - Frozen at first sight. The page keeps each item's `rank`, `stops`, `by`, `repo` and latest activity, and whether its rank lifts, from the first render that sees the item (at load, or on arrival). An update on the open page moves no card, so a comment that arrives after load moves nothing until a reload. A reload works them out again. The tier is not frozen.
     - Seen: the item is open, has no
-    `answers/<id>`, and was `added` before the owner's last Send (the newest `answers/<id>.at` or
-    `lastAnswer.at` on any item, closed ones too). A group is seen only when every member is; a ruling is
+    `answers/<id>`, and its latest activity is at or before the owner's last Send (the newest `answers/<id>.at` or
+    `lastAnswer.at` on any item, closed ones too). An item with no valid time has no activity, so it is never seen. A group is seen only when every member is; a ruling is
     never seen. The page works this out once at load and keeps it; a reload works it out again. A seen card keeps every answer part open (options, or steps, command and links; the ready
     line; Mark done; None of these; the note box), under a divider that reads "Asked before". An item the owner
-    still owes never folds. It folds only once answered (see "Answered" below).
-  - `rankWhy` (one plain sentence) is the reason for the item's `rank`. An open item is placed when it has its own `rank` and a `rankWhy` that is not blank; the reason may say the item shares its group's priority. The page draws `rankWhy` behind the card's Details, as "Why here", only while the item's rank is live (see `rank`). An open item with no rank, or a rank with no reason, shows a dashed "Not placed" box on its card that names what is missing. The box blocks nothing, and Send still works. A closed item and an arbiter ruling are never asked to be placed. The page's rule is `placementProblem` in `page.html`. The write guard (rule `item-placed`) reads the `placementForms` block there and refuses a new or reopened open item with no placement, an update that sets `rank` without `rankWhy` or removes or blanks either, and a `str_replace` that blanks `rankWhy`. Both pass the cases in `tests/placement_cases.json`. Not built: an export note that counts unplaced items, and a `db_write` case row.
+    still owes never folds. It folds only once answered (see "Sent" below).
+  - `rankWhy` (one plain sentence) is the reason for the item's `rank`. An open item is placed when it has its own `rank` and a `rankWhy` that is not blank; the reason may say the item shares its group's priority. The page draws `rankWhy` behind the card's Details, as "Why here", only while the item's rank lifts (see `rank`). An open item with no rank, or a rank with no reason, shows a dashed "Not placed" box on its card that names what is missing. The box blocks nothing, and Send still works. A closed item and an arbiter ruling are never asked to be placed. The page's rule is `placementProblem` in `page.html`. The write guard (rule `item-placed`) reads the `placementForms` block there and refuses a new or reopened open item with no placement, an update that sets `rank` without `rankWhy` or removes or blanks either, and a `str_replace` that blanks `rankWhy`. It does not check `rankAt`. Both pass the cases in `tests/placement_cases.json`. Not built: an export note that counts unplaced items, and a `db_write` case row.
   - `alone` (boolean `true`) marks an item that goes with no group, so a reader can tell "judged, and it stands alone" from "never judged". `group` and `alone` are optional: placement needs `rank` with `rankWhy` only. The page marks the card "Stands alone".
     An item that arrives after load is new, and so is any group that gains a member after load. It sorts first in its
     tier, ahead of the other new items. A group is an arrival while any member is. The page keeps the set of ids
-    present at load. An open card sits above an answered one: a Send moves the sent card out of its tier (see "Answered"),
+    present at load. An open card sits above an answered one: a Send moves the sent card out of its tier (see "Sent"),
     and a group moves only when every member is sent.
   - An item answered at or before load (`answers/<id>` exists, filed or not) sits in the
-    "Answered" section, after the open tiers and before "Arbiter rulings", newest answer first. An answer that asked
+    "Sent" section, after the open tiers and before "Arbiter rulings", newest answer first. An answer that asked
     something back (a `none` choice with a note, a comment with no pick included, or a task note with `done` not true) with no
-    newer reply is not there: its item is one line in the "Waiting on triage" group, after the tiers and before "Answered",
-    filed or not. A routed answer, which a busy lane holds, stays in "Answered". The line opens to the thread and an "Add to your question" box, with no options. A group sits in Answered only
-    when every member is answered, as one frame headed by its group title, or "Answered together" when it has none, at its newest member's time. A group with an
+    newer reply is not there: its item is one line in the "Waiting on triage" group, after the tiers and before "Sent",
+    filed or not. A routed answer, which a busy lane holds, stays in "Sent". The line opens to the thread and an "Add to your question" box, with no options. A group sits in Sent only
+    when every member is answered, as one frame headed by its group title, or "Sent together" when it has none, at its newest member's time. A group with an
     open member stays whole in its tier. The page works this out once, when the items and answers have loaded, and keeps
     it: a receipt that arrives later moves no card until a reload. The page has one switch, `SENT_MOVE`. With "sink" (the
     default) a Send moves each sent card to this section, folded, and the next open card takes its place; Undo puts it
@@ -153,6 +154,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     When the line says a session cannot do the act (refused, denied, cannot, unavailable, 403), it ends with a cite: `(route <id>)`, an id from the route rows file whose row says refused or asks, or `(measured <YYYY-MM-DD>, <check and result>)`. A row that says the act works, an id no row holds, a measurement with no date, and a tool name in backticks are refused (guard rule `task-why-cited`).
   - `reply` (a string) is what the session says back to a comment or a note. The card shows it as a "Triage" row of its reply thread.
     A reply over 220 characters folds to three lines, with a "More of the reply" button.
+  - The page lists each unread `reply`, an item's or an ask's, in the strip "New replies" above the tiers, one row each. A row opens to what he picked or asked, then the reply, with Mark unread and Close. A reply is unread while no `dismissed` is at or after it (`replied` on an item, `answered` on an ask). One that lands while the strip is out of view draws "A reply came from <owner>" with "Read it" in the Send bar.
   - `replied` (an ISO time) is when the writer last wrote `reply` or changed `waits`. The writer sets it to now in the same update. A write of `lastAnswer` alone never sets it, because it copies the owner's own answer. Dropping `lane` sets none. The page
     marks an item "New reply" when `replied` is later than both the owner's last Send (the same time that decides seen) and the owner's last visit
     (`waiting.visit` in the browser, which the page writes on each load; with none, the last Send alone decides). The page reads both once at load, so a Send or a
@@ -167,12 +169,14 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     `answers/<id>` until the receiver reports the act done. Then the page writer drops `lane` and deletes `answers/<id>` (see "Route and close", the busy-lane path).
     The page shows no "waits on lane" row for that closed item.
   - `closed` (an ISO UTC time with a trailing `Z`) is when the item closed. The session that closes the item writes it in the same `update` as `status: "closed"`
-    (step 2 of "Route and close"; the writer does the same for a chat answer). The page shows a closed item that has a `closed` time as one line in "Answered" until the owner marks it read.
+    (step 2 of "Route and close"; the writer does the same for a chat answer). The page shows a closed item that has a `closed` time as one line in "Sent" until the owner marks it read.
     A closed item with no `closed` time counts as read, so the page never shows it.
-  - `dismissed` (an ISO time, or `null`) is the owner's read mark. Only the page writes it, at the owner's press, with `update`: Mark read writes the time, and Mark unread writes `null`
+  - `dismissed` (an ISO time, or `null`) is the owner's read mark. Only the page writes it, at the owner's press, with `update`: Mark read, or opening the reply's row in "New replies", writes the time, and Mark unread writes `null`
     (the runtime has no field delete). No session writes `dismissed`. A session changes a closed item, or any item the owner may have marked, only with `update`, never `set`:
     `set` drops `closed` and `dismissed`, and the item then counts as read and leaves the page. A `replied` time later than `dismissed` brings the line back.
-    A re-ask (an open item that is owed again) shows as a card, whatever `dismissed` says. A Mark read on an open item changes its version, so a close pinned to the version you read
+    A line the owner marks read, a closed item's or a filed answer's, stays as "Marked read." until the next load. That load leaves it off the page, with no fold that lists read items.
+    A "Sent" line says what he picked. A line with a `reply` has no Mark read: he marks it read in "New replies". A line with none keeps Mark read.
+    A re-ask (an open item that is owed again) shows as a card, whatever `dismissed` says. A read mark on an open item changes its version, so a close pinned to the version you read
     can conflict. Read the item again and retry the close. Never drop it.
   - `waits` (`{repo, run}` or `{repo, pr}`: a CI run id or a PR number) is set while the item waits on that run or PR. Setting or dropping it also sets `replied` to now, so the item's `reply` then reads as newer than an answer given before: a close with no new reply keeps it on the item, and a new reply replaces it (the `earlier` bullet). `run` and
     `pr` are a whole number above zero, or a string of digits with no leading zero; any other value reads as no wait. An item
@@ -217,13 +221,14 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   trailing `Z`: the `--unread` check reads a time with no zone in the host's zone. The page shows
   them on the answered card. In a tier (an item answered on the open page), with no record the card says
   "Answered, filing pending" and the save time; with `filed`, "Answered, filed in <home>" (the item's `home`) and the
-  filed time. In the Answered section, the same two read "Filing pending, sent" and "Filed in <home>". With only
+  filed time. In the Sent section, the same two read "Filing pending, sent" and "Filed in <home>". With only
   `read`, the card also says "Read by <owner>" and the time.
-- `asks/<id>`: one per ask typed in the page's Ask box, and one per reply the owner writes under an answer, never an item. The owner stacks asks with Add to list (nothing is
+- `asks/<id>`: one per ask typed in the sheet the page's Ask button opens, and one per reply the owner writes under an answer, never an item. The owner stacks asks with Add to list (nothing is
   written), then one Send writes every stacked ask and the typed box. The page writes `id` (the key,
   `ask-<base36 ms><2 chars>`), `text` (4000 characters or fewer, line breaks kept) and `at` (ISO time) once, at Send. A reply
-  also gets `re`, the id of the answered ask it follows, written once at Send. No session writes `re`. The page writes one more
-  field later, at the owner's press: `dismissed` (ISO time), on a thread's root ask only, with `update` (Mark read). Mark unread writes
+  also gets `re`, the id of the answered ask it follows, written once at Send. An ask about an item also gets `about`, the item
+  number (the sheet's About row), written once at Send, and the page draws one line for it on that item's card until it is read. No session writes `re` or `about`. The page writes one more
+  field later, when the owner opens an answered ask, in the sheet or in its row in "New replies": `dismissed` (ISO time), on a thread's root ask only, with `update`. Mark unread writes
   `dismissed: null` (the runtime has no field delete). It never deletes or replaces the owner's `text` or a `reply`. No session writes
   `dismissed`. A session answering a dismissed record uses `update`, which keeps it (see "Route an ask"). A reply goes through the same
   Send, Undo and wake comment as an ask. Its comment reads "Replied on the waiting page. Writer: <writer>. Ask <id> re <re id>,
@@ -235,11 +240,11 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   went, in plain words, and when). Never write `text` or `at`: ArtifactData writes as the owner, so this sentence is the only
   guard. A session changes an ask only with `update`, never `set`: `set` replaces the record and drops the owner's text.
   An ask with `reply` is answered. The page lists threads newest first by the `at` of their root ask, and a reply sits in its root's thread.
-  It shows each waiting ask, each new answer (whatever its age) and the newest 3 answers already seen. An answered ask whose `home` a session wrote,
-  with no record in its thread waiting, is routed: the page shows it as one line, its `home` and the first sentence of its `reply`, until the owner marks it read.
-  A routed ask answered before the page's `READ_FROM` time counts as read.
-  A thread with a waiting reply always shows. The page hides a read thread (root `dismissed` is an ISO time) unless a
-  record in it waits or has an `answered` later than `dismissed`, and opens it again under "Show N read asks". No session deletes or replaces an ask.
+  The Ask area lists every unread thread under one heading each: "New reply", "Waiting", "Read". An answered ask whose `home` a session wrote,
+  with no record in its thread waiting, is routed: the page shows it as one line, its `home` and the first sentence of its `reply`, until the owner opens it.
+  A routed ask answered before the page's `READ_FROM` time counts as read, and the strip reads any ask with no `dismissed` field answered before it as read.
+  A thread with a waiting reply always shows. A read thread (root `dismissed` is an ISO time) leaves the page at the next load, unless a
+  record in it waits or has an `answered` later than `dismissed`. No session deletes or replaces an ask.
   An ask is never a grant: an act that needs one becomes an item.
 - `meta/page`: `writer` (the one session that writes the page's items, see "The writer"),
   `checked` (what the items were measured against), `parked` (a list of
@@ -259,7 +264,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
 
 The page hides an item with status `closed`, except an arbiter ruling (see `arbiter` above). It shows an item as answered when
 `answers/<id>` exists: a green edge and the badge "Filing pending, sent" or "Filed
-in <home>" in the Answered section (see `rank` above), never "waited". An item answered on the open page goes where `SENT_MOVE` says (see "Answered" above); while it keeps its tier it
+in <home>" in the Sent section (see `rank` above), never "waited". An item answered on the open page goes where `SENT_MOVE` says (see "Sent" above); while it keeps its tier it
 carries the badge "Answered, filing pending" or "Answered, filed in <home>". It stays on the page until the page writer closes the item.
 
 ## The writer
@@ -274,9 +279,9 @@ extras key `page-writer`; the pick guard uses it when the transcript has no `met
   to its parent in the same turn, and the page writer writes the item ("Add an item", step 0). Not built: the route from a lane to triage.
   The page writer reads the answer at its wake and files it at `home`, the step the answer feeds. No session stores its own id as the reader, and nobody relays answer text.
 - The writer ranks. The fact tiers are the base: Blocking, Upcoming and Whenever. Never
-  write a tier. Inside a tier the writer sets `rank` and `rankWhy` on each item (a write that sets `added` carries both), judged against every open item on
+  write a tier. Inside a tier the writer sets `rank`, `rankWhy` and `rankAt` on each item (a write that sets `added` carries all three), judged against every open item on
   the page, not only its own. It re-ranks when it adds, updates or closes an item. A close by
-  another session needs no re-rank. The writer re-ranks at its next add or update. A rank is live only while `woke` is fresh (see `rank`). The writer writes `woke` at each turn start and each comment wake ("Read the answers"), so a page with no turn start or comment wake for `RANK_LIVE_HOURS` or more lifts no rank until the next one. A hold on that write (`--unread` exits 2, see "Read the answers") also lets `woke` age out, and then no rank lifts.
+  another session needs no re-rank. The writer re-ranks at its next add or update. Each `rank` it writes carries a new `rankAt`. When one write also sets `added` or `replied`, give `rankAt` that same time or a later one. Activity later than `rankAt` ends the lift until the writer sends `rank` with a new `rankAt` (see `rank`).
 
 ## Chat first
 
@@ -464,7 +469,7 @@ report (see the park branch below). A `none` answer on this path gets no new opt
 - Changed. A kept answer with no `act: "park"` and a new `at` is a new answer: the owner changed it. Route it again, relay it with the new `at`,
   and rewrite `lastAnswer`, appending the old exchange to `earlier` in the same update (the `earlier` bullet).
 - Withdrawn. The owner withdraws a routed answer in chat. The writer then reopens the item (`status` open, `closed`, `lane` and `holdsLane` dropped with
-  `{"__delete__": true}`, `added` now, a new `n`, `rank` and `rankWhy`), deletes `answers/<id>` in the same `batch` call as that update, and tells the receiver the act is withdrawn. The guard (rule `item-placed`) refuses a reopen without `rank` and `rankWhy`. For an older open item, if a kept answer
+  `{"__delete__": true}`, `added` now, a new `n`, `rank`, `rankWhy` and `rankAt`), deletes `answers/<id>` in the same `batch` call as that update, and tells the receiver the act is withdrawn. The guard (rule `item-placed`) refuses a reopen without `rank` and `rankWhy`. For an older open item, if a kept answer
   is gone at the page writer's re-read, the owner withdrew it: the session drops `lane` and `holdsLane` (`{"lane": {"__delete__": true}, "holdsLane": {"__delete__": true}}`), since no lane waits on the item any more. It changes nothing else, leaves the item open as unanswered, and tells the receiver.
 - Chat answer. A chat answer closes the item (decision questions-go-to-owner, and the busy-lane rule), so no page answer
   can follow. Steps 2 to 4 skip their delete, and the writer sets `lastAnswer` from it, appending the old exchange to `earlier` in the same update (the `earlier` bullet). It has no `answers/<id>`, so
@@ -525,7 +530,7 @@ While an item has `waits`, steps 2 to 4 and the busy-lane path never delete `ans
    Add any new `context` to the item update in its `writes`, and pass them to one `ArtifactData batch`. That batch sets `receipts/<id>` with `read` and no `filed`, writes `lastAnswer`, `reply`, `replied` and any old exchange to `earlier`, by the same rule as the close (the `earlier` bullet), with no `status` or `closed`, and deletes `answers/<id>`. The helper refuses an empty `--reply`, and, as the close does, an item that waits for a done report and an answer older than `lastAnswer.at`. A chat answer has no `answers/<id>`: write the same fields with a plain `update`, which appends the old exchange to `earlier` itself (the `earlier` bullet).
 5. An `overturn` answer: the page writer reopens the ruling's item in one update to `items/<id>`:
    - `kind` `decision`, `status` `open`, `arbiter` false (the page tests `=== true`; an update merges and cannot drop a field), and `added` now.
-   - `rank` and `rankWhy` in this same update. The guard (rule `item-placed`) refuses a reopen without both.
+   - `rank`, `rankWhy` and `rankAt` in this same update. The guard (rule `item-placed`) refuses a reopen without `rank` and `rankWhy`.
    - `home` the roadmap step the new answer feeds (`step <id>`; file the step first when none fits), never the ruling's record id: the reopened item is a new open decision, and guard rule `item-home-step` refuses an update that carries a home naming no step.
    - A new `recommended` and `why`: its own recommendation. Never keep the arbiter's pick and why as the page's
      recommendation.
@@ -556,7 +561,7 @@ unique in the list, else a new slug. `ref` is the item's home and title in plain
 Then it closes the item with `lastAnswer` `{act: "park", note, at}`, so the page writer sees at its wake that the item is parked and stops
 waiting, and it deletes the answer. That close update also appends the old exchange to `earlier`; the old `reply` and `replied` move with it unless they are newer than the park answer (the `earlier` bullet). When the item has `lane`, that close update also drops it (`{"lane": {"__delete__": true}}`): a Park
 withdraws the item, so no card says it waits on a lane. The page writer sends no second tell. It does not reopen or
-re-route the item. Unpark (an `unpark` answer on that line) reopens `items/<id>` (status `open`, `added` now, a new `n`, no `lane`, no `holdsLane`: no lane waits on it any more). The same write sends `rank` and `rankWhy`. The guard (rule `item-placed`) refuses a reopen without both.
+re-route the item. Unpark (an `unpark` answer on that line) reopens `items/<id>` (status `open`, `added` now, a new `n`, no `lane`, no `holdsLane`: no lane waits on it any more). The same write sends `rank`, `rankWhy` and `rankAt`. The guard (rule `item-placed`) refuses a reopen without `rank` and `rankWhy`.
 In the same wake it removes the entry and deletes the answer. At each wake while `meta/page.parked` is not empty, the writer
 saves `meta/page`, `items` and `answers` to a folder and runs `stale_pages.py --parked <folder>`, with the env `ROADMAP_STEPS_FOLDER` naming the record's `roadmap/data/steps`.
 A `parked-swallowed`, `parked-pressing` or `parked-undated` line is written to that entry's `signal`; an entry the run does not name keeps no `signal`.
