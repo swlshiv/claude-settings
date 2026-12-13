@@ -67,6 +67,7 @@ Interface the hook must match:
   question_form._write_data reads it, so that write is judged like inline data (the section "a relative file_path").
 """
 import atexit
+import hashlib
 import json
 import os
 import re
@@ -148,7 +149,10 @@ def hold_page_lease(repo, holder, origin=None):
     """Make `repo` a checkout with one commit, with origin `origin` (a GitHub URL, read through an insteadOf rewrite to a
     local bare) or the bare itself, and let `holder` take lease/triage there. The bare is this run's, so no lease read leaves
     the machine. repo_name reads the origin URL from the config file, which the rewrite does not change."""
-    bare = os.path.join(ROOT, "lease-origin", os.path.basename(repo) + "-" + holder + ".git")
+    # A digest, not the repo and holder names: a UUID holder put both in the path twice, and on Windows git's push
+    # then fails at MAX_PATH ("unable to create temporary object directory").
+    key = os.path.basename(repo) + "\0" + holder
+    bare = os.path.join(ROOT, "lease-origin", hashlib.sha256(key.encode("utf-8")).hexdigest()[:16] + ".git")
     fresh = not os.path.isdir(bare)  # a second call for the same repo and holder only checks the origin
     if fresh:
         os.makedirs(os.path.dirname(bare), exist_ok=True)
