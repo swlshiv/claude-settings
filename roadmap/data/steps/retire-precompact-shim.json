@@ -1,0 +1,12 @@
+{
+  "id": "retire-precompact-shim",
+  "title": "Delete the forwarding shim hooks/precompact_handoff.py after one release",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-13T15:01:29-06:00",
+  "why": "The shim was meant to stay for one release only.",
+  "note": "Decision precompact-handoff (line 100 on main): the script is now hooks/swlshiv_precompaction.py and a thin shim stays at the old path for one release. Filed Dec 13 at the compaction-settings lane's note that no step held it. No builder.",
+  "source": "lane compaction-settings message, Dec 13 2026"
+}
