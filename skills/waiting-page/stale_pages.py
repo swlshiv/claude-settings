@@ -721,7 +721,7 @@ def kept_answer_lines(items, answers, complete=True, answers_complete=True):
     (SKILL.md, "Route and close"). `items` and `answers` are (doc id, data) pairs from load_docs. A closed item with `waits` and a kept answer (a chat
     answer can close an item during a wait) gets its own line, "is closed with waits", whose remedy waits for the wait to end; no gh call. An open
     item gets a line, "is open", only when its kept answer is older than its `added` (a reopened item the writer left a stale record on); an open item
-    with a newer record is awaiting filing and is never named, unless the record asks back (a `none` pick with a note, or a task note with `done` not true), the item's reply is newer than it (or has text and no `replied`) and no `waits`
+    with a newer record is awaiting filing and is never named, unless the record asks back (a `none` pick with a note, or a task note with `done` not true; never a follow-up, whose record holds the pick the page draws until it is closed), the item's reply is newer than it (or has text and no `replied`) and no `waits`
     or routing holds it: the line then says "its reply is newer", since the page would sink the card. The "is open" lines come first, then the closed lines; each group is in item order.
     Never an arbiter ruling (its overturn answer is read by its own route), a park answer, an answer with no item, or a routed closed item (a
     non-empty string `lane` and a `lastAnswer` object: its answer stays until the done report).
@@ -752,7 +752,7 @@ def kept_answer_lines(items, answers, complete=True, answers_complete=True):
                 reopened.append('kept-answer: item %s (%s) is open and answers/%s is older than its added; re-read answers/%s, route it if new, then delete it '
                              '(SKILL.md, "Route and close")' % (item.get("n", item_id), item_id, item_id, item_id))
             elif (item.get("status") == "open" and answered is not None and asks_back(item, kept[item_id]) and reply_newer_than(item, answered)
-                  and "waits" not in item and not routed_answer(item, answered)):
+                  and kept[item_id].get("followup") is not True and "waits" not in item and not routed_answer(item, answered)):
                 # The writer's reply came after the kept answer and nothing holds the item, so the page reads the answer as the owner's and sinks the card.
                 reopened.append('kept-answer: item %s (%s) is open and its reply is newer than answers/%s; delete answers/%s in the same batch as the reply '
                                 '(SKILL.md, "Route and close")' % (item.get("n", item_id), item_id, item_id, item_id))
@@ -1197,7 +1197,7 @@ def unread_mode(argv):
             # With `waits` set, `replied` may be only the wait's own change, so a receipt with `read` at or after the answer clears the line instead:
             # the writer's reply and that receipt come in one wake, and the answer is kept during the wait.
             elif ("waits" in item and not any(parse_utc(read) is not None and parse_utc(read) >= at for read in reads.get(key, []) if read is not None)) or (
-                    "waits" not in item and not (has_text(item.get("reply")) and reply_at is not None and reply_at > at)):
+                    "waits" not in item and not (has_text(item.get("reply")) and reply_at is not None and reply_at > asked_at(data(r)))):
                 lines.append("answer-needs-reply %s (item %s, owner %s, answered %s)" % (
                     key, item.get("n", "?"), item.get("owner", "?"), data(r)["at"]))
     # An open item whose lane wait is flagged (`holdsLane` true) names its lane, whatever its `waits`. `holds` alone is a merge or PR wait: no lane to name.
@@ -1251,13 +1251,26 @@ LEGACY_NOTE = "accepted pick"  # page.html LEGACY_NOTE: the note an old pick car
 
 
 def asks_back(item, answer):
-    """True when the saved answer asked something back, as page.html asksBack reads it: a note with text (not the legacy one), and either a decision's
-    `none` pick or a task whose `done` is not true. A plain pick, and a task note marked done, ask nothing. Of these, only the `none` pick needs
-    a written reply before a close (SKILL.md, "Route and close")."""
+    """True when the saved answer asked something back, as page.html asksBack reads it: a note with text (not the legacy one), and a follow-up (a pick or
+    a done task sent with text, marked `followup`), a decision's `none` pick or a task whose `done` is not true. A plain pick, and a task note marked
+    done with no mark, ask nothing, and neither does a park or a close (`act`). Of these, only the `none` pick needs a written reply before a close
+    (SKILL.md, "Route and close")."""
     note = answer.get("note")
-    if not has_text(note) or note == LEGACY_NOTE or answer.get("act") == "park":
+    if not has_text(note) or note == LEGACY_NOTE or answer.get("act") in ("park", "close"):
         return False
+    if answer.get("followup") is True:
+        return True
     return answer.get("done") is not True if item.get("kind") == "task" else answer.get("choice") == "none"
+
+
+def asked_at(answer):
+    """When the owner last asked (parsed), or None: the answer's `at`, and for a follow-up the latest of its `messages` too, as page.html askedAt reads
+    it, so a reply older than a later message has not answered it."""
+    at = parse_utc(answer.get("at"))
+    messages = answer.get("messages")
+    if at is None or answer.get("followup") is not True or not isinstance(messages, list):
+        return at
+    return max([at] + [t for t in (parse_utc(m.get("at")) for m in messages if isinstance(m, dict)) if t is not None])
 
 
 def read_doc(path):
@@ -1306,7 +1319,7 @@ def overwritten_round(item, answered, replying):
 def close_batch_mode(argv):
     """`--close-batch|--reply-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--now <iso>] [--done] [--delivered-to <addr> --msg <id>]
     [--item-version <n>] [--answer-version <n>] [--receipt-version <n>]`: print the one ArtifactData batch payload, {"writes": [...], "pinned": bool}: the receipt set, the item
-    update and the answer delete. --close-batch closes the item (receipt read and filed; status, closed, lastAnswer, and reply with replied).
+    update and the answer delete (no delete in a reply batch of a follow-up answer, whose reply also keeps its `filed`). --close-batch closes the item (receipt read and filed; status, closed, lastAnswer, and reply with replied).
     --reply-batch leaves it open (receipt read; lastAnswer, reply, replied) and needs --reply. Either keeps an overwritten exchange in `earlier`.
     A version flag, else the fetched wrapper's version, pins its write. With a doc unpinned, stderr
     starts with `unpinned: <docs>` and `pinned` is false. An open item with `waits`, or with `lane` and a `lastAnswer.at` equal to the answer's `at`, is refused unless --done. An answer older than the item's `lastAnswer.at` is refused."""
@@ -1388,13 +1401,15 @@ def close_batch_mode(argv):
         return 2
     if sending:
         sends = sends + [{"addr": args.delivered_to.strip(), "msg": args.msg.strip(), "at": now}]
-    last = {k: answer[k] for k in ("choice", "done", "note", "at", "commentOnly", "messages") if k in answer}
+    last = {k: answer[k] for k in ("choice", "done", "note", "at", "commentOnly", "messages", "followup") if k in answer}
     fields = {} if args.reply_batch else {"status": "closed", "closed": now}
     fields["lastAnswer"] = last
     if has_text(reply):
         fields.update(reply=reply, replied=now)
     fields.update(overwritten_round(item, parse_utc(answer.get("at")), has_text(reply)))
     receipt = {"op": "set", "collection": "receipts", "doc_id": doc_id, "data": {"read": now} if args.reply_batch else {"read": now, "filed": now}}
+    if args.reply_batch and answer.get("followup") is True:  # its pick is acted on at once, so the reply keeps the filing the page shows
+        receipt["data"]["filed"] = (docs["receipt"][0].get("filed") if "receipt" in docs else None) or now
     if sends:
         receipt["data"]["delivered"] = sends
     update = {"op": "update", "collection": "items", "doc_id": doc_id, "data": fields}
@@ -1405,7 +1420,9 @@ def close_batch_mode(argv):
             write["if_version"] = versions[name]
     if unpinned:  # the live get shape is unverified, so an unpinned close is printed, never refused
         print("unpinned: %s" % ", ".join(unpinned), file=sys.stderr)
-    payload = {"writes": [receipt, update, delete], "pinned": not unpinned}
+    # A reply to a follow-up keeps its record: it holds the pick the page draws until That answers it.
+    kept = args.reply_batch and answer.get("followup") is True
+    payload = {"writes": [receipt, update] + ([] if kept else [delete]), "pinned": not unpinned}
     # A plain pick on an item with a lane was never relayed: the closer tells that lane (SKILL.md, step 1 of "Route and close").
     if not args.reply_batch and has_text(item.get("lane")) and item.get("status") != "closed" and not routed_answer(item, parse_utc(answer.get("at"))):
         payload["notify"] = item["lane"].strip()
