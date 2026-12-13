@@ -238,6 +238,7 @@ DOC_STEPS = {
     'Settings matcher fixture suite': ("decisions",),
     'Session start notice suite': ("decisions",),  # its test class SessionStartRolePickTests reads docs/decisions/session-tiers.md
     'Stop-hook review-record fixture suite': ("rules",),
+    'CLAUDE.md size (warns, never fails)': ("rules",),
     'Landed-directory manifest agreement': ("skills",),
     'project-ops skill scaffold suite': ("skills",),
     'ios-apps skill starter suite': ("skills",),
@@ -283,6 +284,8 @@ DOC_STEPS = {
     'Agent and skill model floor fixture suite': ("any",),
     'Agent push form fixture suite': ("any",),
 }
+# checks.yml no longer runs the CLAUDE.md size step, so its row leaves DOC_STEPS here (a bandaid for the literal above).
+del DOC_STEPS['CLAUDE.md size (warns, never fails)']
 
 # One constant per distinct group set of DOC_STEPS (lint/test_windows_split.py builds each one from its groups).
 SCOPE_OF = {
