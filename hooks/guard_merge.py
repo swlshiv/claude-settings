@@ -3221,20 +3221,21 @@ def record_reason(matched: str) -> str:
 
 
 def _own_lane_title(transcript: str, root):
-    """The title of this cloud session's own newest get_session record when the session is a lane that names its own
-    branch, else None: the title opens `Lane <slug>:` and the session holds no hat lease on the origin of the checkout at
-    `root`. A parent session id alone is no proof here: a standing session that let its lease lapse has one too, and must
-    be told to take its hat. No tag is read. Fails closed: no cloud id (a local session), no transcript, no record or any
-    read error is None. Cost: one transcript read, and for a lane title one read of the hat leases."""
+    """The title of this cloud session's own newest get_session record when the session is a lane, "" for a lane with no
+    title, else None. A lane is a session whose record marks one (shared_names.is_lane_record) and that holds no hat lease
+    on the origin of the checkout at `root`. No tag is read. Fails closed: no cloud id (a local session), no transcript, no
+    record or any read error is None. Cost: one transcript read, and for a lane record one read of the hat leases."""
     try:
         from override import remote_session_id
         own_id = remote_session_id()
         record = own_session.own_record(transcript, own_id)[2] if own_id and transcript else None
-        title = record.get("title") if isinstance(record, dict) else None
-        if not lane_title_parts(title):
+        if record is None or not is_lane_record(record):
             return None
         from guard_load_brake import _holds_hat  # late: that module imports this one at call time
-        return None if _holds_hat(root, own_id) else title
+        if _holds_hat(root, own_id):
+            return None
+        title = record.get("title")
+        return title if isinstance(title, str) else ""
     except Exception:
         return None
 

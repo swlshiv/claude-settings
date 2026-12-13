@@ -208,8 +208,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   roadmap-one-writer   deny. A `git push`, also one inside `bash -c`, `sh -c` or `eval`, whose destination is
                        the checkout's record branch (lint/layout.py record_branch) or `roadmap`, except a
                        dry run, unless the session holds lease/triage on the checkout's origin, or pushes its own
-                       roadmap/outbox/<slug>-handoff.md as a lane (its own get_session record has a lane title and it holds
-                       no hat lease) or as a local session. No tag is read. An override lifts it.
+                       roadmap/outbox/<slug>-handoff.md as a lane (its own get_session record is a lane by parent id or
+                       title and it holds no hat lease) or as a local session. No tag is read. An override lifts it.
   trust-card-in-build  deny. A call to either tool that opens the owner's trust card, from any session. No
                        transcript is read and no session tag lifts it. An override lifts it.
   lane-closes-after-records
