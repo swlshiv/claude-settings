@@ -3179,7 +3179,8 @@ const stripHead = h("div", { class: "rs-h" }), stripList = h("ul", { class: "rs-
 const stripRoom = h("i", { class: "rs-room", "aria-hidden": "true" });
 const stripAll = h("button", { class: "btn alt rs-all", type: "button", id: "rs-all", hidden: true, onclick: () => {
   const at = [...stripList.children].findIndex((li) => li.hidden);
-  strip.all = true; render();
+  // The label counts the replies on closed items too, so their fold opens with the list.
+  strip.all = strip.closed = true; render();
   // Focus goes to the first row the press brought in.
   const li = stripList.children[at];
   if (li) li.firstElementChild.focus({ preventScroll: true });
