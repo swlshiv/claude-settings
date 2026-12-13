@@ -34,6 +34,9 @@ from collections import namedtuple
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # the layout module sits beside this file
 HOOKS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks")  # where guard_core lives; a caller puts it on sys.path
+if HOOKS_DIR not in sys.path:
+    sys.path.append(HOOKS_DIR)  # last, so no hooks module shadows a lint one; cut_list is the only one read here
+import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 import ruled_store  # noqa: E402  the one home of the ruled store's folder on the record branch
 from _transcript import result_text, tool_results, tool_uses
@@ -1060,7 +1063,7 @@ REPO_STORES_FILE = ".claude/item-stores.txt"  # one repo-relative path per line;
 USER_STORES_FILE = "item-stores.txt"  # in the config folder: one absolute path per line, added after the repo's stores
 PRUNED_DIRS = (".git", "node_modules")  # folders a folder search does not enter
 BINARY_PROBE = 8192  # bytes read from a file head to look for a NUL; a file with one is binary and is not searched
-PRIOR_HITS_MAX = 100  # most hit lines a --prior-work run prints; its sources line comes first, so the cut never takes it  # time-pinned-ok: display only, cuts the printed hit lines; the `... N more` line still counts every hit
+PRIOR_HITS_MAX = 100  # most hit lines a --prior-work run prints; its sources line comes first, so the cut never takes it  # time-pinned-ok: display only, cuts the printed hit lines; the total line still counts every hit
 SHOWN_MAX = 40  # most hit lines printed; the last line still counts every hit  # time-pinned-ok: display only, the count line still counts every hit
 HIT_TEXT_MAX = 200  # time-pinned-ok: display only, cuts the printed text of a hit, the count line is unchanged
 Store = namedtuple("Store", "label path")  # label: what the stores line names; path: the file or folder to read
@@ -1236,7 +1239,7 @@ def _git_base(word):
 
 def _shown(lines):
     """(shown lines, total): up to PRIOR_HITS_MAX of `lines`, the most a --prior-work run prints; _print_prior cuts the whole."""
-    return lines[:PRIOR_HITS_MAX], len(lines)
+    return cut_list.render(lines, PRIOR_HITS_MAX)[:-1], len(lines)  # the home's cut, without its total line: _print_prior ends the list
 
 
 def _prior_pull_requests(words, repo):
@@ -1395,7 +1398,7 @@ def main(argv):
 
 def _print_prior(words, repo, stores, covered, failed, shown, total):
     """Print a --prior-work run: `sources searched: N/N` first, then each `unreadable:` and `unknown:` line, then up to
-    PRIOR_HITS_MAX hit lines and `... N more`, then the sources line again, then the last line. The sources line comes first
+    PRIOR_HITS_MAX hit lines and a last line that gives the total (`showing K of N`, or `total: N`), then the sources line again, then the last line. The sources line comes first
     and again just before the last line, so a reader that cuts a long output from the top (`tail -N`) or the bottom keeps it."""
     others = prior_sources(words, repo)
     gaps = [(s.label, "a file of it could not be read") for s in stores if s.path in {st.path for st, _ in failed}]
@@ -1411,10 +1414,8 @@ def _print_prior(words, repo, stores, covered, failed, shown, total):
         print("unreadable: %s" % path)
     for label, why in gaps:
         print("unknown: %s (%s)" % (label, why))
-    for line in hits[:PRIOR_HITS_MAX]:
-        print(line)
-    if total > min(len(hits), PRIOR_HITS_MAX):
-        print("... %d more" % (total - min(len(hits), PRIOR_HITS_MAX)))
+    kept = cut_list.render(hits, PRIOR_HITS_MAX)[:-1]
+    print(*kept, cut_list.total_line(len(kept), total), sep="\n")
     labels = [s.label for s in covered] + [o.label for o in others if not o.why]
     print(sources_line)
     print("%d hits in %s for %s" % (total, ", ".join(labels), " ".join(words)))

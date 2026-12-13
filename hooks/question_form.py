@@ -81,6 +81,7 @@ def install_path(*parts):
 
 
 from swlshiv_precompaction import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds
+import cut_list  # noqa: E402  the one home of a cut list's total line
 from own_session import _SESSION_ID as SESSION_ID  # noqa: E402  cloud shape only: a local writer has no own id, so a local checked-with proves nothing
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_ORG, SETTINGS_REPO  # noqa: E402  the one home of the gh logins
 
@@ -3440,7 +3441,7 @@ def based_source_hit(section, read_texts) -> str:
             return "%r names no source: a path, a command in backticks, a run id or a URL" % line
         if read_texts is not None and not any(t in text for text in read_texts for t in tokens):
             return "%r names a source this session has not read since its last compaction (%s)" % (
-                line, ", ".join(tokens[:3]))
+                line, cut_list.joined(tokens, 3))
     return ""
 
 

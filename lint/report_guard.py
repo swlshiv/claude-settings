@@ -284,6 +284,8 @@ from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG, checkin_too
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
 from shared_names import MACHINE_TAGS, NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check reads the task notice and the side-sessions-event frame from them, and the turn start reads a queued notice by them
 
+import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
+
 # guard.py owns the one shell parser this repo trusts: quote-aware segment splitting,
 # heredoc-body stripping, and `git_calls`, which resolves each `git` invocation past `sudo`
 # and past the pre-subcommand options that take a value (`-C <dir>`, `--git-dir=<path>`, and
@@ -4797,7 +4799,7 @@ def search_claim_problem(records, text, path):
         bad.append(armed[0])
     if every_state and not search_claims.every_state_pr_search(claims, found):
         bad += [s for s in every_state if s not in bad]
-    return SEARCH_CLAIM_REASON + "".join("\n- " + line for line in bad[:SEARCH_LISTED_MAX]) if bad else ""
+    return SEARCH_CLAIM_REASON + cut_list.bulleted(bad, SEARCH_LISTED_MAX) if bad else ""
 
 
 def main():
