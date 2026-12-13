@@ -187,9 +187,10 @@ def dl_allow(name, command, cwd):
 # lane's two-parent merge; its line is a paragraph above Co-Authored-By. It also pins a known false alarm: prose that
 # starts a line with the key is refused, because the reader cannot tell prose from a lane's line.
 dl_refuse("a push of a two-parent merge whose line sits in its own paragraph above Co-Authored-By", VCS + " push", DL_MERGE)
-# D2, the same-call message: a commit made earlier in the call, whose line sits in a middle paragraph.
+# D2, the same-call message: a commit made earlier in the call, whose line sits in a middle paragraph. Its message also holds
+# a quoted `>`, which is text and no redirect: a cut there would unbalance the quote, leave the commit unread, and allow the push.
 dl_refuse("a commit whose line sits in a middle paragraph, then a push, in one call",
-          VCS + ' commit -m s -m "' + DL_WHY + '" -m "' + DL_CO + '" && ' + VCS + " push", DL_SAME)
+          VCS + ' commit -m s -m "' + DL_WHY + '" -m "Why a > b." -m "' + DL_CO + '" && ' + VCS + " push", DL_SAME)
 # A dry run between the commit and the real push. A dry run sends nothing, so it must not clear the commit the call made:
 # the push that does send that commit is judged with it.
 dl_refuse("a commit whose line sits in a middle paragraph, then a dry run and a push, in one call",
