@@ -1367,11 +1367,35 @@ class JudgeCalls(unittest.TestCase):
         self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "'--model'")), "the argv model is not named: %r" % out)
 
     def test_argv_model_that_its_function_names_row_states_passes(self):
-        # A control: the function that spells `alpha judge` carries that row's model.
-        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku"), judge_row("beta judge", "hooks/judge.py", model="sonnet"))
-        text = "def alpha(prompt):\n    return ['claude', '-p', '--model', 'haiku', '--name', 'alpha judge']\n"
+        # A control: the function that spells `alpha judge` carries that row's model and effort, so its own values are clean.
+        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku", effort="xhigh"),
+                judge_row("beta judge", "hooks/judge.py", model="sonnet"))
+        text = "def alpha(prompt):\n    return ['claude', '-p', '--model', 'haiku', '--effort', 'xhigh', '--name', 'alpha judge']\n"
         code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
-        self.assertEqual((code, out), (0, ""), "an argv model that matches the row its function names fails: %r" % out)
+        self.assertEqual((code, out), (0, ""), "an argv model and effort that match the row its function names fail: %r" % out)
+
+    def test_argv_effort_typed_where_its_row_sets_none_is_red(self):
+        # The row's effort cell names no effort level, so its call passes none. A typed `--effort` is then red.
+        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku", effort="model default: the call passes no effort"),)
+        text = "def alpha(prompt):\n    return ['claude', '-p', '--model', 'haiku', '--effort', 'max', '--name', 'alpha judge']\n"
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
+        self.assertEqual(code, 1, "an argv effort on a row that sets none passes: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "'--effort'")), "the argv effort is not named: %r" % out)
+
+    def test_argv_effort_that_differs_from_its_row_is_red(self):
+        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku", effort="xhigh"),)
+        text = "def alpha(prompt):\n    return ['claude', '-p', '--model', 'haiku', '--effort', 'max', '--name', 'alpha judge']\n"
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
+        self.assertEqual(code, 1, "an argv effort that differs from its row passes: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "'--effort'")), "the argv effort is not named: %r" % out)
+
+    def test_argv_model_in_one_word_that_differs_from_its_row_is_red(self):
+        # `--model=opus` is one argument. Its model is read like the two-word form, so it differs from the row's haiku.
+        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku"),)
+        text = "def alpha(prompt):\n    return ['claude', '-p', '--model=opus', '--name', 'alpha judge']\n"
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
+        self.assertEqual(code, 1, "an argv model in one word that differs from its row passes: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "'--model=opus'")), "the one-word argv model is not named: %r" % out)
 
     def test_spread_that_is_not_the_wrappers_own_is_unknown(self):
         # A spread of a value the function does not own cannot be read, so the call is unknown, never a pass.
