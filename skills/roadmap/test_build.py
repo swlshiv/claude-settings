@@ -5180,20 +5180,20 @@ class SpotCheckRow(UpkeepFixture):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "plants")
 
-    def stamp(self, text):
+    def last_run(self, text):
         """Commit `text` as the stamp on the record branch, raw, so a case can write bad JSON."""
         git(self.repo, "checkout", "-q", "roadmap")
         (self.data / "meta" / "test-spot-check.json").write_text(text, encoding="utf-8")
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "spot check stamp")
 
-    def stamp_json(self, when, packs=(("p1", "found 2 of 2", True),), count=1):
+    def last_run_json(self, when, packs=(("p1", "found 2 of 2", True),), count=1):
         return json.dumps({"commit": self.COMMIT, "time": when, "packCount": count,
                            "packs": [{"pack": p, "score": s, "trusted": t} for p, s, t in packs]})
 
-    def test_stamp_eight_days_old_with_trusted_packs_is_due_with_the_pack_command(self):
+    def test_last_run_eight_days_old_with_trusted_packs_is_due_with_the_pack_command(self):
         self.plants_file()
-        self.stamp(self.stamp_json(self.OLD))
+        self.last_run(self.last_run_json(self.OLD))
         _, out = self.build_from_main()
         count, detail = self.row(out, self.ROW)  # scope: the row is in the output before its text is read (P7)
         self.assertEqual(count, 1, out)
@@ -5201,41 +5201,41 @@ class SpotCheckRow(UpkeepFixture):
         self.assertIn("lint/spot_check_pack.py --since %s" % self.COMMIT, detail,
                       "the due row names no pack command:\n" + out)
 
-    def test_stamp_six_days_old_is_not_due(self):
+    def test_last_run_six_days_old_is_not_due(self):
         self.plants_file()
-        self.stamp(self.stamp_json(self.FRESH))
+        self.last_run(self.last_run_json(self.FRESH))
         _, out = self.build_from_main()
         count, detail = self.row(out, self.ROW)
         self.assertEqual(count, 0, out)
         self.assertNotIn("due", detail, "a six-day-old stamp is due:\n" + out)
 
-    def test_untrusted_pack_is_due_even_when_the_stamp_is_old(self):
+    def test_untrusted_pack_is_due_even_when_the_last_run_is_old(self):
         self.plants_file()
-        self.stamp(self.stamp_json(self.OLD, packs=(("p1", "found 1 of 2", False),)))
+        self.last_run(self.last_run_json(self.OLD, packs=(("p1", "found 1 of 2", False),)))
         _, out = self.build_from_main()
         count, detail = self.row(out, self.ROW)
         self.assertEqual(count, 1, out)
         self.assertTrue(detail.startswith("due (not trusted: p1)"), "an untrusted pack is not due:\n" + out)
 
-    def test_pack_missing_from_the_stamp_is_due(self):
+    def test_pack_missing_from_the_last_run_is_due(self):
         self.plants_file()
-        self.stamp(self.stamp_json(self.OLD, packs=(("p1", "found 2 of 2", True),), count=2))
+        self.last_run(self.last_run_json(self.OLD, packs=(("p1", "found 2 of 2", True),), count=2))
         _, out = self.build_from_main()
         count, detail = self.row(out, self.ROW)
         self.assertEqual(count, 1, out)
         self.assertTrue(detail.startswith("due (the run wrote 2 packs, the last-run file holds 1)"),
                         "a pack the run wrote is missing, and the row is not due:\n" + out)
 
-    def test_missing_stamp_is_due(self):
+    def test_missing_last_run_is_due(self):
         self.plants_file()
         _, out = self.build_from_main()
         count, detail = self.row(out, self.ROW)
         self.assertEqual(count, 1, out)
         self.assertTrue(detail.startswith("due (no last run"), "a missing stamp is not due:\n" + out)
 
-    def test_malformed_stamp_does_not_stop_the_build_and_is_due(self):
+    def test_malformed_last_run_does_not_stop_the_build_and_is_due(self):
         self.plants_file()
-        self.stamp('{"commit": "%s", "time": ' % self.COMMIT)  # cut off, as a half-written file is
+        self.last_run('{"commit": "%s", "time": ' % self.COMMIT)  # cut off, as a half-written file is
         self.on_main()
         code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
         self.assertIsNone(crash, "the build crashed on a malformed stamp: %s" % crash)
@@ -5244,11 +5244,11 @@ class SpotCheckRow(UpkeepFixture):
         self.assertEqual(count, 1, out)
         self.assertTrue(detail.startswith("due (no last run"), "a cut-off stamp is not read as missing:\n" + out)
 
-    def test_stamp_that_parses_but_lacks_a_field_reads_unknown(self):
+    def test_last_run_that_parses_but_lacks_a_field_reads_unknown(self):
         self.plants_file()
-        text = json.loads(self.stamp_json(self.OLD))
+        text = json.loads(self.last_run_json(self.OLD))
         del text["time"]  # parses, and holds every other field
-        self.stamp(json.dumps(text))
+        self.last_run(json.dumps(text))
         _, out = self.build_from_main()
         count, detail = self.row(out, self.ROW)
         self.assertEqual(count, 1, out)
@@ -5256,7 +5256,7 @@ class SpotCheckRow(UpkeepFixture):
 
     def test_the_due_row_prints_the_whole_command_from_origin_main(self):
         self.plants_file()
-        self.stamp(self.stamp_json(self.OLD))
+        self.last_run(self.last_run_json(self.OLD))
         _, out = self.build_from_main()
         _, detail = self.row(out, self.ROW)
         self.assertIn("python3 lint/spot_check_pack.py --since %s --head origin/main --out " % self.COMMIT, detail,
@@ -5264,7 +5264,7 @@ class SpotCheckRow(UpkeepFixture):
 
     def test_no_plants_file_means_no_row(self):
         """Control: a checkout without the plants file shows no spot-check row, even with a stale stamp."""
-        self.stamp(self.stamp_json(self.OLD))
+        self.last_run(self.last_run_json(self.OLD))
         _, out = self.build_from_main()
         self.assertNotIn(self.ROW, out, "a checkout with no plants file shows the row:\n" + out)
 
