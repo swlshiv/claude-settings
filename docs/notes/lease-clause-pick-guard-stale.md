@@ -1,0 +1,1 @@
+- lease-clause-pick-guard-stale: decision `lease`'s filing bullet still says the pick guard stays as it is, and PR #4755 makes the guard read the lease's send id (decision `questions-go-to-owner`). Seen: 2026-12-13 x1
