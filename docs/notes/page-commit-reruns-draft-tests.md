@@ -1,1 +1,0 @@
-- page-commit-reruns-draft-tests: After a green draft run, a concept-page commit from `--ready` makes the next draft run select no test. green_head_skip (.github/scripts/touched-tests.py, line 903) skips a .md delta that maps to no test, and no concept page in docs/concepts maps to a test. Decision `records-index-at-merge` (generated pages are built at merge). Seen: 2026-12-13 x1
