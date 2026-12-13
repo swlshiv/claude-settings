@@ -25697,7 +25697,7 @@ class ReviewFixAfterMainMerge(ReviewEnv):
     refuses every fix check from its head. A lane that merges main into the fixed head has a new head: a merge commit whose second parent is on main,
     and whose first parent is the fixed head or a commit after it, as git's ancestry reads it. A merge with a commit off main is refused, unless
     that commit is the head of another open pull request: a lane merged into this branch (the lane cases at the end of this class), or it
-    descends from the reviewed head (owner ruling, 12:19 CST Dec 13 2026: case p). A plain
+    descends from the reviewed head, as case p pins. A plain
     commit on the head is accepted after a PASS fix check. The newest record's fix check must have passed: a fix check after a FAIL one
     is refused, whatever the merge. The parents come from the commit read and the on-main test from the compare read, both scripted by PullsHost."""
 
@@ -25975,7 +25975,7 @@ class ReviewFixAfterMainMerge(ReviewEnv):
 
     def branch_cut_from_fixed(self, fx):
         """-> the sha of a merge of the plain commit on the reviewed head and a test branch cut from the reviewed head, as a lane merges its test
-        author's branch back (owner ruling, 12:19 CST Dec 13 2026). The test branch is fx.test_branch. The merge is git's clean merge of its parents,
+        author's branch back. The test branch is fx.test_branch. The merge is git's clean merge of its parents,
         and no pull request heads it: its parents and trees go into fx."""
         test_branch = self.git_commit(fx.fixed, {"t.txt": "t\n"})
         merged = self.git_commit(fx.plain, {"t.txt": "t\n"}, test_branch)
@@ -25988,7 +25988,7 @@ class ReviewFixAfterMainMerge(ReviewEnv):
         return merged
 
     def test_p_a_fix_verifier_after_a_merge_of_a_branch_cut_from_the_reviewed_head_is_accepted_and_reads_done(self):
-        # Owner ruling, 12:19 CST Dec 13 2026: after a PASS fix check, a merge whose second parent descends from the reviewed head is accepted. The
+        # After a PASS fix check, a merge whose second parent descends from the reviewed head is accepted. The
         # control is the same merge with the test branch as another open pull request's head, which is accepted today. The case has no such pull
         # request, so only the descent read can accept it. The first parent is a plain commit, not the reviewed head, so the descent is read.
         fx = self.real_commits()
