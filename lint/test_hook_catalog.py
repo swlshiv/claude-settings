@@ -3861,6 +3861,59 @@ class OutFolder(Tree):
                 self.skipTest("this machine cannot make a symlink, so the symlink leg is not run: %s" % err)
             self.assert_out_refused("a symlink into the tree", root, link)
 
+    def test_g3_link_base_makes_each_row_link_absolute_with_or_without_a_trailing_slash(self):
+        # --link-base URL: each row of the records page links to URL and the record's path from the root. A slash is added when URL has none.
+        for link in ("https://host.example/o/r/blob/main", "https://host.example/o/r/blob/main/"):
+            with self.subTest(link):
+                root, folder = self.tree(with_records()), self.tree({})
+                code, out, err = generator(root, "--out", folder, "--link-base", link)
+                self.assertEqual(code, 0, "--link-base %s exit %d:\n%s%s" % (link, code, out, err))
+                page = read(os.path.join(folder, "docs", "records.md"))
+                self.assertIn("[`decisions/ruled.md`](https://host.example/o/r/blob/main/decisions/ruled.md)", page,
+                              "the row link is not absolute to the base for %s" % link)
+                self.assertNotIn("](../decisions/ruled.md)", page, "a relative row link is left on the page for %s" % link)
+
+    def test_g4_out_alone_keeps_relative_row_links_and_names_no_commit(self):
+        # The control for g3 and g5: with neither flag, the row links stay relative to docs/ and no line names a commit.
+        root, folder = self.tree(with_records()), self.tree({})
+        code, out, err = generator(root, "--out", folder)
+        self.assertEqual(code, 0, "--out exit %d:\n%s%s" % (code, out, err))
+        page = read(os.path.join(folder, "docs", "records.md"))
+        self.assertIn("](../decisions/ruled.md)", page, "without --link-base the row link is not the relative path")
+        self.assertNotIn("Built from commit", page, "without --built-from the page names a commit")
+
+    def test_g5_built_from_puts_the_commit_on_the_line_under_the_title_of_each_page(self):
+        sha = "0123456789abcdef0123456789abcdef01234567"
+        root, folder = self.tree(with_records()), self.tree({})
+        code, out, err = generator(root, "--out", folder, "--link-base", "https://host.example/o/r/blob/main", "--built-from", sha)
+        self.assertEqual(code, 0, "--built-from exit %d:\n%s%s" % (code, out, err))
+        for rel in ("docs/records.md", "docs/catalog.md"):
+            with self.subTest(rel):
+                page = read(os.path.join(folder, *rel.split("/")))
+                lines = page.splitlines()
+                self.assertEqual(lines[2:3], ["Built from commit %s" % sha], "%s does not name its commit under the title: %r" % (rel, lines[:4]))
+                self.assertEqual(page.count("Built from commit"), 1, "%s names a commit more than once" % rel)
+
+    def test_g6_built_from_refuses_anything_but_a_full_commit_id_and_writes_no_page(self):
+        bad = ("0123456", "0123456789abcdef0123456789abcdef0123456", "0123456789abcdef0123456789abcdef012345678",
+               "0123456789ABCDEF0123456789ABCDEF01234567")
+        for sha in bad:
+            with self.subTest(sha):
+                root, folder = self.tree(with_records()), self.tree({})
+                code, out, err = generator(root, "--out", folder, "--built-from", sha)
+                self.assertEqual(code, 2, "--built-from %s exit %d, not 2:\n%s%s" % (sha, code, out, err))
+                self.assertIn("--built-from", out + err, "the refusal does not name --built-from:\n%s%s" % (out, err))
+                self.assertFalse(os.path.exists(os.path.join(folder, "docs", "records.md")), "--built-from %s wrote a page" % sha)
+
+    def test_g7_link_base_or_built_from_without_out_is_refused_and_writes_no_page_into_the_root(self):
+        for flags in (("--link-base", "https://host.example/o/r/blob/main"), ("--built-from", "0123456789abcdef0123456789abcdef01234567")):
+            with self.subTest(flags[0]):
+                root = self.tree(with_records())
+                code, out, err = generator(root, *flags)
+                self.assertEqual(code, 2, "%s without --out exits %d, not 2:\n%s%s" % (flags[0], code, out, err))
+                self.assertIn("--out", out + err, "the refusal does not name --out:\n%s%s" % (out, err))
+                self.assertFalse(os.path.exists(os.path.join(root, "docs", "records.md")), "%s without --out wrote a page into the root" % flags[0])
+
 
 if __name__ == "__main__":
     unittest.main()

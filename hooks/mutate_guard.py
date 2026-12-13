@@ -3731,11 +3731,12 @@ MUTATIONS = [
      "guard", "after the disk cleanup call the audit stays owed"),
     # ---- compaction-audit hold (tests/guard/s43741-compaction-audit-hold.py). Its cases are LOG_CHECKS of test_guard.py,
     # so these rows name target "guard". Each anchor is in reread_check.py, one of the guard's anchor files.
-    # A background agent's terminal notice with no reply is not an end: the hold stays until the cap.
+    # A background agent's own terminal notice with no reply ends the hold. The hold has no release by time (decision
+    # precompact-handoff, item 21): without the notice or a report it stays held or pauses; an override lifts one call.
     ("compaction-audit: a background agent's terminal notice with no reply does not open the hold",
      'if seen["noticed"] or (seen["answered"] and not seen["agent"]):',
      "if False:",
-     "guard", "compaction-audit hold: a background agent's terminal notice with no reply opens the hold"),
+     "guard", "compaction-audit hold: a background agent's completed notice with no reply opens the hold"),
     # A sent audit is the hold's to judge: owing it here makes Stop block while the audit agent runs.
     ("compaction-audit: Stop blocks while a sent audit's agent runs, so the hold does not keep the session quiet",
      "if os.path.isfile(ph.reread_flag_path(sid)) or audit_flag_state(sid) == AUDIT_SENT:",
@@ -4256,15 +4257,15 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_pointer.py": ["pointer"],
     "hooks/guard_rm_var.py": ["rm-var"],
     "hooks/guard_shared_tree.py": ["shared-tree"],
-    # hooks/guard_stream.py holds the agent-full-lint rule: its hit, its reason and the HEAVY suite list. guard.py keeps only the
-    # refuse call, so its row leaves the family out.
+    # hooks/guard_stream.py holds the agent-full-lint rule: its hit, its reason, the HEAVY suite list and the LONG suite table
+    # (suite-seconds.json, read by _long_suites). guard.py keeps only the refuse call, so its row leaves the family out.
     "hooks/guard_stream.py": ["stream", "agent-full-lint"],
     "hooks/guard_push_delete.py": ["push-delete"],
     "hooks/guard_branch_worktree.py": ["branch-worktree"],
     # hooks/guard_merge.py reads the commit message that the case-new-searched check reads (guard_search_claim.case_new_hit).
     # The octopus-push reader (octopus_push_hit) holds the drops-lines-trailer push refusal too, so its families meet the
     # guard_merge mutants.
-    "hooks/guard_merge.py": ["merge", "dispatch-pr-head", "case-new-searched", "octopus-push"],
+    "hooks/guard_merge.py": ["merge", "dispatch-pr-head", "case-new-searched", "octopus-push", "refuter-line-unread"],
     "hooks/guard_mask_script.py": ["mask-script"],
     "hooks/guard_argv.py": ["argv"],
     "hooks/guard_review_log.py": ["review-log"],
@@ -4320,8 +4321,8 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_agent_tree_scratch.py holds the agent-tree-scratch rule. Its mutants meet that family's section.
     "hooks/guard_agent_tree_scratch.py": ["agent-tree-scratch"],
     # hooks/guard_search_claim.py holds the send-time Sheet check rule, the gripe check rule and the case-new-searched rule.
-    # Its mutants meet the search-claim-matches-search, check-before-add and case-new-searched sections.
-    "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add", "case-new-searched"],
+    # Its mutants meet the search-claim-matches-search, check-before-add, case-new-searched and refuter-line-unread sections.
+    "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add", "case-new-searched", "refuter-line-unread"],
     # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
     # finished, or on the default branch. Its mutants meet that family's section.
     "hooks/guard_run_cancel.py": ["run-cancel"],
@@ -5675,7 +5676,11 @@ GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "mer
                     os.path.join("hooks", "shared_names.py"),
                     # The judge rows: a copied judge reads its model and effort from this record, beside the copy (no pointer).
                     os.path.join("docs", "decisions", "agent-model-cap.md"),
-                    os.path.join("settings.json"))
+                    os.path.join("settings.json"),
+                    # The LONG table and the selector it is checked against: hooks/guard_stream.py reads both from the clone beside its
+                    # hooks folder, so a copy with neither reads the pointer clone's and its long suites come out wrong.
+                    os.path.join(".github", "scripts", "suite-seconds.json"),
+                    os.path.join(".github", "scripts", "touched-tests.py"))
 # The folder the suites read from the checkout and no copy holds: test_guard.py reads its section files from tests/guard.
 # lay_out copies no folder of it. The saved-verdict key digests it, so an edit to it misses the saved verdicts.
 KEY_ONLY_FOLDERS = ("tests/guard",)
@@ -5683,12 +5688,13 @@ KEY_ONLY_FOLDERS = ("tests/guard",)
 
 def lay_out_guard_reads(root: str) -> None:
     """Copy into `root` the files of GUARD_READ_FILES, from the checkout, that a copied guard family reads from beside its
-    hooks folder: bin/sim-lease, the merge tool, the CI alarm's events and clear rule, hooks/shared_names.py, and
-    settings.json (the allow list the guard reads for an agent's MCP call). The folders of GUARD_READ_FOLDERS come
+    hooks folder: bin/sim-lease, the merge tool, the CI alarm's events and clear rule, hooks/shared_names.py,
+    docs/decisions/agent-model-cap.md (the judge rows), settings.json (the allow list the guard reads for an agent's
+    MCP call), and the LONG table and its selector (.github/scripts/suite-seconds.json, touched-tests.py). The folders of GUARD_READ_FOLDERS come
     from the callers, through `tracked_tree.copy_tracked` (git's own list, so no file is hand-picked). The simulator
     refusal imports janitor/sweep.py and fails open without it.
     A guard copy gets its own `root`. The override copies sit one folder below `work`, so `main` calls this
-    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, six files (about 949 KB), and
+    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, nine files (about 1125 KB), and
     `main` makes one more under `work`. The folders copy_tracked lays out add git's list (253 files, about 5.4 MB,
     at this commit) to each copy. They stay until the run ends, when `work` is removed. Without these, arms that
     read them fail on every mutant alike, and the clean-layout control (`run_controls`) reads red."""
