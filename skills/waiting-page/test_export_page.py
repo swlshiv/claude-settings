@@ -2798,15 +2798,23 @@ class Rebuild(RecordBranch):
                                ("receipts", "park.colour-pick"), ("meta", "page")}, shown(r))
         self.assertBatches(r, 1, 6)
 
-    def test_a_merge_writes_no_closed_item_and_no_answer_or_receipt_of_one(self):
-        copy = self.old_copy_with_a_closed_item(name="old-merge")
+    def test_a_merge_keeps_an_unread_closed_line_with_its_answer_and_leaves_out_a_read_one(self):
+        """A merge keeps each closed line not marked read, with its answer and receipt, and leaves out a closed line that
+        is marked read. The rule: decision waiting-data-in-repo."""
         live = self.fetch(items={"item-050": item(50)})
         batches = os.path.join(self.tmp.name, "merge-batches")
-        r = self.merge_run(copy, live, batches)
+        r = self.merge_run(self.old_copy_with_a_closed_item(name="old-merge"), live, batches)
         self.assertEqual(r.returncode, 0, shown(r))
         _, entries, _ = self.batch_entries(batches)
         got = {(e["collection"], e["doc_id"]) for e in entries}
-        self.assertEqual(got, {("items", "item-001"), ("receipts", "park.colour-pick"), ("meta", "page")}, shown(r))
+        self.assertEqual(got, {("items", "item-001"), ("items", "item-002"), ("answers", "ans-2"), ("receipts", "ans-2"),
+                               ("receipts", "park.colour-pick"), ("meta", "page")}, "an unread closed line is not kept by a merge:\n" + shown(r))
+        read_batches = os.path.join(self.tmp.name, "merge-read-batches")
+        r = self.merge_run(self.old_copy_with_a_closed_item(name="old-merge-read", read=True), live, read_batches)
+        self.assertEqual(r.returncode, 0, shown(r))
+        _, entries, _ = self.batch_entries(read_batches)
+        got = {(e["collection"], e["doc_id"]) for e in entries}
+        self.assertEqual(got, {("items", "item-001"), ("receipts", "park.colour-pick"), ("meta", "page")}, "a read closed line is written by a merge:\n" + shown(r))
 
     def test_a_rebuild_and_a_merge_skip_the_sightings_folder(self):
         """sightings/ is the export's record of which accounts hold an item open, not a page collection."""
