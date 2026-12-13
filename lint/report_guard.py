@@ -37,7 +37,9 @@ an id with no short gloss (a record id, `#N` or a session ref; `speak-cite-id-pl
 test-author or record-writer spawned since the last human message goes unnamed in Done, or a
 named "role model" pair matches no spawn of that role (`reports-done-names-models`), or when
 a turn that spawned a builder reports with no `Unstarted:` line, or any turn's `Unstarted:` line parks an item
-behind another lane's merge with no checkable reason, or waits on the owner with no ask shown (`reports-name-unstarted-items`).
+behind another lane's merge with no checkable reason (`reports-name-unstarted-items`).
+A reply with the report shape is also blocked when its `Unstarted:` line waits on the owner with no ask shown, in every
+turn that reports, landed or not (owner, 14:43 CST Dec 12, 2026; decision guard-remedy-not-to-owner, Owner check).
 When the report is there, no refusal holds correction text; the step lives in decision guard-remedy-not-to-owner.
 
 On any turn whose reply holds an Input Needed item that asks the owner a question (a pick with
@@ -1530,6 +1532,21 @@ _GIVEN_VERB_RE = re.compile(
     r"|approved|decided|answered)\b", re.I)
 _TIME_AFTER_RE = re.compile(r"(?:['’]s)?\s*,?\s*\d{1,2}:\d{2}\b")
 _OTHER_ACTS_RE = re.compile(r"\s*(?:for|on|until|till)\s+(.+?)\s+to\s+[a-z]+\b", re.I)
+# A word he gives that is part of a longer name for something he has not given: "your brake-cap answer" is a pick, not
+# the brake. The answer noun must stand within two words after the given noun, in the same phrase.
+_ANSWER_NOUN_RE = re.compile(
+    r"(?:yes|picks?|answers?|decisions?|rulings?|go-?ahead|sign-?offs?|choices?)$", re.I)
+_PHRASE_END_RE = re.compile(r"[,;:.()\n]|\b(?:and|or|then|plus|but)\b", re.I)
+
+
+def _given_noun_alone(rest):
+    """True when rest starts with a noun he gives by himself ("brake", "usage") and no pick, answer, decision or
+    ruling noun follows it in the phrase ("the brake builder", "your brake-cap answer" holds one)."""
+    first = _GIVEN_NOUN_RE.match(rest)
+    if not first:
+        return False
+    phrase = _PHRASE_END_RE.split(rest[first.end():], 1)[0]
+    return not any(_ANSWER_NOUN_RE.match(word) for word in re.findall(r"[A-Za-z0-9]+", phrase)[:2])
 
 
 def _owner_ref_given(tail, found, noun=False):
@@ -1542,10 +1559,16 @@ def _owner_ref_given(tail, found, noun=False):
     possessive = found.group(0).lower() in ("your", "yours", "his") or after[:2] in ("'s", "’s")
     word = re.match(r"(?:['’]s)?\s+(\S.*)", after, re.S)
     if possessive and word:
-        if _GIVEN_NOUN_RE.match(word.group(1)):
+        if _given_noun_alone(word.group(1)):
             return True
         return bool(_GIVEN_BY_RE.search(tail[:found.start()]) and _GIVEN_BY_NOUN_RE.match(word.group(1)))
     return bool(not possessive and _GIVEN_VERB_RE.match(after))
+
+
+# "It can go to you", "until it is sent to the owner": the item is handed to him later. What follows is not a wait on him.
+_HANDED_TO_HIM_RE = re.compile(
+    r"\b(?:go|goes|going|get|gets|hand|hands|handed|send|sends|sent|pass|passes|passed|move|moves|moved|come|comes"
+    r"|route[sd]?|forward(?:ed|s)?)\s+(?:[\w'’-]+\s+){0,2}?to\s+(?:the\s+)?(?:owner|you|him)\b", re.I)
 
 
 def _owner_only_receives(tail, found):
@@ -1557,9 +1580,10 @@ def _owner_only_receives(tail, found):
 
 
 # A negated wait is no wait: "no lane waits on him", "does not need your pick", "needs no answer from you". The
-# negator stands up to two words before the waiting word, or between the waiting word and the owner reference.
+# negator stands at most one word before the waiting word ("is not started and waits on your pick" still waits), or
+# between the waiting word and the owner reference.
 _NEGATOR = r"(?:no|nothing|nobody|never|not|cannot|\w+n['’]t)"
-_NEGATED_BEFORE_RE = re.compile(r"(?<![\w-])" + _NEGATOR + r"\s+(?:[\w'’-]+\s+){0,2}$", re.I)
+_NEGATED_BEFORE_RE = re.compile(r"(?<![\w-])" + _NEGATOR + r"\s+(?:[\w'’-]+\s+){0,1}$", re.I)
 _NEGATED_BETWEEN_RE = re.compile(r"(?<![\w-])(?:no|nothing|nobody|none)(?![\w-])", re.I)
 
 
@@ -1580,6 +1604,9 @@ def _waits_on_the_owner(unit):
     for clause in re.split(r"[;\n]|\.(?=\s)", masked):
         for wait in _UNSTARTED_WAIT_WORD_RE.finditer(clause):
             tail = clause[wait.end():]
+            handed = _HANDED_TO_HIM_RE.search(tail)
+            if handed:
+                tail = tail[:handed.start()]  # "before it can go to you as a pick": a later hand-off, no wait on him now
             names = list(_OWNER_NAME_RE.finditer(tail))
             if any(_owner_ref_given(tail, found) for found in names):
                 continue  # "waits on your word (owner, 14:28 CST)": he gave it
@@ -1608,8 +1635,10 @@ _ASKED_ON_LINE_RE = re.compile(
 _NO_ASK_RE = re.compile(r"[\s>*_(\-]*(?:none|nothing|nil|n/a|no\s+(?:input|questions?|asks?|decisions?|blockers?|picks?|rulings?)|not\s+needed)\b", re.I)
 # A lane's Input Needed may start "None" and still hold the ask: an open question, a question mark, a "Say ..." line, a
 # need for a ruling or pick, or the ask sent up to its coordinator, triage or the page.
+_SAY_ASK = r"\bsay\s+[\"“]"
+_SAY_ASK_RE = re.compile(_SAY_ASK, re.I)
 _ASK_PRESENT_RE = re.compile(
-    r"\?|\bsay\s+[\"“]|\bneeds?\s+(?:a|an|your|the owner['’]s)\s+(?:ruling|pick|answer|yes|decision)\b"
+    r"\?|" + _SAY_ASK + r"|\bneeds?\s+(?:a|an|your|the owner['’]s)\s+(?:ruling|pick|answer|yes|decision)\b"
     r"|\b(?:still open|open for you|open question|waiting page|your page|the page|coordinator|triage|orchestrator|parent"
     r"|picks?\s+\d+)\b", re.I)
 
@@ -1625,30 +1654,58 @@ def _asks_in(report):
 
 def _owner_was_asked(unit, text, earlier=()):
     """True when the unit names where the owner was asked, or this report's Input Needed shows the ask, or the
-    Input Needed of a reply this one corrects does (`earlier`: the replies of the same turn)."""
-    return bool(_ASKED_ON_LINE_RE.search(unit) or _asks_in(text) or any(_asks_in(r) for r in earlier))
+    Input Needed of a reply this one corrects does (`earlier`: the replies of the same turn), or the reply says
+    `Say "..."` to him anywhere: that line is an ask wherever it stands."""
+    return bool(_ASKED_ON_LINE_RE.search(unit) or _asks_in(text) or _SAY_ASK_RE.search(text)
+                or any(_asks_in(r) for r in earlier))
 
 
-ITEM_NAME_MAX = 140  # characters of the refused item that a refusal quotes
+ITEM_NAME_MAX = 140  # time-pinned-ok: only sets how many characters of the refused item the refusal shows a reader
+
+
+def _owner_wait_reason(unit, text, earlier):
+    """UNSTARTED_OWNER_REASON with the item when the unit waits on the owner and the reply shows no ask, else ''."""
+    if _waits_on_the_owner(unit) and not _owner_was_asked(unit, text, earlier):
+        return UNSTARTED_OWNER_REASON + ' The item: "%s"' % " ".join(unit.split())[:ITEM_NAME_MAX]
+    return ""
+
+
+def _unstarted_items(text):
+    """The judged items of the reply's `Unstarted:` line, or None when it has no such line."""
+    block = block_text(text, keep_indent=True)
+    found = UNSTARTED_RE.search(block)
+    if not found:
+        return None
+    return [unit for unit in _unstarted_units(_unstarted_item(block, found)) if not _UNSTARTED_NONE_RE.match(unit)]
+
+
+def unstarted_owner_problem(text, earlier=()):
+    """The refusal reason when an item of the `Unstarted:` line waits on the owner and the reply shows no ask. It reads
+    the line alone, so it runs in every reply that has the report shape, whether or not the turn landed, and whether
+    or not a builder ran. '' when the line is fine or absent."""
+    for unit in _unstarted_items(text) or ():
+        reason = _owner_wait_reason(unit, text, earlier)
+        if reason:
+            return reason
+    return ""
 
 
 def unstarted_problem(text, spawned, earlier=()):
     """The refusal reason when a builder ran this turn and Next's `Unstarted:` line is missing, or an item
     waits on another lane's merge, PR or landing with no code need (a symbol) and no measured conflict (a
-    file), or waits on the owner with no ask shown. The line is judged in every turn. Each item is judged alone. `earlier` holds
-    the replies this one corrects, whose Input Needed counts as shown. '' when the line is fine."""
-    block = block_text(text, keep_indent=True)
-    found = UNSTARTED_RE.search(block)
-    if not found:
+    file), or waits on the owner with no ask shown. The line is judged in every landed turn. Each item is judged
+    alone. `earlier` holds the replies this one corrects, whose Input Needed counts as shown. '' when the line is
+    fine."""
+    items = _unstarted_items(text)
+    if items is None:
         return UNSTARTED_REASON if "builder" in spawned else ""
-    for unit in _unstarted_units(_unstarted_item(block, found)):
-        if _UNSTARTED_NONE_RE.match(unit):
-            continue
+    for unit in items:
         targets = _wait_targets(unit)
         if targets and not _checkable_wait(unit, targets):
             return UNSTARTED_FILE_REASON
-        if _waits_on_the_owner(unit) and not _owner_was_asked(unit, text, earlier):
-            return UNSTARTED_OWNER_REASON + ' The item: "%s"' % " ".join(unit.split())[:ITEM_NAME_MAX]
+        reason = _owner_wait_reason(unit, text, earlier)
+        if reason:
+            return reason
     return ""
 
 # parallelism-keep-going, logging only: a Next line that promises work in the future ("will start ... next turn") says the
@@ -4574,8 +4631,9 @@ def _stop_hook():
         print("search-claim guard: UNKNOWN, the check did not run (%s), so the claims went unchecked."
               % type(exc).__name__, file=sys.stderr)
     if last_human_idx is None or not turn_landed(after):
-        # An unlanded turn is judged on the question check and the Departs from check alone. An error in
-        # either fails open on its own: the Departs from check never drops the question refusal.
+        # An unlanded turn is judged on the question check, the Departs from check and, for a reply with the report
+        # shape, the owner wait in Unstarted. An error in any fails open on its own: the Departs from check never
+        # drops the question refusal.
         pick = [pick_reason]
         try:
             pick.append(departs_problem(text))
@@ -4595,6 +4653,11 @@ def _stop_hook():
         try:
             if report_shape_ok(text):
                 pick.append(recovered_problem(records, text))
+        except Exception:
+            pass
+        try:  # a wait on the owner needs a shown ask in every reply with the report shape, landed or not
+            if report_shape_ok(text):
+                pick.append(unstarted_owner_problem(text))
         except Exception:
             pass
         try:
