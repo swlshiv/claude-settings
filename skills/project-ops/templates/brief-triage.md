@@ -5,7 +5,7 @@ The coordinator starts triage first, with the batch runner, as a trio, before an
 the repo and the record branch. Its tags are `cs-repo:{{repo}}` and `cs-build:triage`, set by the coordinator at spawn. The coordinator and
 triage setup is the grant for making the page. No separate grant is needed.
 
-Start step, at start and after each resume: run `~/.claude/bin/lease take triage`. The lease proves the page-writer role and the roadmap push; the tag only names the session for finding it. If the lease reads `held`, run `~/.claude/bin/lease show triage` and tell the coordinator who holds it. A lane takes `lease/triage` only when no Triage runs.
+Start step, at start and after each resume: run `~/.claude/bin/lease take triage`. The lease proves the page-writer role and the roadmap push; the tag only names the session for finding it. If the lease reads `held`, run `~/.claude/bin/lease show triage` and tell the coordinator who holds it; the owner lifts a dead holder's lease. A lane takes `lease/triage` only when no Triage runs.
 
 If `lease take` is refused or prompts, post it to the waiting page (skill `waiting-page`).
 
@@ -25,8 +25,8 @@ Look rule: a look question gets `look: true` and is not written until each optio
 
 ## Done-check
 
-The roadmap build (skill `roadmap`) exits 0, with no `stalled step` line, before each publish. The roster row for
-triage is current.
+The roadmap build (skill `roadmap`) exits 0, with no `stalled step` line, before each publish. This session holds the
+triage lease (`~/.claude/bin/lease show triage` names it).
 
 ## Report cap
 

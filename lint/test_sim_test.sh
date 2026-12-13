@@ -137,7 +137,8 @@ link_target=$work/store_target
 # With STUB_CRASH=N it waits 1 s, then writes N <STUB_CRASH_PREFIX or SpringBoard>-<i>.ips reports into SIM_TEST_CRASH_DIR,
 # each naming the device folder of STUB_CRASH_UDID (see mkreport).
 # With STUB_HANG or STUB_CRASH it marks a start file and sleeps STUB_HANG_SECS (default 30). It writes xc_finished only
-# when it is not killed, so a stop shows as no xc_finished. Then it exits with STUB_RC.
+# when it is not killed, so a stop shows as no xc_finished. With STUB_LAG=S it sleeps S s before it finishes (case 134:
+# a tool that ends after the bound, late). Then it exits with STUB_RC.
 cat > "$stubs/xcodebuild" <<'SH'
 #!/bin/sh
 echo "xcodebuild $*" >> "$RUN/calls"
@@ -162,6 +163,7 @@ if [ "$n" -gt 0 ]; then
   done
 fi
 if [ -n "${STUB_HANG:-}" ] || [ "$n" -gt 0 ]; then : > "$RUN/started"; sleep "${STUB_HANG_SECS:-30}"; fi
+if [ -n "${STUB_LAG:-}" ]; then sleep "$STUB_LAG"; fi
 : > "$RUN/xc_finished"
 exit ${STUB_RC:-0}
 SH
@@ -179,11 +181,13 @@ SH
 # PRBPosterExtensionDataStore folder is there at that moment, under SIM_TEST_DEVICES_DIR or the default root.
 # spawn logs its call like any verb. STUB_SPAWN_RC makes it exit with that code, after one line on stderr. Each spawn adds
 # one line to $RUN/spawn_record: `recorded` when the boot record file exists by then, else `none`. STUB_SPAWN_HANG makes
-# it write $RUN/spawn_started and sleep STUB_SPAWN_HANG_SECS (default 30). bootstatus logs its call, answers with
-# STUB_BOOTSTATUS_RC (default 0), and with STUB_BOOTSTATUS_HANG writes $RUN/bootstatus_started and sleeps like spawn.
+# it write $RUN/spawn_started and sleep STUB_SPAWN_HANG_SECS (default 60), then write $RUN/spawn_hang_done. A hang the tool
+# cuts short never reaches that write, so the marker's absence says the tool ended before the hang did. bootstatus logs its
+# call, answers with STUB_BOOTSTATUS_RC (default 0), and with STUB_BOOTSTATUS_HANG writes $RUN/bootstatus_started and sleeps
+# like spawn (default 60), then writes $RUN/bootstatus_hang_done.
 # A defaults read of com.apple.keyboard.preferences AutomaticMinimizationEnabled prints STUB_KEYS_VALUE (default 1) on stdout.
 # STUB_KEYS_RC makes that read exit with its code after one stderr line; STUB_KEYS_HANG holds it, writing $RUN/keys_started,
-# for STUB_KEYS_HANG_SECS (default 30). STUB_KEYS_WRITE_RC makes the defaults write exit with that code after one stderr
+# for STUB_KEYS_HANG_SECS (default 60), then writes $RUN/keys_hang_done. STUB_KEYS_WRITE_RC makes the defaults write exit with that code after one stderr
 # line; otherwise the write prints nothing. STUB_SPAWN_* apply to every spawn, reads included.
 cat > "$stubs/xcrun" <<'SH'
 #!/bin/sh
@@ -215,15 +219,15 @@ case "$1" in
       *"defaults read com.apple.keyboard.preferences AutomaticMinimizationEnabled"*) keys=read ;;
       *"defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled"*) keys=write ;;
     esac
-    if [ -n "${STUB_SPAWN_HANG:-}" ]; then : > "$RUN/spawn_started"; sleep "${STUB_SPAWN_HANG_SECS:-30}"; fi
-    if [ "$keys" = read ] && [ -n "${STUB_KEYS_HANG:-}" ]; then : > "$RUN/keys_started"; sleep "${STUB_KEYS_HANG_SECS:-30}"; fi
+    if [ -n "${STUB_SPAWN_HANG:-}" ]; then : > "$RUN/spawn_started"; sleep "${STUB_SPAWN_HANG_SECS:-60}" && : > "$RUN/spawn_hang_done"; fi
+    if [ "$keys" = read ] && [ -n "${STUB_KEYS_HANG:-}" ]; then : > "$RUN/keys_started"; sleep "${STUB_KEYS_HANG_SECS:-60}" && : > "$RUN/keys_hang_done"; fi
     if [ "$keys" = write ] && [ -n "${STUB_KEYS_WRITE_RC:-}" ]; then echo "xcrun stub: keys write refused" >&2; exit "$STUB_KEYS_WRITE_RC"; fi
     [ -n "${STUB_SPAWN_RC:-}" ] && { echo "xcrun stub: simctl spawn refused" >&2; exit "$STUB_SPAWN_RC"; }
     if [ "$keys" = read ]; then
       [ -n "${STUB_KEYS_RC:-}" ] && { echo "xcrun stub: simctl keys read refused" >&2; exit "$STUB_KEYS_RC"; }
       echo "${STUB_KEYS_VALUE:-1}"
     fi ;;
-  bootstatus) if [ -n "${STUB_BOOTSTATUS_HANG:-}" ]; then : > "$RUN/bootstatus_started"; sleep "${STUB_BOOTSTATUS_HANG_SECS:-30}"; fi
+  bootstatus) if [ -n "${STUB_BOOTSTATUS_HANG:-}" ]; then : > "$RUN/bootstatus_started"; sleep "${STUB_BOOTSTATUS_HANG_SECS:-60}" && : > "$RUN/bootstatus_hang_done"; fi
     [ -n "${STUB_BOOTSTATUS_RC:-}" ] && exit "$STUB_BOOTSTATUS_RC" ;;
   shutdown) rm -f "$RUN/booted.d/$2" ;;
 esac
@@ -312,6 +316,7 @@ fresh() {
     "$work/lock_alive" "$work/lock_pid_seen" "$work/lock_simctl" "$work/devices.json" \
     "$work/cmd_udid" "$work/cmd_args" "$work/cmd_lock_seen" "$work/cmd_lock_pid" "$work/keys_started"
   rm -rf "$work/home/.claude" "$work/home/Library" "$crashdir" "$work/sweep_root" "$devdir" "$link_target" "$work/booted.d"
+  rm -f "$work/spawn_hang_done" "$work/keys_hang_done" "$work/bootstatus_hang_done"
   rm -f "$work/lease_at_boot" "$work/lease_at_xc" "$work/loadavg" "$work/load_reads" "$work/boot_started" "$work/boot_release" \
     "$work/store_at_boot" "$work/spawn_record" "$work/spawn_started" "$work/bootstatus_started" "$work/xc_release" \
     "$work/boot_counts"
@@ -1275,20 +1280,35 @@ end_case "87 list file with a comment and a blank line: one label makes one call
 # names this run's stub folder, so no other process counts. no_pref_stub: no such process is left.
 pref_stub_pids() { pgrep -f "$stubs/xcrun simctl spawn .*AutomaticMinimizationEnabled"; }
 no_pref_stub() { [[ -z $(pref_stub_pids) ]]; }
-# hang_then_signal SIG VAR MARKER: an own boot whose stub hangs when VAR is set. Once $work/MARKER shows the hang began, SIG
-# goes to the tool alone, as a caller's own kill does. The tool must end within 5 s (a ceiling of 10 polls, 0.5 s apart).
+# The outcome both hang helpers judge by, one home. A stub's hang runs 60 s (its default); it writes its DONE marker
+# (<name>_hang_done, for <name>_started) only when the sleep runs out. A bound or a signal that cuts the hang first leaves
+# the marker absent. So the tool must end before the hang does, not within some number of seconds. Each helper sets a local
+# LIMIT of 90 s, above the hang, so the hard timeout never ends a hang that is still running. A green run ends as soon as
+# the tool does; a red one ends when the hang does.
+# hang_began_or_ended STARTED: a poll condition: the hang's start marker is there, or the tool ended before it began.
+hang_began_or_ended() { [ -e "$work/$1" ] || tool_ended; }
+# hang_settled DONE: a poll condition: the tool has ended, or the stub's hang has ended.
+hang_settled() { tool_ended || [ -e "$work/$1" ]; }
+# hang_cut_first DONE: the tool ended before the hang did. The tool is read first and the marker second: a marker still
+# absent after the tool ended means the hang had not ended when the tool did. Read it before any kill.
+hang_cut_first() { tool_ended && [ ! -e "$work/$1" ]; }
+# hang_then_signal SIG VAR STARTED: an own boot whose stub hangs when VAR is set. Once $work/STARTED shows the hang began, SIG
+# goes to the tool alone, as a caller's own kill does. The tool must end before the hang does (hang_cut_first).
 # If it has not, the group is killed so the case can finish; the cleanup checks then fail on the held lock.
 # With reuse as the fourth argument the fixture is a booted Duo: no shutdown is expected, and the Duo is left running.
 # It sets pref_before (the pref stub's pids when the hang began) and pref_after (the pids still there once the tool ended).
 hang_then_signal() {
   fresh
   pref_before='' pref_after=''
+  local LIMIT=90 hang_done=${3%_started}_hang_done
   if [[ ${4:-} == reuse ]]; then booted "iPhone Duo" $DUO1; fi
   start_tool "$2=1"
-  need "the hang began (marker $3)" poll_for 20 test -e "$work/$3"
+  poll_for 130 hang_began_or_ended "$3"
+  need "the hang began (marker $3)" test -e "$work/$3"
   pref_before=$(pref_stub_pids)
   kill "-$1" "$tool_pid" 2>/dev/null
-  need "the tool ends within 5 s of $1 (a ceiling of 10 polls, 0.5 s apart)" poll_for 10 tool_ended
+  poll_for 130 hang_settled "$hang_done"
+  need "the tool ends before the hang ends" hang_cut_first "$hang_done"
   if ! tool_ended; then kill -KILL -- "-$tool_pid" 2>/dev/null; fi
   # finish_tool kills the tool's whole process group, which would end a stub the tool left behind. So the pref stub is read first.
   poll_for 10 no_pref_stub
@@ -1316,10 +1336,10 @@ bootstatus_order() {
 }
 
 hang_then_signal TERM STUB_SPAWN_HANG spawn_started
-end_case "88 TERM during a hanging disable call: the tool ends within 5 s, with no xcodebuild, the booted Duo shut down, the lease given and the lock freed"
+end_case "88 TERM during a hanging disable call: the tool ends before the hang ends, with no xcodebuild, the booted Duo shut down, the lease given and the lock freed"
 
 hang_then_signal INT STUB_SPAWN_HANG spawn_started
-end_case "89 INT during a hanging disable call: the tool ends within 5 s, with the same cleanup"
+end_case "89 INT during a hanging disable call: the tool ends before the hang ends, with the same cleanup"
 
 fresh; run
 need "scope: 17 disable calls were made" test "$(spawn_count)" -eq 17
@@ -1339,25 +1359,31 @@ end_case "91 a failing bootstatus (rc 1): all 17 disable calls are still attempt
 
 hang_then_signal TERM STUB_BOOTSTATUS_HANG bootstatus_started
 need "no pref call while bootstatus hangs" no_keys
-end_case "92 TERM during a hanging bootstatus: the tool ends within 5 s, with the same cleanup, no pref call is made, so a hanging bootstatus blocks no TERM"
+end_case "92 TERM during a hanging bootstatus: the tool ends before the hang ends, with the same cleanup, no pref call is made, so a hanging bootstatus blocks no TERM"
 
 # ---- Cases 93 to 95: the whole noise step is bounded by SIM_TEST_NOISE_WAIT, and a prompt step changes nothing ----
 # no_noise_output: the run says nothing about the noise step: no spawn, bootstatus, launchctl, domain, bound or label.
 no_noise_output() { no_spawn_output && ! grep -Eq 'bootstatus|noise' "$work/run.std" "$work/run.err"; }
-# bounded_noise_case VAR SECS_VAR MARKER: a run whose stub hangs when VAR is set, with SIM_TEST_NOISE_WAIT=2 and the hang bounded
-# at 15 s, so a red case stays bounded. The tool must end within 8 s (16 polls, 0.5 s apart) with xcodebuild run, xcodebuild's
-# exit code, the booted Duo shut down, the lock freed, and no output about the noise step.
+# bounded_noise_case VAR SECS_VAR MARKER [reuse|hold|lag]: a run whose stub hangs when VAR is set (SECS_VAR is 60 s), with
+# SIM_TEST_NOISE_WAIT=2 cutting the hang. The tool must end before the hang does (hang_cut_first), with xcodebuild run,
+# xcodebuild's exit code, the booted Duo shut down, the lock freed, and no output about the noise step.
 # With reuse as the fourth argument the fixture is a booted Duo: no boot and no shutdown, and the Duo is left running.
 # With hold as the fourth argument the run is `--hold -- CMD` on an own boot: CMD runs after the bounded step, and the tool
 # ends with CMD's exit code, 7, after the same cleanup as a test run (the Duo shut down, the lock freed).
+# With lag as the fourth argument the xcodebuild stub sleeps 10 s before it finishes (STUB_LAG=10): a tool that ends late,
+# after the bound, still passes, because only the hang's end decides (case 134).
 bounded_noise_case() {
   fresh
+  local LIMIT=90 hang_done=${3%_started}_hang_done lag=0
   if [[ ${4:-} == reuse ]]; then booted "iPhone Duo" $DUO1; fi
   if [[ ${4:-} == hold ]]; then ARGS=(--hold -- "$hold_cmd"); fi
-  start_tool SIM_TEST_NOISE_WAIT=2 "$1=1" "$2=15" STUB_RC=65
+  if [[ ${4:-} == lag ]]; then lag=10; fi
+  start_tool SIM_TEST_NOISE_WAIT=2 "$1=1" "$2=60" STUB_RC=65 STUB_LAG="$lag"
   ARGS=(-scheme X)
-  need "the hang began (marker $3)" poll_for 20 test -e "$work/$3"
-  need "the tool ends within 8 s of the start of the hang (16 polls, 0.5 s apart)" poll_for 16 tool_ended
+  poll_for 130 hang_began_or_ended "$3"
+  need "the hang began (marker $3)" test -e "$work/$3"
+  poll_for 130 hang_settled "$hang_done"
+  need "the tool ends before the hang ends" hang_cut_first "$hang_done"
   if ! tool_ended; then kill -KILL -- "-$tool_pid" 2>/dev/null; fi
   finish_tool
   if [[ ${4:-} == hold ]]; then
@@ -1379,10 +1405,10 @@ bounded_noise_case() {
 }
 
 bounded_noise_case STUB_BOOTSTATUS_HANG STUB_BOOTSTATUS_HANG_SECS bootstatus_started
-end_case "93 bootstatus hangs with SIM_TEST_NOISE_WAIT=2: the tool goes on to xcodebuild and ends within 8 s, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
+end_case "93 bootstatus hangs with SIM_TEST_NOISE_WAIT=2: the tool goes on to xcodebuild and ends before the hang ends, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
 
 bounded_noise_case STUB_SPAWN_HANG STUB_SPAWN_HANG_SECS spawn_started
-end_case "94 a disable call hangs with SIM_TEST_NOISE_WAIT=2: the tool goes on to xcodebuild and ends within 8 s, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
+end_case "94 a disable call hangs with SIM_TEST_NOISE_WAIT=2: the tool goes on to xcodebuild and ends before the hang ends, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
 
 # Case 95 is a control: a prompt bootstatus under the default bound. The bound must change nothing here.
 fresh; run
@@ -1859,31 +1885,31 @@ hang_then_signal TERM STUB_KEYS_HANG keys_started
 need "scope: the pref stub was running before TERM" test -n "$pref_before"
 need "no process still runs the pref read after TERM" test -z "$pref_after"
 need "no output names the pref" no_keys_output
-end_case "124 TERM during a hanging pref read: the tool ends within 5 s with the same cleanup, no pref process is left, and no output names the pref"
+end_case "124 TERM during a hanging pref read: the tool ends before the hang ends, with the same cleanup, no pref process is left, and no output names the pref"
 
 # Case 125: INT during a hanging pref read on an own boot.
 hang_then_signal INT STUB_KEYS_HANG keys_started
 need "scope: the pref stub was running before INT" test -n "$pref_before"
 need "no process still runs the pref read after INT" test -z "$pref_after"
 need "no output names the pref" no_keys_output
-end_case "125 INT during a hanging pref read: the tool ends within 5 s with the same cleanup, no pref process is left, and no output names the pref"
+end_case "125 INT during a hanging pref read: the tool ends before the hang ends, with the same cleanup, no pref process is left, and no output names the pref"
 
 # Case 126: TERM during a hanging pref read on a reused Duo: the tool ends at once, and the Duo is left running.
 hang_then_signal TERM STUB_KEYS_HANG keys_started reuse
 need "scope: the pref stub was running before TERM, on the reused Duo" test -n "$pref_before"
 need "no process still runs the pref read after TERM, on the reused Duo" test -z "$pref_after"
 need "no output names the pref" no_keys_output
-end_case "126 TERM during a hanging pref read on a reused Duo: the tool ends within 5 s, no xcodebuild, the Duo left running, and no pref process is left"
+end_case "126 TERM during a hanging pref read on a reused Duo: the tool ends before the hang ends, no xcodebuild, the Duo left running, and no pref process is left"
 
 # Case 127: the hanging pref read is bounded by SIM_TEST_NOISE_WAIT on an own boot: xcodebuild runs and the tool ends in time.
 bounded_noise_case STUB_KEYS_HANG STUB_KEYS_HANG_SECS keys_started
 need "no output names the pref" no_keys_output
-end_case "127 a pref read hangs with SIM_TEST_NOISE_WAIT=2, own boot: the tool goes on to xcodebuild and ends within 8 s, with no output about the pref"
+end_case "127 a pref read hangs with SIM_TEST_NOISE_WAIT=2, own boot: the tool goes on to xcodebuild and ends before the hang ends, with no output about the pref"
 
 # Case 128: the same bound on a reused Duo: no boot, xcodebuild still runs, and the tool ends in time.
 bounded_noise_case STUB_KEYS_HANG STUB_KEYS_HANG_SECS keys_started reuse
 need "no output names the pref" no_keys_output
-end_case "128 a pref read hangs with SIM_TEST_NOISE_WAIT=2, reuse: the tool goes on to xcodebuild and ends within 8 s, with no output about the pref"
+end_case "128 a pref read hangs with SIM_TEST_NOISE_WAIT=2, reuse: the tool goes on to xcodebuild and ends before the hang ends, with no output about the pref"
 
 # Case 129: the host is untouched. The write is the subject, so its scope is checked first: without it the host checks
 # pass for no reason.
@@ -1941,10 +1967,16 @@ script=$saved_script
 end_case "132 no bin/sim-noise-services on an own boot: bootstatus still runs before the pref read, no disable call is made, and a hanging bootstatus stays bounded with xcodebuild run"
 
 # Case 133: the hold path, own boot, a pref read that hangs with SIM_TEST_NOISE_WAIT=2 (new: none covers a hold hang). The held
-# CMD still runs after the bounded step, and the tool ends within 8 s with CMD's exit code.
+# CMD still runs after the bounded step, and the tool ends before the hang ends, with CMD's exit code.
 bounded_noise_case STUB_KEYS_HANG STUB_KEYS_HANG_SECS keys_started hold
 need "no output names the pref" no_keys_output
-end_case "133 --hold -- CMD, own boot, a pref read hangs with SIM_TEST_NOISE_WAIT=2: CMD runs after the bounded step, the tool ends within 8 s with exit code 7, the Duo is shut down, and no output names the pref"
+end_case "133 --hold -- CMD, own boot, a pref read hangs with SIM_TEST_NOISE_WAIT=2: CMD runs after the bounded step, the tool ends before the hang ends with exit code 7, the Duo is shut down, and no output names the pref"
+
+# Case 134: a tool slower than the bound still passes (new: none covers a tool that ends late, after the bound). The bootstatus
+# hangs, SIM_TEST_NOISE_WAIT=2 cuts it, and then xcodebuild takes 10 s more (STUB_LAG). Only the hang's end decides: the tool
+# ends at about 12 s, well before the 60 s hang does, so the case passes. Its cost is that 10 s of lag.
+bounded_noise_case STUB_BOOTSTATUS_HANG STUB_BOOTSTATUS_HANG_SECS bootstatus_started lag
+end_case "134 a slow tool after the bound: bootstatus hangs with SIM_TEST_NOISE_WAIT=2 and xcodebuild takes 10 s more; the tool still ends before the hang ends, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
 
 echo "sim-test suite: $pass_n passed, $fail_n failed${failed:+: $failed}"
 exit $fail
