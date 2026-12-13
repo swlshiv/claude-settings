@@ -4534,6 +4534,16 @@ def case_app_led_queued_message_keys_its_saved_words():
     expect_block("app-led queued: the lone message needs an item", guard(cfg, sid), named=(TYPED_NOTE,))
 
 
+def case_lone_mid_turn_message_needs_an_item():
+    """A message typed while the turn ran is an inbox item like any other: a lone one blocks the Stop until the session
+    files it. A lone typed one- or two-line message does not (case_one_line_messages_never_trigger_the_guard)."""
+    cfg, sid = new_cfg(), "mid-lone"
+    text = "a lone message typed mid-turn"
+    write_transcript(cfg, sid, [queued_rec(text)])
+    capture_from(cfg, sid, text, transcript=transcript_of(cfg, sid))
+    expect_block("mid-turn: a lone queued message needs an item", guard(cfg, sid), named=(text,))
+
+
 def case_two_messages_in_a_turn_are_a_burst():
     cfg, sid = new_cfg(), "burst-two"
     p = turn(cfg, sid, "first short note", "second short note")
@@ -7396,6 +7406,7 @@ CASES = (
     case_one_line_messages_never_trigger_the_guard,
     case_capture_leaves_a_mid_turn_key_only_for_a_queued_message,
     case_app_led_queued_message_keys_its_saved_words,
+    case_lone_mid_turn_message_needs_an_item,
     case_two_messages_in_a_turn_are_a_burst,
     case_long_or_bulleted_message_is_a_burst,
     case_burst_jotted_passes,
