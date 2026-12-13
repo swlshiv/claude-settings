@@ -35827,6 +35827,7 @@ class AppFixture:
                   unittest.mock.patch("time.time", lambda: self.clock[0])):
             p.start()
             self.test.addCleanup(p.stop)
+        merge.reset_app_state()  # the token cache and any failed mint of an earlier case go; the order of the cases is alphabetical, not a choice
 
 class AppTokenReads(Env):
     """The App token on the reads the App may send, and what the App does not carry: a refused App read sent again as the owner, the mint's failure,
@@ -35838,6 +35839,7 @@ class AppTokenReads(Env):
     def setUp(self):
         super().setUp()
         gh_case_setup(self)
+        self.set(list_all_states=True)  # the closed and all pulls reads are opt-in in the fake gh, and two cases read them
 
     def app(self, repos=(APP_REPO,)):
         app = AppFixture(self, repos)
@@ -36067,6 +36069,65 @@ class AppTokenReads(Env):
         self.assertTrue(len(sent) > before and is_app_token(sent[before].token), "the bulk App read was not sent with the App token")
         owner_refusal = refusal_of(lambda: h.api("", bulk=True))  # control: an owner bulk read is judged by the write's budget, so it is refused
         self.assertIsNotNone(owner_refusal, "control: an owner bulk read at 5 of 5000 was not refused, so the write's budget never reached the owner's reads")
+
+    def test_the_real_mint_posts_a_signed_jwt_and_a_refused_post_raises(self):
+        # The one case that runs the real mint: a throwaway key from openssl in this case's folder, urlopen faked, no network. The key's body
+        # and the token may not reach an argv or the output; a POST the App refuses raises.
+        import urllib.error
+        key, pub = os.path.join(self.t, "throwaway-key.pem"), os.path.join(self.t, "throwaway-pub.pem")
+        subprocess.run(["openssl", "genrsa", "-out", key, "2048"], check=True, capture_output=True)
+        subprocess.run(["openssl", "rsa", "-in", key, "-pubout", "-out", pub], check=True, capture_output=True)
+        with open(key, encoding="utf-8") as f:
+            key_body = f.read().splitlines()[1]  # one base64 line of the PEM
+        fixed = 1900000000
+        posted = []
+
+        def fake_urlopen(request, *a, **k):
+            posted.append(request)
+            return io.BytesIO(json.dumps({"token": "ghs_throwaway_mint", "expires_at": "2026-12-13T14:46:00Z"}).encode())
+        real_sh, argvs = merge.sh, []
+
+        def spy_sh(args, *a, **k):
+            argvs.append(list(args))
+            return real_sh(args, *a, **k)
+        out = io.StringIO()
+        with unittest.mock.patch("urllib.request.urlopen", fake_urlopen), unittest.mock.patch.object(merge, "sh", spy_sh), \
+                unittest.mock.patch("time.time", lambda: fixed), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            token, _expires = merge.mint_app_token(4242, 77, key)
+        self.assertEqual(token, "ghs_throwaway_mint", "the mint did not return the token the POST got back: " + repr(token))
+        self.assertEqual(len(posted), 1, f"the mint made {len(posted)} POSTs, want one")
+        self.assertEqual(posted[0].get_method(), "POST", "the mint did not POST: " + posted[0].get_method())
+        self.assertEqual(posted[0].full_url, "https://api.github.com/app/installations/77/access_tokens", "the mint POSTed to " + posted[0].full_url)
+        auth = posted[0].get_header("Authorization") or ""
+        self.assertTrue(auth.startswith("Bearer "), "the mint sent no Bearer token: " + auth[:20])
+        parts = auth[len("Bearer "):].split(".")
+        self.assertEqual(len(parts), 3, "the Bearer value is not a three-part JWT")
+
+        def unb64(s):
+            return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+        claims = json.loads(unb64(parts[1]))
+        self.assertEqual(str(claims.get("iss")), "4242", "the JWT's iss is not the App's id: " + repr(claims.get("iss")))
+        self.assertTrue(claims["iat"] <= fixed < claims["exp"] and claims["exp"] - claims["iat"] <= 600,
+                        "the JWT's lifetime is not a window of at most ten minutes around the clock: " + repr(claims))
+        signed_file, sig_file = os.path.join(self.t, "jwt-signed.txt"), os.path.join(self.t, "jwt-sig.bin")
+        with open(signed_file, "wb") as f:
+            f.write((parts[0] + "." + parts[1]).encode())
+        with open(sig_file, "wb") as f:
+            f.write(unb64(parts[2]))
+        verify = subprocess.run(["openssl", "dgst", "-sha256", "-verify", pub, "-signature", sig_file, signed_file], capture_output=True, text=True)
+        self.assertEqual(verify.returncode, 0, "the JWT's signature does not verify with the App key's public half: " + " ".join((verify.stdout + verify.stderr).split())[:160])
+        seen = " ".join(" ".join(a) for a in argvs)
+        self.assertNotIn(key_body, seen, "the PEM key's body went into an argv")
+        self.assertNotIn("ghs_throwaway_mint", seen, "the token went into an argv")
+        self.assertIn(key, seen, "the openssl sign call did not name the key's path")
+        self.assertNotIn(key_body, out.getvalue(), "the PEM key's body was printed")
+        self.assertNotIn("ghs_throwaway_mint", out.getvalue(), "the token was printed")
+
+        def refused(request, *a, **k):
+            raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", {}, io.BytesIO(b"{}"))
+        with unittest.mock.patch("urllib.request.urlopen", refused), unittest.mock.patch("time.time", lambda: fixed):
+            with self.assertRaises(urllib.error.HTTPError, msg="a POST the App refused did not raise: the mint returned as if it had a token"):
+                merge.mint_app_token(4242, 77, key)
 
 
 class AuditPrs(Env):
