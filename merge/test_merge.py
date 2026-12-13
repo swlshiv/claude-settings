@@ -10444,6 +10444,39 @@ class DebtRetire(Env):
         self.assertNotIn("AttributeError", out, "a lock with no extend_for crashed confirm")
         self.assertTrue(getattr(self.host, "merged", False), out)
 
+    def test_a_refused_extension_after_the_put_merge_tries_the_after_merge_lock_once_and_the_merge_stays_landed(self):
+        # The PUT path extends the merge lock before its after-merge wait. The merge has landed when the extension is refused, so the wait is 0 s:
+        # the run tries the after-merge lock once and does not wait. A rival holds that lock, so the run does neither, exits 1, and the merge
+        # stays on origin/main. The clock is a stand-in, so a wait that did happen would show as a pause.
+        events = []
+        lock = self.recording_lock(events, stop_when=lambda: getattr(self.host, "merged", False))
+        hold_after_merge_lock(self)
+        main_before = sh(self.co, "git", "rev-parse", "refs/heads/main")
+        clock = MovingClock()
+        with unittest.mock.patch.object(agent_end_reap, "time", clock):
+            rc, out = self.run_merge("7", "--confirm", lock=lock)
+        self.assertEqual(clock.pauses, [], f"the run waited for the after-merge lock after its extension was refused (run order: {events}):\n{out}")
+        self.assertIn(("extend", merge.AFTER_MERGE_LOCK_WAIT_SECONDS), events, f"the merge lock was never asked to cover the after-merge wait (run order: {events})")
+        self.assertIn(self.LOCK_REFUSAL, out, "the refusal does not name the lock's stop")
+        self.assertIn("tries the after-merge lock once and does not wait for it", out, "the run did not say that it makes one try:\n" + out)
+        self.assertIn("for 0 s, so this run did neither", out, "the run did not say that its wait was 0 s:\n" + out)
+        self.assertEqual(rc, 1, out)
+        self.assertTrue(getattr(self.host, "merged", False), out)
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), main_before, "the local base moved although the run did neither")
+
+    def test_a_refused_extension_after_the_put_merge_with_the_after_merge_lock_free_runs_the_steps(self):  # control: the one try gets the lock
+        events = []
+        lock = self.recording_lock(events, stop_when=lambda: getattr(self.host, "merged", False))
+        clock = MovingClock()
+        with unittest.mock.patch.object(agent_end_reap, "time", clock):
+            rc, out = self.run_merge("7", "--confirm", lock=lock)
+        self.assertEqual(clock.pauses, [], f"the run waited for a free after-merge lock (run order: {events}):\n{out}")
+        self.assertIn(self.LOCK_REFUSAL, out, "the refusal does not name the lock's stop")
+        self.assertNotIn("did neither", out, "the run with a free after-merge lock skipped its steps:\n" + out)
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(getattr(self.host, "merged", False), out)
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), self.head("main"), "the one try did not move the local base to the merge")
+
     def test_confirm_stops_before_the_undo_check_when_the_lock_cannot_be_extended(self):
         """confirm extends the lock before the undo check, its first call under the lock. The extension is refused: no check runs, no claim is pushed, nothing merges."""
         self.pr_on_debt(0)
