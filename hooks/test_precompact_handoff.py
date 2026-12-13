@@ -243,8 +243,17 @@ def run_precompact_as(c, tpath, agent_id):
     return c.run([], payload)
 
 
-def run_after_parent_compaction(c, tpath, grown_text, agent_id):
-    """Pin the parent's state time, grow the parent's transcript, then run PreCompact as `agent_id`.
+def run_precompact_from_agent_file(c, tpath):
+    """A PreCompact run with no agent_id, whose transcript is an agent's own file under a subagents/ folder. The payload
+    names the parent's session, as a compaction inside an agent does; from_agent reads the folder segment alone."""
+    sub = os.path.join(os.path.dirname(tpath), "subagents", "agent-a7c133e7ebe87e487.jsonl")
+    put(sub, transcript_line("user", [{"type": "text", "text": "AGENTFILEMARK"}]) + "\n")
+    payload = {"session_id": c.session_id, "transcript_path": sub, "cwd": c.repo, "hook_event_name": "PreCompact"}
+    return c.run([], payload)
+
+
+def run_after_parent_compaction(c, tpath, grown_text, run):
+    """Pin the parent's state time, grow the parent's transcript, then `run()` a PreCompact run.
     Returns (proc, (digest, state) text before, (digest, state) text after)."""
     state = c.read_state() or {}
     state["time"] = PARENT_STATE_TIME
@@ -252,15 +261,17 @@ def run_after_parent_compaction(c, tpath, grown_text, agent_id):
     before = (c.read_digest(), read_text(c.state_path()))
     with open(tpath, "a", encoding="utf-8") as f:
         f.write(transcript_line("user", [{"type": "text", "text": grown_text}]) + "\n")
-    proc = run_precompact_as(c, tpath, agent_id)
+    proc = run()
     after = (c.read_digest(), read_text(c.state_path()))
     return proc, before, after
 
 
 def agent_rows(c, tpath):
     """Rows of the agent skip on the parent's files. An agent's PreCompact writes neither the digest nor
-    the state. An empty agent_id is no agent, so it still writes."""
-    proc, before, after = run_after_parent_compaction(c, tpath, "AGENTROWMARK", "a7c133e7ebe87e487")
+    the state, whether its payload carries an agent_id or only its own transcript under subagents/.
+    An empty agent_id is no agent, so it still writes."""
+    proc, before, after = run_after_parent_compaction(c, tpath, "AGENTROWMARK",
+                                                      lambda: run_precompact_as(c, tpath, "a7c133e7ebe87e487"))
     check("agent: PreCompact with an agent_id exits 0", proc.returncode == 0,
           "returncode=%r stderr=%r" % (proc.returncode, proc.stderr[-300:]))
     check("agent: an agent's PreCompact leaves the parent's digest file as it was",
@@ -268,7 +279,17 @@ def agent_rows(c, tpath):
     check("agent: an agent's PreCompact leaves the parent's state file as it was",
           after[1] == before[1], "state now: %s" % short(after[1]))
 
-    proc, before, after = run_after_parent_compaction(c, tpath, "EMPTYAGENTROWMARK", "")
+    proc, before, after = run_after_parent_compaction(c, tpath, "AGENTFILEROWMARK",
+                                                      lambda: run_precompact_from_agent_file(c, tpath))
+    check("agent file: a PreCompact with no agent_id and a transcript under subagents/ exits 0", proc.returncode == 0,
+          "returncode=%r stderr=%r" % (proc.returncode, proc.stderr[-300:]))
+    check("agent file: that PreCompact leaves the parent's digest file as it was",
+          after[0] == before[0], "digest now: %s" % short(after[0]))
+    check("agent file: that PreCompact leaves the parent's state file as it was",
+          after[1] == before[1], "state now: %s" % short(after[1]))
+
+    proc, before, after = run_after_parent_compaction(c, tpath, "EMPTYAGENTROWMARK",
+                                                      lambda: run_precompact_as(c, tpath, ""))
     check("no agent: an empty agent_id still writes the digest",
           after[0] is not None and "EMPTYAGENTROWMARK" in after[0],
           "digest now: %s" % short(after[0]))
