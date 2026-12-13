@@ -1,4 +1,4 @@
-# The review record rules contradict each other
+# The review log rules contradict each other
 
 **What.** Two pairs of rules in `pr-review-record` clash. The code follows one side of each pair. The owner has not ruled which side holds.
 
@@ -8,6 +8,6 @@
 
 **Where.** `docs/decisions/pr-review-record.md`: the section on the review a changed head owes, and the limits. Code: `merge/merge.py` `clean_merges_after`, `merge/merge.py` `main`.
 
-**Decision.** `pr-review-record`, the review record on a PR. It holds both pairs.
+**Decision.** `pr-review-record`, the review log on a PR. It holds both pairs.
 
 **Retire.** Closed when the owner rules each pair (waiting-page item), `pr-review-record` is rewritten in place to the ruled reading, and the pinned case in `merge/test_merge.py` passes on that reading.
