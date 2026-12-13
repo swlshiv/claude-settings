@@ -1563,12 +1563,14 @@ def _unflagged_missing(session_id, state):
 # --- Owner waits (item 17 of decision precompact-handoff) -------------------------------------
 # A coordinator's handoff keeps every item waiting on the owner in this session. The Stop nudge
 # blocks when the section is missing or empty, or when a refused act with no later success is not
-# named in it. Cost per Stop with a handoff, when no transcript line holds the coordinator tag text
-# in any case: one raw read of the transcript, no JSON parse. A cloud session's SessionStart output
-# holds that text, so its raw read passes and each such Stop adds one parse of the transcript and
-# one read of the handoff. No file is written, no process started.
+# named in it. A coordinator is the session that holds lease/coordinator (decision lease). Cost per
+# Stop with a handoff, in a checkout: one `git ls-remote` of origin, inside lease.READ_BUDGET_S, and
+# the lease record from its loose object file. A record that is not there as a loose object adds a
+# fetch and a log. A session that holds no lease reads no transcript. A coordinator adds one parse of
+# the transcript and one read of the handoff. A folder in no checkout starts no process. No file is
+# written.
 OWNER_HEADING = "Waiting on the owner in this session"
-COORDINATOR_TAG = "cs-build:coordinator"
+COORDINATOR_HAT = "coordinator"  # the hat of hooks/lease.py whose lease makes a session a coordinator
 OWNER_NAMED_MAX = 5  # the newest unanswered refusals the section must name
 OWNER_LABEL_CHARS = 60  # a longer label keeps its head and tail
 _OWNER_HEAD = re.compile(r"^##[ \t]+%s[ \t]*$" % re.escape(OWNER_HEADING), re.I | re.M)
@@ -1606,24 +1608,21 @@ def _call_name(name, inp):
     return (name, json.dumps(rest, sort_keys=True, default=str)), name, name
 
 
-def _transcript_has_tag(transcript_path):
-    """Whether any line of the transcript holds the coordinator tag text, in any case. A raw read, no
-    parse. own_session.tag_name compares tags stripped and casefolded."""
-    with open(transcript_path, "r", encoding="utf-8") as f:
-        return any(COORDINATOR_TAG in line.casefold() for line in f)
+def _holds_coordinator_lease(cwd, own_id):
+    """True when `own_id` holds the live lease/coordinator on the origin of the checkout at `cwd`. A folder in no
+    checkout starts no process. Any failed read is False: a read that failed blocks no Stop."""
+    try:
+        import git_reads
+        import lease
+        return git_reads._has_git_above(cwd) and lease.holds(cwd, "origin", COORDINATOR_HAT, own_id, local=True)
+    except Exception:
+        return False
 
 
-def owner_waits_scan(transcript_path, own_id):
-    """(coordinator, refused): whether the own session carries the coordinator tag, and the unanswered
-    refusals as [(identifier, label)], oldest first. The tags are the newest own get_session record,
-    moved by each own set_session_tags add or remove after it. A refusal is answered by a later
-    success of the same act (see _call_name); a success of another act does not answer it. A
-    transcript that never holds the tag text is no coordinator's, and is not parsed."""
-    import own_session  # the one reader of the own get_session record
-    if not _transcript_has_tag(transcript_path):
-        return False, []
-    calls, uses, sets = {}, set(), {}
-    tags, refused = set(), {}
+def owner_waits_scan(transcript_path):
+    """The unanswered refusals as [(identifier, label)], oldest first. A refusal is answered by a later
+    success of the same act (see _call_name); a success of another act does not answer it."""
+    calls, refused = {}, {}
     with open(transcript_path, "r", encoding="utf-8") as f:
         for line in f:
             try:
@@ -1644,19 +1643,9 @@ def owner_waits_scan(transcript_path, own_id):
                 name = str(block.get("name", ""))
                 if kind == "tool_use":
                     calls[tu] = _call_name(name, inp)
-                    if name.endswith("get_session"):
-                        uses.add(tu)
-                    elif name.endswith("set_session_tags") and own_id in (inp.get("session_ids") or []):
-                        sets[tu] = inp
                 elif kind == "tool_result":
                     ref = block.get("tool_use_id")
                     failed = block.get("is_error") is True
-                    if ref in uses and not failed:
-                        record = own_session.record_tags(_result_text(block), own_id)
-                        if record is not None:
-                            tags = record
-                    elif ref in sets and not failed:
-                        own_session.move_tags(tags, sets[ref])
                     if ref not in calls:
                         continue
                     key, ident, label = calls[ref]
@@ -1665,7 +1654,7 @@ def owner_waits_scan(transcript_path, own_id):
                         refused[key] = (ident, label)
                     elif not failed:
                         refused.pop(key, None)
-    return COORDINATOR_TAG in tags, list(refused.values())
+    return list(refused.values())
 
 
 def _owner_lines(text):
@@ -1711,12 +1700,11 @@ def owner_waits_gap(payload):
         if not session_id or not os.path.isfile(path):
             return ""
         import override
-        # A cloud session's get_session record and set_session_tags calls name it session_<x>, not the
-        # Stop payload's UUID (hooks/guard.py reads the same way).
+        # A cloud session holds a lease as session_<x>, not as the Stop payload's UUID (lease.holder_id).
         own_id = override.remote_session_id() or session_id
-        coordinator, refused = owner_waits_scan(payload.get("transcript_path", ""), own_id)
-        if not coordinator:
+        if not _holds_coordinator_lease(payload.get("cwd") or os.getcwd(), own_id):
             return ""
+        refused = owner_waits_scan(payload.get("transcript_path", ""))
         with open(path, "r", encoding="utf-8") as f:
             lines = _owner_lines(f.read())
         section = None if lines is None else _squash(" ".join(lines))

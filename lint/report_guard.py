@@ -46,12 +46,14 @@ turn it is asked, no clock). The turn is every record after the last
 incoming message, a peer's included; the ack of a send this turn made to the writer or the parent
 starts no turn. Owner-facing session: a send to
 the page writer (the `writer` in the newest meta/page read, else the repo's extras key `page-writer`), or an ArtifactData set, update or batch under
-collection items to this repo's page; the question box (main session) counts only in a repo with no page. Lane (own get_session record tagged cs-build:lane, or with a
-parent, and not tagged cs-build:triage, the page writer): a send to @parent, the parent id or the writer; @parent counts only in a lane. A promise or a page link passes nothing. A
+collection items to this repo's page; the question box (main session) counts only in a repo with no page. Lane (own get_session record with a parent or a lane
+title, and no consultant lease; the triage lease holder is the page writer): a send to @parent, the parent id or the writer; @parent counts only in a lane. A promise or a page link passes nothing. A
 repo with no waiting page gets a systemMessage and no block, unless the session is a lane. This check
 does not wait for a git write: the reply's labels are what it reads. Cost: no file written. Reads: the
 transcript this hook already holds. Only on a turn that asks with no send to the writer: the
-own-record import (hooks/own_session.py) and one more transcript read, in a session with a remote id. A lane
+own-record import (hooks/own_session.py) and one more transcript read, in a session with a remote id. A record that
+marks a lane adds a consultant lease read, up to 3 a Stop (this check, its acks and the review-record check), and
+the page writer proof one triage lease read, each at most 4 git starts inside 10 s. A lane
 reads no layout; an owner-facing turn with no counted send reads the extras file for the writer key first, when the transcript has no meta/page read, then for the page; a send to the key writer returns after the first read (`decisions-reach-a-clickable-pick`).
 A reply that holds Input Needed or a prose line ending in `?` also gets the past-ruling check (one Sonnet call, rule
 `past-ruling`, or the Unvetted remedy) and the option-key check (rule `question-keys`), both from hooks/question_form.py.
@@ -104,8 +106,8 @@ tool counts by its full name. Each tool the reply names is cleared, on a
 stop_hook_active rewrite too, which never blocks on a refusal (decision refusals-reach-the-owner).
 Cost: one stat per Stop when the session had no refusal.
 
-The triage hold (a roadmap build's `stalled step:` lines): a session whose own newest get_session record carries
-cs-build:triage (hooks/guard_merge.py _own_role_proved) cannot end a turn while the newest roadmap build output in its
+The triage hold (a roadmap build's `stalled step:` lines): a session that holds the triage lease
+(hooks/guard_merge.py _own_role_proved) cannot end a turn while the newest roadmap build output in its
 transcript (the result of a Bash run of build.py) has an entry line, `stalled step: <id> (...)` or
 `stalled step: item <n> (...)`. An unknown line is no entry. The hold also covers a Stop after a refusal
 (stop_hook_active), which it releases only when the report's Input Needed section names every entry's id and item
@@ -177,7 +179,7 @@ task-notification or peer note starts a relay turn; only this check counts a que
 is judged by the landing rules above, as before. The refusal offers the one-line form and names no act. Cost: a regex read of the
 reply, plus the turn's records already in hand and one `_turn_acks` read; no file, process, timer or log.
 
-Review-record check (incident: on Nov 7, 3 of 67 open PRs had a review record): in a lane (own get_session record tagged cs-build:lane, or with a parent), a reply line outside fences
+Review-record check (incident: on Nov 7, 3 of 67 open PRs had a review record): in a lane (own get_session record with a parent or a lane title, and no consultant lease), a reply line outside fences
 that holds `round <N>` or `reviewer` and a capital PASS or PASSED claims a PASS, in either order; an inline code span counts. A PASS a negation governs ("not PASS",
 "did not PASS") claims nothing, nor does a PASS whose clause places it in the past ("was before the fix", "went stale"). Clauses split on `,`, `;` and `--`; a
 history word in another clause hides no claim. The line claims it for each PR it names, as
@@ -189,7 +191,7 @@ record) and never the live head; a record live_review_state reads open or held i
 remedy as a missing record, with the post as a new comment), not as a missing record; it names the CI line as the cause only when text follows that line before the first `---` line. merge/merge.py is loaded by hooks/guard_merge.py merge_module: beside the hooks' real path (the installed symlink), then in the
 checkout the global rules file names (the copied cloud layout); a tool it cannot load is UNKNOWN. Reads: `gh api` REST only, two per claimed PR
 (the PR, then its issue comments, every page); a Stop with no claim, or in an owner-facing session, reads nothing. A failed read, or an error in the check, never
-blocks: it adds a systemMessage that says UNKNOWN. Cost: 2 gh reads per claimed PR in a lane Stop, plus the guard_merge and merge module imports; no file,
+blocks: it adds a systemMessage that says UNKNOWN. Cost: 2 gh reads per claimed PR in a lane Stop, one consultant lease read, plus the guard_merge and merge module imports; no file,
 process kept or timer. A stale record adds the clean-merge read (merge/merge.py clean_merges_after): one commit read and one compare per merge
 commit, local git starts, and at most one `git fetch origin`, all inside the review check's REVIEW_CHECK_BUDGET. A records-page commit in the walk adds one
 temporary worktree, one `git show` and one run of the records generator, once per such commit. A stop_hook_active rewrite is not checked.
@@ -272,7 +274,7 @@ def _hooks_on_path():
 
 
 _hooks_on_path()
-from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG, checkin_tool  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
+from shared_names import CI_CHECKIN_TOOLS, LANE_TAG, checkin_tool, is_lane_record  # noqa: E402,F401  the one home of the lane-record and check-in names, shared with hooks/guard_load_brake.py (lane record) and hooks/stall_watch.py (check-in); lint/test_report_guard_stamped.py reads LANE_TAG here to tell which copy was imported
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
 from shared_names import MACHINE_TAGS, NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check reads the task notice and the side-sessions-event frame from them, and the turn start reads a queued notice by them
 
@@ -2132,27 +2134,32 @@ def mistake_problem(text):
     return MISTAKE_REASON % repr(clause[:80])
 
 
-def _own_lane_read(path, own_id):
-    """(is_lane, parent id): this session's own get_session record in the transcript. A lane carries the
-    tag cs-build:lane or a parent_session_id. No record reads as owner-facing, and so does the consultant tag
-    even with a parent id, unless the lane tag is there too."""
+def _own_lane_read(hook, own_id):
+    """(is_lane, parent id): this session's own get_session record in the Stop hook's transcript. A lane record names a
+    parent_session_id or a lane title (shared_names.is_lane_record). The holder of the consultant hat lease is owner
+    facing, whatever its record names. No record reads as owner-facing. A failed lease read proves nothing, so the
+    record's lane marks stand. Cost: one transcript read; for a lane record, one lease read (guard_merge._lease_proves,
+    at most 4 git starts)."""
     import own_session
-    tags, _tagged_after, parent = own_session.own_session_read(path, own_id)
-    if tags is None or (CONSULTANT_TAG in tags and LANE_TAG not in tags):
+    _tags, _tagged_after, record = own_session.own_record(hook.get("transcript_path"), own_id)
+    if record is None or not is_lane_record(record):
         return False, None
-    return LANE_TAG in tags or bool(parent), parent
+    from guard_merge import _lease_proves
+    if _lease_proves("consultant", own_id, hook.get("cwd")):
+        return False, None
+    parent = record.get("parent_session_id")
+    return True, parent if isinstance(parent, str) and parent else None
 
 
 PAGE_WRITER_ROLE = "triage"  # the session role that always writes the waiting page
 
 
-def _is_page_writer(path):
-    """True when this session's own newest get_session record carries cs-build:triage: the triage session is the
-    repo's page writer, whatever parent id its record names (guard_merge's one triage reader)."""
+def _is_page_writer(hook):
+    """True when this session holds the triage hat lease: the triage session is the repo's page writer, whatever parent
+    id its record names (guard_merge's one triage reader). Cost: one lease read, at most 4 git starts."""
     _hooks_on_path()
-    from guard_merge import ROLE_TAG_PREFIX, _own_proved_tags
-    tags = _own_proved_tags(path)  # the page right still reads the tag: ruling 992a moves the merge and triage proofs to the lease, and the page right is a later step
-    return tags is not None and ROLE_TAG_PREFIX + PAGE_WRITER_ROLE in tags
+    from guard_merge import _own_role_proved
+    return _own_role_proved(hook.get("transcript_path"), PAGE_WRITER_ROLE, hook.get("session_id") or "", hook.get("cwd"))
 
 
 def _turn_acts(records, turn, acks):
@@ -2202,11 +2209,11 @@ def question_problem(records, turn, text, hook):
     The refusal names the key and its extras file only when the key was read and gave no usable id; a meta/page read
     whose result names no writer keeps the refusal's old text, since the key is not read there. The question box counts
     only in a repo with no waiting page. A send to @parent reaches no one there.
-    Lane: a send to the parent or the page writer; a send to @parent counts only in a lane. A session whose own
-    newest get_session record carries cs-build:triage is the page writer, not a lane, though its record names a
-    parent: it is owner-facing, so its items write to this repo's page passes.
+    Lane: a send to the parent or the page writer; a send to @parent counts only in a lane. A session that holds
+    the triage lease is the page writer, not a lane, though its record names a parent: it is owner-facing, so its
+    items write to this repo's page passes.
     Cost: nothing past the text check when the turn has no question or sends to the writer. Else the own-record
-    import and a transcript read, only in a session with a remote id. A lane reads no layout; an owner-facing
+    import and a transcript read, only in a session with a remote id, plus a lease read for a lane record. A lane reads no layout; an owner-facing
     turn with no counted send reads the extras file for the writer key (`layout.page_writer_key`) first, when the transcript
     has no meta/page read, then for the page (`layout.waiting_page`); a send to the key writer returns after the first read."""
     if not (offers_a_pick(text) or asks_a_question(text)):
@@ -2226,7 +2233,7 @@ def question_problem(records, turn, text, hook):
     _hooks_on_path()
     from override import remote_session_id
     own_id = remote_session_id()
-    lane, parent = _own_lane_read(hook.get("transcript_path"), own_id) if own_id else (False, None)
+    lane, parent = _own_lane_read(hook, own_id) if own_id else (False, None)
     if lane:
         if parent:
             acks[parent] = {parent} | PARENT_TARGETS
@@ -2234,7 +2241,7 @@ def question_problem(records, turn, text, hook):
         wanted = ({parent} if parent else set()) | ({writer} if writer else set()) | PARENT_TARGETS
         if any(t & wanted for t in sends):
             return "", ""
-        if not _is_page_writer(hook.get("transcript_path")):
+        if not _is_page_writer(hook):
             return LANE_REFUSAL, ""
         # The triage session names a parent id in its record but is the page writer: its items write counts too.
     root = repo_root(hook.get("cwd"))
@@ -3686,7 +3693,7 @@ def _turn_acks(records, hook):
     _hooks_on_path()
     from override import remote_session_id
     own_id = remote_session_id()
-    parent = _own_lane_read(hook.get("transcript_path"), own_id)[1] if own_id else None
+    parent = _own_lane_read(hook, own_id)[1] if own_id else None
     if parent in senders:
         acks[parent] = {parent} | PARENT_TARGETS
     return acks
@@ -3851,7 +3858,7 @@ def review_record_problem(hook, text):
     _hooks_on_path()
     from override import remote_session_id
     own_id = remote_session_id()
-    if not own_id or not _own_lane_read(hook.get("transcript_path"), own_id)[0]:
+    if not own_id or not _own_lane_read(hook, own_id)[0]:
         return "", ""
     unnamed = [c for c in claims if not c[1]]
     numbers = list(dict.fromkeys(n for _line, nums in claims for n in nums))

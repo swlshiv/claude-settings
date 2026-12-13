@@ -31,7 +31,7 @@ Holder: --holder, else holder_id() of the caller's environment (`session_X` for 
 CLAUDE_CODE_SESSION_ID). A caller with no id cannot take or give back.
 Exit codes: 0 done (take: taken or own; give: given or free; lift: lifted or free; show), 1 refused (held, not-holder),
 2 UNKNOWN (a read or push that failed or ran past its time) or a bad argument. A read that fails is UNKNOWN, never free.
-Cost: holds() and read() start git for `ls-remote`, one `fetch` of the ref (once more when that fetch fails) and one `log` on a sha not
+Cost: holds() and read() with `local` start git for `ls-remote` alone when the record's commit is a loose object in the repo. Else holds() and read() start git for `ls-remote`, one `fetch` of the ref (once more when that fetch fails) and one `log` on a sha not
 seen before in this process; a sha seen before costs the `ls-remote` alone. A commit never changes, so the sha-to-record cache is safe. The
 ref's own sha is never cached. The fetch is a dry run (`--dry-run --porcelain`): it brings the objects and prints the tip it got, and writes no ref,
 no remote-tracking ref and no FETCH_HEAD, so two reads never share a ref lock. The `log` reads the record at that sha, so a record
@@ -53,10 +53,12 @@ import socket
 import subprocess
 import sys
 import time
+import zlib
 from collections import namedtuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import git_reads  # noqa: E402  the one home of a checkout's git directory read from files (hooks/git_reads.py)
 import own_session  # noqa: E402  the one home of the local id shape (_LOCAL_ID)
 import override  # noqa: E402  the one home of the cloud session id (hooks/override.py, remote_session_id)
 
@@ -193,13 +195,28 @@ def _record_at(repo, remote, name, sha, deadline):
     return key[1], _records[key]
 
 
-def read(repo, remote, name, budget_s=READ_BUDGET_S):
-    """The lease's Record(sha, fields, released), or None when the ref is absent. Raises Unknown when the read fails or runs past budget_s."""
+def _loose_message(repo, sha):
+    """The message of commit `sha` from its loose object file in the git directory of `repo`, else None (packed, absent or unreadable).
+    A commit's name is the hash of its content, so a local copy is the remote's record. No git start where the checkout's files name its
+    git directory (git_reads.git_common_dir)."""
+    try:
+        with open(os.path.join(git_reads.git_common_dir(repo), "objects", sha[:2], sha[2:]), "rb") as handle:
+            head, _, body = zlib.decompress(handle.read()).partition(b"\0")
+    except (OSError, TypeError, zlib.error):
+        return None
+    return body.partition(b"\n\n")[2].decode("utf-8", "replace").strip() if head.startswith(b"commit ") else None
+
+
+def read(repo, remote, name, budget_s=READ_BUDGET_S, local=False):
+    """The lease's Record(sha, fields, released), or None when the ref is absent. Raises Unknown when the read fails or runs past budget_s.
+    `local` reads the record the ref names from `repo`'s own loose object when it is there, so the read is one `ls-remote`."""
     deadline = time.monotonic() + budget_s
     sha = _tip(repo, remote, name, deadline)
     if not sha:
         return None
-    sha, message = _record_at(repo, remote, name, sha, deadline)
+    message = _loose_message(repo, sha) if local else None
+    if message is None:
+        sha, message = _record_at(repo, remote, name, sha, deadline)
     return _parse(sha, message)
 
 
@@ -270,9 +287,9 @@ def _host():
     return _line(socket.gethostname())
 
 
-def holds(repo, remote, name, holder, budget_s=READ_BUDGET_S):
-    """True only when the lease is live and its holder line is `holder`. Raises Unknown on a failed read."""
-    record = read(repo, remote, name, budget_s)
+def holds(repo, remote, name, holder, budget_s=READ_BUDGET_S, local=False):
+    """True only when the lease is live and its holder line is `holder`. Raises Unknown on a failed read. `local` as in `read`."""
+    record = read(repo, remote, name, budget_s, local)
     return bool(holder) and record is not None and live(record, name) and record.fields.get("holder") == holder
 
 

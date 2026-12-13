@@ -7,7 +7,7 @@ Every started session runs two checks on itself. Both are in `hooks/start_check.
 1. The load check flags. It does not stop. `start_check.py` `main` prints one line: SessionStart `additionalContext`. It has no `continue` and no `stopReason`. The check is the full-machine load brake (decision `machine-load-brake`, the machine-load brake). The coordinator picked a flag over a stop (08:40 CST, 2026-11-15). The owner has not ruled; owner confirmation is open.
 2. The model check blocks a started session's first prompt above Sonnet, and holds the block on later prompts. Rule `roles-sonnet-is-the-ceiling` (Sonnet is the ceiling) and decision `agent-model-cap` (the model per role) set the line. Owner ask, 2026-12-04 22:27-22:29 CST: lanes run Sonnet unless a model was named, with no after-the-call switch. The block's details are session picks (see "The first-prompt block").
 
-The flag text tells the session what to do. It addresses a session tagged `cs-build:lane`, read with `get_session` and passing no session_id. That session does no work and tells its parent it started in this state. A session that is not a lane (the owner's own) goes on.
+The flag text tells the session what to do. It addresses a session whose own record, read with `get_session` and passing no session_id, names a `parent_session_id` or a title that opens `Lane <branch slug>:`, and that holds no hat lease. That session does no work and tells its parent it started in this state. Any other session (the owner's own) goes on.
 
 Decision `start-session-not-pretooluse` (start_session is not judged at PreToolUse) left the load brake lost from the caller's side. This record moves the brake to the started session, as a flag. It does not move the handoff check.
 
@@ -43,7 +43,7 @@ Session pick under rule `parallelism-keep-going` (keep working on what does not 
 
 Departs from: main stops no `start_session` at full. The load brake does not reach that tool (`machine-load-brake`; since PR 3501). Main still refuses Agent, Task and Workflow starts at full. This hook flags every local startup at full load. Main blocks no started session's first prompt above Sonnet. This check does.
 
-It flags rather than stops, because the hook cannot tell a lane from an owner session. `flag_text` reads only the source and the load, so it reads no lane tag. The flag text tells the session to read its own tags with `get_session`. The lane check is that session's own read. `machine-load-brake`, lane sessions, says: "A `parent_session_id` alone makes no lane: triage and the batch runner carry one."
+It flags rather than stops, because the hook cannot tell a lane from an owner session. `flag_text` reads only the source and the load, so it reads no lane mark. The flag text tells the session to read its own record with `get_session`. The lane check is that session's own read. A hat session that carries a `parent_session_id`, such as triage or the batch runner, is told apart by its hat lease.
 
 Coordinator pick, 08:40 CST Nov 15: a flag, not a stop. This is not an owner ruling. Owner confirmation: open.
 
@@ -76,7 +76,7 @@ All nine are unmeasured. No command settles them here.
 1. Whether the desktop app delivers SessionStart `additionalContext` to a `start_session` session. If not, the flag never reaches the model.
 2. Whether a `start_session` session runs its startup SessionStart hook at all. If not, the load brake does not run there, no state file is written there, and its first prompt passes.
 3. Cloud delivery. The generated cloud settings step of `install.sh` drops startup entries from the cloud `settings.json`. The startup loop in the refresh hook's child runs them instead. There the JSON line shares stdout with plain-text startup hooks such as daily_note and session_start.sh. Whether a cloud session receives the flag is unmeasured. The cloud tests run the hook directly, not through `install.sh`.
-4. Lane tag at first read. `session-tiers` sets the lane tag on `create_session` calls. Whether a `start_session` session already carries `cs-build:lane` at its first `get_session` is unmeasured. If the tag is set after the start, the session reads no tag and goes on.
+4. A hat lease at first read. A started session that has not yet run `lease take` holds no hat lease, so a triage or batch runner session with a parent reads the flag as a lane until it takes its lease.
 5. Whether a started session's transcript has line 1 at SessionStart. If not, no caller is found, no state file is written, and the first prompt passes. Fails open.
 6. Whether the caller's `start_session` result is written before the started session's first prompt. If not, `find_start_call` takes the latest call with the same prompt text.
 7. Whether a startup SessionStart payload carries `model`. If not, `record_model` logs one unknown line and writes no file, and the first prompt passes.
