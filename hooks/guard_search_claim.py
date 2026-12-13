@@ -321,11 +321,14 @@ REFUTER_COPY = "To fix: copy the line of the run that vetted this plan, then com
 # (`STANDS WITH CHANGES (revise)`); only these count.
 VERDICT_WORD = re.compile(r"\b(holds|revise|refuted)\b", re.I)
 VERDICT_LABEL = re.compile(r"[\W\d_]*verdict\b", re.I)  # a line that starts with `Verdict`, past marks and a list marker
-REPORT_HEAD_LINES = 8  # how many of a report's non-blank lines hold its verdict
+# The notices the harness puts ahead of a report that relays text others wrote, raw or with `<` escaped: not the report's own words.
+REPORT_NOTICE = re.compile(r"\s*(?:\[harness:|(?:<|&lt;)artifact-content-authored-by-others|"
+                           r"This agent read Artifact content written by people other than you)", re.I)
+HEADING = re.compile(r"\s{0,3}#{1,6}\s")  # a Markdown heading line: a section of a report or a plan starts here
+LIST_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
 BRIEF_WORDS = 12  # how many words of a run's brief a refusal prints beside its line
 TOOL_USE_ID = re.compile(r"<tool-use-id>\s*([^<\s]+)\s*</tool-use-id>")
 NOTICE_RESULT = re.compile(r"<result>(.*)</result>", re.S)
-WRAP_LINES = 2  # how many lines after a Refuter line a rewrap may carry its verdict onto
 
 
 def _plan_refuter():
@@ -336,11 +339,28 @@ def _plan_refuter():
 
 
 def report_verdict(text):
-    """The verdict word of a refuter's report, lower-cased: in the first REPORT_HEAD_LINES non-blank lines, the verdict word
-    (holds, revise, refuted) on or just after the first `Verdict` label line, or with no label line the first one anywhere. A label
-    with no verdict word on or after it gives none. '' for a report with none."""
-    rows = [line for line in text.splitlines() if line.strip()][:REPORT_HEAD_LINES]
+    """The verdict word of a refuter's report, lower-cased. The report opens with its verdict (agents/refuter.md, "Report once.
+    Start with the verdict."), so only its opening is read, past the harness notices (REPORT_NOTICE). A line that starts with
+    `Verdict` (past marks and a list marker) in the report before its first heading that is no such label gives the word (holds,
+    revise, refuted) on that line or the next non-blank one, and none when those hold none. With no such line, the opening is the
+    report's first paragraph, up to its first blank line, and the first word in it counts. '' for a report with none."""
+    lines = [line for line in text.splitlines() if not REPORT_NOTICE.match(line)]
+    section = []
+    for line in lines:
+        if HEADING.match(line) and not VERDICT_LABEL.match(line):
+            break
+        section.append(line)
+    rows = [line for line in section if line.strip()]
     label = next((at for at, row in enumerate(rows) if VERDICT_LABEL.match(row)), None)
+    if label is None:
+        paragraph, started = [], False
+        for line in lines:
+            if line.strip():
+                started = True
+                paragraph.append(line)
+            elif started:
+                break
+        rows = paragraph
     found = VERDICT_WORD.search("\n".join(rows if label is None else rows[label:label + 2]))
     return found.group(1).casefold() if found else ""
 
@@ -447,15 +467,16 @@ def _other_parents(top, cache):
 
 def refuter_claims(plan, text):
     """[(claim, whole)] for the Refuter lines of `text` (plan.refuter_lines, the one reader of the form). `whole` is the line
-    with the next lines joined on, up to WRAP_LINES and a blank line, until it holds a date, a verdict and a run id, since a
-    rewrap may carry them onto the next lines. The claim is `whole` through its verdict word, whitespace collapsed, so text after the verdict
+    with the lines after it joined on until it holds a date, a verdict and a run id, since a rewrap may carry them onto the next
+    lines. A wrapped line runs to the next blank line, list item, heading or Refuter line, and no further. The claim is `whole` through its verdict word, whitespace collapsed, so text after the verdict
     is no part of it. A line with no `, <date>, <verdict>` stays whole."""
     rows, found, at = text.splitlines(), [], 0
     for line in plan.refuter_lines(text):
         at = rows.index(line, at)
         joined = " ".join(line.split())
-        for more in rows[at + 1:at + 1 + WRAP_LINES]:
-            if (plan.date_and_verdict(joined) and plan.run_id(joined)) or not more.strip():
+        for more in rows[at + 1:]:
+            if ((plan.date_and_verdict(joined) and plan.run_id(joined)) or not more.strip() or LIST_ITEM.match(more)
+                    or HEADING.match(more) or plan.REFUTER.match(more)):
                 break
             joined += " " + " ".join(more.split())
         label = plan.REFUTER.match(joined)
