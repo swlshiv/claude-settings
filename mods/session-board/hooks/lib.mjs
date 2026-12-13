@@ -465,21 +465,23 @@ export const brakeLowest = rows => rows[0].at
 // The row that sends the wind-down prompt.
 export const brakeWindDown = rows => rows.find(r => r.windDown).at
 
-// The read-out: each window's last reading and reset time, the level in force, the next line and the lines in force.
-export function brakeReadout(usage, windows, lines, custom) {
+// The read-out: each window's last reading and reset time, the level in force at `now`, the next line and the lines in force.
+export function brakeReadout(windows, now, lines, custom) {
   const rows = brakeRows(lines)
   const shown = `${lines.join(' ')} (${custom ? 'saved with /brake' : 'default'})`
-  if (typeof usage !== 'number') return 'Usage brake: no reading yet, so nothing is refused. The saved lines are read at each reading.'
+  if (!windows.length) return 'Usage brake: no reading yet, so nothing is refused. The saved lines are read at each reading.'
+  const { level } = brakeLevelAt(windows, now)
   const read = windows.map(w => {
     const ms = typeof w.resetsAt === 'string' ? Date.parse(w.resetsAt) : NaN
     const reset = Number.isFinite(ms) ? new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZoneName: 'short' }) : ''
-    return `Usage brake: ${Number(w.percentUsed.toFixed(1))}% of the ${BRAKE_WINDOWS.get(w.kind)} limit${reset ? `, resets ${reset}` : ''}.`
+    const gone = hasReset(w, now) ? ' That window has reset, so it sets no level.' : ''
+    return `Usage brake: ${Number(w.percentUsed.toFixed(1))}% of the ${BRAKE_WINDOWS.get(w.kind)} limit${reset ? `, resets ${reset}` : ''}.${gone}`
   })
-  const now = rows.filter(r => usage >= r.at).pop()
-  const next = rows.find(r => usage < r.at)
+  const row = level === null ? undefined : rows.filter(r => level >= r.at).pop()
+  const next = rows.find(r => level === null || level < r.at)
   return [
     ...read,
-    now ? `In force: the ${now.at}% line, ${now.name}.` : `In force: nothing (under the ${rows[0].at}% line).`,
+    row ? `In force: the ${row.at}% line, ${row.name}.` : `In force: nothing (under the ${rows[0].at}% line).`,
     next ? `Next: the ${next.at}% line, ${next.name}.` : 'Next: none, this is the last line.',
     `Lines in force: ${shown}. Change them with /brake 88 90 92 95 (four ascending numbers); it reaches every session at its next reading.`,
   ].join('\n')
@@ -514,6 +516,14 @@ export function chainsCommands(line) {
   return false
 }
 
+const hasReset = (w, now) => Date.parse(w.resetsAt) <= now
+// { level, name } of the windows still running at `now`: the highest percent and that window's name. A window whose reset
+// time has passed sets none, since its reading is from before the refill. level is null with none running.
+export function brakeLevelAt(windows, now) {
+  let top = null
+  for (const w of windows) if (!hasReset(w, now) && (top === null || w.percentUsed > top.percentUsed)) top = w
+  return top ? { level: top.percentUsed, name: BRAKE_WINDOWS.get(top.kind) } : { level: null, name: null }
+}
 // { level, windows } of the all-models windows: each kind's highest entry, and the highest percent among them. level is
 // null with no reading.
 export function brakeReading(rateLimits) {
@@ -538,13 +548,13 @@ function isHandoffWrite(tool, input, sessionId) {
 
 // { reason, matched } when the brake refuses this call at this level, else null. The reason comes from the highest row that
 // stops the call, so it never names a number the table does not hold.
-export function brakeRefusal(level, tool, input, sessionId, agentId, table = BRAKE_LEVELS) {
+export function brakeRefusal(level, tool, input, sessionId, agentId, table = BRAKE_LEVELS, name = null) {
   if (typeof level !== 'number' || level < brakeLowest(table)) return null
   const call = { tool, input, sessionId, agentId }
   const row = table.filter(r => level >= r.at).reverse().find(r => r.refuses(call))
   if (!row) return null
   const pct = Number(level.toFixed(1))
-  return { matched: `${pct}% ${clean(tool, 40)}`, reason: `Usage brake (rule ${BRAKE_RULE}): usage is at ${pct}%, over the ${row.at}% line. ${row.text}` }
+  return { matched: `${pct}% ${clean(tool, 40)}`, reason: `Usage brake (rule ${BRAKE_RULE}): usage is at ${pct}%${name ? ` of the ${name} limit` : ''}, over the ${row.at}% line. ${row.text}` }
 }
 
 // Python for the hooks folder: the one handed in, else the config folder's own (CLAUDE_CONFIG_DIR, else ~/.claude).

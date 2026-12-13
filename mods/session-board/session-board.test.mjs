@@ -1600,7 +1600,7 @@ await test("question box: GUARD_PY writes one guard.log line through the real gu
   } finally { rmSync(cfg, { recursive: true, force: true }) }
 })
 
-// ---- the usage brake (rule usage-brake): the all-models seven_day reading sets one level, and each refusal names the rule.
+// ---- the usage brake (rule usage-brake): the higher all-models five_hour or seven_day reading sets one level, and each refusal names the rule.
 // session.measure carries the windows. The rows, each adding to the one below: 88 refuses Workflow; 90 adds session
 // starts; 92 adds new-work Agent and Task spawns, and sends one /safe-stop prompt per crossing; 95 refuses every call
 // except one git push, status, add or commit line in the main session, and the handoff write. The thresholds are
@@ -1668,11 +1668,26 @@ await test('usage brake reader: the higher of seven_day and five_hour sets the l
 
 await test('usage brake read-out names each window it reads, and the level follows the higher one', async () => {
   const h = await brakeHost()
-  await measure(h, [{ kind: 'five_hour', percentUsed: 91, resetsAt: '2026-12-13T22:30:00Z' }, { kind: 'seven_day', percentUsed: 8, resetsAt: '2026-12-20T15:00:00Z' }])
+  await measure(h, [{ kind: 'five_hour', percentUsed: 91, resetsAt: '2027-02-13T22:30:00Z' }, { kind: 'seven_day', percentUsed: 8, resetsAt: '2027-02-20T15:00:00Z' }])
   const t = (await fire(h, 'command.run', { command: 'brake', args: '' })).text
-  assert.match(t, /91% of the five-hour limit, resets Dec 13/, 'the five-hour line')
-  assert.match(t, /8% of the seven-day limit, resets Dec 20/, 'the seven-day line')
+  assert.match(t, /91% of the five-hour limit, resets Feb 1[34]/, 'the five-hour line')
+  assert.match(t, /8% of the seven-day limit, resets Feb 2[01]/, 'the seven-day line')
   assert.match(t, /90%[^\n]*no new session/i, 'level in force follows the higher window')
+})
+
+await test('usage brake reset: a window whose reset time has passed no longer sets the level; a refusal names the window', async () => {
+  const h = await brakeHost()
+  const at = ms => new Date(h.now + ms).toISOString()
+  await measure(h, [{ kind: 'five_hour', percentUsed: 96, resetsAt: at(60000) }, { kind: 'seven_day', percentUsed: 89, resetsAt: at(86400000) }])
+  const hard = await attempt(h, 'Read', { file_path: '/x' })
+  expectRefused(hard, 'Read at 96% before the reset')
+  assert.match(hard.why, /five-hour/, 'the refusal names the window')
+  h.now += 120000
+  expectRuns(await attempt(h, 'Read', { file_path: '/x' }), 'Read after the five-hour reset, with no new reading')
+  expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow still refused by seven_day at 89%')
+  const t = (await fire(h, 'command.run', { command: 'brake', args: '' })).text
+  assert.match(t, /five-hour[^\n]*has reset/i, 'the read-out says the window has reset')
+  assert.match(t, /88%[^\n]*no Workflow/i, 'level in force follows the live window')
 })
 
 await test('usage brake rows 88 and 90: Workflow is refused from 88%, session starts from 90%; at 87% and 89% they run', async () => {
@@ -1863,9 +1878,9 @@ const WORKFLOW = { script: 'x' }
 await test('usage brake read-out: /brake and /board text show the last reading, its reset, the level in force, the next line and the lines in force; no reading says so', async () => {
   const h = await brakeHost()
   assert.match((await brakeCmd(h, '')).text, /no reading/i, 'read-out before any reading')
-  await measure(h, [{ kind: 'seven_day', percentUsed: 91.2, resetsAt: '2026-12-12T19:00:00Z' }])
+  await measure(h, [{ kind: 'seven_day', percentUsed: 91.2, resetsAt: '2027-02-12T19:00:00Z' }])
   const t = (await brakeCmd(h, '')).text
-  assert.match(t, /91\.2%/, 'percent'); assert.match(t, /Dec 1[23]/, 'reset day'); assert.match(t, /90%[^\n]*no new session/i, 'level in force')
+  assert.match(t, /91\.2%/, 'percent'); assert.match(t, /Feb 1[23]/, 'reset day'); assert.match(t, /90%[^\n]*no new session/i, 'level in force')
   assert.match(t, /92%[^\n]*wind-down/i, 'next line'); assert.match(t, /88 90 92 95/, 'lines in force'); assert.match(t, /default/, 'marks the default')
   assert.match(await boardText(h), /91\.2%/, '/board text carries the read-out')
   await measure(h, [{ kind: 'seven_day', percentUsed: 50, resetsAt: 'not a date' }])
