@@ -9548,15 +9548,23 @@ class ReadyChecksRun(unittest.TestCase):
         cls.run_dir = _test_temp.run_folder()  # test-temp-standard: the plain repo below is made in this run's folder
         cls.addClassCleanup(shutil.rmtree, cls.run_dir, True)
 
-    def ci_job_calls(self, checks, events=None):
+    def ci_job_calls(self, checks, events=None, covered=None):
         """Runs run_ready_checks on a plain repo, with ci-job stubbed to a pass. -> the argv of each ci-job call. `events`, when given,
-        takes "ci-job" at each ci-job call and ("wait", caller) at each CPU wait, in the order they happen."""
+        takes "ci-job" at each ci-job call and ("wait", caller) at each CPU wait, in the order they happen. A refusal fails the case."""
+        calls, stop = self.checks_run(checks, events, covered)
+        if stop is not None:
+            self.fail("run_ready_checks refused before its checks ran: %s" % stop)
+        return calls
+
+    def checks_run(self, checks, events=None, covered=None):
+        """Runs run_ready_checks as ci_job_calls does, with `covered` as its draft-run rows (draft_ready_covered's shape).
+        -> (the argv of each ci-job call, the text of a refusal or None). A refusal is the answer, never an error with a traceback."""
         events = [] if events is None else events
         wt = tempfile.mkdtemp(dir=self.run_dir)
         sh(wt, "git", "init", "-q")
         sh(wt, "git", "checkout", "-q", "-B", "main")
         put(os.path.join(wt, "a.txt"), "a\n"); sh(wt, "git", "add", "-A"); sh(wt, "git", "commit", "-qm", "a")
-        calls, real = [], merge.sh
+        calls, real, stop = [], merge.sh, None
         def stub(args, *a, **k):
             if args[1:2] == [merge.CI_JOB]:
                 calls.append(list(args))
@@ -9565,10 +9573,10 @@ class ReadyChecksRun(unittest.TestCase):
             return real(args, *a, **k)
         with unittest.mock.patch.object(merge, "sh", stub), cpu_wait.patched(cpu_wait.Recorder(events)):
             try:
-                merge.run_ready_checks(wt, 7, "main", checks)
-            except merge.Stop as e:  # a refusal fails the case with its text, as an assert, never as an error with a traceback
-                self.fail("run_ready_checks refused before its checks ran: %s" % e)
-        return calls
+                merge.run_ready_checks(wt, 7, "main", checks, covered=covered)
+            except merge.Stop as e:
+                stop = str(e)
+        return calls, stop
 
     def test_the_ready_checks_run_ci_job_with_pinned(self):
         calls = self.ci_job_calls(["check invariants"])
@@ -9590,6 +9598,24 @@ class ReadyChecksRun(unittest.TestCase):
         self.assertEqual(len(calls), 1, calls)
         argv = [a for a in calls[0][2:] if a != "--pinned"]
         self.assertEqual(argv, ["checks", "--step", "check invariants", "--step", "records page", "--base", "origin/main", "--scoped"], calls[0])
+
+    def test_a_row_the_draft_run_failed_refuses_before_any_ci_job_run(self):
+        calls, stop = self.checks_run(["check invariants", "records page"], covered={"check invariants": ("fail", job_link(7, 3))})
+        self.assertIsNotNone(stop, "a row the draft run failed did not refuse the ready checks: the ci-job calls were %r" % (calls,))
+        self.assertIn("FAIL in the draft run on GitHub", stop, "the refusal does not name the draft run: %s" % stop)
+        self.assertEqual(calls, [], "a ready check ran locally though the draft run failed another row: %r" % (calls,))
+
+    def test_a_row_the_draft_run_passed_is_not_rerun_and_the_rest_still_run(self):
+        calls, stop = self.checks_run(["check invariants", "records page"], covered={"check invariants": ("pass", job_link(7, 3))})
+        self.assertIsNone(stop, "a row the draft run passed refused the ready checks: %s" % stop)
+        self.assertEqual(len(calls), 1, "the ci-job calls were %r, not one for the row the draft run did not run" % (calls,))
+        argv = [a for a in calls[0][2:] if a != "--pinned"]
+        self.assertEqual(argv, ["checks", "--step", "records page", "--base", "origin/main", "--scoped"],
+                         "the row the draft run passed was rerun here, or the other row was lost: %r" % (calls,))
+        with self.subTest(case="every row covered"):
+            calls, stop = self.checks_run(["check invariants"], covered={"check invariants": ("pass", job_link(7, 3))})
+            self.assertIsNone(stop, "every row covered refused the ready checks: %s" % stop)
+            self.assertEqual(calls, [], "every row covered still ran ci-job: %r" % (calls,))
 
 class ReadyRecordCites(Env):
     """`merge <pr> --ready` runs the records-and-rules check before the ready mark: the cites action's checks.yml step, named in the base's
@@ -32341,6 +32367,54 @@ class DraftReady(CloudSession):
         self.assertTrue(self.host.batch_pulls[101]["draft"], "the draft went ready though the host refused it: %s" % out)
         self.assertFalse(getattr(self.host, "merged", False), "a draft confirm merged #101: %s" % out)
 
+    def covered_by_draft_run(self, verdict):
+        """The host reads `verdict` for the one ready row, check invariants, as Host.draft_ready_rows does for a head whose draft run ran it."""
+        self.host.draft_ready_rows = lambda sha, groups: {"check invariants": (verdict, job_link(4300, 1))}
+
+    def test_a_row_the_draft_run_passed_marks_the_draft_ready_with_no_local_run(self):
+        self.ready_checks_on_main()
+        self.lane(101)
+        self.host.batch_pulls[101]["draft"] = True
+        self.covered_by_draft_run("pass")
+        with self.ready_check_answers("fail") as ran:  # a local run would fail: the mark ready proves none ran
+            rc, out = self.run_merge("101", "--confirm")
+        self.assertEqual(ran, [], "the draft confirm ran a ready check here though the draft run passed it: %s" % out)
+        self.assertEqual(self.host.readies, [101], "a row the draft run passed did not let the draft confirm mark #101 ready once: %s" % out)
+        self.assertEqual(rc, 0, "exit %s, not 0, for a draft whose ready row the draft run passed: %s" % (rc, out))
+
+    def test_a_row_the_draft_run_failed_refuses_the_ready_mark_with_no_local_run(self):
+        self.ready_checks_on_main()
+        self.lane(101)
+        self.host.batch_pulls[101]["draft"] = True
+        self.covered_by_draft_run("fail")
+        with self.ready_check_answers("pass") as ran:
+            rc, out = self.run_merge("101", "--confirm")
+        self.assertEqual(ran, [], "the draft confirm ran a ready check here though the draft run failed it: %s" % out)
+        self.assertIn("FAIL in the draft run on GitHub", out, "the refusal does not name the draft run: %s" % out)
+        self.assertEqual(self.host.readies, [], "a row the draft run failed marked #101 ready: %s" % out)
+        self.assertTrue(self.host.batch_pulls[101]["draft"], "a row the draft run failed took the draft out of draft: %s" % out)
+        self.assertEqual(rc, 1, "exit %s, not 1, for a row the draft run failed: %s" % (rc, out))
+
+    def test_a_rebuilt_page_runs_every_row_here_though_the_draft_run_passed_it(self):
+        self.ready_checks_on_main()
+        self.lane(101, debt=True)  # the commit adds a debt, so the rebuilt page changes after the draft run
+        self.host.batch_pulls[101]["draft"] = True
+        self.covered_by_draft_run("pass")
+        with self.ready_check_answers("pass") as ran:
+            rc, out = self.run_merge("101", "--confirm")
+        self.assertTrue(ran, "a rebuilt page took the draft run's pass for its row, though the page changed after that run: %s" % out)
+        self.assertEqual(self.host.readies, [101], "the rebuilt page's draft confirm did not mark #101 ready once: %s" % out)
+
+    def test_a_debt_close_is_refused_though_the_draft_run_passed_the_ready_rows(self):
+        """A covered pass skips the ready row, never the debt-close lint: the rebuilt page deletes a debt, and the lint refuses the close."""
+        self.page_citing_close()
+        self.covered_by_draft_run("pass")
+        rc, out, ran = self.run_draft_on_close("--confirm", [])
+        self.assertIn("fail debt retire", out, "the debt-close lint did not refuse a close whose draft run passed the ready rows: %s" % out)
+        self.assertEqual(rc, 1, "the draft exited %s, not 1, with a red debt close the draft run did not see: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [], "a draft with a refused debt close was marked ready: %s" % out)
+        self.assertTrue(self.host.draft, "a draft with a refused debt close left draft: %s" % out)
+
     def test_a_lane_draft_with_a_failing_ready_check_is_not_marked_ready(self):  # re-pointed from the batch's --ready (act 4)
         self.ready_checks_on_main()
         self.lane(101)
@@ -33354,6 +33428,102 @@ def unit_failed_line(name):
     """A failing unittest case's line in a run's log, in the form unittest prints: FAIL, the test's name, then its dotted id in merge/test_merge.py."""
     return f"FAIL: {name} (merge.test_merge.TouchesRead.{name})"
 
+
+READY_SHA = "e" * 40  # the head the draft_ready_rows and draft_ready_covered cases read
+
+class ReadyRunsHost(merge.Host):
+    """The real Host with the two reads draft_ready_rows makes scripted: `runs` answers the workflow runs of a head (`runs_of`: sha -> runs),
+    and `pages` answers the jobs of a run (`jobs_of`: run id -> jobs). Every other read answers []. The judge is merge.Host.draft_ready_rows itself."""
+
+    def __init__(self, runs_of, jobs_of):
+        super().__init__(required=["checks"], base="main", minute=60, now=lambda: 0.0, pause=lambda s: None)
+        self.runs_of, self.jobs_of = runs_of, jobs_of
+
+    def runs(self, sha):
+        return list(self.runs_of.get(sha, []))
+
+    def pages(self, rel, key=None, fields=None):
+        m = re.fullmatch(r"actions/runs/(\d+)/jobs", rel)
+        return list(self.jobs_of.get(int(m.group(1)), [])) if m else []
+
+def ready_run(rid, status="completed", name=merge.Host.READY_FLOW, event="pull_request"):
+    """One workflow run of a head, as Host.runs lists it: the ready flow's own pull request run unless a case names another."""
+    return {"databaseId": rid, "name": name, "event": event, "status": status, "url": "https://github.com/o/r/actions/runs/%d" % rid}
+
+def ready_job(rid, jid, conclusion, steps, name="checks"):
+    """One job of run `rid`: `steps` is {step name: conclusion}, the steps of that job as the jobs read lists them."""
+    return {"id": jid, "name": name, "conclusion": conclusion, "html_url": job_link(rid, jid),
+            "steps": [{"name": st, "conclusion": c} for st, c in steps.items()]}
+
+class DraftReadyRowsJudge(unittest.TestCase):
+    """merge.Host.draft_ready_rows reads each ready row from the newest checks run of the head: a row whose step passed or failed, or was
+    skipped in a job that succeeded, is read. Any other row is left out, so the ready pass runs it here. Each case scripts its runs and
+    jobs through ReadyRunsHost and reads the rows through the real judge."""
+
+    ROW = "check invariants"
+
+    def read(self, runs, jobs, rows=(ROW,)):
+        return ReadyRunsHost({READY_SHA: runs}, jobs).draft_ready_rows(READY_SHA, merge.ready_job_groups(list(rows)))
+
+    def test_a_passed_step_of_a_finished_job_reads_as_pass_with_its_job_link(self):
+        got = self.read([ready_run(7)], {7: [ready_job(7, 70, "success", {self.ROW: "success"})]})
+        self.assertEqual(got, {self.ROW: ("pass", job_link(7, 70))}, "a passed step of a succeeded job read as %r" % (got,))
+
+    def test_a_failed_step_of_a_finished_job_reads_as_fail_with_its_job_link(self):
+        got = self.read([ready_run(7)], {7: [ready_job(7, 70, "failure", {self.ROW: "failure"})]})
+        self.assertEqual(got, {self.ROW: ("fail", job_link(7, 70))}, "a failed step of a failed job read as %r" % (got,))
+
+    def test_a_skipped_step_of_a_succeeded_job_reads_as_skip(self):  # control: CI's scope job skipped the step for the diff
+        got = self.read([ready_run(7)], {7: [ready_job(7, 70, "success", {self.ROW: "skipped"})]})
+        self.assertEqual(got, {self.ROW: ("skip", job_link(7, 70))}, "a skipped step of a succeeded job read as %r" % (got,))
+
+    def test_a_skipped_step_of_a_failed_job_is_left_out_for_the_ready_pass(self):
+        got = self.read([ready_run(7)], {7: [ready_job(7, 70, "failure", {self.ROW: "skipped"})]})
+        self.assertEqual(got, {}, "a skipped step of a failed job was read as %r, not left out for the ready pass to run" % (got,))
+
+    def test_a_cancelled_job_and_a_run_not_finished_read_nothing(self):
+        with self.subTest(case="a cancelled job"):
+            got = self.read([ready_run(7)], {7: [ready_job(7, 70, "cancelled", {self.ROW: "success"})]})
+            self.assertEqual(got, {}, "a passed step of a cancelled job was read as %r" % (got,))
+        with self.subTest(case="a run not finished"):
+            got = self.read([ready_run(7, status="in_progress")], {7: [ready_job(7, 70, "success", {self.ROW: "success"})]})
+            self.assertEqual(got, {}, "a run still in progress was read as %r" % (got,))
+
+    def test_no_run_of_the_head_reads_nothing(self):  # control: the empty answer the ready pass runs every row for
+        self.assertEqual(self.read([], {}), {}, "a head with no run read a row")
+
+    def test_the_newest_run_decides_and_another_workflow_or_a_push_run_is_ignored(self):
+        with self.subTest(case="the newest run decides"):
+            runs = [ready_run(7), ready_run(9)]
+            jobs = {7: [ready_job(7, 70, "success", {self.ROW: "success"})], 9: [ready_job(9, 90, "failure", {self.ROW: "failure"})]}
+            self.assertEqual(self.read(runs, jobs), {self.ROW: ("fail", job_link(9, 90))}, "the older passed run decided over the newer failed one")
+        with self.subTest(case="another workflow or a push run"):
+            runs = [ready_run(8, name="other"), ready_run(9, event="push")]
+            jobs = {8: [ready_job(8, 80, "success", {self.ROW: "success"})], 9: [ready_job(9, 90, "success", {self.ROW: "success"})]}
+            self.assertEqual(self.read(runs, jobs), {}, "a run of another workflow or a push run was read as a ready row")
+
+class DraftReadyCovered(unittest.TestCase):
+    """merge.draft_ready_covered asks the host for the ready rows of the head, never for the records row (DRAFT_READY_NOT_READ). A read that
+    stops gives no row, and the run says that each row runs here."""
+
+    def test_the_records_row_is_never_asked_of_the_draft_run(self):
+        asked = []
+
+        def read(sha, groups):
+            asked.extend(bare for group in groups.values() for _, bare in group)
+            return {declared: ("pass", "https://x/2") for group in groups.values() for declared, _ in group}  # a host answers only the rows it is asked
+        got = merge.draft_ready_covered(unittest.mock.Mock(draft_ready_rows=read), {"head": READY_SHA}, [merge.RECORDS_STEP, "check invariants"])
+        self.assertNotIn(merge.RECORDS_STEP, asked, "the draft run was asked for the records row, which reads the PR body: %r" % (asked,))
+        self.assertEqual(got, {"check invariants": ("pass", "https://x/2")}, "the covered rows named the records row or lost the other: %r" % (got,))
+
+    def test_a_read_that_stops_gives_no_row_and_says_each_row_runs_here(self):
+        def read(sha, groups):
+            raise merge.Stop("the workflow runs of the head could not be read")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            got = merge.draft_ready_covered(unittest.mock.Mock(draft_ready_rows=read), {"head": READY_SHA}, ["check invariants"])
+        self.assertEqual(got, {}, "a read that stopped left rows covered: %r" % (got,))
+        self.assertIn("were not read from the draft run", out.getvalue(), "the stopped read was not named: %r" % out.getvalue())
 
 class DraftRunJudge(unittest.TestCase):
     """merge.Host.draft_run_state judges one head's draft rows (decision lanes-run-no-full-ci-job; workflow lane-touched-tests.yml). A touched job
