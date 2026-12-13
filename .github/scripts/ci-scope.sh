@@ -4,7 +4,7 @@
 #   per suite: code (any non-docs file changed), mods (a path under mods/, or a .md path under skills/plain-english-map/: the mod tests and the
 #   map skill tests, one CI step in each of the `checks`, `checks-windows` and `checks-macos` jobs), guard (guard mutation test), sweep (janitor mutation test), shoot (the checks-shoot and checks-waiting-page jobs: the bin/shoot suite and the page suites, which install a browser).
 #   The `checks` lint job and the checks-merge-install, checks-install-checkout and checks-merge-git jobs have no flag of their own (their suites carry `code`). A records-only run skips their suites with the rest (records_only_skip, below); the `checks` job still starts on a comment-only delta, for its lints.
-#   pr_full (the fast-PR form): false only on a pull request whose base has a merge_queue rule, true on any other event and on a failed rules read; checks.yml reads it in each heavy job's if and in the rollup's scope-skips.
+#   pr_full (the fast-PR form): false on a pull request whose base has a merge_queue rule, and on a schedule whose QUEUE_PROVEN is true (a merge queue run of this very commit passed in full: nightly-skip.py queue_proven); true on any other event and on a failed rules read. In both false cases the queue's run is the full run. checks.yml reads it in each heavy job's if and in the rollup's scope-skips.
 #   checks_macos gates checks-macos, checks-macos-b and checks-macos-sweep.
 #   per lint step (the four pull-request steps of the `checks` job; each runs only when a file its lint reads changed):
 #     lint_red_run (Red-run trailer: any non-.md path, and a .md path under a test folder, since lint/check_red_run.py asks hooks/guard.py is_test_rel),
@@ -187,7 +187,7 @@ if [ -n "$files" ]; then
     # runs beside the others on its own runner, so it adds billed minutes and no wall time.
     case "$f" in
       hooks/guard_test_*) ;;
-      hooks/guard.py|hooks/guard_*.py|hooks/git_reads.py|hooks/own_session.py|hooks/swlshiv_precompaction.py|hooks/shared_names.py|hooks/question_form.py|hooks/_nowindow.py|lint/report_guard.py|lint/_clause.py|lint/search_claims.py|lint/check_red_run.py|lint/check_plan_refuter.py|lint/pace_numbers.py|lint/check_silent_undo.py|lint/check_debt_retire.py|lint/layout.py|lint/layout.json|lint/_test_temp.py|skills/waiting-page/SKILL.md|skills/waiting-page/reference/*|skills/waiting-page/export_page.py|hooks/answered_claims.py|hooks/call_judge.py|hooks/ci_wake.py|hooks/required_check.py|hooks/decision_watch.py|hooks/feedback_guard.py|hooks/local_time.py|hooks/cap_deadline.py|hooks/override.py|hooks/proc_env.py|hooks/reply_judge.py|hooks/reread_check.py|hooks/handoff_extract.py|hooks/route_match.py|hooks/ruling_home.py|janitor/sweep.py|janitor/temp_sweep.py|lint/_transcript.py|lint/guard_log_report.py|lint/rule_audit.py|lint/ruled_store.py|hooks/mail.py|hooks/merge_options.py|hooks/agent_brief.py|lint/check_record_slugs.py|lint/_guard_sections.py|lint/hook_catalog.py|lint/check_skill_model_rows.py|hooks/stall_watch.py|hooks/git_bash.py|hooks/stale_install.py|hooks/ci_wait_cap.py|hooks/ci_wait_cap.json|hooks/wait_common.py|hooks/hook_text.py|hooks/limits.py|hooks/limits.json|hooks/lease.py|hooks/blind_brief.py) on="$on shoot " ;;
+      hooks/guard.py|hooks/guard_*.py|hooks/git_reads.py|hooks/own_session.py|hooks/swlshiv_precompaction.py|hooks/shared_names.py|hooks/question_form.py|hooks/_nowindow.py|lint/report_guard.py|lint/_clause.py|lint/search_claims.py|lint/check_red_run.py|lint/check_plan_refuter.py|lint/pace_numbers.py|lint/check_silent_undo.py|lint/check_debt_retire.py|lint/layout.py|lint/layout.json|lint/_test_temp.py|skills/waiting-page/SKILL.md|skills/waiting-page/reference/*|skills/waiting-page/export_page.py|hooks/answered_claims.py|hooks/call_judge.py|hooks/ci_wake.py|hooks/required_check.py|hooks/decision_watch.py|hooks/feedback_guard.py|hooks/local_time.py|hooks/cap_deadline.py|hooks/override.py|hooks/proc_env.py|hooks/reply_judge.py|hooks/reread_check.py|hooks/handoff_extract.py|hooks/route_match.py|hooks/ruling_home.py|janitor/sweep.py|janitor/temp_sweep.py|lint/_transcript.py|lint/guard_log_report.py|lint/rule_audit.py|lint/ruled_store.py|hooks/mail.py|hooks/merge_options.py|hooks/agent_brief.py|lint/check_record_slugs.py|lint/_guard_sections.py|lint/hook_catalog.py|lint/check_skill_model_rows.py|hooks/stall_watch.py|hooks/git_bash.py|hooks/stale_install.py|hooks/ci_wait_cap.py|hooks/ci_wait_cap.json|hooks/wait_common.py|hooks/hook_text.py|hooks/cut_list.py|hooks/limits.py|hooks/limits.json|hooks/lease.py|hooks/blind_brief.py) on="$on shoot " ;;
     esac
     # The four pull-request lint steps of the `checks` job. This is a third case, so the flags each path sets above stay as
     # they are. A path the table above does not name has set every flag already (the `*)` arm).
@@ -389,14 +389,17 @@ case "${EVENT:-}" in
 esac
 [ "$skip" = true ] && v=false
 echo "mutation_report=$v" >> "$GITHUB_OUTPUT"
-# pr_full: false only on a pull_request whose base has a merge_queue rule (the fast-PR form: checks.yml skips the heavy jobs on the pull request,
-# the queue's merge_group run is the full run). One REST read of the base's rules; a push, a merge_group, a schedule, a base with no queue rule and a
-# failed or unreadable read all write true, so a heavy job is never turned off without knowing a queue runs it. Needs GH_TOKEN and REPO; BASE_REF is the pull request's base branch.
+# pr_full: false on a pull_request whose base has a merge_queue rule (the fast-PR form: checks.yml skips the heavy jobs on the pull request,
+# the queue's merge_group run is the full run), and on a schedule whose QUEUE_PROVEN is exactly "true" (owner, 23:21 CST Dec 12, 2026: the daily's
+# heavy jobs skip when a merge queue run of this very commit passed them; nightly-skip.py writes it, and writes false on any unknown). One REST read
+# of the base's rules; a push, a merge_group, a dispatch, a schedule with any other QUEUE_PROVEN, a base with no queue rule and a failed or unreadable
+# read all write true, so a heavy job is never turned off without knowing a queue runs it. Needs GH_TOKEN and REPO; BASE_REF is the pull request's base branch.
 pr_full=true
 if [ "${EVENT:-}" = pull_request ] && [ -n "${REPO:-}" ] && rules=$(gh api "repos/$REPO/rules/branches/${BASE_REF:-main}?per_page=100" 2>/dev/null) &&
    printf '%s' "$rules" | python3 -I -c 'import json,sys; sys.exit(0 if any(r.get("type") == "merge_queue" for r in json.load(sys.stdin)) else 1)' 2>/dev/null; then
   pr_full=false
 fi
+[ "${EVENT:-}" = schedule ] && [ "${QUEUE_PROVEN:-}" = true ] && pr_full=false
 echo "pr_full=$pr_full" >> "$GITHUB_OUTPUT"
 # records_only_skip: true exactly when the skip above forced the 14 flags off; checks.yml reads it in job-level `if:` to skip the test jobs themselves.
 echo "records_only_skip=$skip" >> "$GITHUB_OUTPUT"

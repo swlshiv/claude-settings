@@ -39,8 +39,13 @@ Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per 
       alone. audit_mark_sent(payload) writes `sent` into the audit flag (no transcript_path: it clears at once, as
       audit_clear does); the guard's main() calls it when judge() returns, or when a later rule crashes after the spawn
       was marked. audit_held(payload) is the hold: while the flag reads `sent` it reads the transcript once and either
-      opens (audit_clear drops the flag and sets the rewrite flag, <sid>.rewrite), re-owes a denied spawn, or holds the
-      call until the agent's report, its own end notice or AUDIT_HOLD_CAP_SECONDS. A Stop while it holds prints nothing.
+      opens (audit_clear drops the flag and sets the rewrite flag, <sid>.rewrite), re-owes a denied spawn (or a kind
+      never sent), or holds the call until both audits have reported or sent their `completed` notice (AUDIT_KINDS: the
+      handoff audit and the owner-words audit). It pauses (the flag reads `paused`) when a running audit agent is silent
+      for AUDIT_SILENCE_SECONDS, a TaskStop of one is in the transcript, the notice of one ends failed, killed or stopped
+      with no report, the transcript cannot be read, or the flag refuses a write. A later `Audit:` spawn undoes no stop and no
+      such end. No path ends a pause: the owner's override lifts
+      one refusal and the flag stays `paused`. A Stop while it holds prints nothing; while paused it prints a systemMessage.
   --stop (Stop), with the audit flag cleared and the rewrite flag set: judges the rewritten handoff (rewrite_check).
       Required: each `#N`, `fb-`, `step:` and `lane:` id the handoff held at PreCompact (the baseline in the state file),
       each token the audit's MISSING list names, each double-quoted span of his words that the old handoff held (the state
@@ -66,7 +71,7 @@ import re
 import shlex
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 try:
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -74,6 +79,12 @@ try:
 except Exception as e:
     ph = None
     sys.stderr.write("reread_check: cannot import swlshiv_precompaction: %s\n" % e)
+
+try:
+    import cut_list  # the one home of a cut list's total line
+except Exception as e:
+    cut_list = None  # the rewrite check below catches the call on None and fails open
+    sys.stderr.write("reread_check: cannot import cut_list: %s\n" % e)
 
 try:
     import importlib.util
@@ -292,20 +303,42 @@ def unread_handoff(payload):
 
 
 # The audit flag's text once an Audit: spawn passed: the audit agent may still run (decision precompact-handoff, item 16).
-# Any other text, `1` as PostCompact writes it, is an owed audit.
+# Any other text, `1` as PostCompact writes it, is an owed audit. A paused hold is ph.AUDIT_PAUSED (item 21).
 AUDIT_SENT = "sent"
-# How long a sent audit may hold the session with no report and no end notice, in seconds. Basis: one measured run of
-# 6 min 45 s (decision precompact-handoff, item 16). Reset it from more runs.
-AUDIT_HOLD_CAP_SECONDS = 1200
+# How long the audit agent may write nothing before the hold pauses, in seconds. The owner ruled on Dec 9, 2026 that
+# ten minutes of silence pauses the hold (decision precompact-handoff, item 21). None, on a copy that cannot read the
+# row, is silent at once: the hold fails closed.
+try:
+    import limits  # the one home of the fixed limits (hooks/limits.json)
+    AUDIT_SILENCE_SECONDS = limits.limit("audit-silence-seconds")
+except Exception as e:
+    AUDIT_SILENCE_SECONDS = None
+    sys.stderr.write("reread_check: cannot read the audit silence window from limits: %s\n" % e)
+AUDIT_PAUSED_NOTICE = (
+    "The handoff audit is paused: its agent was silent, stopped or lost, and no release by time follows. The session "
+    "stays stopped until the owner acts. `override compaction-audit`, typed by the owner, lifts one refusal; the audit "
+    "stays paused. "
+    "(decision precompact-handoff, item 21)")
 
 
 def audit_flag_state(sid):
-    """"" with no audit flag, AUDIT_SENT when the flag reads `sent`, else "owed". Never raises."""
+    """"" with no audit flag, AUDIT_SENT when the flag reads `sent`, ph.AUDIT_PAUSED when it reads `paused`, else "owed".
+    Never raises."""
     try:
         with open(ph.audit_flag_path(sid), "r", encoding="utf-8") as f:
-            return AUDIT_SENT if f.read().strip() == AUDIT_SENT else "owed"
+            text = f.read().strip()
+        return text if text in (AUDIT_SENT, ph.AUDIT_PAUSED) else "owed"
     except Exception:
         return ""
+
+
+def audit_pause(sid):
+    """Write `paused` into the audit flag: the hold stops the session. Never raises."""
+    try:
+        with open(ph.audit_flag_path(sid), "w", encoding="utf-8") as f:
+            f.write(ph.AUDIT_PAUSED)
+    except Exception:
+        pass
 
 
 def audit_pending(payload):
@@ -319,6 +352,8 @@ def audit_pending(payload):
         sid = payload.get("session_id")
         if not sid or not isinstance(sid, str) or not os.path.isfile(ph.audit_flag_path(sid)):
             return ""
+        if audit_flag_state(sid) == ph.AUDIT_PAUSED:
+            return ""   # a paused audit is the hold's too
         if os.path.isfile(ph.reread_flag_path(sid)) or audit_flag_state(sid) == AUDIT_SENT:
             return ""   # a sent audit is the hold's to judge (audit_held), not an owed one
         return ph.handoff_path(sid)
@@ -349,8 +384,12 @@ def audit_spawn(payload, spawn_tools):
         return False
 
 
-def rewrite_flag_set(payload):
-    """Set the session's rewrite flag: the next Stop judges the rewritten handoff against its baseline. Never raises."""
+def audit_clear(payload):
+    """Drop the session's audit flag and set its rewrite flag: the next Stop judges the rewritten handoff. Never raises."""
+    try:
+        os.remove(ph.audit_flag_path(payload["session_id"]))
+    except Exception:
+        pass
     try:
         flag = ph.rewrite_flag_path(payload["session_id"])
         os.makedirs(os.path.dirname(flag), exist_ok=True)
@@ -358,15 +397,6 @@ def rewrite_flag_set(payload):
             f.write("1")
     except Exception:
         pass
-
-
-def audit_clear(payload):
-    """Drop the session's audit flag and set its rewrite flag: the next Stop judges the rewritten handoff. Never raises."""
-    try:
-        os.remove(ph.audit_flag_path(payload["session_id"]))
-    except Exception:
-        pass
-    rewrite_flag_set(payload)
 
 
 def audit_mark_sent(payload):
@@ -384,49 +414,88 @@ def audit_mark_sent(payload):
         pass
 
 
+def audit_silent(payload, spawned, agent):
+    """True when the audit agent has written nothing for AUDIT_SILENCE_SECONDS: the clock (local_time.clock, which
+    LOCAL_TIME_NOW replaces in tests) against the later of the spawn time and the agent's own transcript mtime
+    (stall_watch.agent_transcripts; a foreground spawn or a missing file has the spawn time alone). A time that cannot
+    be read at all is silent: the hold fails closed."""
+    import local_time
+    last = spawned
+    if agent:
+        stall = importlib.import_module("stall_watch")   # by name, as _scan_audits does: the guard never runs it
+        for path in stall.agent_transcripts(payload.get("transcript_path"), agent, None):
+            try:
+                at = datetime.fromtimestamp(os.stat(path).st_mtime, timezone.utc)
+            except (OSError, ValueError, OverflowError):
+                continue
+            last = at if last is None else max(last, at)
+            break
+    return (AUDIT_SILENCE_SECONDS is None or last is None
+            or (local_time.clock() - last).total_seconds() >= AUDIT_SILENCE_SECONDS)
+
+
 def audit_held(payload):
-    """(state, handoff path, opens at) for the main session's call while its audit flag reads `sent`. It reads the
-    transcript once (audit_state) and acts on the outcome:
-      reported or gone (a reply, the agent's own end notice, a spawn older than AUDIT_HOLD_CAP_SECONDS, or no spawn after
-        the last compact_boundary): audit_clear, and ("", "", None);
-      unknown (the transcript cannot be read; a failed read is never clear): this call passes, since a hold cannot be judged
-        unread. The audit flag stays `sent`, so the next call that can read the transcript judges the hold, and its cap
-        (AUDIT_HOLD_CAP_SECONDS) ends it as for any hold. The rewrite flag is set now, so the Stop's baseline check still
-        runs once the transcript reads. One line on stderr, and ("", "", None);
-      denied (the spawn's own result is an error): the flag is written back as owed, and ("owed", path, None);
-      running: ("held", path, the spawn time plus the cap). `opens at` is a timezone-aware datetime.
+    """(state, handoff path, audit agent ids) for the main session's call while its audit flag reads `sent` or `paused`.
+    The ids are a tuple: the background agents of the running audits (of every audit, for a paused one that read the
+    transcript), None for a state with no read. A paused flag reads no transcript. A sent one that is gone at the
+    read-write open (a parallel check cleared it) gives ("", "", None) and writes nothing. Else it reads the transcript
+    once (audit_state) and acts on the outcome:
+      reported or gone (the replies, or the agents' `completed` notices, of both audits, or no spawn after the last
+        compact_boundary): audit_clear, and ("", "", None);
+      denied (a spawn's own result is an error, or a kind was never sent and no audit runs): the flag is written back as
+        owed, and ("owed", path, None);
+      running: ("held", path, agents) while every running audit agent has written within AUDIT_SILENCE_SECONDS
+        (audit_silent), else the flag is written `paused` and the state is ("paused", path, agents);
+      lost (stopped, or ended with no report), unreadable transcript, a `sent` flag that refuses a write (a pause could
+        not be recorded, so it is read as paused), or any failure here: paused (decision precompact-handoff, item 21).
+      The hold has no release by time: only the reports or `completed` notices of both audits end a running one. Nothing
+      ends a paused one: an owner override lifts one refusal.
     An agent's call, a bad payload and any other flag text give ("", "", None) before any transcript open. Never raises."""
     none = ("", "", None)
+    sid = None
     try:
         if ph is None or not isinstance(payload, dict) or payload.get("agent_id"):
             return none
         sid = payload.get("session_id")
-        if not sid or not isinstance(sid, str) or audit_flag_state(sid) != AUDIT_SENT:
+        state = audit_flag_state(sid) if sid and isinstance(sid, str) else ""
+        if state == ph.AUDIT_PAUSED:
+            return ("paused", ph.handoff_path(sid), None)
+        if state != AUDIT_SENT:
             return none
+        try:
+            with open(ph.audit_flag_path(sid), "r+b"):
+                pass   # raises on a flag that refuses a write: audit_pause could not record a pause there, so fail closed
+        except FileNotFoundError:
+            return none   # a parallel check cleared the flag, so there is no hold: a pause write would recreate it
         path = payload.get("transcript_path")
-        outcome, spawned = audit_state(path) if isinstance(path, str) and path else ("gone", None)
-        if outcome == "unknown":
-            sys.stderr.write("reread_check: the transcript cannot be read, so the audit hold is unknown: its flag stays "
-                             "and the rewrite flag is set\n")
-            rewrite_flag_set(payload)
-            return none
+        outcome, jobs = audit_state(path) if isinstance(path, str) and path else ("unreadable", ())
+        agents = tuple(a for _spawned, a in jobs if a)
         if outcome == "denied":
             with open(ph.audit_flag_path(sid), "w", encoding="utf-8") as f:
                 f.write("1")
             return ("owed", ph.handoff_path(sid), None)
-        if outcome == "running" and spawned is not None:
-            import local_time   # the hook's own clock: LOCAL_TIME_NOW replaces it in tests
-            opens = spawned + timedelta(seconds=AUDIT_HOLD_CAP_SECONDS)
-            if local_time.clock() < opens:
-                return ("held", ph.handoff_path(sid), opens)
+        if outcome == "running" and not any(audit_silent(payload, spawned, agent) for spawned, agent in jobs):
+            return ("held", ph.handoff_path(sid), agents)
+        if outcome in ("running", "lost", "unreadable"):
+            audit_pause(sid)
+            return ("paused", ph.handoff_path(sid), agents)
         audit_clear(payload)
         return none
     except Exception:
-        try:
-            audit_clear(payload)   # a hold that cannot be read opens: it must never lock the session
-        except Exception:
-            pass
+        if isinstance(sid, str) and sid:
+            audit_pause(sid)   # a hold that cannot be read stops the session: it must never release itself
+            return ("paused", ph.handoff_path(sid), None)
         return none
+
+
+def audit_agent(payload):
+    """The ids of the session's background audit agents (a tuple), read from the session transcript, else (). One
+    transcript read. Never raises."""
+    try:
+        path = payload.get("transcript_path")
+        return tuple(a for _spawned, a in audit_state(path)[1] if a) if isinstance(path, str) and path else ()
+    except Exception:
+        return ()
 
 
 def _esc(text):
@@ -562,9 +631,16 @@ def audit_landed(scans, headings=("DONE", "STALE")):
 _LAUNCHED = re.compile(r"Async agent launched successfully\.[^\n]*\nagentId: ([\w-]+)")
 
 
-def _new_scan(tu=None, spawned=None):
+def _new_shared():
+    """What every audit spawn since the last compact_boundary shares (item 21): the background agent ids, the session's
+    TaskStop call ids, and `stopped`, true once a TaskStop stopped one of those agents or a spawn that a later spawn of
+    its kind replaced had ended lost with no reply. A later spawn erases none of it."""
+    return {"agents": set(), "stops": set(), "stopped": False}
+
+
+def _new_scan(tu=None, spawned=None, shared=None):
     return {"tu": tu, "agent": None, "texts": [], "spawned": spawned, "error": False, "answered": False,
-            "noticed": False}
+            "noticed": False, "lost": False, "shared": shared if shared is not None else _new_shared()}
 
 
 # The two audits of a compaction (decision precompact-handoff, item 16): the handoff audit, and the owner-words audit whose
@@ -589,20 +665,24 @@ def _parse_time(value):
 
 def _scan_audits(transcript, by_path):
     """One pass over `transcript`: {kind: scan} for the newest audit spawn of each kind (audit_kind) after the last
-    compact_boundary. A scan is {tu, agent, texts, spawned, error, answered, noticed}: the spawn's tool_use id, the
-    background agent's id (None for a foreground spawn), the reply texts, the spawn record's time, whether its own result
-    is an error, whether a result arrived, and whether the agent's own terminal notice arrived (stall_watch.closed_by_notice,
-    loaded by name only once a line names the agent). `by_path` keeps audit_spawn's path test; off, the marker alone finds
-    the spawn. None when the transcript cannot be read. Never raises."""
-    scans = {}
+    compact_boundary. A scan is {tu, agent, texts, spawned, error, answered, noticed, lost, shared}: the spawn's tool_use
+    id, the background agent's id (None for a foreground spawn), the reply texts, the spawn record's time, whether its
+    own result is an error, whether a result arrived, whether the agent's own first terminal notice reads `completed`
+    (noticed) or not (lost; stall_watch.closed_by_notice), and the dict every scan shares (_new_shared): the background
+    agent ids of every audit spawn since that boundary, the session's TaskStop call ids, and `stopped`, true once a
+    TaskStop stopped one of those agents (stall_watch.stopped_ids) or a spawn that a later one of its kind replaced had
+    ended lost with no reply, so a later spawn erases none of it. stall_watch is loaded by name, only once a line names
+    an agent. `by_path` keeps audit_spawn's path test; off, the marker alone finds the spawn. None when the transcript
+    cannot be read. Never raises."""
+    scans, shared = {}, _new_shared()
     stall = None
     try:
         with open(transcript, "rb") as f:
             for line in f:
                 call = b"tool_use" in line and any(b'"%s"' % name.encode() in line for name in SPAWN_NAMES)
                 if not call and b"compact_boundary" not in line and not any(
-                        (s["tu"] and s["tu"].encode() in line) or (s["agent"] and s["agent"].encode() in line)
-                        for s in scans.values()):
+                        s["tu"] and s["tu"].encode() in line for s in scans.values()) \
+                        and not any(a.encode() in line for a in shared["agents"]):
                     continue
                 try:
                     rec = json.loads(line)
@@ -612,7 +692,7 @@ def _scan_audits(transcript, by_path):
                 if BLOB_TYPE and rec.get("type") == BLOB_TYPE:   # a request blob copies the spawn and the reply text
                     continue
                 if rec.get("type") == "system" and rec.get("subtype") == "compact_boundary":
-                    scans = {}   # an older compaction's spawns and reports do not count
+                    scans, shared = {}, _new_shared()   # an older compaction's spawns and reports do not count
                     continue
                 blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
                 answered = set()
@@ -621,7 +701,18 @@ def _scan_audits(transcript, by_path):
                             {"tool_name": b.get("name"), "tool_input": b.get("input"),
                              "transcript_path": transcript if by_path else None}, SPAWN_NAMES):
                         prompt = b["input"].get("prompt") if isinstance(b.get("input"), dict) else None
-                        scans[audit_kind(prompt)] = _new_scan(b.get("id"), _parse_time(rec.get("timestamp")))
+                        kind = audit_kind(prompt)
+                        earlier = scans.get(kind)
+                        if earlier and earlier["lost"] and not _parsed_reply(earlier["texts"]):
+                            shared["stopped"] = True
+                        scans[kind] = _new_scan(b.get("id"), _parse_time(rec.get("timestamp")), shared)
+                    elif shared["agents"] and b.get("type") == "tool_use" and b.get("name") == "TaskStop":
+                        shared["stops"].add(b.get("id"))
+                    elif b.get("type") == "tool_result" and b.get("tool_use_id") in shared["stops"]:
+                        # Only the result says the stop worked. By name, as below.
+                        stall = stall or importlib.import_module("stall_watch")
+                        if shared["agents"].intersection(stall.stopped_ids(b.get("content"))):
+                            shared["stopped"] = True
                     elif b.get("type") == "tool_result":
                         for scan in scans.values():
                             if scan["tu"] and b.get("tool_use_id") == scan["tu"]:
@@ -631,23 +722,27 @@ def _scan_audits(transcript, by_path):
                                 text = _text(b.get("content"))
                                 scan["texts"].append(text)
                                 result = rec.get("toolUseResult")
-                                if isinstance(result, dict) and result.get("isAsync") is True \
+                                launched = _LAUNCHED.match(text)   # two launches in one message share one record
+                                if launched:
+                                    scan["agent"] = launched.group(1)
+                                elif isinstance(result, dict) and result.get("isAsync") is True \
                                         and isinstance(result.get("agentId"), str):
                                     scan["agent"] = result["agentId"]
-                                elif _LAUNCHED.match(text):   # two launches in one message share one record: no toolUseResult
-                                    scan["agent"] = _LAUNCHED.match(text).group(1)
+                                if scan["agent"]:
+                                    shared["agents"].add(scan["agent"])
                 for scan in scans.values():
                     agent = scan["agent"]
-                    if agent and id(scan) not in answered and agent.encode() in line:   # the background agent's own report
+                    if agent and id(scan) not in answered and agent.encode() in line:   # the agent's own report
                         note = rec.get("attachment")
                         text = _text(content) or (note.get("prompt") if isinstance(note, dict) else "")
                         scan["texts"].append(text)
-                        if isinstance(text, str) and text and not scan["noticed"]:
+                        if isinstance(text, str) and text and not (scan["noticed"] or scan["lost"]):
                             try:
                                 # By name, not an import statement (see rewrite_check): the guard that imports this file
                                 # never runs stall_watch.
                                 stall = stall or importlib.import_module("stall_watch")
-                                scan["noticed"] = agent in stall.closed_by_notice(text)
+                                scan["noticed"] = agent in stall.closed_by_notice(text, ends=("completed",))
+                                scan["lost"] = not scan["noticed"] and agent in stall.closed_by_notice(text)
                             except Exception:
                                 pass
         return scans
@@ -663,12 +758,6 @@ def _reply_text(texts):
 def _parsed_reply(texts):
     text = _reply_text(texts)
     return parse_audit(text) if text else None
-
-
-def _running(scan):
-    """True when the audit has not ended: no reply, no end notice of its agent, and no result of a foreground spawn. A
-    background agent's launch result (`isAsync`) is not an end."""
-    return not (_parsed_reply(scan["texts"]) or scan["noticed"] or (scan["answered"] and not scan["agent"]))
 
 
 def audit_reply(transcript, scans=None):
@@ -696,36 +785,60 @@ def audit_reply(transcript, scans=None):
     return agent, lists or None
 
 
+def _scan_outcome(seen):
+    """One audit's own state: reported (its reply parses), lost (its first end notice reads failed, killed or stopped, and
+    no reply parses), gone (its `completed` notice arrived, or a foreground spawn ended with no report), else running. A
+    background agent's launch result (`isAsync`) is not an end: only its own notice is."""
+    if _parsed_reply(seen["texts"]):
+        return "reported"
+    if seen["lost"]:
+        return "lost"
+    if seen["noticed"] or (seen["answered"] and not seen["agent"]):
+        return "gone"
+    return "running"
+
+
 def _state_of(scans):
-    """(outcome, spawn time) for the scans of audit_state: see there. `scans` is not None."""
-    times = [s["spawned"] for s in scans.values() if s["spawned"] is not None]
-    for scan in scans.values():
-        if scan["error"]:
-            return "denied", scan["spawned"]
-    running = [s for s in scans.values() if _running(s)]
+    """(outcome, jobs) for the scans of audit_state: see there. `scans` is not None."""
+    if not scans:
+        return "gone", ()
+    pair = lambda s: (s["spawned"], s["agent"])
+    newest = tuple(pair(s) for s in scans.values())
+    if next(iter(scans.values()))["shared"]["stopped"]:
+        return "lost", newest
+    if any(s["error"] for s in scans.values()):
+        return "denied", newest
+    outcomes = {kind: _scan_outcome(s) for kind, s in scans.items()}
+    if "lost" in outcomes.values():
+        return "lost", newest
+    running = tuple(pair(s) for kind, s in scans.items() if outcomes[kind] == "running")
     if running:
-        starts = [s["spawned"] for s in running if s["spawned"] is not None]
-        return "running", min(starts) if starts else None
+        return "running", running
     if any(kind not in scans for kind in AUDIT_KINDS):
-        return "denied", max(times) if times else None
-    return ("reported" if any(_parsed_reply(s["texts"]) for s in scans.values()) else "gone"), min(times) if times else None
+        return "denied", newest
+    return ("reported" if "reported" in outcomes.values() else "gone"), newest
 
 
 def audit_state(transcript):
-    """(outcome, spawn time) for the hold, from one read of `transcript`: its newest `Audit:` spawn of each kind after the
-    last compact_boundary, found by the marker alone. Outcomes:
-      denied   a spawn's own result is an error, or no audit is running and a kind (AUDIT_KINDS) was never sent;
-      running  an audit is not over: a background agent's launch result (`isAsync`) is not an end, only its own notice is;
-      reported every kind was sent, none still runs, and a reply parses;
-      gone     every kind was sent and none still runs, with no reply that parses: the agent's own end notice arrived, a
-               foreground spawn ended with no report; or no spawn follows the boundary;
-      unknown  the transcript cannot be read: nothing is judged and no flag changes.
-    The spawn time is a timezone-aware datetime, None when no record has a usable timestamp: the earliest running spawn's
-    for running, so the cap counts from it. Never raises."""
+    """(outcome, jobs) for the hold, from one read of `transcript`: its newest `Audit:` spawn of each kind (AUDIT_KINDS)
+    after the last compact_boundary, found by the marker alone. `jobs` are the (spawn time, agent id) pairs of the audits
+    that the outcome names: the running ones for `running`, else the newest spawn of each kind. The spawn time is a
+    timezone-aware datetime, None when the record has no usable timestamp. The agent id is the background agent's, None
+    for a foreground spawn. Outcomes:
+      lost       a TaskStop stopped an audit agent, whatever follows it, a later spawn too; or an end notice reads
+                 failed, killed or stopped and no reply parses for that audit, a later spawn of the other kind too;
+      denied     a spawn's own result is an error, or every audit has ended and a kind was never sent;
+      running    an audit is not over, and none is lost. A background agent's launch result (`isAsync`) is not an end:
+                 only its own notice is;
+      reported   every kind was sent, none runs, and a reply parses;
+      gone       every kind was sent and none runs, with no reply that parses: the agents' `completed` notices arrived,
+                 a foreground spawn ended with no report; or no spawn follows the boundary;
+      unreadable the transcript cannot be read.
+    Never raises."""
     scans = _scan_audits(transcript, False)
     if scans is None:
-        return "unknown", None
-    return _state_of(scans) if scans else ("gone", None)
+        return "unreadable", ()
+    return _state_of(scans)
 
 
 _FOLD = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-",
@@ -997,8 +1110,7 @@ def rewrite_check(payload):
     (stall_watch.scan_jobs, minus the audit agents). A baseline token may go when the audit's DONE or STALE list names it, when the guard's proof
     at the write frees it (the .gone file; judge_items is the one judge), or, for a `plan:` id, when the record branch no
     longer gives the plan. An audit reply the transcript cannot give leaves the baseline and the
-    live jobs, and no token may go on the audit's word. It stays quiet, and keeps the flag, while an audit still runs
-    (inside the hold's cap) and when the transcript cannot be read (unknown). A state file with no usable
+    live jobs, and no token may go on the audit's word. It stays quiet while an audit agent itself runs. A state file with no usable
     baseline passes and clears the flag, with one line on stderr. A pass clears the flag and the .gone file. A block stamps the flag with
     the handoff's hash, and a Stop with stop_hook_active true on that same text passes. So it blocks once per Stop
     chain: a Stop without stop_hook_active judges the text again, and a changed text blocks again. Makes no REST call.
@@ -1029,18 +1141,8 @@ def rewrite_check(payload):
         parsed, agents, live, scans = None, set(), [], None
         if isinstance(path, str) and path:
             scans = _scan_audits(path, True)
-            if scans is None:
-                sys.stderr.write("reread_check: the transcript cannot be read, so the rewrite is unknown, not judged, "
-                                 "and its flag stays\n")
-                return ""
-            if scans:
-                import local_time   # the hook's own clock: LOCAL_TIME_NOW replaces it in tests
-                outcome, spawned = _state_of(scans)
-                if outcome == "running" and (spawned is None
-                                             or local_time.clock() < spawned + timedelta(seconds=AUDIT_HOLD_CAP_SECONDS)):
-                    return ""   # an audit still runs: nothing to judge against yet
-            parsed = audit_reply(path, scans)[1]
-            agents = {s["agent"] for s in scans.values() if s["agent"]}
+            parsed = audit_reply(path, scans)[1] if scans else None
+            agents = {s["agent"] for s in (scans or {}).values() if s["agent"]}
             try:
                 # By name, not an import statement: only this Stop process reads the jobs, and the guard that imports
                 # this file never runs stall_watch (hooks/test_guard.py's macOS arm check follows import statements).
@@ -1050,15 +1152,17 @@ def rewrite_check(payload):
                 except OSError:
                     written = None
                 # A job that began after the rewrite was written was not there to keep: only the ones that ran then count.
-                live = [j for j, info in jobs.items() if j not in agents
-                        and (written is None or info[3] is None or info[3] <= written)]
+                live = [j for j, info in jobs.items() if j in agents
+                        or written is None or info[3] is None or info[3] <= written]
             except Exception as e:
                 sys.stderr.write("reread_check: cannot read the running jobs: %s\n" % e)
+        if any(a in live for a in agents):
+            return ""   # an audit has not reported: nothing to judge against yet
         audit_gone = {t for key in ("DONE", "STALE") for t in (parsed or {}).get(key, [])}
         kept = judge_items(base, text, audit_gone, lambda absent: read_proofs(sid) | gone_plans(absent, payload.get("cwd")))
         need = [(t, "base") for t in kept]
         need += [(t, "missing") for t in (parsed or {}).get("MISSING", [])]
-        need += [(t, "live") for t in live]
+        need += [(t, "live") for t in live if t not in agents]
         quotes = read_quotes(sid)
         if quotes:
             # A quote goes only when its work landed or he withdrew it, so an audit token on a line that names none
@@ -1074,10 +1178,9 @@ def rewrite_check(payload):
             return ""
         with open(flag, "w", encoding="utf-8") as f:
             f.write(seen)
-        shown = "; ".join("`%s` (%s)" % pair for pair in lacking[:REWRITE_SHOWN])
-        more = " and %d more" % (len(lacking) - REWRITE_SHOWN) if len(lacking) > REWRITE_SHOWN else ""
+        shown = cut_list.joined(["`%s` (%s)" % pair for pair in lacking], REWRITE_SHOWN, "; ")
         why_none = "" if parsed else " (the audit's reply could not be read, so none may go on its account)"
-        return ("The handoff you rewrote after compaction leaves out %d item(s) that must stay: %s%s. "
+        return ("The handoff you rewrote after compaction leaves out %d item(s) that must stay: %s. "
                 "Remedy: write the whole handoff again and keep each token, in a few words on its line. A token may go "
                 "only when the audit's DONE or STALE list names it%s, when the guard proved it done at your write (GitHub "
                 "shows its pull request merged or closed, or the owner-feedback inbox marks it closed), when it is a "
@@ -1085,7 +1188,7 @@ def rewrite_check(payload):
                 "A line that quotes the owner stays in his words, never cut or reworded, until its work landed or he "
                 "withdrew it. If none of that holds, keep the token for this one rewrite. If the size limit leaves no room, "
                 "summarize text, never drop a token. (decision precompact-handoff)"
-                % (len(lacking), shown, more, why_none))
+                % (len(lacking), shown, why_none))
     except Exception as e:
         sys.stderr.write("reread_check: rewrite check: %s\n" % e)
         return ""
@@ -1251,8 +1354,9 @@ def main():
             os.makedirs(os.path.dirname(flag), exist_ok=True)
             with open(flag, "w", encoding="utf-8") as f:
                 f.write("1")
-            with open(audit_flag, "w", encoding="utf-8") as f:
-                f.write("1")
+            if audit_flag_state(sid) != ph.AUDIT_PAUSED:   # PostCompact keeps a pause
+                with open(audit_flag, "w", encoding="utf-8") as f:
+                    f.write("1")
             with open(ph.plans_flag_path(sid), "w", encoding="utf-8") as f:
                 f.write("1")
             for stale in (ph.rewrite_flag_path(sid), ph.gone_path(sid)):
@@ -1283,9 +1387,11 @@ def main():
             else:
                 # A sent audit: the turn may end while its agent runs (its end wakes the session). A report or an end
                 # notice opens the hold and the rewrite check below judges the rewrite; a denied spawn owes the audit again.
-                state, handoff, _opens = audit_held(payload)
+                state, handoff, _agent = audit_held(payload)
                 if state == "owed":
                     print(json.dumps({"decision": "block", "reason": audit_reason(handoff)}))
+                elif state == "paused":
+                    print(json.dumps({"systemMessage": AUDIT_PAUSED_NOTICE}))
                 elif state != "held" and os.path.isfile(ph.rewrite_flag_path(sid)):
                     reason = rewrite_check(payload)
                     if reason:

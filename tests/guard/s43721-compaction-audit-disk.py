@@ -6,8 +6,9 @@ FAMILY = "compaction-audit"
 # AND the brake refuses the audit spawn for disk, compaction-audit lets through each disk-cleanup shell call (the janitor
 # sweep, or rm -rf of an absolute /tmp path). Every other shell call stays refused. The cleanup clears nothing: the audit
 # stays owed. A disk that is not full, or memory that is full, changes nothing: a sweep frees disk, not memory.
-# The helpers are the compaction-audit ones of section 43700 (ca_copy, ca_config, ca_owed, ca_env) and the load-brake
-# probe of section 39497 (LB_PROBE, which patches read_load). Nothing here copies them.
+# The helpers are the compaction-audit ones of section 43700 (ca_copy, ca_config, ca_owed, ca_env), the transcript writers
+# of section 43741 (ah_write_transcript, ah_spawn, ah_result) and the load-brake probe of section 39497 (LB_PROBE, which
+# patches read_load). Nothing here copies them.
 # Double-quoted: bash strips an unquoted backslash, so a Windows REPO (D:\a\...) must arrive whole.
 SWEEP_ROOT = '"%s"' % REPO
 CD_SWEEP = "python3 ~/.claude/janitor/sweep.py --root %s --attended --fast" % SWEEP_ROOT
@@ -228,14 +229,17 @@ def cd_spawn_marks_sent_check(name, reading, label):
 
 
 def cd_spawn_then_bash_check(name, reading, label):
-    """After the Audit: spawn passes under `reading`, an ordinary Bash call is allowed: the owed audit no longer holds
-    the session, so the call that frees memory can run."""
+    """After the Audit: spawn passes under `reading`, and both audits have ended and reported, an ordinary Bash call is
+    allowed: the owed audit no longer holds the session, so the call that frees memory can run. The transcript holds
+    both kinds (ca_reported), and the probe reads it from hooks/, where the probe runs."""
     folder, cfg, _flag, why = cd_owed(name)
     if why:
         return False, why
     _decision1, _reason1, _side1, why = cd_call(folder, cfg, reading, "Agent", CA_AUDIT, name)
     if why:
         return False, why
+    # The probe reads the transcript from hooks/, as the cleanup case of section 43741 does.
+    ca_reported(os.path.join(folder, "hooks"))
     decision, reason, _side2, why = cd_bash(folder, cfg, reading, CD_ORDINARY, name + "-after")
     if why:
         return False, why

@@ -37,6 +37,9 @@ SHORT_RUN_CLAUSE = f" && {SHORT_RUN_CONDITION}"
 PR_FULL_FLAG = "pr_full"
 PR_FULL_CONDITION = f"needs.scope.outputs.{PR_FULL_FLAG} != 'false'"
 PR_FULL_CLAUSE = f" && {PR_FULL_CONDITION}"
+# The one job the daily keeps on a proven head (mutation-report: the queue never runs its steps, so it proves nothing for it) ends its if in this form instead: a pull request, a push and a
+# merge group read the same as the plain clause, since github.event_name is not schedule there.
+PR_FULL_DAILY_CLAUSE = f" && ({PR_FULL_CONDITION} || github.event_name == 'schedule')"
 QUEUE_DEFERRED_JOB = "queue-deferred"  # the marker job: it runs only when pr_full is false; the merge tool reads its check row (merge/merge.py QUEUE_DEFERRED_JOB)
 DELTA_CLAUSES = {CHECKS_JOB: (COMMENT_DELTA_CLAUSE,), CHECKS_DEBT_JOB: (COMMENT_DELTA_CLAUSE,),
                  "checks-2": (), "checks-3": (COMMENT_DELTA_CLAUSE,)}  # checks-3 carries the checks job-level if word for word; checks-2 holds no comment lint, so it has no clause and skips on the records-only skip alone (the key keeps it among the run-condition jobs off_problems reads)
@@ -109,16 +112,26 @@ class AllSucceeded(dict):
 def reads_pr_full(expr):
     """True when a job-level if ends in the fast-PR condition, alone or as the last `&&` term."""
     inner = unwrap(expr) or ""
-    return inner == PR_FULL_CONDITION or inner.endswith(PR_FULL_CLAUSE)
+    return inner == PR_FULL_CONDITION or inner.endswith(PR_FULL_CLAUSE) or inner.endswith(PR_FULL_DAILY_CLAUSE)
+
+
+def queue_proof_jobs(text):
+    """The jobs a daily may skip on a merge queue run's proof, sorted: the needed jobs whose job-level if ends in the plain fast-PR clause
+    (reads_pr_full), less any that ends in the daily clause (PR_FULL_DAILY_CLAUSE), which the daily keeps running. The one list the strict
+    queue proof (actions/push-skip/push-skip.py) judges, read from checks.yml, so a job the daily still runs is never asked for proof."""
+    needed, _off, _problems = split_jobs(text)
+    jobs = all_jobs(text)
+    return sorted(name for name in needed if reads_pr_full(jobs[name]["if"]) and not (unwrap(jobs[name]["if"]) or "").endswith(PR_FULL_DAILY_CLAUSE))
 
 
 def without_pr_full(expr):
     """`expr`, a job-level if (with its `${{ }}` when it has one), with the fast-PR clause taken off its end: `${{ E && PR_FULL }}` gives
     `${{ E }}`. An if without the clause comes back as it is."""
     inner = unwrap(expr)
-    if inner is None or not inner.endswith(PR_FULL_CLAUSE):
+    clause = next((c for c in (PR_FULL_CLAUSE, PR_FULL_DAILY_CLAUSE) if inner is not None and inner.endswith(c)), None)
+    if clause is None:
         return expr
-    rest = inner[:-len(PR_FULL_CLAUSE)]
+    rest = inner[:-len(clause)]
     return "${{ " + rest + " }}" if yaml_scalar(expr).startswith("${{") else rest
 
 
@@ -358,17 +371,18 @@ def scope_skips_problems(text):
 
 
 def scope_if_problems(text):
-    """scope skips a draft PR and runs everywhere else, so all-jobs-passed (which needs it) is skipped on a draft only."""
+    """scope runs on every event, a draft PR included (the draft run is the fast-PR form: pr_full false skips the heavy jobs, and the lint family runs the ready checks, decision lanes-run-no-full-ci-job).
+    all-jobs-passed has its own draft skip."""
     job = all_jobs(text).get("scope")
     if job is None or job["if"] is None:
-        return ["scope has no if: a draft PR would run every job"]
+        return ["scope has no if: a daily run that the skip job skipped would run every job"]
     expr = yaml_scalar(job["if"])
     try:
         problems = []
         if not eval_if(expr, "pull_request", "true", draft=False):
             problems.append("scope skips a ready PR")
-        if eval_if(expr, "pull_request", "true", draft=True):
-            problems.append("scope runs on a draft PR")
+        if not eval_if(expr, "pull_request", "true", draft=True):
+            problems.append("scope skips a draft PR: the draft run would run no ready check")
         if not eval_if(expr, "push", "false"):
             problems.append("scope skips a push")
         return problems

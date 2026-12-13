@@ -1152,6 +1152,195 @@ def case_guard_router_home_names_the_tracked_ruling_homes():
           FIXTURE_RULING_HOME in reason, reason)
 
 
+# --------------------------------------------------------------------------- spare items (minute match)
+# An empty burst message counts as covered by an item whose id minute (fb-HHMM-N) is its heading's minute, when the
+# item sits lower in the file, under a later message. An item under a later message of the same minute never covers
+# it, and one item covers one message only. The heading that holds the item must be under 12 hours after the message.
+# The covering cases are red on the old code; the controls beside them pass on it.
+
+SPARE_DAY = "2026-12-12 %s CST (UTC-06:00)"  # a message heading's stamp, by its HH:MM
+
+
+def spare_header(hhmm):
+    return SPARE_DAY % hhmm
+
+
+def spare_stop(cfg, sid, rows):
+    """Writes the inbox from (HH:MM, text, items) rows and an empty handoff, then runs the guard. Two or more rows make
+    a burst, so a row with no items is an empty burst message."""
+    write_inbox(cfg, sid, [(spare_header(hhmm), text, items) for hhmm, text, items in rows])
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    return guard(cfg, sid)
+
+
+def no_items_for(reason, hhmm):
+    """How many reasons say the message stamped `hhmm` has no items. Each such reason opens with that stamp."""
+    return reason.count("the message at %s (" % spare_header(hhmm))
+
+
+def dated_stop(cfg, sid, rows):
+    """Writes the inbox from (when, text, items) rows, `when` being 'YYYY-MM-DD HH:MM' in CST, and an empty handoff,
+    then runs the guard. Use it where the rows span more than one day."""
+    write_inbox(cfg, sid, [("%s CST (UTC-06:00)" % when, text, items) for when, text, items in rows])
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    return guard(cfg, sid)
+
+
+def no_items_at(reason, when):
+    """How many reasons say the message stamped `when` ('YYYY-MM-DD HH:MM') has no items."""
+    return reason.count("the message at %s CST (UTC-06:00) (" % when)
+
+
+def case_spare_item_below_covers_its_empty_message():
+    """An empty burst message stamped 10:09 is covered by a `fb-1009-N` item under the later 10:20 message, so the Stop
+    passes. Controls, green on the old code too: an item of another minute does not cover it, and an item above it
+    never counts."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-below", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_silent("spare below: an item of the empty message's minute under a later message passes", p)
+    check("spare below: the 10:09 message is covered, so it is not reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-other-minute", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted", "- fb-1015-1 [note] -> noted")),
+    ))
+    expect_block("spare control: an item of another minute does not cover the 10:09 message", p)
+    check("spare control: the 10:09 message is still reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-above", (
+        ("10:05", "earlier message", ("- fb-1009-1 [note] -> noted",)),
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted",)),
+    ))
+    expect_block("spare control: an item above its message, of the message's minute, does not cover it", p)
+    check("spare control: the 10:09 message is still reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+
+
+def case_spare_items_cover_one_empty_message_each():
+    """Two empty burst messages stamped 10:09 need two items of that minute below them. One item covers one of the
+    two, so one is still reported. Two items cover both, and the Stop passes."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-pair-one", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09, no items", ()),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_block("spare pair, one item: blocks", p)
+    check("spare pair, one item: one of the two 10:09 messages is still reported",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-pair-two", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09, no items", ()),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [note] -> noted",
+                                   "- fb-1009-2 [note] -> noted")),
+    ))
+    expect_silent("spare pair, two items: both 10:09 messages are covered, so the Stop passes", p)
+    check("spare pair, two items: no 10:09 message is reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+
+
+def case_same_minute_block_keeps_its_own_item():
+    """Items under a later message of the same minute never cover an empty message, however many it holds. An empty
+    10:09 message above a 10:09 message with two items still blocks, and a 10:09 item under a 10:20 message covers it.
+    Control, green on the old code: one same-minute item does not cover it either."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "keeps-own-two", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09", ("- fb-1009-1 [note] -> noted", "- fb-1009-2 [note] -> noted")),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted",)),
+    ))
+    expect_block("same minute, two items: the items of a later 10:09 message do not cover the empty 10:09 message", p)
+    check("same minute, two items: the empty 10:09 message is still reported",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "keeps-own-one", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09", ("- fb-1009-1 [note] -> noted",)),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted",)),
+    ))
+    expect_block("same minute, one item: a later 10:09 item does not cover the empty 10:09 message", p)
+    check("same minute, one item: the empty 10:09 message is still reported",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "keeps-own-spare", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09", ("- fb-1009-1 [note] -> noted", "- fb-1009-2 [note] -> noted")),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted", "- fb-1009-3 [note] -> noted")),
+    ))
+    expect_silent("same minute, spare: a 10:09 item under the 10:20 message covers the empty 10:09 message", p)
+    check("same minute, spare: the empty 10:09 message is covered, so it is not reported",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+
+
+def case_spare_covers_only_within_twelve_hours():
+    """A spare covers an empty message only when its block's heading is under 12 hours after that message. An empty
+    12-12 10:09 message is not covered from under a 12-13 10:11 heading, so it still blocks. An empty 12-12 23:59
+    message is covered from under a 12-13 00:01 heading, 2 minutes later, so the Stop passes. That pass is a control:
+    the window must not cut a midnight crossing short."""
+    cfg = new_cfg()
+    p = dated_stop(cfg, "twelve-late", (
+        ("2026-12-12 10:09", "first message, no items", ()),
+        ("2026-12-13 10:11", "second message", ("- fb-1011-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_block("twelve hours: a spare under a heading 24 hours later blocks", p)
+    check("twelve hours: the 12-12 10:09 message is still reported as having no items",
+          no_items_at(block_reason(p) or "", "2026-12-12 10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = dated_stop(cfg, "twelve-midnight", (
+        ("2026-12-12 23:59", "first message, no items", ()),
+        ("2026-12-13 00:01", "second message", ("- fb-0001-1 [note] -> noted", "- fb-2359-1 [note] -> noted")),
+    ))
+    expect_silent("twelve hours: a 23:59 message is covered from under a 00:01 heading, so it passes", p)
+    check("twelve hours: the 12-12 23:59 message is not reported as having no items",
+          no_items_at(block_reason(p) or "", "2026-12-12 23:59") == 0, block_reason(p))
+
+
+def case_spare_item_keeps_its_home_check():
+    """A spare item is checked as any item is. A ruling homed to a tracked decision covers the empty 10:09 message,
+    and the Stop passes. A ruling homed to README.md, no ruling home, still blocks and names its id. The 10:09 message
+    it would cover is then not reported as having no items."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-home-ok", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [ruling] -> decisions/a-ruling.md")),
+    ))
+    expect_silent("spare home: a spare ruling homed to a tracked decision passes", p)
+    check("spare home: the tracked-decision spare covers the 10:09 message, so it is not reported",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-home-bad", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [ruling] -> README.md")),
+    ))
+    expect_block("spare home: a spare ruling homed to README.md blocks", p, named=("fb-1009-1",))
+    check("spare home: the 10:09 message is covered, so it is not reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+
+
+def case_spare_item_covers_only_its_own_empty_message():
+    """Two empty burst messages, at 10:09 and 10:20. An item of 10:09 under the later 10:30 message covers the 10:09
+    message only, so the 10:20 message is still reported."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-only-own", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message, no items", ()),
+        ("10:30", "third message", ("- fb-1030-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_block("spare only own: blocks", p)
+    reason = block_reason(p) or ""
+    check("spare only own: the 10:20 message is still reported as having no items",
+          no_items_for(reason, "10:20") == 1, reason)
+    check("spare only own: the 10:09 message is covered, so it is not reported",
+          no_items_for(reason, "10:09") == 0, reason)
+
+
 # --------------------------------------------------------------------------- page cases
 
 def transcript_of(cfg, sid):
@@ -7362,6 +7551,12 @@ CASES = (
     case_guard_apple_tv_burst_names_where_items_go,
     case_guard_burst_heading_after_a_jotted_message_names_its_line,
     case_guard_router_home_names_the_tracked_ruling_homes,
+    case_spare_item_below_covers_its_empty_message,
+    case_spare_items_cover_one_empty_message_each,
+    case_same_minute_block_keeps_its_own_item,
+    case_spare_item_keeps_its_home_check,
+    case_spare_item_covers_only_its_own_empty_message,
+    case_spare_covers_only_within_twelve_hours,
     case_page_send_message_proof_passes,
     case_page_sendmessage_proof_passes,
     case_page_send_with_error_result_does_not_count,

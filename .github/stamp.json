@@ -19,6 +19,7 @@
       "Mutant anchor census",
       "Rules and records move together",
       "Hook catalog check",
+      "Decisions on a concept page",
       "Retired names, one word per meaning",
       "Retired names fixture suite",
       "Silent undo check",
@@ -34,8 +35,6 @@
       "Plan refuter line",
       "Artifact cite check",
       "Layout readers hold no record path",
-      "Shared resource declaration check",
-      "CLAUDE.md size (warns, never fails)",
       "Mod version bump",
       "Stable readers accept this tree",
       "Unknown-read contract (guard + session_start)",
@@ -52,16 +51,10 @@
       "checks-3:Rule mechanization audit",
       "checks-3:Tests set config check",
       "checks-3:Hook stub check",
+      "checks-3:Cut list check",
       "checks-3:Hook dup-name check",
       "checks-rest:Map check",
       "checks-rest:Scanner trap lint"
-    ],
-    "readyDiffChecks": [
-      "STE lint",
-      "Comment narration check",
-      "Ruling kind check",
-      "Silent undo check",
-      "Red-run trailer"
     ],
     "lintJobs": ["checks", "checks-2", "checks-3"],
     "lintSuites": [
@@ -79,7 +72,14 @@
       "map-format-version",
       "map-skill-move",
       "claude-p-fetch-key",
-      "stable"
+      "stable",
+      "pages"
+    ],
+    "ignoreChecks": [
+      {
+        "name": "pages",
+        "reason": "The pages workflow writes the generated index to the pages branch after each push to main. It is no merge gate: its run says nothing about whether main is green."
+      }
     ]
   }
 }
