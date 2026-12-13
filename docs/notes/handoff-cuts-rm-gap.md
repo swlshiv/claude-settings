@@ -1,0 +1,1 @@
+- handoff-cuts-rm-gap: an allowed `rm` or `mv` of the handoff and then a fresh Write records no cut line (decision `precompact-handoff`, item 22); only the text stored at the last PreCompact still catches it.

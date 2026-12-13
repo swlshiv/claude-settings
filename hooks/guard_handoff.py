@@ -95,11 +95,17 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        An override lifts it. Cost: a substring test for a call that never says `handoffs`; for one
                        that does, the readers' parse and a read of the source file.
                        (precompact-handoff, "a Bash write onto the handoff is judged too")
+
+A handoff write the rules pass stores each line it removes (record_handoff_cuts), so the next compaction audits it. It
+refuses nothing. Cost: the handoff on disk is read once for a Write or `>`; one file per session,
+state/handoff/<session id>.cuts, is appended only by a write that removes a line; no process, timer or gh call.
+(precompact-handoff, item 22)
 """
 import importlib
 import json
 import os
 import re
+import sys
 
 import guard_core
 import reread_check
@@ -431,8 +437,22 @@ def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False,
         bare = handoff_item_desc_hit(result, cwd)
         if bare:
             refuse(tool, "deny", "handoff-item-desc", HANDOFF_ITEM_DESC_REASON, cap_safe(bare, 100))
+        record_handoff_cuts(result, handoff_target_path(target, cwd))
         if session_id and isinstance(result[1], str):
             HANDOFF_WARNINGS.extend(reread_check.gather_proofs(session_id, result[1], cwd))
+
+
+def record_handoff_cuts(result, path):
+    """Store the lines a write the handoff rules passed removes from the handoff at `path`, for the next compaction's
+    audit (swlshiv_precompaction.record_cuts). A Write or `>` carries no before text, so the file is read once; a
+    missing one removes nothing. Never refuses and never raises. Cost: that read, and an append only when a line goes."""
+    try:
+        import swlshiv_precompaction
+        before = result[0] if isinstance(result[0], str) else _read_text(path)
+        if before is not None:
+            swlshiv_precompaction.record_cuts(path, before, result[1])
+    except Exception as e:
+        sys.stderr.write("guard: could not record the cut handoff lines: %s\n" % e)
 
 
 # Warnings a write that passed carries (a merged `#N` kept under the stand section). audit_flag_clear_after_allow prints
