@@ -371,17 +371,18 @@ def scope_skips_problems(text):
 
 
 def scope_if_problems(text):
-    """scope skips a draft PR and runs everywhere else, so all-jobs-passed (which needs it) is skipped on a draft only."""
+    """scope runs on every event, a draft PR included (the draft run is the fast-PR form: pr_full false skips the heavy jobs, and the lint family runs the ready checks, decision lanes-run-no-full-ci-job).
+    all-jobs-passed has its own draft skip."""
     job = all_jobs(text).get("scope")
     if job is None or job["if"] is None:
-        return ["scope has no if: a draft PR would run every job"]
+        return ["scope has no if: a daily run that the skip job skipped would run every job"]
     expr = yaml_scalar(job["if"])
     try:
         problems = []
         if not eval_if(expr, "pull_request", "true", draft=False):
             problems.append("scope skips a ready PR")
-        if eval_if(expr, "pull_request", "true", draft=True):
-            problems.append("scope runs on a draft PR")
+        if not eval_if(expr, "pull_request", "true", draft=True):
+            problems.append("scope skips a draft PR: the draft run would run no ready check")
         if not eval_if(expr, "push", "false"):
             problems.append("scope skips a push")
         return problems

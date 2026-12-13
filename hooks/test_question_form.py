@@ -177,8 +177,13 @@ def task_item(steps, **over):
     return item
 
 
-def chat_box(options=None, **over):
-    """A chat box with the same form lines. Options default to test_call_judge.good_options()."""
+def chat_box(options=None, recommended=True, **over):
+    """A chat box with the same form lines. Options default to test_call_judge.good_options(). A box whose options name
+    none as recommended gets (Recommended) on the first label, since the recommendation rule (chat_recommendation_miss)
+    judges every chat box. `recommended=False` leaves the labels as given, for the case that tests the rule itself."""
+    if options is not None and recommended and not any("recommend" in o.get("label", "").lower() for o in options):
+        options = [dict(o) for o in options]
+        options[0]["label"] = options[0]["label"] + " (Recommended)"
     return tcj.good_box(options=options, **{k: v for k, v in over.items() if k in LINE_KEYS})
 
 
@@ -393,6 +398,9 @@ PAGE_VARIANTS = [
      (FORM_RULE, "Waiting")),
     ("an unlabelled context line beside the form passes",
      {"lines": [GOAL, PROBLEM, *BASED, DEPARTS, WAITING, "The lane merge-role-allow would do it."]}, None),
+    # The page reads the plain Goal label only. The bold form is read in a reply, never on the page.
+    ("a bold Goal label on a page decision is no Goal line", {"goal": GOAL.replace("Goal:", "**Goal:**", 1)},
+     (FORM_RULE, "no Goal line")),
 ]
 
 # Chat question text added after the form lines. The box has no Details, so an unlabelled line is refused there.
@@ -5117,6 +5125,9 @@ def case_kindless_update_with_a_why_yours_line_is_a_task():
          entry_of({"context": task.replace("Goal:", "  Goal:")}), None)
     page("a kindless update with a Goal line and no Why yours line is refused, naming Problem", "update",
          entry_of({"context": "Goal: g\nSteps: s"}), (FORM_RULE, "Problem"))
+    # The page reads the plain Goal label only, so a bold one is no Goal line: the same context is a task's and passes.
+    page("a kindless update whose context opens with a bold Goal label and no Why yours line stays a task and passes",
+         "update", entry_of({"context": "**Goal:** g\nSteps: s"}), None)
     page("a kindless update with a Goal line, no Why yours line and no Waiting on line is refused, naming Waiting on",
          "update", entry_of({"context": form_text(waiting=None)}), (FORM_RULE, "Waiting on"))
 
@@ -5680,6 +5691,120 @@ def case_git_read_on_the_fallback_passes_no_tree_key():
     check("git read fallback: _git returns what subprocess.run returned", result is answer, repr(result))
 
 
+def case_offers_options_reads_keys_not_list_items():
+    # Two lower-case keys offer a pick, one key does not, and a bullet with a colon is a list item, never a key
+    # (decision question-form). Head-only: offers_options is the PR's reader, so main has no name to call.
+    import question_form as QF
+    lower = "Keep the caps?\na) about 2x\nb) under 80%"
+    one = "Keep the caps?\na) about 2x"
+    listed = "Which files?\n- a: 3 files\n- b: 4 files"
+    check("offers options: two lower-case keys offer a pick", QF.offers_options(lower), lower)
+    check("offers options: one key offers no pick", not QF.offers_options(one), one)
+    check("offers options: a bullet with a colon is a list item, not a key", not QF.offers_options(listed), listed)
+
+
+def case_reply_form_hit_reads_bulleted_form_lines():
+    # A bulleted Goal and Problem line is read as a line, so the first miss is the missing Based on line.
+    # The rest reads each question of an item on its own: a bold form label is its plain line, and two full questions
+    # pass whether split by Goal or by a change of option digit. A colon after a digit key splits only at `2a:`, the
+    # first option (`2x: slow` splits none). A second pick with no form lines, or a second
+    # question with no Problem line, is named as that miss (question_form.reply_questions splits the item).
+    import question_form as QF
+    section = ("Two ways:\n- Goal: the stamp check runs in the lint job\n"
+               "- Problem (risk): the pick needs your word\nA (my pick): fold\nB: add")
+    rule, miss = QF.reply_form_hit(section)
+    check("reply form: bulleted Goal and Problem lines are read, so the first miss is the Based on line",
+          miss == "no Based on line", (rule, miss))
+    goal_one = "Goal: the stamp check runs in the lint job"
+    goal_two = "Goal: the caps stay at 2x"
+    problem = "Problem (risk): the pick needs your word"
+    based = ["Based on (assumed): the report guard reads the item", "Based on (measured): the lint job passed"]
+    for label in ("**Goal:**", "**Goal**:"):
+        bold = "\n".join(["Two ways:", label + " the stamp check runs in the lint job", problem, based[0],
+                         "A (my pick): fold", "B: add"])
+        got = QF.reply_form_hit(bold)
+        check("reply form: a bold Goal label (%s) is a Goal line" % label, got == ("", ""), got)
+    # Each form label may be bold: Problem and Based on read as the plain line, the colon inside the bold or after it.
+    for label in ("**Problem (rule):**", "**Problem (rule)**:", "**Problem** (rule):"):
+        bold = "\n".join(["Two ways:", goal_one, label + " the pick needs your word", based[0], "A (my pick): fold", "B: add"])
+        got = QF.reply_form_hit(bold)
+        check("reply form: a bold Problem label (%s) is a Problem line" % label, got == ("", ""), got)
+    for label in ("**Based on (read):**", "**Based on** (read):"):
+        bold = "\n".join(["Two ways:", goal_one, problem, label + " the report guard reads the item (hooks/guard.py:120)",
+                          "A (my pick): fold", "B: add"])
+        got = QF.reply_form_hit(bold)
+        check("reply form: a bold Based on label (%s) is a Based on line" % label, got == ("", ""), got)
+    bare = "\n".join(["Two ways:", "**Goal:**", problem, based[0], "A (my pick): fold", "B: add"])
+    got = QF.reply_form_hit(bare)
+    check("reply form: a bare bold Goal label is no Goal line", got[1] == "no Goal line", got)
+    first = [goal_one, problem] + based
+    second = [goal_two, problem] + based
+    by_goal = "\n".join(["Two questions:"] + first + ["1a) fold", "1b) add"] + second + ["2a) keep", "2b) drop"])
+    got = QF.reply_form_hit(by_goal)
+    check("reply form: two full questions split by Goal each pass, so the item passes", got == ("", ""), got)
+    by_digit = "\n".join(["Two questions:", "1a) fold", "1b) add"] + first + ["2a) keep", "2b) drop"] + second)
+    got = QF.reply_form_hit(by_digit)
+    check("reply form: two full questions split by 1a/1b and 2a/2b each pass, so the item passes",
+          got == ("", ""), got)
+    second_pick = "\n".join(["Two questions:"] + first + ["1a) fold", "1b) add", "2a) keep", "2b) drop"])
+    got = QF.reply_form_hit(second_pick)
+    check("reply form: a second pick with no form lines is refused as no Goal line", got[1] == "no Goal line", got)
+    second_no_problem = "\n".join(["Two questions:"] + first + ["1a) fold", "1b) add", goal_two, based[0],
+                                   "2a) keep", "2b) drop"])
+    got = QF.reply_form_hit(second_no_problem)
+    check("reply form: a second question with no Problem line is refused as no Problem line",
+          got[1] == "no Problem line", got)
+    # A colon after a digit key (`2x: slow`) is an evidence line, not a key: two such lines after one full question
+    # leave it one question, and it passes.
+    control = "\n".join(["One question:"] + first + ["a) fold", "b) add"])
+    evidence = "\n".join(["One question:"] + first + ["a) fold", "b) add", "2x: slow", "3x: slower"])
+    check("reply form: one full question with no evidence lines passes (control)", QF.reply_form_hit(control) == ("", ""),
+          QF.reply_form_hit(control))
+    check("reply questions: unbulleted 2x: and 3x: lines do not split a full question",
+          len(QF.reply_questions(evidence)) == 1, QF.reply_questions(evidence))
+    got = QF.reply_form_hit(evidence)
+    check("reply form: one full question with unbulleted 2x: and 3x: lines passes, with no form hit",
+          got == ("", ""), got)
+    # `2a:` starts a second question as `2a)` does: it is the first option of that question. Its partner is a colon
+    # too, so only the first option can split the item.
+    for first_key, second_key in (("2a)", "2b)"), ("2a:", "2b:")):
+        section = "\n".join(["Two questions:"] + first + ["1a) fold", "1b) add", first_key + " keep", second_key + " drop"])
+        check("reply questions: %s starts a second question" % first_key, len(QF.reply_questions(section)) == 2,
+              QF.reply_questions(section))
+
+
+def case_based_source_hit_names_and_reads_sources():
+    # A Based on (read) or (measured) line names a source a read of this session holds: none names none; texts None
+    # (the transcript unreadable) passes a named source; kinds assumed, notes and ruling are not checked; a run id is a token.
+    import question_form as QF
+    read = "Two ways:\nBased on (read): the report guard reads it (hooks/guard.py:120)"
+    bare = "Two ways:\nBased on (measured): the lint job passed"
+    run = "Two ways:\nBased on (measured): the lint job passed (run 123456)"
+    check("based source: a line that names no source is refused",
+          "names no source" in QF.based_source_hit(bare, ["docs/todo.md"]), QF.based_source_hit(bare, ["docs/todo.md"]))
+    check("based source: a source a read holds passes", QF.based_source_hit(read, ["hooks/guard.py"]) == "",
+          QF.based_source_hit(read, ["hooks/guard.py"]))
+    check("based source: a source no read holds is refused",
+          "has not read" in QF.based_source_hit(read, ["docs/todo.md"]), QF.based_source_hit(read, ["docs/todo.md"]))
+    check("based source: reads unknown passes a named source", QF.based_source_hit(read, None) == "",
+          QF.based_source_hit(read, None))
+    check("based source: reads unknown still refuses a line with no source",
+          "names no source" in QF.based_source_hit(bare, None), QF.based_source_hit(bare, None))
+    for kind in ("assumed", "notes", "ruling"):
+        text = "Two ways:\nBased on (%s): the lint job passed" % kind
+        check("based source: a %s premise is not checked for a source" % kind,
+              QF.based_source_hit(text, ["docs/todo.md"]) == "", QF.based_source_hit(text, ["docs/todo.md"]))
+    check("based source: a run id is a source token a read must hold",
+          QF.based_source_hit(run, ["gh run view 123456"]) == "", QF.based_source_hit(run, ["gh run view 123456"]))
+    check("based source: a run id no read holds is refused",
+          "has not read" in QF.based_source_hit(run, ["docs/todo.md"]), QF.based_source_hit(run, ["docs/todo.md"]))
+    bold_read = "Two ways:\n**Based on (read):** the report guard reads it (hooks/guard.py:120)"
+    check("based source: a bold Based on (read) line naming a source no read holds is refused",
+          "has not read" in QF.based_source_hit(bold_read, ["docs/todo.md"]),
+          QF.based_source_hit(bold_read, ["docs/todo.md"]))
+    check("based source: a bold Based on (read) line naming a source a read holds passes",
+          QF.based_source_hit(bold_read, ["hooks/guard.py"]) == "", QF.based_source_hit(bold_read, ["hooks/guard.py"]))
+
 # ------------------------------------------------------- reply_item_writes selects the page reply writes
 #
 # A reply write (a page item's `reply`, with the owner's note in lastAnswer) is read by the reply judge. reply_item_writes
@@ -5730,8 +5855,89 @@ def case_closed_item_without_reply_stays_unjudged():
     check("reply control: a closed item with no reply is not judged", got == [], got)
 
 
+# ------------------------------------------------------------------ two checks code runs before the question judge's model call
+#
+# Owner, 23:58 CST Dec 12, 2026 (decision question-reviewer-agent-hook, option a): a bare "item N" or "feature N" pointer,
+# and a chat box with no recommendation word, are refused by code with no model call. A page decision or task is judged for a
+# bare pointer only when its set is added on or after 00:00 CST Dec 13 (POINTER_FROM); the owner reads its context, why,
+# steps and options, never its lastAnswer. A Based on or Page item line is exempt.
+
+PAST_CUTOFF = "2026-12-13T00:01:00-06:00"  # 00:01 CST Dec 13, after POINTER_FROM
+BEFORE_CUTOFF = "2026-12-12T23:59:00-06:00"  # 23:59 CST Dec 12, before it
+BARE_LINE = "See item 92 for the ruling it rests on."
+GLOSSED_LINE = "See item 92 (the form ruling) for the ruling it rests on."
+CHAT_PLAIN_OPTIONS = [{"label": "Ship it", "description": "Gain: the change lands today. Lose: nobody reads it first."},
+                      {"label": "Hold it", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later."}]
+
+
+def placed_page(tail="", **over):
+    """A waiting-page decision with a rank, its rankWhy and a home, so item-placed judges it and passes it. `over` sets fields."""
+    return page_item(tail=tail, home=PLACED_HOME, rank=3, rankWhy="Blocks the release.", **over)
+
+
+def case_chat_bare_pointer_is_refused_with_no_gloss():
+    # The pointer sits inside the Goal line, which the form reads, so the box stays well formed around it.
+    chat("a bare item pointer in the question, 'See item 92 for the ruling', is refused as a form miss",
+         chat_box(goal=tcj.GOAL_LINE + " " + BARE_LINE), (FORM_RULE, "item 92"))
+    chat("control: the same pointer with a gloss after the number passes",
+         chat_box(goal=tcj.GOAL_LINE + " " + GLOSSED_LINE), None)
+    box = chat_box()
+    box["questions"][0]["options"][1]["description"] = box["questions"][0]["options"][1]["description"].replace(
+        "Gain: a reviewer reads it first.", "Gain: a reviewer reads it first, as item 92 says.")
+    chat("a bare item pointer in an option's description is refused as a form miss", box, (FORM_RULE, "item 92"))
+
+
+def case_chat_box_with_no_recommendation_is_refused():
+    chat("a chat box with no option labelled Recommended is refused, naming the missing recommendation",
+         chat_box(options=CHAT_PLAIN_OPTIONS, recommended=False), (FORM_RULE, "no option is recommended"))
+    chat("control: the same options with (Recommended) on the first label pass",
+         chat_box(options=CHAT_PLAIN_OPTIONS), None)
+    chat("a question that says recommend passes with no (Recommended) label, as chat_recommendation_miss reads the question too",
+         chat_box(goal=tcj.GOAL_LINE + " We recommend the first option.", options=CHAT_PLAIN_OPTIONS, recommended=False), None)
+
+
+def case_page_bare_pointer_on_an_open_decision_added_after_the_cutoff_is_refused():
+    page("an open decision added after the cutoff, with a bare item pointer in its context, is refused", "set",
+         entry_of(placed_page(tail="\n" + BARE_LINE, added=PAST_CUTOFF)), (FORM_RULE, "item 92"))
+    page("the same decision added before the cutoff passes, as the rebuild of old items does", "set",
+         entry_of(placed_page(tail="\n" + BARE_LINE, added=BEFORE_CUTOFF)), None)
+    page("control: an open decision after the cutoff with the pointer glossed passes", "set",
+         entry_of(placed_page(tail="\n" + GLOSSED_LINE, added=PAST_CUTOFF)), None)
+
+
+def case_page_pointer_exemptions_and_fields_read():
+    cited = "Based on (measured): item 1122 showed the merge refused at 03:04 CDT."
+    based = (BASED[0], BASED[1], cited)
+    page("a Based on line that names item 1122 with no gloss is exempt, and the decision passes", "set",
+         entry_of(placed_page(based=based, added=PAST_CUTOFF)), None)
+    page("control: a bare item 1122 on a line that does not start with Based on is refused, as in 'see item 1122 for it'", "set",
+         entry_of(placed_page(tail="\nNote: see item 1122 for it", added=PAST_CUTOFF)),
+         (FORM_RULE, "item 1122"))
+    page("a closed decision after the cutoff with a bare pointer passes, since only an open item is judged", "set",
+         entry_of(placed_page(tail="\n" + BARE_LINE, added=PAST_CUTOFF, status="closed")), None)
+    page("the owner's lastAnswer names item 92, and the decision passes: lastAnswer is never read", "set",
+         entry_of(placed_page(added=PAST_CUTOFF, lastAnswer="Pick b. " + BARE_LINE)), None)
+    page("a str_replace that adds a bare item pointer to the context is refused", "str_replace",
+         {"collection": tcj.PAGE_ITEMS, "doc_id": "p1", "field": "context", "old_str": "Goal:", "new_str": BARE_LINE},
+         (FORM_RULE, "item 92"))
+
+
+def case_sentence_opening_pointer_with_plain_words_passes():
+    # A pointer that opens its sentence is the subject, and the plain words after it say what it is. A pointer that is the
+    # object of a verb ("see item 92 for the ruling") still points, and the control keeps that refusal.
+    page("a sentence-opening pointer followed by plain words passes: 'Item 12 covers the spawn judge and is still open.'", "set",
+         entry_of(placed_page(tail="\nItem 12 covers the spawn judge and is still open.", added=PAST_CUTOFF)), None)
+    page("control: 'see item 92 for the ruling' is still refused, since the pointer is the object of the sentence", "set",
+         entry_of(placed_page(tail="\nsee item 92 for the ruling", added=PAST_CUTOFF)), (FORM_RULE, "item 92"))
+
+
 def main():
-    for case in (case_named_rulings_bulleted_line_is_read, case_named_rulings_ruled_id_by_bare_slug,
+    names = sys.argv[1:]
+    ran = 0
+    for case in (case_chat_bare_pointer_is_refused_with_no_gloss, case_chat_box_with_no_recommendation_is_refused,
+                 case_page_bare_pointer_on_an_open_decision_added_after_the_cutoff_is_refused,
+                 case_page_pointer_exemptions_and_fields_read, case_sentence_opening_pointer_with_plain_words_passes,
+                 case_named_rulings_bulleted_line_is_read, case_named_rulings_ruled_id_by_bare_slug,
                  case_named_rulings_ruled_id_by_prefixed_slug, case_named_rulings_other_slug_names_none,
                  case_ruling_time_is_the_rulings_own_date, case_past_ruling_text_drops_orders_the_phrase_list_lacks,
                  case_past_ruling_text_refuses_only_the_question_the_judge_matched,
@@ -5877,11 +6083,19 @@ def main():
                  case_parked_line_with_a_slug_id_passes_on_meta_page,
                  case_parked_line_with_a_repeated_id_is_refused_on_meta_page,
                  case_parked_list_delete_passes_on_meta_page,
-                 case_parked_list_null_passes_on_meta_page):
+                 case_parked_list_null_passes_on_meta_page,
+                 case_offers_options_reads_keys_not_list_items,
+                 case_reply_form_hit_reads_bulleted_form_lines,
+                 case_based_source_hit_names_and_reads_sources):
+        if names and case.__name__ not in names:
+            continue
+        ran += 1
         try:
             case()
         except Exception as exc:
             check(case.__name__, False, "raised %s: %s" % (type(exc).__name__, exc))
+    if names and ran != len(names):
+        FAILED.append("no such case among %s" % ", ".join(names))
     print("FAIL: %d failed" % len(FAILED) if FAILED else "all checks passed")
     return 1 if FAILED else 0
 

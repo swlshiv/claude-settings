@@ -291,6 +291,7 @@ class FieldAloneTest(ReaderCase):
 MAIN_KINDS = {
     "after-merge-lock-wait": "outside-measured",
     "agent-hook-timeout": "outside-doc",
+    "audit-silence-seconds": "owner-ruling",
     "bash-call-seconds": "outside-doc",
     "command-hook-timeout": "outside-doc",
     "compaction-blocking-margin": "outside-code",
