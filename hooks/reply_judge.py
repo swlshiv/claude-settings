@@ -59,18 +59,19 @@ Every Stop with a reply imports decision_watch, which imports guard, which loads
 finding's write adds no load. route_match loads on a judged Stop whose Why yours line cites a route id a row holds. A failed
 write is swallowed.
 
-Read list (owner, 23:24 CST Dec 12, 2026): a Stop that sends the older prompt also reads the session's transcript and adds a
-"Reads" list, the paths, commands, URLs and patterns the session read since its last compaction, so rule
-verification-report-unknown-reads also flags a bare claim about the repo or its settings, such as "the ruleset
-requires no checks", that names no source and that no read backs. The reader is
-swlshiv_precompaction.read_call_texts, the one home of what a session read. The list is bounded by size
-(READS_MAX characters, the newest entries, each cut to READ_ITEM_MAX), not by a count. A transcript that cannot be read
-reads unknown: the prompt carries no list and no instruction to flag a bare claim, so no note comes of it. When it flags such a claim, the note
-also tells the session to open its next reply with a visible correction line to the owner, not to fix the claim quietly
-(owner, 23:29 CST Dec 12, 2026). It stays a
-note and never refuses. Cost: one read of the transcript on each Stop that sends the older prompt (1 in 5, and each
-trigger above), none on the other Stops; the older prompt grows by at most READS_MAX characters (unmeasured; the
-durations on each guard.log line show it); no new process, file or timer.
+Read list (owner, 23:24 CST Dec 12, 2026): every judged Stop also reads the session's transcript and adds a "Reads" list,
+the paths, commands, URLs and patterns the session read since its last compaction, to its prompt, whichever prompt it
+sends, so rule verification-report-unknown-reads flags a bare claim about the repo or its settings, such as "the ruleset
+requires no checks", that names no source and that no read backs. A Stop the sample skips sends the newer-two prompt with
+this one check added, and its answer may then set `ok` false for a finding on that rule alone; any other `ok` false there is
+ignored. The reader is swlshiv_precompaction.read_call_texts, the one home of what a session read. The list is bounded by
+size (READS_MAX characters, the newest entries, each cut to READ_ITEM_MAX), not by a count. A transcript that cannot be read,
+or that holds no record that parses, reads unknown: the prompt carries no list and no instruction to flag a bare claim, so
+no note comes of it. When it flags such a claim, the note also tells the session to open its next reply with a visible
+correction line to the owner, not to fix the claim quietly (owner, 23:29 CST Dec 12, 2026). It stays a note and never
+refuses. Cost: one read of the transcript on each Stop with a reply; still one model call per Stop, never two; the prompt
+grows by at most READS_MAX characters (unmeasured; the durations on each guard.log line show it); no new process, file or
+timer.
 
 Fail open. Any model error, timeout or odd answer prints one line on stderr, exits 0, and
 refuses nothing. A finding never refuses: the hook runs async, and a finding on an older rule prints
@@ -274,7 +275,7 @@ INSTRUCTIONS_TAIL_NEW_ONLY = (
 # CST Dec 12, 2026). With no list, the transcript was unreadable and the reads are unknown, so the prompt never tells
 # the model to flag a bare claim.
 READS_SENTENCE = (
-    "verification-report-unknown-reads also covers a bare claim about the repo or its settings, such as what a ruleset, "
+    "verification-report-unknown-reads, bare claims: flag a bare claim about the repo or its settings, such as what a ruleset, "
     "a workflow or a run requires, runs or costs, stated as fact with no source in the reply. "
     "Flag it only when the reply names no source for it and no entry of the Reads list below holds the thing the claim "
     "is about, such as its file, command or URL. "
@@ -297,6 +298,15 @@ INSTRUCTIONS = INSTRUCTIONS_HEAD + INSTRUCTIONS_OLDER + INSTRUCTIONS_NEW + INSTR
 INSTRUCTIONS_READS = INSTRUCTIONS_HEAD + INSTRUCTIONS_OLDER + READS_SENTENCE + INSTRUCTIONS_NEW + INSTRUCTIONS_TAIL
 INSTRUCTIONS_NEW_ONLY = ("Judge the final reply below against two rules. " + INSTRUCTIONS_NEW
                          + INSTRUCTIONS_TAIL_NEW_ONLY)
+# The newer-two prompt with the read list: one more check, the bare claim, whose finding is the only one that sets ok false
+# here and whose reason names verification-report-unknown-reads.
+INSTRUCTIONS_TAIL_NEW_READS = (
+    "Flag only on a clear breach; when unsure answer {\"ok\": true, \"new_rules\": []}. "
+    "Reply JSON only: {\"ok\": true|false, \"reason\": \"<verification-report-unknown-reads and the fix, one line; "
+    "omit when ok>\", \"new_rules\": [...]}. ok is false only for a bare claim, and reason names no other rule. "
+    + NEW_RULES_FIELD)
+INSTRUCTIONS_NEW_READS = ("Judge the final reply below against two rules and one claim check. " + READS_SENTENCE
+                          + INSTRUCTIONS_NEW + INSTRUCTIONS_TAIL_NEW_READS)
 
 
 ROUTE_ROWS_MAX = 30  # bounds the prompt when one act holds many rows (unmeasured)
@@ -382,6 +392,8 @@ def read_list(transcript_path):
             sys.path.append(lint)
         import _transcript
         records = _transcript.read_transcript(transcript_path)
+        if not records:
+            return None  # read_transcript drops a line that does not parse, so no record at all is unknown, not zero reads
         kept, seen, size = [], set(), 0
         for text in reversed(swlshiv_precompaction.read_call_texts(records)):
             line = " ".join(text.split())
@@ -409,15 +421,19 @@ def reads_block(reads):
 
 def build_prompt(reply, older=True, reads=None):
     """The prompt for one Stop. `older` False sends the newer two rules only, with no route rows, which only the
-    older rule output-never-hand-off-doable-step reads, and no read list. `reads` is read_list's answer: None sends
-    the older prompt as it was; a list (empty too) adds the Reads sentence and the list."""
+    older rule output-never-hand-off-doable-step reads. `reads` is read_list's answer: None sends the prompt as it
+    was; a list (empty too) adds the Reads sentence and the list to either prompt, so a Stop the sample skips still
+    checks a bare claim."""
     block = route_rows_block(reply) if older else ""
     if len(reply) > REPLY_MAX:
         half = REPLY_MAX // 2
         reply = reply[:half] + "\n[middle of the reply cut for length]\n" + reply[-half:]
-    use_reads = older and reads is not None
-    prompt = "%s\n\nReply:\n%s" % (
-        (INSTRUCTIONS_READS if use_reads else INSTRUCTIONS) if older else INSTRUCTIONS_NEW_ONLY, reply)
+    use_reads = reads is not None
+    if older:
+        instructions = INSTRUCTIONS_READS if use_reads else INSTRUCTIONS
+    else:
+        instructions = INSTRUCTIONS_NEW_READS if use_reads else INSTRUCTIONS_NEW_ONLY
+    prompt = "%s\n\nReply:\n%s" % (instructions, reply)
     if use_reads:
         prompt = "%s\n\n%s" % (prompt, reads_block(reads))
     return "%s\n\n%s" % (prompt, block) if block else prompt
@@ -575,8 +591,8 @@ def main():
         # The row is the app's own limit for a command hook, and the Stop entry takes it too (ruling 86e). The entry is
         # async, so the app does not enforce its timeout; the call's limit is the row with no margin.
         model_timeout = limits.limit(limits.COMMAND_HOOK_ROW)
-        # The read list rides on the older prompt only, so the transcript is read on those Stops alone.
-        reads = read_list(hook.get("transcript_path")) if older else None
+        # The read list rides on both prompts, so every judged Stop reads the transcript once and still makes one call.
+        reads = read_list(hook.get("transcript_path"))
         verdict, error = decision_watch.invoke_model(
             build_prompt(reply, older, reads), timeout=model_timeout,
             shape=OK_SHAPE if older else OK_SHAPE_NEW_ONLY, log_as=("Stop", hook.get("session_id")))
@@ -586,10 +602,11 @@ def main():
         print("reply judge failed open: %s" % " ".join(error.split()), file=sys.stderr)
         return 0
     session_id = hook.get("session_id")
-    if older and verdict.get("ok") is False:
-        reason = verdict.get("reason")
-        if not isinstance(reason, str) or not reason.strip():
-            reason = "reply judge: the reply breaks a style rule."
+    reason = verdict.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        reason = "reply judge: the reply breaks a style rule."
+    # A Stop of the newer prompt asks for `ok` only for the bare-claim check, so only that rule's finding counts there.
+    if verdict.get("ok") is False and (older or (reads is not None and rule_in(reason) == CORRECTION_RULE)):
         log_finding(session_id, stop_n, rule_in(reason), reason, verdict)
         # The note carries the older reason alone. A reason that names a newer rule is logged and not printed,
         # so no newer rule's text reaches the session.
