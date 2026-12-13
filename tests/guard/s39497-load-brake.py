@@ -381,7 +381,7 @@ LB_FOLDER = "folder"     # a transcript sentinel: the payload names a folder, so
 
 
 def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own_env=None, transcript=None,
-           spy=False, limits_rows=None, mode=None, clock=None):
+           spy=False, limits_rows=None, mode=None, clock=None, cwd=None):
     """One guard run in the probe. Returns (decision, reason, side): the decision the run printed,
     and what the probe saw (reads, children, files, had_reader, reading, opened, lane...). `agent` is the payload's
     agent_id, so the call is an agent's own; None leaves it out (the orchestrator's call). `remote` is the
@@ -389,7 +389,8 @@ def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own
     every case judges a local machine unless it names `remote`. `own_env` is a dict of env values that name the
     session's own id (CLAUDE_CODE_REMOTE_SESSION_ID); None leaves it unset, as the runner's value is never kept.
     `transcript` is the payload's transcript_path: a list of JSONL lines written to the run folder, or LB_MISSING or
-    LB_FOLDER. `spy` counts the opens of that transcript path, into side["opened"]."""
+    LB_FOLDER. `spy` counts the opens of that transcript path, into side["opened"]. `cwd` is the payload's cwd: None
+    gives the run's empty folder, and a path is used as it is (a lease fixture's checkout)."""
     os.makedirs(LB_DIR, exist_ok=True)
     run = tempfile.mkdtemp(dir=LB_DIR)
     try:
@@ -412,7 +413,7 @@ def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own
             body = {"tool_name": tool, "tool_input": {
                 k: v.replace("{cwd}", dirs["cwd"]) if isinstance(v, str) else v
                 for k, v in given.items()}}
-        body["cwd"] = dirs["cwd"]
+        body["cwd"] = dirs["cwd"] if cwd is None else cwd
         body["session_id"] = "lb-" + os.path.basename(run)
         if mode is not None:
             # The owner's brake-mode file (decision machine-load-brake): <config dir>/state/brake-mode.json, seeded before the
@@ -479,7 +480,7 @@ def lb_names(word, *numbers, percent=True):
 
 def lb_decision_check(tool, reading, want, names=(), background=None, tool_input=None, reads=1, lacks=(),
                       fake=None, agent=None, remote=None, own_env=None, transcript=None, spy=False,
-                      disk_paths=None, disk_reads=None, loaded=None, limits_rows=None, mode=None, clock=None):
+                      disk_paths=None, disk_reads=None, loaded=None, limits_rows=None, mode=None, clock=None, cwd=None):
     """A start call under a forced reading, or under THE FAKE HOST when `fake` is given (then `reading`
     is unused and the real read_load runs). `background` is the call's run_in_background: True, False, or
     None to leave it out. `tool_input` replaces the whole input. `remote` is CLAUDE_CODE_REMOTE (see lb_run),
@@ -491,7 +492,8 @@ def lb_decision_check(tool, reading, want, names=(), background=None, tool_input
         if loaded:
             spec["loaded"] = loaded
         got, reason, side = lb_run(tool, spec, given, agent=agent, remote=remote, own_env=own_env,
-                                   transcript=transcript, spy=spy, limits_rows=limits_rows, mode=mode, clock=clock)
+                                   transcript=transcript, spy=spy, limits_rows=limits_rows, mode=mode, clock=clock,
+                                   cwd=cwd)
         if got == "error":
             return False, reason
         called = side.get("reads")
@@ -1994,6 +1996,9 @@ lb_add("Windows: no start call on the live judge makes a GetSystemTimes call", l
 # load once, and opens its transcript only when the reading is full.
 LB_LANE_TAGS = ["cs-build:lane", "cs-repo:o/r"]
 LB_LANE = role_call("g1", LB_LANE_TAGS)   # the lane's own record, as its transcript holds it
+# The same lane record with no tags key: a lane is read from its parent id and its title.
+LB_LANE_KEYLESS = [role_use("g1", GET_SESSION), role_result("g1", json.dumps(
+    {"ccr": {"id": ROLE_OWN, "title": "a lane session", "parent_session_id": "session_PARENT01"}}))]
 LB_OWN = ROLE_ENV                          # the env that names it: CLAUDE_CODE_REMOTE_SESSION_ID=cse_ROLEOWN01
 # The refusal tells the lane to end its turn and send the reading to its parent.
 LB_LANE_REMEDY = (re.compile(r"end your turn", re.I), re.compile(r"send_message", re.I),
@@ -2218,9 +2223,17 @@ lb_add("a lane record at the end of a 400-line transcript, memory 97.2%: full, r
        lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
                          own_env=LB_OWN, transcript=LB_LONG + LB_LANE))
 
-# No lane check reaches these calls: a cloud session, a session with no own id, and an own id in another shape.
-lb_add("CLAUDE_CODE_REMOTE=true with a lane record, memory 99%: allowed, the reader runs 0 times, transcript not opened",
-       lb_lane_quiet_check(own_env=LB_OWN, remote="true"))
+# No lane check reaches these calls: no own id, or an own id in another shape. A cloud session is a lane when its record
+# names a lane and it holds no hat lease (the three cases after this block).
+lb_add("CLAUDE_CODE_REMOTE=true with a lane record and no hat lease, memory 97.2%: refused with the lane remedy",
+       lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
+                         own_env=LB_OWN, remote="true", cwd=LT_FREE, transcript=LB_LANE))
+lb_add("CLAUDE_CODE_REMOTE=true with a keyless lane record and no hat lease, memory 97.2%: refused with the lane remedy",
+       lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
+                         own_env=LB_OWN, remote="true", cwd=LT_FREE, transcript=LB_LANE_KEYLESS))
+lb_add("CLAUDE_CODE_REMOTE=true with a lane record that holds the triage lease, memory 97.2%: allowed",
+       lb_decision_check("Bash", LB_FULL_READING, "allow", tool_input=LB_LANE_BASH, own_env=LB_OWN, remote="true",
+                         cwd=LT_HELD_CLOUD, transcript=LB_LANE, reads=None))
 lb_add("a lane record and no own id, memory 99%: allowed, the reader runs 0 times, transcript not opened",
        lb_lane_quiet_check(own_env=None))
 lb_add("a lane record and an own id in another shape (xyz), memory 99%: allowed, the reader runs 0 times, "
