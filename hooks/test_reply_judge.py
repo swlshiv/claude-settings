@@ -3037,6 +3037,8 @@ def case_domain_and_maintain_are_not_judged_off_sample():
 # Each read is an assistant record holding one tool_use, and the tool_result that answers it follows.
 
 BARE_REPLY = "Done. The ruleset requires no status checks, so a merge needs no CI run."
+# A reply that shares no content word with a read of .github/rulesets/main.json (keyword rank passes it over).
+NO_SHARED_WORD_REPLY = "Done. The build passed, so the merge can go ahead."
 BACKED_REPLY = "Done. The ruleset requires no status checks, as .github/rulesets/main.json shows."
 BARE_FLAG = ("verification-report-unknown-reads: the ruleset requires no status checks is a bare claim; "
              "no read in the Reads list backs it.")
@@ -3336,9 +3338,10 @@ def case_related_older_read_is_kept_over_a_newer_unrelated_one():
           ".github/rulesets/main.json" in entries, entries[:2])
     check("related read: the newest unrelated read still rides the list",
           any(e.startswith("docs/long/entry-20") for e in entries), entries[-1:])
-    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=read_records([oldest] + long_reads()))
-    check("related read, control: a reply that names no path cuts that same oldest read",
-          ".github/rulesets/main.json" not in reads_in_prompt(run, BARE_REPLY), reads_in_prompt(run, BARE_REPLY)[:2])
+    run = run_hook(NO_SHARED_WORD_REPLY, answer=OK_ANSWER, transcript=read_records([oldest] + long_reads()))
+    check("related read, control: a reply that shares no word with the oldest read cuts that same oldest read",
+          ".github/rulesets/main.json" not in reads_in_prompt(run, NO_SHARED_WORD_REPLY),
+          reads_in_prompt(run, NO_SHARED_WORD_REPLY)[:2])
 
 
 def case_agent_read_backs_a_claim_and_rides_the_list():
