@@ -8,7 +8,7 @@ parser, the printed body, review_state's reading of round four, and the flag's u
 The review-record fixtures (record_text, parse_text, review_fn and the REVIEW_* constants) and the flag base (ReviewEnv) come
 from merge/test_merge.py: a case extends that fixture, it does not copy it. Importing it runs none of its cases.
 """
-import inspect, json, os, sys, unittest
+import inspect, os, sys, unittest
 import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -39,8 +39,10 @@ def body_with_grant(test, rounds, net, grant):
     return fn(7, tm.REVIEW_HEAD, rounds, net, grant=grant)
 
 def ruled_entry(rid, **fields):
-    """The entry of ruling `rid` as the ruled store reads it: the file tm.ruling_files writes for it, parsed back. `fields` replace its keys."""
-    return json.loads(next(iter(tm.ruling_files(rid, **fields).values())))
+    """The entry of ruling `rid` as the ruled store reads it: an open entry that check_entry passes. `fields` replace its keys. This file is the one
+    home of the fixture: test_merge.py holds no caller of a ruling file."""
+    return {"id": rid, "at": "2026-11-15T01:43:00-06:00", "ruling": "fixture: the owner's ruling", "source": "fixture",
+            "status": "open", "supersedes_none": "fixture: the ruling names no guard rule", **fields}
 
 class ReviewGrantForm(unittest.TestCase):
     """A record with a Grant line may hold a fourth round, the one round past the usual limit, and no more. The Grant
