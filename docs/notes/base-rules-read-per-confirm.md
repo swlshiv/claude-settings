@@ -1,0 +1,1 @@
+- base-rules-read-per-confirm: The merge tool reads the base's rules on every confirm, which adds one read per confirm. Seen: 2026-12-12 x1

@@ -20,6 +20,7 @@ from guard_core import (
     REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
     is_cloud, lint_dir, shell_abs, strip_heredoc_bodies, strip_redirections,
 )
+import cut_list  # the one home of a cut list's total line
 import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nested `refuse` below keeps its own name
 import lease  # hooks/lease.py: the one home of a lease and its hat names
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
@@ -1610,15 +1611,19 @@ def red_run_reason(matched, commit=False):
         # conflict_markers_hit never builds this shape; the deny check still answers, with the remedy and no rows.
         found, tip, rewritten = [], "", False
     check_red_run = _red_run_module()
-    rows = ["%s %s: adds lines to %s" % row for row in found[:RED_RUN_SHOWN]] or ["a pushed test commit"]
-    more = " and %d more" % (len(found) - RED_RUN_SHOWN) if len(found) > RED_RUN_SHOWN else ""
+    if found:
+        *rows, total = cut_list.render(["%s %s: adds lines to %s" % row for row in found], RED_RUN_SHOWN)
+        flagged = cap_safe("; ".join(rows), 600) + "; " + total
+    else:  # the placeholder is no list, so it takes no total
+        rows = ["a pushed test commit"]
+        flagged = rows[0]
     lines = [line.removeprefix("check_red_run: ")[:1].upper() + line.removeprefix("check_red_run: ")[1:]
              for line in check_red_run.REMEDY[:2]]
     if commit and found:
         return RED_RUN_COMMIT_REASON.format(paths=cap_safe(found[0][2], 300), form=lines[0]), cap_safe(rows[0], 120)
     below = any(row[0] not in (tip, "new") for row in found)
     fix = RED_RUN_PUSHED_FIX if rewritten else " ".join(lines[:1] + [RED_RUN_BELOW_FIX] if below else lines)
-    return RED_RUN_PUSH_REASON.format(flagged=cap_safe("; ".join(rows), 600) + more, fix=fix), cap_safe(rows[0], 120)
+    return RED_RUN_PUSH_REASON.format(flagged=flagged, fix=fix), cap_safe(rows[0], 120)
 
 
 def _rewritten(where, tracking, base, source):
@@ -2230,6 +2235,73 @@ def _made_folders(segments, number, cwd, ends):
     return frozenset(made)
 
 
+def _git_segment_dir(segments, number, cwd, ends):
+    """The folder a git segment runs in: where the shell stands before it (a failed `cd` stays put), moved by `git -C` and
+    `--work-tree`; None when that is no absolute folder."""
+    segment = segments[number]
+    c_target = _segment_git_c_target(segment_tokens(segment) or [])
+    where = dir_before_segment(segments, number, cwd, ends, failed_cd_stays=True)
+    if c_target is not None:
+        where = _absolute(c_target, where or "")
+        where = where if os.path.isabs(where) else None
+    tree = GIT_WORK_TREE_RE.search(segment)
+    if tree and where:
+        where = _absolute(tree.group(2), where)
+    return where
+
+
+def _taken_adds(taken, repos):
+    """`(wholes, adds)` of the earlier adds one commit takes: `wholes` the tops an add stages whole, `adds` the
+    (where, top, specs) of the adds that name paths. `taken` holds (where, specs) with specs None for a whole add."""
+    wholes, adds = set(), []
+    for add_where, add_paths in taken:
+        add_repo = _repo_of(repos, add_where)
+        if add_repo is None:
+            continue
+        if add_paths is None:
+            wholes.add(add_repo[0])
+        else:
+            adds.append((add_where, add_repo[0], add_paths))
+    return wholes, adds
+
+
+def commit_plan_changes(stripped, cwd, wanted_rel):
+    """For each `git commit` of a call, `(top, ref, paths)`: the checkout's top folder, the diff base its change is read
+    against (`--cached` for a plain commit, `HEAD` when `-a`, a pathspec or an earlier add widens it) and the paths on which
+    the commit adds lines and `wanted_rel(top, path)` holds. It reads the same tree the red-run read of a commit reads
+    (`_commit_test_adds`, the one reader of what a commit takes) and no message. A commit with no such path, no HEAD or
+    no checkout adds no row."""
+    rows, pending, repos, ends = [], [], {}, []
+    segments = split_segments(stripped, ends)
+    for number, segment in enumerate(segments):
+        call = git_call_of(segment) if segment.strip() else None
+        if call is None or call[0] not in ("add", "commit"):
+            continue
+        where = _git_segment_dir(segments, number, cwd, ends)
+        if call[0] == "add":
+            whole, specs = _add_shape(call[1])
+            if whole or _unresolved(specs):
+                pending.append((where, None))
+            elif specs:
+                pending.append((where, specs))
+            continue
+        repo = _repo_of(repos, where)
+        taken, pending = pending, []
+        if repo is None:
+            continue
+        top, has_head = repo
+        wholes, adds = _taken_adds(taken, repos)
+        repos.clear()
+        if not has_head:
+            continue
+        all_flag, specs = _commit_shape(call[1])
+        paths = _commit_test_adds(where, top, all_flag, specs, wholes, adds, lambda rel, top=top: wanted_rel(top, rel))
+        if paths:
+            plain = not (all_flag or specs or wholes or adds)
+            rows.append((top, "--cached" if plain else "HEAD", paths))
+    return rows
+
+
 def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, written_test=None):
     """Return `(kind, file)` for the first commit or push that would carry all three conflict markers
     in one file, else `('', '')`. The kind is `commit`, `push`, `chain` (a push after a commit the
@@ -2274,14 +2346,7 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
             readable = readable and _chain_safe(segment)
             conflict_step = conflict_step or (call is not None and _makes_conflict(call))
             continue
-        c_target = _segment_git_c_target(segment_tokens(segment) or [])
-        where = dir_before_segment(segments, number, cwd, ends, failed_cd_stays=True)   # this segment's own folder
-        if c_target is not None:
-            where = _absolute(c_target, where or "")
-            where = where if os.path.isabs(where) else None
-        tree = GIT_WORK_TREE_RE.search(segment)
-        if tree and where:
-            where = _absolute(tree.group(2), where)
+        where = _git_segment_dir(segments, number, cwd, ends)   # this segment's own folder
         if call[0] == "add":   # an add reads nothing here: a commit that takes it reads its top folder
             whole, specs = _add_shape(call[1])
             if whole or _unresolved(specs):
@@ -2294,15 +2359,7 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
             continue
         top, has_head = repo
         taken, pending = pending, []   # this commit takes the adds so far; the next starts clean
-        wholes, adds = set(), []   # tops an add stages whole / (where, top, specs) of adds that name paths
-        for add_where, add_paths in taken:
-            add_repo = _repo_of(repos, add_where)
-            if add_repo is None:
-                continue
-            if add_paths is None:
-                wholes.add(add_repo[0])
-            else:
-                adds.append((add_where, add_repo[0], add_paths))
+        wholes, adds = _taken_adds(taken, repos)
         repos.clear()   # a commit moves HEAD: the next segment reads afresh
         all_flag, specs = _commit_shape(call[1]) if call[0] == "commit" else (False, [])
         red_hit = None
@@ -4385,13 +4442,13 @@ def brief_roster_hit(tool: str, tool_input, cwd: str):
 
 # ---- A send_message goes to an id the roster knows (rule target-id-in-roster)
 TARGET_ROSTER_REASON = (
-    "the target session id is in no roster source: not in the Standing sessions rows of the roadmap record, and not in "
+    "the target session id is in no roster source: not the id of a live hat lease, and not in "
     "what your own list_sessions, get_session and create_session results show for this repo. A hand-typed id can wake "
     "the wrong session or none. {rows} Copy the id from a row, or run list_sessions (every page, tag cs-repo:<owner>/<name>) "
     "and take it from there, then send again. "
     "(decision brief-ids-in-roster, every session knows the right ids from the harness)"
 )
-TARGET_UNKNOWN_LINE = ("target-id-in-roster: the roster is unknown (the roadmap record and the transcript could not be "
+TARGET_UNKNOWN_LINE = ("target-id-in-roster: the roster is unknown (the hat lease refs and the transcript could not be "
                        "read), so the target session id is not checked")
 
 
@@ -4422,12 +4479,12 @@ def _sender_facts(transcript: str, own_id):
 
 def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
     """Return (matched, reason) when a send_message names a target session id that is in no roster source, else None.
-    The parent alias (layout.PARENT_TARGETS) passes with no read. The roster is the Standing sessions rows of the
-    roadmap record (own_session.roster_rows), the sender's parent id (parent_session_id of its own get_session record),
+    The parent alias (layout.PARENT_TARGETS) passes with no read. The roster is the live hat
+    leases (own_session.lease_rows_read), the sender's parent id (parent_session_id of its own get_session record),
     every lane the sender created whatever its cs-repo tag, and every id the sender's own transcript shows from
     list_sessions, get_session and create_session with a cs-repo tag of the sender's repo (the cs-repo tags of its own
     record; with none read, every sighting counts). A lane has no row, so it counts only when the sender saw or made
-    it. The reason prints the record's rows and never the target. Cost: one local git read of the record, two
+    it. The reason prints the leases' rows and never the target. Cost: one local git read of the lease refs, two
     transcript reads (own_session.own_record_and_created, own_session.sessions_seen), on a send_message only; no
     network, no file. Fails open with one stderr line when neither source reads, and on any error: the roster is advice
     about an id."""
@@ -4440,8 +4497,7 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
         from override import remote_session_id
         if target in _parent_targets():
             return None
-        text = own_session.roster_record(cwd)
-        rows = own_session.roster_rows(text) if text is not None else None
+        rows = own_session.lease_rows_read(cwd)
         slugs, parent, made = _sender_facts(transcript, remote_session_id())
         seen = None
         if isinstance(transcript, str) and transcript:
@@ -4449,19 +4505,20 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
         if rows is None and seen is None:
             print(TARGET_UNKNOWN_LINE, file=sys.stderr)
             return None
-        known = {row[2] for row in rows or ()} | set(made)
+        known = {row[2] for row in rows or () if row[2]} | set(made)
         if parent:
             known.add(parent)
         known |= {sid for sid, tags in seen or () if (slugs is None or any(repo_tag_names(t, s) for t in tags for s in slugs))}
         if target in known:
             return None
         if rows is None:
-            listing = "The roadmap record could not be read."
+            listing = "The hat lease refs could not be read."
         elif not rows:
-            listing = "The roadmap record holds no standing session rows."
+            listing = "No hat lease is live in this checkout's fetched lease refs."
         else:
             listing = "The standing sessions: " + "; ".join(
-                "%s%s %s" % (role, " " + title if title else "", sid) for role, title, sid in rows) + "."
+                "%s%s %s" % (role, " " + title if title else "", sid or "(lease held, id not recorded)")
+                for role, title, sid in rows) + "."
         return "send_message to a session id in no roster source", TARGET_ROSTER_REASON.format(rows=listing)
     except Exception:
         return None
