@@ -7021,19 +7021,35 @@ async function askBoxStops(page) {
     return at;
   });
 }
-// The Ask box stays in view while a send receipt shows: the sheet's sticky button row must not cover all of it at both scroll stops.
-const ASK_RCPT_SIZES = [[740, 340], [667, 300], [375, 500], [360, 480]];
-for (const [width, height] of ASK_RCPT_SIZES) {
-  test(`ask sheet: with a send receipt showing, the Ask box shows at least 25% at some scroll stop of the sheet, at ${width} by ${height}`, async (t) => {
-    const a = mk("bar-a", 1);
-    const page = await open(t, { items: [a], viewport: { width, height } }); if (!page) return;
-    await barSend(page, a);
-    await need(page.locator("#sent .sent-one"), "no send receipt is showing, so the sheet is not tested beside one");
+// The Ask box stays in view while send receipts show: the sheet's sticky button row must not cover all of it at both scroll stops.
+// "send first" sends, then opens the sheet. "sheet first" opens the sheet, then presses the bar's Send with it open. Three receipts show at
+// the two heights just above 600 px, where the short-screen hide does not apply.
+const ASK_RCPT_CASES = [
+  [740, 340, 1, "send first"], [667, 300, 1, "send first"], [375, 500, 1, "send first"], [360, 480, 1, "send first"],
+  [740, 340, 1, "sheet first"], [667, 300, 1, "sheet first"],
+  [375, 601, 3, "send first"], [360, 660, 3, "send first"],
+];
+for (const [width, height, count, order] of ASK_RCPT_CASES) {
+  const when = order === "sheet first" ? "the sheet opened before the bar's Send" : "the sheet opened after the send";
+  test(`ask sheet: with ${count === 1 ? "a send receipt" : count + " send receipts"} showing, ${when}, the Ask box shows at least 25% at some scroll stop of the sheet, at ${width} by ${height}`, async (t) => {
+    const its = [mk("bar-a", 1), mk("bar-b", 2), mk("bar-c", 3)].slice(0, count);
+    const page = await open(t, { items: its, viewport: { width, height } }); if (!page) return;
+    if (order === "sheet first") {
+      await choose(page, its[0], "a");
+      await openAskSheet(page);
+      await mustHave(page, ASK.box, "Ask box");
+      await send(page);
+      await page.waitForFunction((id) => !!window.__answers()[id], its[0].id);
+    } else {
+      for (const it of its) await barSend(page, it);
+    }
+    await need(page.locator("#sent .sent-one").first(), "no send receipt is showing, so the sheet is not tested beside one");
+    assert.equal(await page.locator("#sent .sent-one").count(), count, `${count} send receipts were expected beside the sheet`);
     await openAskSheet(page);
     await mustHave(page, ASK.box, "Ask box");
     await installShown(page);
     const stops = await askBoxStops(page);
-    assert.ok(Math.max(...stops) >= 0.25, `with a send receipt showing, no scroll stop of the sheet shows 25% of the Ask box: ${stops.map((s) => Math.round(s * 100) + "%").join(", ")} from top to bottom`);
+    assert.ok(Math.max(...stops) >= 0.25, `with ${count === 1 ? "a send receipt" : count + " send receipts"} showing and ${when}, no scroll stop of the sheet shows 25% of the Ask box: ${stops.map((s) => Math.round(s * 100) + "%").join(", ")} from top to bottom`);
   });
 }
 // On a phone the hint spans the whole Ask row, so the buttons sit under it. A short screen (a phone on its side) keeps that: the hint is
