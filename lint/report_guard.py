@@ -213,11 +213,12 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
-    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, one_time_checkin, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, replied_after, tool_verb, undelivered_tool_use_ids,
+    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, tool_verb, undelivered_tool_use_ids,
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
 import search_claims  # noqa: E402  the Sheet check parser and search matcher (one home)
+from _transcript import queued_prompt, _record_text  # noqa: E402
 
 HOOKS_DIR = os.path.join(HERE, "..", "hooks")
 _STAMP = re.compile(rb'^INSTALL_ID = "([^"]+)"', re.MULTILINE)
@@ -280,7 +281,7 @@ def _hooks_on_path():
 
 
 _hooks_on_path()
-from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG, checkin_tool  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
+from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
 from shared_names import MACHINE_TAGS, NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check reads the task notice and the side-sessions-event frame from them, and the turn start reads a queued notice by them
 
@@ -1353,7 +1354,9 @@ def agent_pin(role):
 def _closed_by_notice(text):
     """The agent ids a completion notice in `text` closes: stall_watch's parser, the one home.
     It loads on first use, and a missing module closes nothing, so a spawn stays running."""
-    sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
+    folder = os.path.join(HERE, "..", "hooks")
+    if folder not in sys.path:  # one entry, however many notices are read
+        sys.path.insert(0, folder)
     try:
         from stall_watch import closed_by_notice
     except ImportError:
@@ -1366,12 +1369,27 @@ class Spawned(dict):
     finished = frozenset()
 
 
-def spawn_models(records):
-    """Map each named role spawned in `records` to the set of model families it ran on.
+def _named_spawn(call):
+    """(role, model family) of the tool call `call` when it spawns a named role, else None.
 
     A spawn's model is its call's `model` field, else its agent file's pin, else
     CLAUDE_CODE_SUBAGENT_MODEL; Claude Code reads them in that order. A spawn none of them
-    resolve adds '' (unknown), which never counts as a mismatch.
+    resolve gives '' (unknown).
+    """
+    if call.get("name") not in SPAWN_TOOLS:
+        return None
+    inp = call.get("input") or {}
+    role = str(inp.get("subagent_type") or "").lower().rsplit(":", 1)[-1].strip()  # "cs-build:builder" is a builder
+    if role not in NAMED_ROLES:
+        return None
+    return role, model_family(inp.get("model")) or model_family(agent_pin(role)) or \
+        model_family(os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL"))
+
+
+def spawn_models(records):
+    """Map each named role spawned in `records` to the set of model families it ran on.
+
+    A spawn's model is _named_spawn's. An unknown one adds '', which never counts as a mismatch.
 
     A running spawn has no result yet, or only a background-launch result. It joins the map
     but not `finished`.
@@ -1395,18 +1413,67 @@ def spawn_models(records):
     found, finished = Spawned(), set()
     for rec in records:
         for b in tool_uses(rec):
-            if b.get("name") not in SPAWN_TOOLS or b.get("id") in failed:
+            spawn = None if b.get("id") in failed else _named_spawn(b)
+            if spawn is None:
                 continue
-            inp = b.get("input") or {}
-            role = str(inp.get("subagent_type") or "").lower().rsplit(":", 1)[-1].strip()  # "cs-build:builder" is a builder
-            if role not in NAMED_ROLES:
-                continue
-            model = model_family(inp.get("model")) or model_family(agent_pin(role)) or \
-                model_family(os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL"))
+            role, model = spawn
             found.setdefault(role, set()).add(model)
             if not b.get("id") or b.get("id") in answered:  # no id: no result to wait for
                 finished.add(role)
     found.finished = frozenset(finished)
+    return found
+
+
+def _message_text(rec):
+    """The text of `rec` when it is a message of the main session (a user record, a queued_command attachment), else ''.
+    A tool result, a compaction summary or an agent's own record only quotes a notice."""
+    if rec.get("type") != "user":
+        return queued_prompt(rec) or ""
+    if rec.get("isSidechain") or rec.get("isCompactSummary"):
+        return ""
+    return _record_text(rec)
+
+
+def _notice_blocks(text):
+    """Each task notice in `text`, from its opening tag through its closing tag."""
+    close = TASK_NOTIFICATION_TAG.replace("<", "</", 1)
+    parts = (part.partition(close) for part in text.split(TASK_NOTIFICATION_TAG)[1:])
+    return [TASK_NOTIFICATION_TAG + body + end for body, end, _after in parts]
+
+
+def report_window_models(records, window):
+    """spawn_models of the report window that done_models_problem judges: the spawns made in `window` (the records
+    of `records` since the previous report). A role with such a spawn also gets the model of each of its spawns whose
+    agent has a completion notice in `window`: an agent started before the report and reported after it, a resumed
+    agent's later run included. That late completion adds no role and leaves `finished` alone. A peer session's record
+    is no notice, and a notice whose text already appeared before the window is a repeat and adds nothing."""
+    found = spawn_models(window)
+    if not found:
+        return found
+    earlier, done = None, set()
+    for rec in window:
+        if is_peer(rec):
+            continue
+        for block in _notice_blocks(_message_text(rec)):
+            if earlier is None:  # read once, and only when the window holds a notice
+                earlier = [t for t in map(_message_text, records[:len(records) - len(window)])
+                           if TASK_NOTIFICATION_TAG in t]
+            if not any(block in t for t in earlier):
+                done.update(_closed_by_notice(block))
+    if not done:
+        return found
+    # The notice names the agent id; the spawn call's result carries that id, foreground or background.
+    calls = set()
+    for rec in records:
+        result = rec.get("toolUseResult")
+        agent = result.get("agentId") if isinstance(result, dict) else None
+        if isinstance(agent, str) and agent in done:
+            calls.update(b.get("tool_use_id") for b in tool_results(rec))
+    for rec in records:
+        for b in tool_uses(rec):
+            spawn = _named_spawn(b) if b.get("id") in calls else None
+            if spawn and spawn[0] in found:
+                found[spawn[0]].add(spawn[1])
     return found
 
 
@@ -1451,8 +1518,9 @@ def done_models_problem(text, spawned, every=None, window=None):
     """Name what Done gets wrong about the spawned roles' models, else ''.
 
     `spawned` is the turn's spawns and sets which roles Done must name. `every` is the whole transcript's
-    spawns, a compaction included. `window` is the spawns made since the session's previous report (the whole
-    transcript with none). Two checks judge each model Done names for a role:
+    spawns, a compaction included. `window` is report_window_models' map: the spawns made since the session's
+    previous report (the whole transcript with none), widened by late completions. Two checks judge each model Done
+    names for a role:
     - it must be one that role ran in the turn or anywhere in the transcript; a spawn whose model is unknown ''
       in the turn lets any name pass, and an unknown earlier spawn is no model;
     - when the role has spawns in the window and all are resolved, at least one model named for it must be one
@@ -2450,24 +2518,31 @@ def _turn_acts(records, turn, acks):
     return uses, [send_targets(u) for u in uses]
 
 
-def _queued_to(records, uses, sends, writer):
-    """(queued, confirmed): the ids of this turn's non-failed queued desktop sends to `writer`, and those among them that
-    count. A queued send says only that the target holds the message and has not run it, so it counts only when the same
-    turn also made a one-time check-in that did not fail after that send (`uses` is the turn's, in order, so an earlier
-    turn's check-in and one set before the send are no cover), or a later record is a message from the writer.
-    Cost: one pass over the records, only for a queued send."""
+def _queued_to(records, uses, sends, targets, aliases=None):
+    """(queued, confirmed): the ids of this turn's non-failed queued desktop sends to a target in `targets`, and those among them that
+    count. A queued send says only that the target holds the message and has not run it, so it counts only when
+    `queued_send_cleared` shows it reached a live session: the target replied, or a one-time check-in fired and a send to
+    another session that names the target followed. A check-in set in the same turn is no cover by itself.
+    `aliases` maps a parent alias (PARENT_TARGETS) to the parent's id, for `queued_send_cleared`.
+    Cost: one pass over the records per queued send."""
     queued = queued_tool_use_ids(records)
-    at = {u.get("id"): n for n, (u, t) in enumerate(zip(uses, sends)) if writer in t and u.get("id") in queued}
+    at = {u.get("id") for u, t in zip(uses, sends) if t & targets and u.get("id") in queued}
     if not at:
         return set(), set()
     failed = failed_tool_use_ids(records)
-    last_checkin = max((n for n, u in enumerate(uses) if checkin_tool(str(u.get("name", ""))) is not None and one_time_checkin(u, failed, CI_CHECKIN_TOOLS)), default=-1)  # checkin_tool drops another MCP server's same-named tool (Neon's create_trigger)
-    return set(at), {i for i, n in at.items() if n < last_checkin or replied_after(records, i, writer)}
+    return at, {i for i in at if queued_send_cleared(records, i, failed, CI_CHECKIN_TOOLS, aliases)}
 
 
-QUEUED_FACT = ("its send was only queued, and a queued send counts once the same turn also sets a one-time check-in "
-               "after it (a CronCreate check-in needs recurring false) to verify, by reading the target session, "
-               "that the message reached it")
+QUEUED_FACT = ("its send was only queued, so it proves nothing by itself: the session holds the message and has not run it. "
+               "A queued send counts once the target replies, or once a one-time check-in (a CronCreate check-in needs "
+               "recurring false) has fired and a send to a different session that names the target followed. At the check-in, "
+               "verify by reading the target session")
+# The lane's text for a queued send to its parent that is not cleared: the send was made, so it never says "not sent".
+LANE_QUEUED_REFUSAL = owner_line(
+    "Lane pick guard",
+    "a question was asked in a lane session, whose own chat does not reach the owner, and the lane did send it to its "
+    "parent, but " + QUEUED_FACT.split(",")[0] + ", and a queued send clears once the parent replies, or once a "
+    "one-time check-in has fired and a send to a different session that names the parent followed")
 
 
 def question_problem(records, turn, text, hook):
@@ -2499,7 +2574,7 @@ def question_problem(records, turn, text, hook):
     acks = {writer: {writer}} if writer else {}
     uses, sends = _turn_acts(records, turn, acks)
     undelivered = undelivered_tool_use_ids(records)
-    queued, confirmed = _queued_to(records, uses, sends, writer) if writer else (set(), set())
+    queued, confirmed = _queued_to(records, uses, sends, {writer}) if writer else (set(), set())
     # A failed send with no delivery text is no send, except one that failed because the writer is inactive
     # (inactive_tool_use_ids), as on the key path. A failed result that still reports delivery keeps main's verdict.
     failed = (failed_tool_use_ids(records) - inactive_tool_use_ids(records)
@@ -2516,10 +2591,17 @@ def question_problem(records, turn, text, hook):
             acks[parent] = {parent} | PARENT_TARGETS
             uses, sends = _turn_acts(records, turn, acks)
         wanted = ({parent} if parent else set()) | ({writer} if writer else set()) | PARENT_TARGETS
-        if any(t & wanted for t in sends):
+        # A queued send to the parent counts only once `_queued_to` confirms it, as the writer's does above.
+        # The alias @parent, the form the remedy names, is the parent's id there.
+        parent_queued, parent_confirmed = (_queued_to(records, uses, sends, {parent} | PARENT_TARGETS,
+                                                      {a: parent for a in PARENT_TARGETS}) if parent else (set(), set()))
+        held = (queued - confirmed) | (parent_queued - parent_confirmed)
+        if any(t & wanted and u.get("id") not in held for u, t in zip(uses, sends)):
             return "", ""
         if not _is_page_writer(hook.get("transcript_path")):
-            return LANE_REFUSAL, ""
+            # A held send to the parent was made, only queued: the lane text must not say it was not sent.
+            sent_held = any(t & ({parent} | PARENT_TARGETS) and u.get("id") in held for u, t in zip(uses, sends))
+            return (LANE_QUEUED_REFUSAL if sent_held else LANE_REFUSAL), ""
         # The triage session names a parent id in its record but is the page writer: its items write counts too.
     root = repo_root(hook.get("cwd"))
     if not writer and root and layout.page_writer_is_none(root):
@@ -2535,7 +2617,7 @@ def question_problem(records, turn, text, hook):
             # A send counts when its result shows delivery (the cloud body or the desktop text), when it was queued
             # and confirmed by `_queued_to`, or when it failed with session_inactive: no live writer exists to take
             # it. Any other failure, and no send at all, still refuse.
-            queued, confirmed = _queued_to(records, uses, sends, writer)
+            queued, confirmed = _queued_to(records, uses, sends, {writer})
             delivered = delivered_tool_use_ids(records) | inactive_tool_use_ids(records) | confirmed
             if any(writer in t and u.get("id") in delivered for u, t in zip(uses, sends)):
                 return "", ""
@@ -4233,7 +4315,7 @@ def rewrite_problems(hook):
         text = last_reply(hook)
         spawned = spawn_models(records[idx + 1:])
         reasons = []
-        models = done_models_problem(text, spawned, spawn_models(records), spawn_models(records_since_report(records, text)))
+        models = done_models_problem(text, spawned, spawn_models(records), report_window_models(records, records_since_report(records, text)))
         if kind == NAMES_MARKER:  # the correction of a wrong-name refusal: only the wrong name is judged again
             return [MODELS_REASON % models] if WRONG_NAME_MARK in models else []
         if models:
@@ -4437,9 +4519,8 @@ def past_ruling_problem(asked, cwd, whole=None, session=None):
     import limits  # the one home of the judge's time left
     started = HOOK_STARTED[0] if HOOK_STARTED else time.monotonic()
     verdict, error = decision_watch.invoke_model(
-        prompt, model=call_judge.PAST_RULING_MODEL,
-        timeout=limits.judge_seconds_left(call_judge.PAST_RULING_MARGIN_ROW, started),
-        shape=call_judge.OK_SHAPE, effort=None, log_as=("Stop", session))
+        prompt, timeout=limits.judge_seconds_left(call_judge.PAST_RULING_MARGIN_ROW, started),
+        shape=call_judge.OK_SHAPE, row="report guard past-ruling check", log_as=("Stop", session))
     if error:
         return cannot_run(asked, " ".join(str(error).split()))
     if verdict.get("ok") is not False:
@@ -5033,7 +5114,7 @@ def _stop_hook():
             "a Done line does not say BUILT, RECORDED or OTHER, or says BUILT or RECORDED with no PR or commit: "
             + repr(item)))
     spawned = spawn_models(after)
-    models = (done_models_problem(text, spawned, spawn_models(records), spawn_models(records_since_report(records, text)))
+    models = (done_models_problem(text, spawned, spawn_models(records), report_window_models(records, records_since_report(records, text)))
               if shape_ok else "")
     if models:
         reasons.append(MODELS_REASON % models)

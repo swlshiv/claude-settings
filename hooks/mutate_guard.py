@@ -1288,6 +1288,11 @@ MUTATIONS = [
     ("floor: a non-string model is skipped, so a list naming haiku walks past",
      '    return FLOOR_WORD in str(model).lower()',
      '    return isinstance(model, str) and FLOOR_WORD in model.lower()', "guard", 'floor: Agent with a list model naming haiku is denied'),
+    # THE LOOP READ OF TWO LOOPS. script_loop_hits returns None when two loops bind one name, so each call is judged by no loop's
+    # role. Without that return, the designer's opus call is judged as a design reviewer too, and the Opus ceiling denies it.
+    ("role-model: two loops over one agentType are read as one role set, so the designer's opus call is denied",
+     '    if len(loops) > 1:',
+     '    if False:', "guard", "in two loops over one agentType"),
     ("role-model: the rank test is dropped, so a spawn above its role's row passes",
      '        if named > ROLE_MODEL_RANK.index(row):',
      '        if False:', "guard", 'role-model: test-author on sonnet is denied'),
@@ -1417,10 +1422,22 @@ MUTATIONS = [
      'if unseen & {"model", "agentType"}:',
      'if unseen & {"model", "agentType", "..."}:', "guard",
      'role-model: Workflow builder on opus with a spread before its literal keys is denied'),
-    ("ceiling: the Workflow scan judges a shorthand agentType as general-purpose, so a designer loop on opus is refused",
+    ("ceiling: the Workflow scan judges an unread shorthand or spread call as general-purpose, so an opus spawn is refused",
      'if "..." in unseen and "agentType" not in keys:',
      'if False:', "guard",
-     'role-model: Workflow designer and design-reviewer on opus, a shorthand agentType in a loop, are allowed'),
+     'role-model: Workflow opus agent() with a spread and no literal agentType is skipped, and allowed'),
+    ("ceiling: the Workflow scan never reads a loop of literal roles, so a design-reviewer loop on opus is allowed",
+     'if loop_roles and "model" not in unseen and keys.get("model"):',
+     'if False:', "guard",
+     'role-model: Workflow designer and design-reviewer on opus in a shorthand agentType loop is denied for the design reviewer'),
+    ("ceiling: the Workflow scan reads a loop's roles and never judges them, so an agentType: role loop of design-reviewer on opus is allowed",
+     "if roles:  # the role is a loop's literal",
+     "if roles and False:  # the role is a loop's literal", "guard",
+     'role-model: Workflow agentType: role loop over a literal design-reviewer on opus is denied'),
+    ("ceiling: a loop's role is judged as general-purpose, so a designer-only loop on opus is refused",
+     'yield {"subagent_type": role, "model": keys["model"], "prompt": prompt or "", BRIEF_UNREAD: prompt is None}',
+     'yield {"subagent_type": None, "model": keys["model"], "prompt": prompt or "", BRIEF_UNREAD: prompt is None}', "guard",
+     "role-model: Workflow designer-only loop on opus, a shorthand agentType, is allowed (the designer's row is opus)"),
     ("role row: a Workflow agent() call loses its agentType, so an Explore on sonnet runs as general-purpose",
      'yield {"subagent_type": keys.get("agentType"), "model": keys["model"], "prompt": prompt or "",',
      'yield {"subagent_type": None, "model": keys["model"], "prompt": prompt or "",', "guard",
@@ -3231,8 +3248,8 @@ MUTATIONS = [
      'guard_core.set_override_context(payload.get("session_id"), None, hook="call_judge.py")',
      "calljudge", "agent: one blanket one-act override, an agent's call leaves the deny"),
     ("call judge: the question judge runs on Sonnet",
-     'QUESTION_MODEL = "claude-opus-5-5"  # at the model\'s default effort',
-     'QUESTION_MODEL = "claude-sonnet-5-5"  # at the model\'s default effort',
+     'row="question reviewer", log_as=log_as)',
+     'row="agent spawn judge", log_as=log_as)',
      "calljudge", 'question: one model call, claude-opus-5-5'),
     # THE SPAWN FILTER (hooks/call_judge.py names_page and spawn_judged, and the two guards in main that call them).
     # One mutant per clause: the three skips of names_page (claude-code-guide, resume, non-string), its 60-word floor
@@ -4353,8 +4370,9 @@ GUARD_MODULE_FAMILIES = {
     # those three family sections.
     "hooks/guard_paths.py": ["paths", "diff", "builder-refuse"],
     # hooks/guard_rule9.py holds the rule 9 family moved out of guard.py: the model floor, the lane-start field rules and the
-    # script reader. Its mutants meet the rule9 section, and agent-no-mcp-tools, which reads its MCP allow list.
-    "hooks/guard_rule9.py": ["rule9", "agent-no-mcp-tools"],
+    # script reader. Its mutants meet the rule9 section, and agent-no-mcp-tools, which reads its MCP allow list. The role-model
+    # section's Workflow loop cases reach the script reader too (script_loop_hits), so its loop mutant meets role-model.
+    "hooks/guard_rule9.py": ["rule9", "agent-no-mcp-tools", "role-model"],
     # hooks/guard_agent_spawn.py holds the agent-spawn rules moved out of guard.py: the role model check, the Opus ceiling,
     # the round rows and the step-up. Its mutants meet the role-model section, and the rule9 sections (floor step-up,
     # ceiling and owner-model-word), whose section files say FAMILY = "rule9".
@@ -5734,6 +5752,8 @@ GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "mer
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),
+                    # The judge rows: a copied judge reads its model and effort from this record, beside the copy (no pointer).
+                    os.path.join("docs", "decisions", "agent-model-cap.md"),
                     os.path.join("settings.json"),
                     # The LONG table and the selector it is checked against: hooks/guard_stream.py reads both from the clone beside its
                     # hooks folder, so a copy with neither reads the pointer clone's and its long suites come out wrong.
@@ -5746,12 +5766,13 @@ KEY_ONLY_FOLDERS = ("tests/guard",)
 
 def lay_out_guard_reads(root: str) -> None:
     """Copy into `root` the files of GUARD_READ_FILES, from the checkout, that a copied guard family reads from beside its
-    hooks folder: bin/sim-lease, the merge tool, the CI alarm's events and clear rule, hooks/shared_names.py, and
-    settings.json (the allow list the guard reads for an agent's MCP call). The folders of GUARD_READ_FOLDERS come
+    hooks folder: bin/sim-lease, the merge tool, the CI alarm's events and clear rule, hooks/shared_names.py,
+    docs/decisions/agent-model-cap.md (the judge rows), settings.json (the allow list the guard reads for an agent's
+    MCP call), and the LONG table and its selector (.github/scripts/suite-seconds.json, touched-tests.py). The folders of GUARD_READ_FOLDERS come
     from the callers, through `tracked_tree.copy_tracked` (git's own list, so no file is hand-picked). The simulator
     refusal imports janitor/sweep.py and fails open without it.
     A guard copy gets its own `root`. The override copies sit one folder below `work`, so `main` calls this
-    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, eight files (about 1012 KB), and
+    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, nine files (about 1125 KB), and
     `main` makes one more under `work`. The folders copy_tracked lays out add git's list (253 files, about 5.4 MB,
     at this commit) to each copy. They stay until the run ends, when `work` is removed. Without these, arms that
     read them fail on every mutant alike, and the clean-layout control (`run_controls`) reads red."""
