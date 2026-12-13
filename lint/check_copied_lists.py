@@ -72,7 +72,7 @@ Exit 2 is unknown, never a pass: `unknown: base <REF> not in this clone`, and `u
 not UTF-8 text, does not parse, or that git shows only as binary or untracked. A refusal beside an unknown exits 1.
 
 SHARE and FLOOR are the two fixed numbers. The comment on each says what the next value up and down does on this tree. No path is
-skipped: docs, mods, fixtures and lock files change no copy of the 342 on this tree.
+skipped: docs, mods, fixtures and lock files change no copy of the 342 of the first sweep (before the `_test_` helper rule).
 
 Cost: no hook, no log, no timer, no process left running. With --base: one `git diff`, one `git diff -G copy-of:` for the deleted markers, one `git merge-base`, one `git ls-files`, one `git grep` for the markers, a
 read of the text of each tracked .py, .json and workflow file, a parse of the files that spell enough of the judged strings to hold
@@ -80,9 +80,9 @@ a home (may_hold; a file that spells a string another way, such as an escape, co
 files of the lists that hold each other. A file whose text does not hold a key is read once more with each pair of adjacent string literals joined (`joined`), one regex pass over its text. Values add, with --base, a parse of the constants of each changed non-test .py file and of
 each other non-test .py file whose text spells a judged name or a piece of a judged long string (value_homes, from the texts already
 read), and no process. With --all: a parse of every tracked file, the constants of every non-test .py file, and the same `git log`.
-Measured on this tree, Dec 12, 2026, on a busy machine (load average 95), one run for each of the last 100 first-parent merges of
-main (88 pass, 12 refuse): median 0.94 s, mean 1.59 s, 90th percentile 3.8 s, longest 11.0 s (a range that
-adds 500 lines to lint/search_claims.py). `--all` on origin/main: 20 s to 29 s, in 3 runs. On 43 of the 100 merges of an earlier run,
+Measured on this tree, Dec 12, 2026, on a busy machine, one run for each of the last 100 first-parent merges of main (87 pass, 13
+refuse): median 2.7 s, mean 4.0 s, 90th percentile 8.0 s, longest 24.3 s; the same runs without the deleted-marker read and the
+joined-literal pass read median 2.2 s, mean 3.4 s. `--all` on origin/main: 20 s to 29 s in 3 runs, before the second-round reads. On 43 of the 100 merges of an earlier run,
 a run that parses every tracked file read the same as the run that skips files by their text, in 336 s against 42 s.
 """
 import argparse
