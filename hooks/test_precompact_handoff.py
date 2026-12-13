@@ -5094,14 +5094,17 @@ def handoff_limit():
     return int(p.stdout.strip().splitlines()[-1])
 
 
-def stop_block(c, tpath, first, second, between=None, stderr=None):
+def stop_block(c, tpath, first, second, between=None, stderr=None, reply=None):
     """PreCompact with the handoff at `first`, then the handoff rewritten to `second`, then the Stop hook. Returns the
     block reason, or "" when Stop passes. `between(c)`, when given, changes the state after PreCompact and before Stop. A
-    list passed as `stderr` gets Stop's stderr appended."""
+    list passed as `stderr` gets Stop's stderr appended. `reply`, when given, is the audit's reply, written into the
+    transcript as the audit spawn's result (add_audit_reply) after PreCompact has read the transcript."""
     put(c.handoff_path(), first)
     c.run_precompact(tpath)
     if between is not None:
         between(c)
+    if reply is not None:
+        add_audit_reply(tpath, reply)
     put(c.handoff_path(), second)
     put(os.path.join(c.cfg, "state", "handoff", "%s.rewrite" % c.session_id), "1")
     payload = {"session_id": c.session_id, "transcript_path": tpath, "cwd": c.repo, "hook_event_name": "Stop"}
@@ -5113,6 +5116,31 @@ def stop_block(c, tpath, first, second, between=None, stderr=None):
         return json.loads(p.stdout.strip() or "{}").get("reason", "")
     except ValueError:
         return ""
+
+
+AUDIT_BRIEF = "Audit: read the transcript at %s and list each token of the handoff as MISSING, STALE or DONE.\n"
+
+
+def add_audit_reply(tpath, reply):
+    """Append the audit spawn and its reply to the transcript: an Agent call whose brief names the transcript, then the
+    tool result that holds the reply. Stop reads them the way it reads the audit's own spawn."""
+    call = transcript_line("assistant", [{"type": "tool_use", "id": "audit1", "name": "Agent",
+                                          "input": {"prompt": AUDIT_BRIEF % tpath}}])
+    result = transcript_line("user", [{"type": "tool_result", "tool_use_id": "audit1", "content": reply}])
+    with open(tpath, "a", encoding="utf-8") as f:
+        f.write(call + "\n" + result + "\n")
+
+
+def audit_stop(name, typed, first, second, reply):
+    """The Stop block reason for the rewrite from `first` to `second`, in a fresh root where the transcript holds the
+    user lines in `typed` and the audit replied `reply`. "" when Stop passes."""
+    c = Case(name)
+    try:
+        tpath = os.path.join(c.root, "transcript.jsonl")
+        write_transcript(tpath, [transcript_line("user", words) for words in typed])
+        return stop_block(c, tpath, first, second, reply=reply)
+    finally:
+        c.cleanup()
 
 
 LANE_LINE = "- `lane:sidebar-width` (in progress)"
@@ -5215,6 +5243,116 @@ def case_reworded_quote_is_refused():
               WHOLE_QUOTE in reason, "the Stop reason: %r" % reason[:160])
     finally:
         c.cleanup()
+
+
+# --------------------------------------------------------------------------- the audit's reply at the Stop check
+# The audit's MISSING, STALE and DONE lists and the owner's quotes decide what a rewrite may drop. Each case below writes
+# the reply into the transcript as the audit spawn's result and judges the rewrite with the real Stop hook. A pass proves
+# nothing until Stop judges, so each case first shows Stop block a dropped lane id or a dropped token.
+
+PR_QUOTE = "keep the audit hold for #3840"        # the owner's words; the quoted handoff line holds #3840 once
+OTHER_PR_QUOTE = "keep the audit hold for #3841"  # the owner's words for a second quoted line
+PR_STALE = "STALE\n- `#3840` no longer standing\n"  # clears #3840 from the baseline; a STALE token frees no quote
+ASK_QUOTE = '- Ask: "%s"' % ASK_PHRASE
+ASK_REPLY = "MISSING\n- `%s` owed by the owner\n" % ASK_PHRASE
+MISSING_IDS = ["#%d" % number for number in range(4101, 4121)]
+
+
+def case_prose_and_named_pr_free_no_quote():
+    """A DONE token frees the owner's quote only on a list item that names no other PR number. A prose line under the DONE
+    list frees nothing, and neither does a list item that names another PR. Control: a list item that names the landing
+    and no other PR frees the quote, so the drop passes."""
+    first = section_text([quote_line(PR_QUOTE), KEEP_LINE])
+    drop = section_text([KEEP_LINE])
+    live = audit_stop("quote-prose-live", (PR_QUOTE,), first, section_text([]), PR_STALE + "DONE\n- `#4001` merged\n")
+    check("prose DONE: Stop judges here, and blocks a dropped lane id",
+          "lane:keep-me" in live, "the Stop reason: %r" % live[:160])
+    prose = audit_stop("quote-prose", (PR_QUOTE,), first, drop,
+                       PR_STALE + "DONE\n- `#4001` merged\n\nAlso `#3840` merged.\n")
+    check("a prose line under the DONE list frees no quote: the drop is blocked, naming the owner's words",
+          PR_QUOTE in prose, "the Stop reason: %r" % prose[:160])
+    named = audit_stop("quote-named-pr", (PR_QUOTE,), first, drop, PR_STALE + "DONE\n- `#3840` merged in #4002\n")
+    check("a DONE list item that names another PR number frees no quote: the drop is blocked, naming the owner's words",
+          PR_QUOTE in named, "the Stop reason: %r" % named[:160])
+    freed = audit_stop("quote-freed", (PR_QUOTE,), first, drop, PR_STALE + "DONE\n- `#3840` merged\n")
+    check("control: a DONE list item that names the landing and no other PR frees the quote: the drop passes",
+          freed == "", "Stop blocked the drop: %r" % freed[:160])
+
+
+def case_done_list_item_frees_only_its_first_token():
+    """A DONE list item with two tokens frees the quote of its first token only. Control: the first token's quote is freed
+    by the same line, so the block does not name it."""
+    first = section_text([quote_line(PR_QUOTE), quote_line(OTHER_PR_QUOTE), KEEP_LINE])
+    reply = PR_STALE + "- `#3841` no longer standing\n" + "DONE\n- `#3840` merged, `#3841` merged\n"
+    reason = audit_stop("quote-first-token", (PR_QUOTE, OTHER_PR_QUOTE), first, section_text([KEEP_LINE]), reply)
+    check("a DONE list item frees only its first token's quote: the second quote is blocked, naming its words",
+          OTHER_PR_QUOTE in reason, "the Stop reason: %r" % reason[:200])
+    check("control: the first token's quote is freed by the same line, so the block does not name it",
+          PR_QUOTE not in reason, "the Stop reason: %r" % reason[:200])
+
+
+def case_landing_word_decides_a_quote_held_once():
+    """A quote whose token is held once, on its own line, is freed by a DONE line only when that line says the work
+    landed (merged). A DONE line with no landing word keeps it, so the landing word decides. The control is the same
+    quote on a line that says merged."""
+    first = section_text([quote_line(PR_QUOTE), KEEP_LINE])
+    drop = section_text([KEEP_LINE])
+    live = audit_stop("quote-landing-live", (PR_QUOTE,), first, section_text([]), "DONE\n- `#3840` merged\n")
+    check("landing: Stop judges here, and blocks a dropped lane id",
+          "lane:keep-me" in live, "the Stop reason: %r" % live[:160])
+    handled = audit_stop("quote-handled", (PR_QUOTE,), first, drop, "DONE\n- `#3840` handled\n")
+    check("a DONE line with no landing word keeps the quote held once: the drop is blocked, naming the owner's words",
+          PR_QUOTE in handled, "the Stop reason: %r" % handled[:160])
+    merged = audit_stop("quote-merged", (PR_QUOTE,), first, drop, "DONE\n- `#3840` merged\n")
+    check("control: the same quote on a DONE line that says merged is freed: the drop passes",
+          merged == "", "Stop blocked the drop: %r" % merged[:160])
+
+
+def case_missing_phrase_is_met_only_inside_a_new_quote():
+    """A MISSING token that is not an id is met only inside a double-quoted span that the old handoff did not already
+    hold. A bare copy of the phrase, one more than the old handoff held, is refused; so is a second copy of a quoted span
+    the old handoff held. Controls: a new quoted span that holds the phrase passes, also when it wraps across a line; a
+    MISSING id held bare passes, since an id needs no quote."""
+    first = section_text([ASK_LINE, KEEP_LINE])
+    live = audit_stop("missing-live", (), first, section_text([]), ASK_REPLY)
+    check("MISSING phrase: Stop judges here, and blocks a dropped lane id",
+          "lane:card-wording-shrink" in live, "the Stop reason: %r" % live[:160])
+    bare = audit_stop("missing-bare", (), first,
+                      section_text([ASK_LINE, KEEP_LINE, "- Owner still wants " + ASK_PHRASE]), ASK_REPLY)
+    check("a MISSING phrase held bare one more time is refused: the Stop block names it",
+          ASK_PHRASE in bare, "the Stop reason: %r" % bare[:160])
+    same_quote = audit_stop("missing-same-quote", (), section_text([ASK_QUOTE, KEEP_LINE]),
+                            section_text([ASK_QUOTE, ASK_QUOTE, KEEP_LINE]), ASK_REPLY)
+    check("a second copy of a quoted span the old handoff held is no new quote: the Stop block names the phrase",
+          ASK_PHRASE in same_quote, "the Stop reason: %r" % same_quote[:160])
+    new_quote = audit_stop("missing-new-quote", (), first,
+                           section_text([ASK_LINE, KEEP_LINE, '- Note: "%s" for the lane.' % ASK_PHRASE]), ASK_REPLY)
+    check("control: a new double-quoted span that holds the phrase meets it: Stop passes",
+          new_quote == "", "Stop blocked the rewrite: %r" % new_quote[:160])
+    wrapped = audit_stop("missing-wrapped-quote", (), first,
+                         section_text([ASK_LINE, KEEP_LINE, '- Note: "options as rows,\nrecency fold" for the lane.']),
+                         ASK_REPLY)
+    check("control: a new quoted span that wraps the phrase across a line meets it: Stop passes",
+          wrapped == "", "Stop blocked the rewrite: %r" % wrapped[:160])
+    id_bare = audit_stop("missing-id-bare", (), section_text([KEEP_LINE]), section_text([KEEP_LINE, "- `#4100` open PR"]),
+                         "MISSING\n- `#4100` open PR with no line in the handoff\n")
+    check("control: a MISSING id held bare is met, since an id needs no quote: Stop passes",
+          id_bare == "", "Stop blocked the rewrite: %r" % id_bare[:160])
+
+
+def case_stop_block_names_every_lacking_token():
+    """A rewrite that drops twenty MISSING ids is refused at Stop, and the block names every one of them. Control: a
+    rewrite that holds all twenty passes Stop."""
+    reply = "MISSING\n" + "".join("- `%s` open PR with no line in the handoff\n" % token for token in MISSING_IDS)
+    first = section_text([KEEP_LINE])
+    reason = audit_stop("block-all-dropped", (), first, section_text([KEEP_LINE]), reply)
+    unnamed = [token for token in MISSING_IDS if "`%s`" % token not in reason]
+    check("a rewrite that drops twenty MISSING ids is refused, and the block names every one of them",
+          bool(reason) and not unnamed, "refused: %s; not named: %r" % (bool(reason), unnamed))
+    held = audit_stop("block-all-held", (), first,
+                      section_text([KEEP_LINE] + ["- `%s` open PR" % token for token in MISSING_IDS]), reply)
+    check("control: a rewrite that holds all twenty ids passes Stop",
+          held == "", "Stop blocked the rewrite: %r" % held[:160])
 
 
 def quote_store_lines(err):
@@ -5392,6 +5530,11 @@ def main() -> int:
     case_two_word_owner_quote_is_kept()
     case_owner_quote_past_any_cap_is_kept()
     case_reworded_quote_is_refused()
+    case_prose_and_named_pr_free_no_quote()
+    case_done_list_item_frees_only_its_first_token()
+    case_landing_word_decides_a_quote_held_once()
+    case_missing_phrase_is_met_only_inside_a_new_quote()
+    case_stop_block_names_every_lacking_token()
     case_unreadable_quote_store_says_so_on_stderr()
     run_goal_order_cases()
 
