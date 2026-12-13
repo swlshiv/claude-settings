@@ -2009,7 +2009,10 @@ class ModelNameRed(unittest.TestCase):
                 ("Opus runs only for Plan and the designer.\n", "Opus runs only"),
                 ("Each lane runs Sonnet at high effort (owner, 2026-12-05).\n", "Each lane runs"),
                 ('The reviewer runs Sonnet, not "opus".\n', "The reviewer runs Sonnet"),
-                ('Reviewers run Opus; the row says "sonnet".\n', "Reviewers run Opus"))
+                ('Reviewers run Opus; the row says "sonnet".\n', "Reviewers run Opus"),
+                # The control beside the benchmark sentence: a named role that runs Opus stays red, so the fix that reads
+                # `Claude` as no role does not read every subject as no role.
+                ("The refuter runs Opus.\n", "The refuter runs Opus"))
         for size, filler in SIZES:
             for sentence, needle in rows:
                 with self.subTest(size=size, sentence=sentence):
@@ -2066,11 +2069,11 @@ class ModelNameControls(unittest.TestCase):
 
     def test_dated_ruling_sentence_is_no_prose(self):
         # A sentence that a date opens, and a model word that is no live statement: a past tense (`ran on Haiku`), a model
-        # word that names where a result was measured (`pass on Opus 4.6`), or a comparison (`shorter than on Opus`). Each
-        # runs at its own subtest, so a red names its sentence.
+        # word that names where a result was measured (`pass on Opus 4.6`, `Claude runs Opus 4.6 on the benchmark`), or a
+        # comparison (`shorter than on Opus`). Each runs at its own subtest, so a red names its sentence.
         for sentence in ("On 2026-12-12 the reviewer runs sonnet.\n", "On 2026-12-12 the reviewer runs Sonnet.\n",
                          "Its tests pass on Opus 4.6 and on Sonnet 4.6.\n", "Output on Haiku is shorter than on Opus.\n",
-                         "The reviewer ran on Haiku and missed the bug.\n"):
+                         "The reviewer ran on Haiku and missed the bug.\n", "Claude runs Opus 4.6 on the benchmark.\n"):
             with self.subTest(sentence=sentence):
                 self.clean({"docs/guide.md": sentence})
 
