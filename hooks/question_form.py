@@ -2473,29 +2473,25 @@ RULING_EXTRA_CAP = 600  # the most a record's ruling section adds past INDEX_CAP
 RULING_HEADING = re.compile(r"^##[ \t]+The ruling[ \t]*$", re.I | re.M)
 RULING_WORDS = re.compile(r"ruling|owner|shiv", re.I)
 # A step-note sentence states a ruling (_is_step_ruling) only with a ruling word as a whole word, not part of a slug or
-# path, and a quoted phrase, a ruling id, a date or time beside a pick verb, or "ruling" within 20 characters of a date.
+# path, and a quoted phrase, a ruling id, or a date or time with a pick verb anywhere in the sentence.
 _STEP_EDGE, _STEP_END = r"(?<![\w/\\.-])", r"(?![\w/\\-]|\.\w)"
-_STEP_WHO = r"(?:rulings?|owners?|shiv(?:am)?)(?:['\u2019]s)?" + _STEP_END
-_STEP_WORD = re.compile(_STEP_EDGE + _STEP_WHO, re.I)
-# A quoted phrase. A straight or single quote pairs only at the outer edge of a word, so an apostrophe is no quote.
+_STEP_WORD = re.compile(_STEP_EDGE + r"(?:rulings?|owners?|shiv(?:am)?)(?:['\u2019]s)?" + _STEP_END, re.I)
+# A quoted phrase. A straight or single quote pairs only at the outer edge of a word, so an apostrophe is no quote. A
+# single quote after a plural and a closing mark (`owners`', (owners)', *owners*') is a possessive and closes nothing.
+_NOT_POSSESSIVE = r"(?<![sS][`)*])(?<![sS]\*\*)"
 _STEP_QUOTED = "|".join((
     "(?<!\\w)\"(?=\\S)(?=[^\"\\w]*\\w)[^\"]*(?<=\\S)\"(?!\\w)",
     "\u201c(?=[^\u201d\\w]*\\w)[^\u201d]*\u201d",
-    "(?<!\\w)'(?=\\S)(?=[^'\\w]*\\w)(?:[^']|'(?=\\w))*(?<=\\S)'(?!\\w)",
-    "\u2018(?=[^\u2019\\w]*\\w)(?:[^\u2019]|\u2019(?=\\w))*\u2019(?!\\w)"))
-_STEP_QUOTE_OR_ID = re.compile(_STEP_QUOTED + "|(?<![\\w/-])own-[a-z0-9]+(?:-[a-z0-9]+)*")
-_STEP_DATE = (r"\b(?:20\d\d-\d\d-\d\d|(?:Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec|January|February|March|April"
-              r"|August|September|October|November|December)\.? \d{1,2}\b)")
-_STEP_TIME = r"\b\d{1,2}:\d\d\b"
-_STEP_DATE_OR_TIME = re.compile(_STEP_DATE + "|" + _STEP_TIME)
-# Between the ruling word and its pick verb: commas, dates, years, times, zones and parenthesised notes. The verb may
-# also sit inside such a note.
-_STEP_GAP = (r"(?:,?\s*(?:(?:on|at)\s+)?(?:" + _STEP_DATE + r"|20\d\d\b|" + _STEP_TIME
-             + r"|(?-i:C[SD]?T|UTC)\b|\([^()]*\)))*,?\s*(?:\([^()]*?)?")
-_STEP_VERB = re.compile(_STEP_EDGE + _STEP_WHO + _STEP_GAP
-                        + r"\b(?:pick(?:s|ed)?|ruled|rules|ruling|approved|said|answered|typed|chose)\b", re.I)
-_STEP_RULING = _STEP_EDGE + r"(?i:rulings?)" + _STEP_END
-_STEP_RULING_DATE = re.compile(r"%s.{0,20}?%s|%s.{0,20}?%s" % (_STEP_RULING, _STEP_DATE, _STEP_DATE, _STEP_RULING))
+    "(?<!\\w)'(?=\\S)(?=[^'\\w]*\\w)(?:[^']|'(?=\\w))*(?<=\\S)" + _NOT_POSSESSIVE + "'(?!\\w)",
+    "\u2018(?=[^\u2019\\w]*\\w)(?:[^\u2019]|\u2019(?=\\w))*" + _NOT_POSSESSIVE + "\u2019(?!\\w)"))
+# A ruling id is `own-` and two hyphen parts or more, as own-<PR>-<letters> is: own-lock and like words are none.
+_STEP_ID = r"(?<![\w/-])own-[a-z0-9]+(?:-[a-z0-9]+)+"
+_STEP_QUOTE_OR_ID = re.compile(_STEP_QUOTED + "|" + _STEP_ID)
+_STEP_DATE_OR_TIME = re.compile(
+    r"\b(?:20\d\d-\d\d-\d\d|(?:Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec|January|February|March|April"
+    r"|August|September|October|November|December)\.? \d{1,2}\b)|\b\d{1,2}:\d\d\b")
+_STEP_VERB = re.compile(_STEP_EDGE + r"(?:pick(?:s|ed)?|ruled|rules|rulings?|approved|said|answered|typed|chose)"
+                        + _STEP_END, re.I)
 _STEP_TAG = re.compile(r"^\[step, [^\]]*\] ")  # the mark of a step line, after its id: no part of the ruling's words
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
 _STEP_SPLIT = re.compile("(%s)|%s" % (_STEP_QUOTED, SENTENCE_SPLIT.pattern))  # one pass: a quoted phrase, else a sentence end
@@ -2718,7 +2714,7 @@ def _is_step_ruling(sentence) -> bool:
     """True when a step-note sentence states a ruling: the step-note rule above (_STEP_WORD and the rest)."""
     if not _STEP_WORD.search(sentence):
         return False
-    return bool(_STEP_QUOTE_OR_ID.search(sentence) or _STEP_RULING_DATE.search(sentence)
+    return bool(_STEP_QUOTE_OR_ID.search(sentence)
                 or (_STEP_VERB.search(sentence) and _STEP_DATE_OR_TIME.search(sentence)))
 
 
