@@ -87,6 +87,7 @@ readback=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import al
 cat > "$work/drive.py" <<'PY'
 import contextlib, importlib.util, io, os, sys, urllib.parse
 pin, caller, case, outdir = sys.argv[1:5]
+mode = sys.argv[5] if len(sys.argv) > 5 else "push"  # "queue": the daily's strict reader, queue_run_proves, answers true or false
 REPO, TREE, PUSH, BATCH, LANE = "owner/repo", "a" * 40, "c" * 40, "d" * 40, "e" * 40
 ROLLUP, WHEN = "all-jobs-passed", "2026-11-12T10:00:00Z"
 
@@ -119,6 +120,18 @@ def lane_reads(jobs=None):
             "actions/runs": {"workflow_runs": [{"id": 7, "name": "checks", "path": ".github/workflows/checks.yml", "event": "pull_request",
                                                 "head_sha": LANE, "status": "completed", "conclusion": "success", "created_at": WHEN}]},
             "actions/runs/7/jobs": {"jobs": jobs}}
+
+
+def queue_reads(jobs=None, runs=None):
+    """The reads of a push commit that a merge queue group ran as its head, and no pull request covers: no pull request, the push's
+    tree, and the group's checks.yml run and its jobs. `runs` replaces the runs read, so a case can give none."""
+    if jobs is None:
+        jobs = [job(ROLLUP), job("scope"), job("lint"), job("test-mac")]
+    if runs is None:
+        runs = [{"id": 8, "name": "checks", "path": ".github/workflows/checks.yml", "event": "merge_group", "head_sha": PUSH,
+                 "status": "completed", "conclusion": "success", "created_at": WHEN}]
+    return {"commits/%s/pulls" % PUSH: [], "git/commits/%s" % PUSH: {"tree": {"sha": TREE}},
+            "actions/runs": {"workflow_runs": runs}, "actions/runs/8/jobs": {"jobs": jobs}}
 
 
 def caller_jobs():
@@ -165,6 +178,11 @@ CASES["map_lane_scope_failed"] = (lane_reads([job(ROLLUP), job("scope", "failure
 CASES["map_lane_scope_absent"] = (lane_reads([job(ROLLUP), job("lint", "skipped", steps=[]), job("test-mac")]), {})
 # No map at all (the empty state): the same run as map_batch_proven gives skip=false on the caller with no scope-skips input.
 CASES["unmapped_batch_proven"] = (batch_reads([run(ROLLUP), run("scope"), run("lint", "skipped"), run("test-mac")]), {})
+# The daily's queue proof (queue mode): the group's run must pass in full, with no records-only skip and no suite job skipped by scope.
+CASES["queue_green"] = (queue_reads(), {})
+CASES["queue_records_only"] = (queue_reads([job(ROLLUP), job("scope"), job("lint", "skipped", steps=[]), job("test-mac", "skipped", steps=[])]), {})
+CASES["queue_scope_skipped"] = (queue_reads([job(ROLLUP), job("scope"), job("lint", "skipped", steps=[]), job("test-mac")]), {})
+CASES["queue_no_run"] = (queue_reads(runs=[]), {})
 routes, extra = CASES[case]
 
 
@@ -182,6 +200,10 @@ module._nightly_skip().api_get = api_get
 out = os.path.join(outdir, "out-" + case)
 env = {"REPO": REPO, "GH_TOKEN": "t", "HEAD_SHA": PUSH, "PUSH_TREE": TREE, "GITHUB_WORKSPACE": caller, "GITHUB_OUTPUT": out}
 env.update(extra)
+if mode == "queue":
+    proven, _ = module.queue_run_proves(env)
+    print("true" if proven else "false")
+    sys.exit(0)
 printed = io.StringIO()
 with contextlib.redirect_stdout(printed):
     module.main(env)
@@ -214,5 +236,20 @@ pinned map_lane_proven true "$mapped"
 pinned map_lane_scope_failed false "$mapped"
 pinned map_lane_scope_absent false "$mapped"
 pinned unmapped_batch_proven false "$caller"
+
+# The daily's strict reader (queue mode) answers proven or not for the group's run. Each case with a skip that the push path takes as
+# proof is then pinned on the push path, so the same run is the control: the daily refuses what the push path accepts.
+queued() { # queued <case> <want> [the calling checkout, the child's by default]
+  local got dir="${3:-$caller}"
+  got=$(python3 -I "$work/drive.py" "$pin" "$dir" "$1" "$work" queue 2>"$work/$1.queue.err") || got="error"
+  if [ "$got" = "$2" ]; then ok "queued: $1 gives proven=$2 for the daily"
+  else no "queued: $1 gives proven=$got for the daily, wanted $2 ($(head -c 300 "$work/$1.queue.err" | tr '\n' ' '))"; fi
+}
+queued queue_green true
+queued queue_records_only false
+queued queue_scope_skipped false "$mapped"
+queued queue_no_run false
+pinned queue_records_only true
+pinned queue_scope_skipped true "$mapped"
 
 exit "$bad"
