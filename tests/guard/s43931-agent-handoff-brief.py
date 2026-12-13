@@ -16,6 +16,11 @@ AB_OTHER = os.path.join(ROOT, "ab-notes.md")    # another file, not a session ha
 AB_HANDOFF = hs_handoff(HS_CFG)                 # the parent session's handoff under the installed prompt
 AB_BRIEF_NAMED = "Prior work: none. Rewrite the session handoff at %s whole, keeping every section." % AB_HANDOFF
 AB_BRIEF_PLAIN = "Prior work: none. Read the repo and list its tests."
+# A workflow agent's own transcript sits in a run folder under the parent's subagents folder, not beside it. Its parent
+# transcript has no spawn for it, so the brief must come from that folder or the guard reads no brief and allows.
+AB_WF_T = os.path.join(AB_DIR, "wf", "session.jsonl")          # the parent transcript of the two workflow agents
+AB_WF_AGENT = "5b1e0d3c9a7f2b64"                                # a workflow agent whose brief names no handoff
+AB_WF_OK_AGENT = "9c4f2a8e1d6b3075"                             # a workflow agent whose brief names the handoff
 
 
 def ab_brief_transcript(path, brief):
@@ -35,6 +40,9 @@ def _build_ab():
     ab_brief_transcript(AB_NAMED_T, AB_BRIEF_NAMED)
     ab_brief_transcript(AB_PLAIN_T, AB_BRIEF_PLAIN)
     write(AB_HANDOFF, hs_text())                # on disk, so an Edit of it is an edit of the handoff
+    for agent, brief in ((AB_WF_AGENT, AB_BRIEF_PLAIN), (AB_WF_OK_AGENT, AB_BRIEF_NAMED)):
+        run = os.path.join(AB_DIR, "wf", "session", "subagents", "workflows", "run1", "agent-%s.jsonl" % agent)
+        write(run, json.dumps({"type": "user", "message": {"content": [{"type": "text", "text": brief}]}}) + "\n")
 
 
 lazy_fixture([AB_DIR], _build_ab)
@@ -64,3 +72,12 @@ add("agent-handoff-brief: an agent's Bash write of its parent's handoff, whose b
 add("agent-handoff-brief: an agent's Bash write of its parent's handoff, whose brief names it, passes, silently",
     "allow", tool="Bash", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_AGENT, silent=True,
     transcript=AB_NAMED_T, command=HBW_PY % (AB_HANDOFF, hs_text()))
+
+# A workflow agent's brief comes from its run folder: the parent has no spawn for it, so with that folder unread the guard
+# reads no brief and allows. The refused row therefore fails if the folder is not read; the control names the handoff.
+add("agent-handoff-brief: a workflow agent whose run-folder brief names no handoff is refused, naming the handoff",
+    "deny", AB_RULE, tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_WF_AGENT,
+    transcript=AB_WF_T, carries=(AB_HANDOFF,), file_path=AB_HANDOFF, content=hs_text())
+add("agent-handoff-brief: a workflow agent whose run-folder brief names the handoff writes it and passes, silently",
+    "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_WF_OK_AGENT, silent=True,
+    transcript=AB_WF_T, file_path=AB_HANDOFF, content=hs_text())
