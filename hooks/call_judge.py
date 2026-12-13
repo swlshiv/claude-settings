@@ -5,9 +5,9 @@ hook on AskUserQuestion. A prompt hook sees only the call's JSON. An agent hook 
 returns ok. Neither has a command field, so neither runs guard_core.refuse, the one home of the owner
 override (decision owner-override).
 
-An Agent spawn gets a model call only when it is an Explore spawn whose model field is missing or haiku (spawn_judged); every
-other spawn passes with no call (owner, 23:58 CST Dec 12, 2026; decision haiku-prompt-hooks). Before that, code refuses a brief that
-tells the agent to write a waiting-page item (page_item_order), with no call.
+An Agent spawn gets a model call only when it is an Explore spawn whose model field is missing or haiku (spawn_judged), or its
+brief names the waiting page (names_waiting_page, which adds PAGE_ITEM_CLAUSE to the prompt); every other spawn passes with no
+call (owner, 23:58 CST Dec 12, 2026; decision haiku-prompt-hooks).
 
 An AskUserQuestion box runs hooks/question_form.py chat_hit first. A hit refuses with the rule it
 names, through the same refuse(), and makes no model call; the model sees only a box that passes.
@@ -277,7 +277,7 @@ def __getattr__(name):  # PEP 562: the module constant WIDENING_RULE costs no im
 # tool name -> (prompt, model, timeout, rule, fallback reason)
 JUDGES = {
     "Agent": (SPAWN_PROMPT, SPAWN_MODEL, None, SPAWN_RULE,  # None: main reads call_timeout() for this call
-              "the spawn breaks the Explore row of agent-model-cap "
+              "the spawn breaks the Explore row of agent-model-cap or tells a lane to write a waiting-page item "
               "(an audit Explore: model sonnet or opus with effort high, and `" + EXPLORE_AUDIT_MARKER
               + "` on the brief's first non-blank line)."),
     "AskUserQuestion": (QUESTION_PROMPT, QUESTION_MODEL, None, QUESTION_RULE,
@@ -519,41 +519,30 @@ def opus_scope(text, context):
         return None
 
 
-# The waiting-page-item brief rule (rule questions-go-to-owner), kept from main's SPAWN_PROMPT as a code check: a brief that tells
-# a lane to write, post or add a waiting-page item is refused with no model call, because the lane puts its question in its
-# report and the orchestrator writes the item. A brief that forbids it passes. A clause is read up to the next sentence break.
-PAGE_ITEM = re.compile(r"waiting[- ]page\s+items?|\bitems?\s+(?:on|to|onto|in|for)\s+(?:the\s+)?waiting[- ]page", re.I)
-PAGE_ITEM_VERB = re.compile(r"\b(?:write|writes|post|posts|add|adds|update|updates|create|creates|file|files|publish|set|put|puts)\b", re.I)
-# "record" is also a noun ("the decision record"), so it counts as a verb only as an order: at the start of a clause, or after
-# you, please, must, should, to, will, can, and or then.
-PAGE_ITEM_RECORD = re.compile(r"(?:^\s*|[,;:(]\s*|\b(?:you|please|must|should|to|will|can|and|then)\s+)record\b", re.I)
-# Someone else as the writer. The name must be the verb's subject: it ends the text ahead of the verb, with at most two words
-# after it and none of "you" or "and" (so "tell the owner what you found and write", "the owner asked you to write" and
-# "report to the orchestrator and write" still order the agent to write).
-PAGE_ITEM_OTHER = re.compile(r"\b(?:orchestrator|coordinator|triage|owner|runner|parent|page writer|consultant|someone|somebody|they)\b"
-                             r"(?:\s+(?!(?:you|and)\b)\w+){0,2}\s*$", re.I)
-PAGE_ITEM_NEGATION = re.compile(r"\b(?:never|not|no|without|don't|doesn't|cannot|can't|forbid\w*|barred?|refrain\w*)\b|n't\b", re.I)
-PAGE_ITEM_REASON = ("a spawn brief never tells a lane to write, post or add a waiting-page item: the lane puts its question in its "
-                    "report, and the orchestrator writes the item (rule questions-go-to-owner). Cut that instruction from the brief")
+# The waiting-page-item brief rule (rule questions-go-to-owner) is main's own prompt clause, read by the model. Code only picks
+# the briefs that get that call: a brief that names the waiting page. Measured on 4,584 real Agent briefs since Dec 6, 2026: 115
+# (2.5%) name a page item, so only those pay a call. A brief that does not name the page cannot order an item on it.
+NAMES_PAGE = re.compile(r"waiting[- ]?page|export_page", re.I)
 BRIEF_WORDS_MIN = 60  # a non-Explore brief under this many words was never read for the rule
+PAGE_ITEM_CLAUSE = (
+    "\nThis brief names the waiting page, so judge one more rule. Flag a brief that tells a lane to write, post or add a "
+    "waiting-page item: the lane puts its question in its report, and the orchestrator writes the item (rule "
+    "questions-go-to-owner). A brief that forbids the lane to write a waiting-page item is fine; never flag it. A brief that only "
+    "cites or reads an item, or says who else writes it, is fine. Block only on a clear breach; when unsure answer "
+    "{\"ok\": true}. Same reply JSON as above."  # glossary-ok: "waiting-page item" is the name the question-form records use for the thing the judge reads
+)
 
 
-def page_item_order(args):
-    """The matched clause of a brief that tells the agent to write a waiting-page item, else "". Skips claude-code-guide, a
-    resume, and a non-Explore brief under BRIEF_WORDS_MIN words, as main's prompt did. Reads each clause that names the
-    item (the text from the last sentence break before it to its end): a verb ahead of the name, no negation ahead of it, and
-    no one else (PAGE_ITEM_OTHER) as the subject of the verb, read in the same comma part."""
+def names_waiting_page(args):
+    """True for a spawn whose brief names the waiting page, so the model reads it for the page-item rule. Skips
+    claude-code-guide, a resume, and a non-Explore brief under BRIEF_WORDS_MIN words, as main's prompt did, and any brief that is no string."""
     brief = args.get("prompt")
-    if not isinstance(brief, str) or args.get("resume") or str(args.get("subagent_type")).strip().lower() == "claude-code-guide":
-        return ""
-    if str(args.get("subagent_type")).strip().lower() != "explore" and len(brief.split()) < BRIEF_WORDS_MIN:
-        return ""
-    for found in PAGE_ITEM.finditer(brief):
-        head = re.split(r"[.;!?\n]", brief[:found.start()])[-1]
-        verbs = sorted(list(PAGE_ITEM_VERB.finditer(head)) + list(PAGE_ITEM_RECORD.finditer(head)), key=lambda m: m.start())
-        if verbs and not PAGE_ITEM_NEGATION.search(head) and not PAGE_ITEM_OTHER.search(re.split(r"[,:(]", head[:verbs[-1].start()])[-1]):
-            return " ".join((head + found.group(0)).split())[-100:]
-    return ""
+    kind = str(args.get("subagent_type")).strip().lower()
+    if not isinstance(brief, str) or args.get("resume") or kind == "claude-code-guide":
+        return False
+    if kind != "explore" and len(brief.split()) < BRIEF_WORDS_MIN:
+        return False
+    return bool(NAMES_PAGE.search(brief))
 
 
 def spawn_judged(args):
@@ -689,12 +678,9 @@ def main():
                 return 0
         if not isinstance(args, dict):
             raise ValueError("tool_input is not an object")
-        if tool == "Agent":
-            matched = page_item_order(args)
-            if matched:
-                return refuse(payload, tool, args, SPAWN_RULE, "%s (%s)" % (PAGE_ITEM_REASON, matched))
-            if not spawn_judged(args):
-                return 0
+        names_page = tool == "Agent" and names_waiting_page(args)
+        if tool == "Agent" and not (names_page or spawn_judged(args)):
+            return 0
         prompt, model, timeout, rule, fallback = JUDGES[tool]
         units = []  # (Unvetted marker text, words) of each question this call asks the owner
         reask = widening = False
@@ -744,6 +730,8 @@ def main():
             if unreadable:
                 return unvetted(payload, tool, args, rule, "; ".join(unreadable), units)
         full = prompt % shown if shown else ""
+        if names_page:
+            full += PAGE_ITEM_CLAUSE
         if reask:
             full += "\n" + NONE_DIRECTION_RULE  # after `%`, so the rule's text never meets the formatter
         if widening:
