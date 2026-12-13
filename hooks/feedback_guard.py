@@ -110,11 +110,12 @@ a turn end in these cases:
     (its home gets the check above), an open `[page]` item (its send gets the check above), or
     `[note] -> not-a-grant`. Lines inside the message's fence are text, never items. For a block
     with a grant, a ruling home may also be `settings.json` or `.claude/CLAUDE.md` at the repo root
-    (GRANT_ROOT_HOMES), if some branch tracks it. A lone short message counts. A block's first line that
-    starts `Grant:` and holds a Central time (such as 19:53 CST) is the owner's record of a grant, and is
-    not read for grant words; every other line is. Risk kind: named
+    (GRANT_ROOT_HOMES), if some branch tracks it. A lone short message counts. A block's first line, or line 2
+    after a standing brief line (shared_names.opens_standing_brief), that starts `Grant:` and holds a Central
+    time (such as 19:53 CST) is the owner's record of a grant, and is not read for grant words; every other
+    line is. Risk kind: named
     incident. F47 (an all-repos grant left in chat) and F31 (a grant homed to the handoff), same
-    audit. Cost: two regexes on text already in memory, and one match on the first line;
+    audit. Cost: two regexes on text already in memory, and two matches on the first two lines;
   - page-form-to-template (roadmap step page-feedback-to-template; ruling c164: a waiting-page comment is never
     answered with a thread reply, the item is rewritten). In the claude-settings repo (layout.repo_name equals
     shared_names.SETTINGS_REPO) and in the page writer's session (the transcript's newest meta/page get names the
@@ -1404,10 +1405,13 @@ GRANT_LINE = re.compile(r"Grant:.*\d{1,2}:\d{2} C[SD]T")
 
 
 def without_grant_line(text):
-    """`text` without its first line when that line starts `Grant:` and holds a Central time. The line is the
-    owner's record of a grant, so its own words are not a new grant."""
-    first, _, rest = text.partition("\n")
-    return rest if GRANT_LINE.match(first) else text
+    """`text` without its Grant line: its first line, or line 2 when line 1 opens a standing brief. The line starts
+    `Grant:` and holds a Central time. It is the owner's record of a grant, so its own words are not a new grant."""
+    lines = text.split("\n")
+    at = 1 if shared_names.opens_standing_brief(lines[0]) else 0
+    if at < len(lines) and GRANT_LINE.match(lines[at]):
+        del lines[at]
+    return "\n".join(lines)
 
 
 def is_grant(text, skip_grant_line=False):
