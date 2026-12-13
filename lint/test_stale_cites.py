@@ -1595,6 +1595,13 @@ class CostTests(StaleCase):
         self.assertEqual(collections.Counter(subs), collections.Counter(["rev-parse", "ls-tree", "cat-file"]), subs)
         self.assertEqual(rc, 1, out)
 
+    def test_a_tree_run_with_a_listed_generated_cite_starts_no_git_process_past_the_one_cat_file(self):
+        """The excused generated page reads its ignore file through the run's cat-file, so no git process starts for it."""
+        rng = self.tree("# Notes\n\n- see `docs/records.md`\n", extra={".gitignore": "docs/records.md\n"})
+        rc, out, subs = self.run_tree_traced(rng)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(collections.Counter(subs), collections.Counter(["rev-parse", "ls-tree", "cat-file"]), subs)
+
     def test_a_tree_run_writes_no_file_in_the_repo_or_next_to_the_script(self):
         rng = self.tree("# Notes\n\n- see `hooks/gone.py`\n")
         rc, out, before, after = self.run_copy_of_script(rng, ["--tree"])
