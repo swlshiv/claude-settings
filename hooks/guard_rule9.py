@@ -336,7 +336,7 @@ def lane_source_hit(tool: str, tool_input, cwd: str):
     named = github_url_repo(url)
     if named and (not repo or named.lower() == repo.lower()):
         return "", repo
-    return "source_url " + url.strip()[:80], repo
+    return "source_url " + url.strip(), repo
 
 
 def lane_start_settings_hit(tool: str, tool_input) -> str:
@@ -361,7 +361,7 @@ def lane_title_hit(tool: str, tool_input) -> str:
     text = title.strip() if isinstance(title, str) else ""
     parts = lane_title_parts(title)
     if parts and not re.fullmatch(LANE_SLUG_PATTERN, parts[1]):
-        return text[:80]
+        return text
     if LANE_TITLE_OPENING.match(text):
         return ""
     return text[:80] or "(none)"

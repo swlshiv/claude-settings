@@ -3298,7 +3298,7 @@ MUTATIONS = [
     # ---- lane-repo-tag, read now as the source_url check. Each mutant breaks one clause of lane_source_hit (guard_rule9.py), or of
     # git_reads.github_repo and origin_slug, the reading of a checkout's GitHub repo that the rule shares with the roadmap build.
     ("lane-start-settings: a source_url of another repo is never refused, so the rule never fires",
-     '    return "source_url " + url.strip()[:80], repo',
+     '    return "source_url " + url.strip(), repo',
      '    return "", repo',
      "guard", "lane-start-settings: source_url of another repo is denied, and the reason names the checkout's repo"),
     ("lane-start-settings: a source_url in other case no longer matches the checkout's repo",
