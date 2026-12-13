@@ -1532,23 +1532,23 @@ def roadmap_files(others=None, **step):
     in `others` has no Step trailer on main unless a case commits one."""
     fields = dict(roadmap.STEP, order=1, status="done")
     fields.update(step)
-    files = {"roadmap/extras.json": json.dumps({"github": "owner/fixture"}), "roadmap/data/steps/c1.json": json.dumps(fields)}
+    files = {"roadmap/extras.json": json.dumps({"github": "owner/fixture"}), "roadmap/data/steps/c1.json": json.dumps(fields),
+             "roadmap/outbox/c1-handoff.md": "c1 handoff\n"}  # a lane's handoff is on the record branch, so its line is clean
     for slug, more in (others or {}).items():
         files["roadmap/data/steps/%s.json" % slug] = json.dumps(dict(roadmap.STEP, **more))
     return files
 
 ROADMAP_BASE = roadmap_files()
 OTHER_DOING_STEP = {"c2": dict(order=2, status="doing", lane="session_a")}  # a step of lane session_a still working, in no merge
-IDLE_LANE = roadmap.session_row("session_a", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c1", "cs-repo:owner/fixture",
-                                status_bucket=roadmap.BUCKET_COMPLETED)
-BODY_LANE = roadmap.session_row("session_body", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c1", "cs-repo:owner/fixture",
-                                status_bucket=roadmap.BUCKET_COMPLETED)
-NO_STEP_LANE = roadmap.session_row("session_nostep", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-repo:owner/fixture",
-                                   status_bucket=roadmap.BUCKET_COMPLETED)
-WORKING_LANE = roadmap.session_row("session_b", "SESSION_STATUS_RUNNING", "cs-build:lane", "cs-step:c1", "cs-repo:owner/fixture",
-                                   status_bucket=roadmap.BUCKET_WORKING)
-RUNNING_LANE = roadmap.session_row("session_a", "SESSION_STATUS_RUNNING", "cs-build:lane", "cs-step:c1", "cs-repo:owner/fixture",
-                                   status_bucket=roadmap.BUCKET_WORKING)
+def lane_row(sid, status, title, bucket):
+    """A sessions row of owner/fixture: `title` is the lane's title (`Lane <slug>: <topic>`), and its session_context names this repo."""
+    return roadmap.session_row(sid, status, title=title, sources=["owner/fixture"], status_bucket=bucket)
+
+IDLE_LANE = lane_row("session_a", "SESSION_STATUS_IDLE", roadmap.shared_names.lane_title("c1", ""), roadmap.BUCKET_COMPLETED)
+BODY_LANE = lane_row("session_body", "SESSION_STATUS_IDLE", roadmap.shared_names.lane_title("c1", ""), roadmap.BUCKET_COMPLETED)
+NO_STEP_LANE = lane_row("session_nostep", "SESSION_STATUS_IDLE", "Lane :", roadmap.BUCKET_COMPLETED)  # a title with no slug names no lane
+WORKING_LANE = lane_row("session_b", "SESSION_STATUS_RUNNING", roadmap.shared_names.lane_title("c1", ""), roadmap.BUCKET_WORKING)
+RUNNING_LANE = lane_row("session_a", "SESSION_STATUS_RUNNING", roadmap.shared_names.lane_title("c1", ""), roadmap.BUCKET_WORKING)
 
 def live_json(read_at, *sessions, keep=None, sessions_key=True):
     """The live file as triage writes it: readAt, the sessions, and the empty lists the reader needs beside them. `keep` is the
@@ -1821,16 +1821,16 @@ class ConfirmIdleLanes(Env):
 
     def test_mixed_lane_and_unknown_report_prints_one_owed_line_that_names_the_command(self):
         # A fresh file whose report holds a lane to archive beside an unknown line is only partly read. The owed line prints beside
-        # those lines, so the reader knows to run the pass again once the file is fixed. The second lane's archive slug is not a plain
-        # name, so its line reads unknown. Control: the merge lands, and the lane line prints as it does today.
+        # those lines, so the reader knows to run the pass again once the file is fixed. The second row names no repo, so its line
+        # reads unknown. Control: the merge lands, and the lane line prints as it does today.
         self.step_commit("c1")
-        bad = roadmap.session_row("session_bad", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c1", "cs-repo:owner/fixture",
-                                  "cs-archive-ready:a/b", status_bucket=roadmap.BUCKET_COMPLETED)
+        bad = roadmap.session_row("session_bad", "SESSION_STATUS_IDLE", title=roadmap.shared_names.lane_title("c1", ""),
+                                  status_bucket=roadmap.BUCKET_COMPLETED)
         rc, out, err = self.confirm(live_at=lambda at: live_json((at + _timedelta(seconds=1)).isoformat(), IDLE_LANE, bad))
         self.assert_landed(rc, out, err)
         # Scope first: the fresh read ran and printed a lane line beside an unknown line.
         self.assertTrue([line for line in out if line.startswith("session_a (")], "scope: no lane line printed: %r" % out)
-        self.assertTrue([line for line in out if line.startswith("unknown (archive slug")], "scope: no unknown line printed: %r" % out)
+        self.assertTrue([line for line in out if line.startswith("unknown (")], "scope: no unknown line printed: %r" % out)
         owed = [line for line in out + err if OWED_WORD.search(line)]
         self.assertEqual(len(owed), 1, "the mixed case printed %d owed lines, not one: %r" % (len(owed), out + err))
         self.assertIn("merge --idle-lanes --live FILE", owed[0], "the mixed case's owed line does not name the fixing command: %r" % owed[0])
@@ -1839,12 +1839,12 @@ class ConfirmIdleLanes(Env):
         # The stale file's report holds a lane to archive beside an unknown line, so it is only partly read, and the pass is owed.
         # One owed line prints and names the fixing command. A stale read prints no report lines, so the unknown line stays unprinted.
         # Scope first: the list holds a lane line and the unknown line, as the fresh case above expects.
-        bad = roadmap.session_row("session_bad", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c1", "cs-repo:owner/fixture",
-                                  "cs-archive-ready:a/b", status_bucket=roadmap.BUCKET_COMPLETED)
+        bad = roadmap.session_row("session_bad", "SESSION_STATUS_IDLE", title=roadmap.shared_names.lane_title("c1", ""),
+                                  status_bucket=roadmap.BUCKET_COMPLETED)
         rc, out, err = self.stale_merge(roadmap_files(lane="session_a"), [IDLE_LANE, bad])
         report = self.report_for(self.live_text)
         self.assertTrue([line for line in report if line.startswith("session_a (")], "scope: the list has no lane line: %r" % report)
-        self.assertTrue([line for line in report if line.startswith("unknown (archive slug")], "scope: the list has no unknown line: %r" % report)
+        self.assertTrue([line for line in report if line.startswith("unknown (")], "scope: the list has no unknown line: %r" % report)
         self.assert_owed_after_merge(rc, out, err)
         owed = [line for line in out + err if OWED_WORD.search(line)]
         self.assertIn("merge --idle-lanes --live FILE", owed[0], "the stale owed line does not name the fixing command: %r" % owed[0])
@@ -1865,11 +1865,10 @@ class ConfirmIdleLanes(Env):
         # The one idle lane is flagged HOLD: its handoff is not on the record branch. A flagged lane is still a lane line, so the
         # list is not empty and the stale read owes the pass. Scope first: the list lists that lane with the HOLD flag and counts
         # it held, so its count of lanes to archive is zero.
-        held = roadmap.session_row("session_a", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c1", "cs-repo:owner/fixture",
-                                   "cs-archive-ready:c1", status_bucket=roadmap.BUCKET_COMPLETED)
-        rc, out, err = self.stale_merge(roadmap_files(lane="session_a"), [held])
+        held = lane_row("session_a", "SESSION_STATUS_IDLE", roadmap.shared_names.lane_title("c4", ""), roadmap.BUCKET_COMPLETED)
+        rc, out, err = self.stale_merge(roadmap_files(lane="session_a", others={"c4": dict(order=4, status="done", lane="session_a")}), [held])
         report = self.report_for(self.live_text)
-        self.assertTrue([line for line in report if line.startswith("session_a (") and "HOLD: handoff c1 is not on the record branch" in line],
+        self.assertTrue([line for line in report if line.startswith("session_a (") and "HOLD: handoff c4 is not on the record branch" in line],
                         "scope: the only lane is not listed with the HOLD flag: %r" % report)
         self.assertTrue(report and report[-1].startswith("merge: 0 lanes to archive, 1 held"),
                         "scope: the list does not count the held lane as held: %r" % report)
@@ -1892,14 +1891,14 @@ class ConfirmIdleLanes(Env):
     def test_a_stale_hold_beside_an_unknown_line_prints_one_could_not_read_line_and_no_owed_line(self):
         # A kept session's hold line and the unknown line of a row the report cannot read print, and no lane line does. The list is
         # only partly read with no lane to archive, so the pass says once that it could not read, never that a pass is owed.
-        bad = roadmap.session_row("session_bad", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c1", "cs-repo:owner/fixture",
-                                  "cs-archive-ready:a/b", status_bucket=roadmap.BUCKET_COMPLETED)
+        bad = roadmap.session_row("session_bad", "SESSION_STATUS_IDLE", title=roadmap.shared_names.lane_title("c1", ""),
+                                  status_bucket=roadmap.BUCKET_COMPLETED)
         keep = [{"id": "session_a", "reason": "kept for a reader"}]
         rc, out, err = self.stale_merge(roadmap_files(lane="session_a"), [IDLE_LANE, bad], keep=keep)
         report = self.report_for(self.live_text)
         self.assertTrue([line for line in report if line.startswith("hold (kept: kept for a reader; lane session_a)")],
                         "scope: the kept hold does not print: %r" % report)
-        self.assertTrue([line for line in report if line.startswith("unknown (archive slug")], "scope: no unknown line prints: %r" % report)
+        self.assertTrue([line for line in report if line.startswith("unknown (")], "scope: no unknown line prints: %r" % report)
         self.assertEqual([line for line in report if line.startswith("session_")], [], "scope: a lane line prints: %r" % report)
         self.assertTrue(report and ARCHIVE_SUMMARY.match(report[-1]), "scope: the report has no summary line to withhold: %r" % report)
         self.assert_landed(rc, out, err)
