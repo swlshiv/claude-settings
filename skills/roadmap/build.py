@@ -2217,7 +2217,7 @@ def spot_check_summary(repo, meta):
     last = (meta or {}).get(SPOT_CHECK_LAST_RUN)
     if last is None:
         return 1, "due (no last run at %s): %s" % (where, spot_check_command(SPOT_CHECK_SEED))
-    fields = [last.get(k) if isinstance(last, dict) else None for k in ("time", "packs", "commit", "since", "packCount", "notChecked")]
+    fields = [last.get(k) if isinstance(last, dict) else None for k in spot_check_pack.LAST_RUN_FIELDS]
     at, packs, commit, since, count, not_checked = zoned_time(fields[0]), *fields[1:]
     if (at is None or not isinstance(packs, list) or not all(isinstance(p, dict) for p in packs)
             or not all(isinstance(c, str) and COMMIT_WORD.fullmatch(c) for c in (commit, since))

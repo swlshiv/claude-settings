@@ -55,6 +55,9 @@ sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 PLANTS_FILE = "lint/spot_check_labelled.json"
 LAST_RUN_FILE = "last-run.json"  # in the key folder
+# The fields of the last-run file, in the order spot_check_summary (skills/roadmap/build.py) reads them. Score mode writes
+# the file from this tuple and that reader takes its keys from it, so the two cannot drift.
+LAST_RUN_FIELDS = ("time", "packs", "commit", "since", "packCount", "notChecked")
 
 # About 25,000 tokens a pack. Reason: one Sonnet agent reads one pack, and the median past Sonnet run in this repo ended at
 # about 145k tokens of context (plan spot-check-plan, P5), so a pack is about a sixth of that and leaves room for the
@@ -830,9 +833,9 @@ def run_score(args):
               for (pack_id, where), reads in sorted(named.items())]
     all_trusted = all(s["trusted"] for s in scored)
     not_checked = sum(1 for e in packs.values() if not e["plants"])
-    last_run = {"commit": head if all_trusted else since, "since": since,
-                "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "packCount": len(packs), "notChecked": not_checked, "packs": scored}
+    last_run = dict(zip(LAST_RUN_FIELDS, (
+        datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), scored,
+        head if all_trusted else since, since, len(packs), not_checked)))
     path = os.path.abspath(args.last_run or os.path.join(args.score, LAST_RUN_FILE))
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
