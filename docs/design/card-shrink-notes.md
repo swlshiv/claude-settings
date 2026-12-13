@@ -16,7 +16,7 @@ Scanned before commit: no e-mail, key, token, password, UUID or home path in the
 
 - States: `#s=closed` (earlier reply folded), `#s=open` (earlier reply opened), `#s=today` (page-cue words, for comparison).
 - Sizes: `&w=all|390|954|1280`. Themes: `&t=light|dark`. Labels: `&lab=off`. One or a few items: `&items=1109,1049`.
-- Cull: `&keep=sweep,stack,rows,order,since,lead,ask,once,behind,phrases,chips,sent,activity,reply,ready,send,box,due,hints,dest,pill,fold` puts back today's words for each named group.
+- Cull: `&keep=sweep,stack,rows,order,since,ask,once,behind,phrases,chips,sent,activity,reply,ready,send,box,due,hints,dest,pill,fold` puts back today's words for each named group.
   Each Keep button in the toolbar does the same for one group.
 - Sizes: phone 390, laptop 954 (the owner's width) and wide 1280. `layout.py devices` prints `unknown` for this repo.
 
@@ -86,12 +86,15 @@ Scanned before commit: no e-mail, key, token, password, UUID or home path in the
     reply and context, such as "Keep a store per session?". No stored reply has one, so with real data
     nothing draws (see Where real data broke it). Needs a new field the writer sets with a reply (named `ask` here). Owner grant: yes (new item
     field; guard `item-field-rendered` and `itemFields`). Pick: yes.
-11. **Lead with what changed.** Owner, Dec 8, "Shrinking without counting": "love it". Group `lead`. A
-    reply new since he last looked sits under the short question, before the context and options, with
-    the accent bar; the thread does not show it again. Read here as: any new reply leads, since a page
-    cannot tell which reply "changes the question" without a writer flag. Departs from: `buildCard`, where
-    the thread sits under the options (Dec 9 ruling, "the back-and-forth with triage sits under the
-    choices", waiting-card-combo-notes ruling 2). Owner grant: yes. Pick: yes.
+11. **What changed leads through the short question; the newest reply stays in the thread.** Owner, Dec 8,
+    "Shrinking without counting": "love it"; Dec 12, 16:05 CST, on the lead reply above the options: "Why's
+    it gotten so much whitespace too". Only the short question (choice 10) sits at the top. The newest
+    reply stays under the choices with the rest of the thread, as `buildCard` draws it (Dec 9 ruling, "the
+    back-and-forth with triage sits under the choices", waiting-card-combo-notes ruling 2): newest first
+    (choice 8), open in full (choices 1 and 9). Gain: no second reply frame above the options, so the
+    top of the card is the title, the question and the context; one thread in one place. Loss: a long new
+    reply sits below the options, so with no short question (all 45 items today) he reads the options
+    before the reply that may change them. Pick: yes.
 12. **Say each fact once.** Same "love it", Dec 8. Group `once`. The Recommended line keeps the letter
     and the why; the name is on the row with the star. The ready line names the pick by letter ("Ready:
     B."). The "stops 2" chip goes when the holds line says it. Loss: "Ready: B." needs a glance up to
@@ -158,7 +161,7 @@ Cause: **design** (this mockup or the page), **field** (the data has no field fo
 | all 45 | Option names are sentences (up to 22 words, No. 1115; 21, No. 1108). Choice 14 has no short name to show, so a row's name wraps to 4 lines at 390. | field, writer |
 | 1109, 1045 | Every option's how repeats the same 70-word Part A, so two rows read alike for 12 lines each at 390. | writer |
 | 1109, 1049, 1005 | The page shows the Goal and Problem lines in full (question form). Real Problem lines run 75 to 85 words: 15 lines at 390 before the options. | design, writer |
-| 1014, 1040 | The newest reply never folds (ruling 14:40 CST Dec 11). No. 1040's is 1517 characters, No. 1014's 1162: 30 or more lines at 390, above the context. | design (ruling), writer |
+| 1014, 1040 | The newest reply never folds (ruling 14:40 CST Dec 11). No. 1040's is 1517 characters, No. 1014's 1162: 30 or more lines at 390, under the options. | design (ruling), writer |
 | 1049 | Stored thread order is not time order: an entry from Dec 10 sits before one from Dec 7. Today's page draws stored order. Shrunk sorts by each message's time. | writer |
 | 1049, 1109, and 11 more | 13 items hold some earlier replies as bare strings with no time. The page drops them without a word (`earlierOf`), so those replies never show. Drawn as the page does: gone. | writer |
 | all | "Since you last looked" needs his last visit, which lives in his browser. The data has only his last Send, so the fold uses that. | field |
@@ -242,7 +245,6 @@ and the Ask box.
 - Choice 1 rewrites SKILL.md line 155 to the 14:40 CST Dec 11 ruling: newest reply in full, earlier replies fold after 3 lines. Owner grant: yes.
 - Choice 4, the pill rows marked "spec". Owner grant: yes.
 - Choice 10, the short question, needs a new item field. Owner grant: yes.
-- Choice 11, a new reply above the options, departs from the Dec 9 ruling that the thread sits under the choices. Owner grant: yes.
 - Choice 19, the ready line no longer holds room for its longest form (`readyFits`); a pick can wrap the Send row on a phone. Owner grant: yes.
 - Real data: the newest-reply ruling (choice 1) meets 1000 to 1500 character replies (Nos. 1014, 1040). Keep it, or fold a newest reply past some height? Owner grant: yes.
 - Choice 7, options as rows, changes the waiting-page skill's option layout. Owner grant: yes (asked 14:24 CST Dec 11; the spec text still changes).

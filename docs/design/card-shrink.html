@@ -34,7 +34,7 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
 <body>
 <div class="sample" id="sampleBanner">Real items, words as stored: the waiting page export of 22:08 CST Dec 11 (origin/roadmap aa62ce2f10). Ages read as at that time. The pick on the first card is a sample press.</div>
 <header class="tool">
-  <h1>Waiting page card, shrunk, drawn from real items: what changed first, options as rows, the thread newest first, each fact once</h1>
+  <h1>Waiting page card, shrunk, drawn from real items: the short question first, options as rows, the thread under them newest first, each fact once</h1>
   <div class="row" id="rowS"><span>State</span>
     <button data-s="closed">Shrunk, earlier reply folded</button>
     <button data-s="open">Shrunk, earlier reply opened</button>
@@ -46,7 +46,6 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
     <button class="keep" data-keep="rows" data-name="option cards"></button>
     <button class="keep" data-keep="order" data-name="oldest-first thread"></button>
     <button class="keep" data-keep="since" data-name="fold by count"></button>
-    <button class="keep" data-keep="lead" data-name="reply below the options"></button>
     <button class="keep" data-keep="ask" data-name="no short question"></button>
     <button class="keep" data-keep="once" data-name="repeated facts"></button>
     <button class="keep" data-keep="behind" data-name="names and times shown"></button>
@@ -71,7 +70,7 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
     <button data-t="light">Light</button><button data-t="dark">Dark</button>
     <button id="labBtn">Labels on</button>
   </div>
-  <p>Each Keep button puts back today's words for one group, so one press culls one cut. Deep links: <code>#s=closed|open|today</code>, <code>&amp;w=all|390|954|1280</code>, <code>&amp;t=light|dark</code>, <code>&amp;lab=off</code>, <code>&amp;items=1109,1049</code> (only those items), <code>&amp;keep=sweep,stack,rows,order,since,lead,ask,once,behind,phrases,chips,sent,activity,reply,ready,send,box,due,hints,dest,pill,fold</code>. In the frames, press Show more on an earlier reply, Show N earlier, a dotted fact (age, due, stops, a writer's name) to see its detail, Details, the Sent line, or a grey Send to see its reason. Drawn from skills/waiting-page/page.html at build/page-cue 11c573b8. All three widths draw 45 cards, so a frame is long: use Size or items= to look at one. Notes: card-shrink-notes.md.</p>
+  <p>Each Keep button puts back today's words for one group, so one press culls one cut. Deep links: <code>#s=closed|open|today</code>, <code>&amp;w=all|390|954|1280</code>, <code>&amp;t=light|dark</code>, <code>&amp;lab=off</code>, <code>&amp;items=1109,1049</code> (only those items), <code>&amp;keep=sweep,stack,rows,order,since,ask,once,behind,phrases,chips,sent,activity,reply,ready,send,box,due,hints,dest,pill,fold</code>. In the frames, press Show more on an earlier reply, Show N earlier, a dotted fact (age, due, stops, a writer's name) to see its detail, Details, the Sent line, or a grey Send to see its reason. Drawn from skills/waiting-page/page.html at build/page-cue 11c573b8. All three widths draw 45 cards, so a frame is long: use Size or items= to look at one. Notes: card-shrink-notes.md.</p>
 </header>
 <main id="stage"></main>
 
@@ -1276,8 +1275,6 @@ html.nolab [data-new]::after, html.nolab [data-today]::after { display: none; }
 
 /* The short question on the latest reply: the card opens with it, under the title and before the longer context. */
 .shortq { margin: 0; font: 600 17px/1.35 var(--body); color: var(--ink); max-width: 60ch; }
-/* The newest reply, when new since he last looked, leads the card: the thread's frame with the accent bar of a picked row. */
-.thread.rows.leadreply { box-shadow: inset 4px 0 0 var(--acc); }
 /* A phone shows no run of number chips before the first question: the rail keeps its progress and tier heads. */
 @media (max-width: 960px) { .rail.nochips .chips-n { display: none; } }
 /* A sent item is one line: Sent, its number and title, and a chevron. A tap opens its pick, note and reply under it. */
@@ -1376,7 +1373,7 @@ const STAR = SPARK.replace('aria-hidden="true">', 'aria-label="Recommended" titl
 
 /* ---------- Words: today's (build/page-cue) and the shrunk ones. A Keep press puts one group back to today's. ---------- */
 const STATES = ["closed", "open", "today"];
-const GROUPS = ["sweep", "stack", "rows", "order", "since", "lead", "ask", "once", "behind", "phrases", "chips", "sent", "activity", "reply", "ready", "send", "box", "due", "hints", "dest", "pill", "fold"];
+const GROUPS = ["sweep", "stack", "rows", "order", "since", "ask", "once", "behind", "phrases", "chips", "sent", "activity", "reply", "ready", "send", "box", "due", "hints", "dest", "pill", "fold"];
 const P = { s: "closed", w: "all", t: "", lab: "on", keep: [], items: "" };
 const isNew = (g) => P.s !== "today" && !P.keep.includes(g);
 const W = (g, today, nu) => (isNew(g) ? nu : today);
@@ -1513,17 +1510,10 @@ function box(it, o) {
   const ph = o.has ? W("box", "Reply to triage", "Reply") : W("box", "Comment or ask triage", "Comment");
   return `<div class="msgrow msgbox note"><textarea id="n-${it.n}" rows="1" placeholder="${esc(ph)}" aria-label="${o.has ? "Reply to triage on No. " : "Comment on No. "}${it.n}"></textarea></div>`;
 }
-// The newest reply leads the card when it came after his last Send (group lead). It then shows there, and not again in the thread.
-const leadOf = (it) => { const m = it._m, x = m[m.length - 1]; return isNew("lead") && x && x.who === "triage" && x.since ? x : null; };
-function leadEl(it) {
-  const x = leadOf(it); if (!x) return "";
-  return `<section class="thread rows${stk()} leadreply" id="lead-${it.n}" aria-label="Newest reply on No. ${it.n}"${tag("lead", "newest reply leads the card")}>${replyRow(it, x, "rp-" + it.n, false)}</section>`;
-}
-// The thread. Shrunk: newest first, with the box he writes in still last (group order). Messages since his last Send stay open;
+// The thread, under the choices (Dec 9 ruling), the newest reply with it. Shrunk: newest first, with the box he writes in still last (group order). Messages since his last Send stay open;
 // only older ones fold (group since). Today: stored order, and more than 3 messages fold to the last 2.
 function thread(it, o) {
-  const all = it._m, last = all[all.length - 1], lead = leadOf(it);
-  const items = all.filter((x) => x !== lead);
+  const items = it._m, last = items[items.length - 1];
   const row = (x) => (x.who === "you" ? youRow(it, x) : replyRow(it, x, x === last ? "rp-" + it.n : "rpe-" + it.n + "-" + x.k, x !== last));
   let shown = items, hidden = [];
   if (isNew("since")) { hidden = items.filter((x) => !x.since); shown = items.filter((x) => x.since); }
@@ -1582,7 +1572,7 @@ function card(it, tier, first) {
     : `<button class="btn dash nonebtn" type="button" id="b-none-${it.n}" aria-label="None of these on No. ${it.n}" aria-pressed="false">None of these</button>`;
   const sample = press ? `<p class="samplepress" data-new="Sample press: ${key(it, press)} picked, to show the picked row">` + `</p>` : "";
   return `<article class="card ${tier} twoline" id="item-${it.n}" aria-labelledby="t-${it.n}">${topRow(it, { firstTurn: first, newReply })}<h3 class="title" id="t-${it.n}">${esc(it.title)}</h3>`
-    + shortQ(it) + leadEl(it) + context(it) + recLine(it) + sample + body
+    + shortQ(it) + context(it) + recLine(it) + sample + body
     + thread(it, { has: it._m.length > 0 })
     + sendRow(it, { main, ready, fits, why }) + dest(it) + `</article>`;
 }
