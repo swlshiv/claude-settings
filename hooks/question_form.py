@@ -1470,6 +1470,7 @@ def item_hit(op, entry, cwd="", session_id=None):
 # The one home of "which ArtifactData writes are waiting-page item writes". hooks/guard.py (the form
 # check) and hooks/call_judge.py (the model review) both read it, so the two never disagree on a write.
 WAITING_ITEMS = "items"
+WAITING_ASKS = "asks"  # the owner's own questions, each answered by a session in its `reply`
 ITEM_OPS = ("set", "update", "str_replace")
 
 
@@ -1575,6 +1576,21 @@ def park_id_hit(op, data) -> str:
     return ""
 
 
+def _write_entries(tool_input):
+    """The (op, entry) of each write of one ArtifactData call, a batch's writes or the call itself."""
+    if tool_input.get("action") == "batch":
+        return [(w.get("op"), w) for w in tool_input.get("writes") or [] if isinstance(w, dict)]
+    return [(tool_input.get("action"), tool_input)]
+
+
+def ask_writes(tool_input, cwd=""):
+    """The (op, entry) writes of collection `asks` on this repo's waiting page. Only the reply judge reads them: no
+    form rule judges an ask."""
+    writes = [(op, e) for op, e in _write_entries(tool_input)
+              if op in ITEM_OPS and e.get("collection") == WAITING_ASKS]
+    return writes if writes and is_waiting_page(tool_input, cwd) else []  # glossary-ok: the name main already uses
+
+
 def page_item_hit(tool_input, cwd="", session_id=None):
     """((rule, matched), writes) for one ArtifactData call. `writes` are the (op, entry) item writes of
     this repo's waiting page, empty for a read, another collection or another page (such a write still gets the check for an option keyed none). The hit is the first
@@ -1582,10 +1598,7 @@ def page_item_hit(tool_input, cwd="", session_id=None):
     item write, so it is never in `writes`."""
     if not isinstance(tool_input, dict):
         return PASS, []
-    if tool_input.get("action") == "batch":
-        entries = [(w.get("op"), w) for w in tool_input.get("writes") or [] if isinstance(w, dict)]
-    else:
-        entries = [(tool_input.get("action"), tool_input)]
+    entries = _write_entries(tool_input)
     writes = [(op, e) for op, e in entries if op in ITEM_OPS and e.get("collection") == WAITING_ITEMS]
     metas = [(op, e) for op, e in entries
              if op in ("set", "update") and e.get("collection") == "meta" and e.get("doc_id") == "page"]
@@ -1670,6 +1683,29 @@ def judged_item_writes(writes, cwd=""):
             continue
         judged.append({"op": op, "doc_id": entry.get("doc_id"), "data": data})
     return judged
+
+
+def reply_item_writes(writes, cwd=""):
+    """The writes of a page item or ask that the reply judge reads (decision page-reply-in-proportion). An update
+    whose data carries a non-blank `reply` is read as {"op", "doc_id", "data"}, the data cut to `reply` and `lastAnswer`
+    (the owner's words on an item), closed or not: an answer closes its item in the same write as its reply. A str_replace on `reply`
+    is read as {"op", "doc_id", "field", "new_str"}: its new_str alone. `cwd` reads a `file_path`, as
+    judged_item_writes does. A set is not read: it writes a whole document, a new item or a restore of the repo copy
+    (republish.md), whose reply is no new reply and whose ask the live page does not hold yet. A session replies with
+    update."""
+    found = []
+    for op, entry in writes:
+        if op == "str_replace":
+            if entry.get("field") == "reply" and isinstance(entry.get("new_str"), str) and entry["new_str"].strip():
+                found.append({"op": op, "doc_id": entry.get("doc_id"), "field": "reply", "new_str": entry["new_str"]})
+            continue
+        data = _write_data(entry, cwd)
+        if op != "update" or not isinstance(data, dict):
+            continue
+        if isinstance(data.get("reply"), str) and data["reply"].strip():
+            found.append({"op": op, "doc_id": entry.get("doc_id"),
+                          "data": {key: data[key] for key in ("reply", "lastAnswer") if key in data}})
+    return found
 
 
 # ------------------------------------------------------------------ an option's key is its position's letter

@@ -82,6 +82,7 @@ SHELL_MACOS_JOBS = family("shell-macos")
 INSTALL_FAMILIES = (INSTALL_JOBS, SHELL_MACOS_JOBS)
 
 # The run commands of the old single `checks-windows` job. Edit here only on purpose.
+# copy-of: .github/workflows/checks.yml: WindowsSplit.test_each_suite_runs_exactly_once fails when a name leaves the workflow
 REQUIRED = [
     "python hooks/test_guard.py",
     "python janitor/test_sweep.py",
@@ -153,6 +154,7 @@ SCOPE_DOC_DECISIONS_RULES_OTHER = doc_scope_condition(("decisions", "rules", "ot
 SCOPE_DOC_SKILLS_OTHER = doc_scope_condition(("skills", "other"))
 SCOPE_DOC_SKILLS_DECISIONS = doc_scope_condition(("skills", "decisions"))
 SCOPE_DOC_SKILLS_AGENTS = doc_scope_condition(("skills", "agents"))
+# copy-of: .github/workflows/checks.yml: lint/test_windows_split.py keeps this table equal to the workflow's run commands
 LINUX_SUITES = {
     "python3 actions/test_action_metadata.py": (LINUX_CODE, None),
     "python3 actions/code-check/test_action.py": (LINUX_CODE, None),
@@ -171,7 +173,7 @@ LINUX_SUITES = {
     "python3 hooks/test_prose_judge.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_sendmessage_state.py": (SCOPE_DOC_DECISIONS, None),
     "python3 hooks/test_refusal_note.py": (NO_MD_SCOPE_CONDITION, None),
-    "python3 hooks/test_call_judge.py": (NO_MD_SCOPE_CONDITION, None),
+    "python3 hooks/test_call_judge.py": (SCOPE_DOC_RULES, None),
     "python3 hooks/test_question_form.py": (SCOPE_DOC_ANY, None),
     "python3 hooks/test_rm_prompt_answer.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_agent_brief.py": (SCOPE_DOC_AGENTS, None),
@@ -213,6 +215,7 @@ LINUX_SUITES = {
     "python3 lint/test_ci_job.py": (None, None),
     "python3 lint/test_windows_split.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_all_jobs_passed.py": (NO_MD_SCOPE_CONDITION, None),
+    "python3 lint/check_all_jobs_passed.py --workflow .github/workflows/checks.yml": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_ci_scope.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_checks_step_scope.py": (None, None),
     "python3 lint/test_guard_inputs.py": (None, None),
@@ -245,10 +248,12 @@ LINUX_SUITES = {
     "python3 lint/test_compliance_probes.py": (SCOPE_DOC_ANY, None),
     "python3 lint/test_check_glossary.py": (SCOPE_DOC_ANY, None),
     "python3 lint/test_retired_names.py": (SCOPE_DOC_ANY, None),
+    "python3 lint/check_retired_names.py": (SCOPE_DOC_ANY, None),
     "python3 skills/project-ops/tests/test_scaffold.py": (SCOPE_DOC_SKILLS, None),
     "python3 skills/ios-apps/tests/test_new_app.py": (SCOPE_DOC_SKILLS, None),
     "python3 lint/test_check_ruling_kind.py": (None, None),
     "python3 lint/test_check_comment_narration.py": (None, None),
+    "python3 lint/test_check_copied_lists.py": (None, None),
     "python3 lint/test_check_unknown_reads_contract.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/check_unknown_reads_contract.py": (LINUX_CODE, None),
     "python3 lint/test_check_agent_models.py": (SCOPE_DOC_ANY, None),
@@ -256,6 +261,7 @@ LINUX_SUITES = {
     "python3 lint/test_check_skill_model_rows.py": (None, None),
     "python3 lint/test_check_project_ops_roles.py": (None, None),
     "python3 lint/test_no_window_spawn.py": (None, None),
+    "python3 lint/check_no_window_spawn.py": (None, None),
     "pwsh -NoProfile -File install.test.ps1": (LINUX_CODE, None),
     "python3 janitor/test_session_end_sweep.py": (LINUX_CODE, None),
     "python3 janitor/test_install_launchd.py": (LINUX_CODE, None),
@@ -322,6 +328,7 @@ MAC_OWN = "(needs.scope.outputs.checks_macos == 'true' || github.event_name != '
 MAC_CODE = f"{MAC_OWN} && needs.scope.outputs.code == 'true'"
 MAC_SWEEP = "!cancelled() && needs.scope.outputs.sweep == 'true'"  # the mutation step carries only its sweep flag (R62)
 MAC_MODS = f"{MAC_OWN} && needs.scope.outputs.mods == 'true'"
+# copy-of: .github/workflows/checks.yml: SplitJobs.test_each_macos_suite_runs_once_in_its_split_and_the_guard_slice_in_checks_macos fails when a name leaves the workflow
 MACOS_SUITES = {
     "python3 hooks/test_guard_load_os.py": (MAC_CODE, None),
     "python3 lint/test_rm_shim.py": (MAC_CODE, None),
