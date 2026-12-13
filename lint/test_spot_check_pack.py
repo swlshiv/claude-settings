@@ -164,7 +164,7 @@ def pack_cli(repo, since, out, key=None):
 
 
 def score_cli(pack_dir, answers, stamp, retry=None):
-    args = ["--score", pack_dir, "--answers", answers, "--stamp", stamp]
+    args = ["--score", pack_dir, "--answers", answers, "--last-run", stamp]
     if retry:
         args += ["--retry", retry]
     return run_cli(args)
