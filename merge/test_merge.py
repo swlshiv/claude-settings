@@ -21943,6 +21943,15 @@ class LaneOwnMerge(CloudSession):
         self.assertIn(AUTO_MERGE_CALL, out + err, "the cloud confirm did not print the auto-merge call:\n" + out + err)
         self.assertRegex(out + err, AUTO_MERGE_CALL + r"[^\n]*\b7\b", "the auto-merge call does not name pull request 7")
 
+    def test_a_lane_confirm_under_a_queue_rule_reads_no_queue(self):
+        # A cloud session has no GraphQL: under a merge_queue rule enqueue_step prints the MCP call before the clash check, so no queue is read.
+        self.assert_role_file()
+        self.host.queue = QUEUE_RULE
+        rc, out, err = self.run_main("7", "--confirm", "--head", self.head())
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn(AUTO_MERGE_CALL, out + err, "scope: the cloud confirm did not take the auto-merge path:\n" + out + err)
+        self.assertEqual(self.host.queue_reads, [], "a cloud confirm read the merge queue, which has no GraphQL in a cloud session")
+
     def test_a_lane_merges_a_pull_request_whose_head_is_its_lane_branch(self):
         self.assert_role_file()
         self.push_branch("lane/feat")
