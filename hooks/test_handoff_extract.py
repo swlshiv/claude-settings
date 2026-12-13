@@ -312,6 +312,51 @@ def case_missing_transcript_keeps_both_parts_and_says_why():
     return problems
 
 
+def case_owner_message_of_1750_characters_prints_whole():
+    """An owner message of 1,750 characters prints whole in Part 1. Only a pasted block inside a message is cut, so the
+    message's length alone cuts nothing."""
+    folder = case_dir("whole-1750")
+    msg = ("owner words kept whole. " * 73)[:1750]
+    if len(msg) != 1750:
+        return ["fixture: the message is %d characters, want 1750" % len(msg)]
+    text = extract_of(folder, [typed(msg)], "# Handoff\n")
+    problems = []
+    got = kinds_and_words(text)
+    if got != [("typed", msg)]:
+        problems.append("the 1,750-character message is not whole in Part 1: got %d line(s), the first %d characters of "
+                        "its words are %r" % (len(got), 60, (got[0][1] if got else "")[:60]))
+    if "[cut at" in text or "[pasted block cut" in text:
+        problems.append("Part 1 carries a cut mark on a message with no pasted block")
+    return problems
+
+
+def case_pasted_block_is_cut_with_its_mark():
+    """Only a pasted block inside an owner message is cut, at 600 characters: the cut says so and names the transcript
+    line that holds the whole block. The words around the block stay whole. The control: a fenced block of 600
+    characters or fewer stays whole."""
+    folder = case_dir("pasted-cut")
+    block = "> " + "pasted " * 143   # 1,003 characters: over the paste cut
+    msg = "Here is what I pasted:\n" + block + "\nThat is all, keep it whole."
+    ctrl = "Look:\n```\n" + "code " * 100 + "\n```\nDone."   # the fenced block is about 500 characters
+    text = extract_of(folder, [typed(msg), typed(ctrl)], "# Handoff\n")
+    rows = part1_lines(text)
+    if len(rows) != 2:
+        return ["Part 1 holds %d line(s), want 2" % len(rows)]
+    line_no = rows[0].split(" ")[0]
+    words, ctrl_words = rows[0].partition(": ")[2], rows[1].partition(": ")[2]
+    mark = "[pasted block cut at 600 of %d characters; the whole is at transcript line %s]" % (len(block), line_no)
+    problems = []
+    if not words.startswith("Here is what I pasted: <nl> "):
+        problems.append("the words before the pasted block are not whole: %r" % words[:80])
+    if block[:600] not in words or mark not in words:
+        problems.append("the pasted block is not cut at 600 characters with its mark: %r" % words[-160:])
+    if not words.endswith(" <nl> That is all, keep it whole."):
+        problems.append("the words after the pasted block are not whole: %r" % words[-60:])
+    if "pasted block cut" in ctrl_words or not ctrl_words.endswith(" <nl> Done."):
+        problems.append("the control: a fenced block under 600 characters is not whole: %r" % ctrl_words[-120:])
+    return problems
+
+
 CASES = (
     case_owner_messages_keep_typed_mid_turn_and_answers_in_order,
     case_owner_messages_leave_out_tool_results_and_harness_text,
@@ -320,6 +365,8 @@ CASES = (
     case_lost_lines_come_from_the_inherited_handoff,
     case_reworded_line_is_marked_and_a_gone_line_is_not,
     case_missing_transcript_keeps_both_parts_and_says_why,
+    case_owner_message_of_1750_characters_prints_whole,
+    case_pasted_block_is_cut_with_its_mark,
 )
 
 
