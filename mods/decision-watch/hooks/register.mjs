@@ -199,6 +199,7 @@ async function judge($, stop, who) {
     return unknown(trace, "phase 1 printed no key, so the reply cannot be tied to the evidence judged (an old decision_watch.py?)");
   }
 
+  // out.model is for this trace line only. The call below types its own model, which lint/check_agent_models.py keeps equal to the row.
   trace.push(`model due: ${out.model}, prompt ${out.prompt.length} chars`);
   let args;
   let modelFailed = false;
@@ -206,7 +207,7 @@ async function judge($, stop, who) {
   try {
     // The host's timeoutMs is unproven, so the mod enforces the limit itself: the race rejects, phase 2
     // gets --model-error, and the one-judge slot frees. A late reply is dropped.
-    const reply = await deadline($.model.complete({ model: out.model, prompt: out.prompt, maxTokens: 512, timeoutMs: MODEL_MS }), MODEL_MS);
+    const reply = await deadline($.model.complete({ model: 'haiku', prompt: out.prompt, maxTokens: 512, timeoutMs: MODEL_MS }), MODEL_MS);
     const text = textOf(reply);
     if (text === "") throw new Error(`the model reply carried no text${reply && reply.reason ? ` (${reply.reason})` : ""}`);
     trace.push(`model call: OK ${Date.now() - t0} ms, reply ${text.length} chars`);

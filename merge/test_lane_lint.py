@@ -55,6 +55,7 @@ from test_merge import LANE_LINT_MARKER, NOT_OWNER, lint_comment  # noqa: E402  
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import merge  # noqa: E402
 from shared_names import GH_DEFAULT_LOGIN  # noqa: E402  the owner's login (hooks/shared_names.py): the token's login and the name a "will not count" line gives
+from hook_catalog import PAGE as CATALOG_PAGE, CONCEPTS_DIR, is_generated_page  # noqa: E402  the generated index page the wide clash read drops, and its one list (lint/hook_catalog.py)
 sys.path.append(os.path.join(HERE, "..", "janitor"))  # noqa: E402  janitor/sweep.py: the sweep a lane lint runs under a full floor
 import sweep  # noqa: E402
 REAL_SWEEP_REPO = sweep.sweep_repo  # read before any case patches it: the real-sweep case puts it back
@@ -2408,12 +2409,16 @@ class CrossMeasure(LaneFixture):
                         "%s: no conflict line names %s: %s" % (what, base, text))
 
     def commit_on(self, name, files, start):
-        """Commit `files` ({path: text}) on branch `name`, cut from `start` in the second clone, and push it. -> the commit's sha."""
+        """Commit `files` ({path: text}, a None text deletes the path) on branch `name`, cut from `start` in the second clone, and push it.
+        -> the commit's sha."""
         o, sh = self.other, tm.sh
         sh(o, "git", "fetch", "-q", "origin")
         sh(o, "git", "checkout", "-q", "-B", name, start)
         for path, text in files.items():
-            tm.put(os.path.join(o, path), text)
+            if text is None:
+                os.remove(os.path.join(o, path))
+            else:
+                tm.put(os.path.join(o, path), text)
         sh(o, "git", "add", "-A")
         sh(o, "git", "commit", "-q", "-m", "%s: %s" % (name, ", ".join(sorted(files))))
         sh(o, "git", "push", "-q", "origin", name)
@@ -2447,6 +2452,15 @@ class CrossMeasure(LaneFixture):
         self.tree_calls.clear()
         rc, out, err = self.run_main(*argv, CLAUDE_CODE_REMOTE=None)
         return rc, out + err, len(self.lint_calls()), self.host.pull_list_reads, len(self.tree_calls)
+
+    def wide_measure(self, scope):
+        """The lane head (PR 7) checked by cross_measure in a wide scope, "all" or "ready" (the pre-ready run's), against every other open PR
+        on main, with stdout captured. -> (fails, reports, stop, printed): fails joined into one text, the rest as cross_measure returns them,
+        and printed is what the run said."""
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            fails, reports, stop = merge.cross_measure(self.co, self.head("feat"), 7, lane_body(OWN), self.host, (), "main", {}, True, scope=scope)
+        return "\n".join(fails), reports, stop, buf.getvalue()
 
     def cost_lane(self):
         """The cost pins' lane. PR 8 is checked (same lane, disjoint). PR 9 is a stack pair, so it is skipped. PR 10 is another
@@ -2970,6 +2984,106 @@ class CrossMeasure(LaneFixture):
         self.assertEqual(pass_lines(text), [], "the refusal printed a PASS line: " + text)
         self.assertEqual(lints, 0, "the ci-job lint ran beside a counted clash: " + text)
         self.assertEqual(self.host.posted, [], "the refusal posted a lane-lint comment: " + text)
+
+    # The wide scopes ("all" and the pre-ready "ready") drop a conflicted generated index page from a clash: CI and the merge tool rebuild it. The
+    # cases call cross_measure in each wide scope, because the lane lint runs scope "lane" and never reads the drop.
+
+    def test_a_clash_only_on_the_generated_index_passes_and_prints_the_skipped_line(self):  # the drop: a pair that conflicts only on the records page and the catalog
+        pages = (merge.RECORDS_PAGE, CATALOG_PAGE)  # the two generated index pages the wide scopes skip
+        head = self.own_writes({page: "lane 7\n" for page in pages})
+        sib = self.pr_writes(8, {page: "lane 8\n" for page in pages}, lane_body(OTHER))  # another session's open PR: add/add on both pages
+        for page in pages:
+            self.assertTrue(is_generated_page(page), "precondition: %s is not a generated index page, so the case probes nothing" % page)
+        self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
+        self.assertEqual(self.clash(sib, "origin/main"), "clean", "precondition: PR 8 does not merge clean with main")
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertEqual(fails, "", "a clash only on the generated index %s refused in scope %s: %s" % (pages, scope, fails))
+                self.assertEqual(reports, [], "a clash only on the generated index %s was reported in scope %s: %s" % (pages, scope, reports))
+                self.assertEqual(stop, "", "a clash only on the generated index %s stopped in scope %s: %s" % (pages, scope, stop))
+                for page in pages:
+                    skipped = [line for line in printed.splitlines() if "skipped" in line and page in line]
+                    self.assertTrue(skipped, "scope %s printed no skipped-pages line naming %s: %s" % (scope, page, printed))
+
+    def test_a_mixed_clash_refuses_and_names_only_the_real_files(self):  # the keep: a real file beside a generated index page keeps the clash
+        page = CATALOG_PAGE
+        head = self.own_writes({page: "lane 7\n", "shared-a.txt": "lane 7\n"})
+        sib = self.pr_writes(8, {page: "lane 8\n", "shared-a.txt": "lane 8\n"}, lane_body(OTHER))
+        self.assertTrue(is_generated_page(page), "precondition: %s is not a generated index page, so the case probes nothing" % page)
+        self.assertFalse(is_generated_page("shared-a.txt"), "precondition: shared-a.txt is a generated index page, so the case probes nothing")
+        self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertTrue(fails, "a clash on the real file shared-a.txt did not refuse in scope %s: %s" % (scope, printed))
+                self.assertTrue(names_pr(fails, 8), "the refusal in scope %s does not name PR #8: %s" % (scope, fails))
+                self.assertIn("shared-a.txt", fails, "the refusal in scope %s does not name the real file: %s" % (scope, fails))
+                self.assertNotIn(page, fails, "the refusal in scope %s names the generated index page %s, which CI rebuilds: %s" % (scope, page, fails))
+                self.assertEqual(stop, "", "a mixed clash stopped in scope %s: %s" % (scope, stop))
+
+    def test_a_generated_index_page_deleted_on_one_side_and_modified_on_the_other_passes(self):  # a modify/delete conflict on a generated index page is no clash either
+        page = CATALOG_PAGE
+        self.push_main({page: "main\n"})  # the page is on main, so the lane head can delete it and PR 8 can change it
+        self.merge_into_feat("origin/main")  # the lane head holds main's page before it deletes it
+        head = self.own_writes({page: None})  # the lane head deletes the page
+        sib = self.pr_writes(8, {page: "lane 8\n"}, lane_body(OTHER), start="origin/main")  # PR 8 modifies it
+        self.assertTrue(is_generated_page(page), "precondition: %s is not a generated index page, so the case probes nothing" % page)
+        self.assertEqual(self.clash(head, "origin/main"), "clean", "precondition: the lane head does not merge clean with main")
+        self.assertEqual(self.clash(sib, "origin/main"), "clean", "precondition: PR 8 does not merge clean with main")
+        self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertEqual(fails, "", "a generated index page deleted on one side and modified on the other refused in scope %s: %s" % (scope, fails))
+                self.assertEqual(reports, [], "a generated index page deleted on one side and modified on the other was reported in scope %s: %s" % (scope, reports))
+                self.assertEqual(stop, "", "a generated index page deleted on one side and modified on the other stopped in scope %s: %s" % (scope, stop))
+                skipped = [line for line in printed.splitlines() if "skipped" in line and page in line]
+                self.assertTrue(skipped, "scope %s printed no skipped-pages line naming %s: %s" % (scope, page, printed))
+
+    def test_a_concept_page_clash_on_its_hand_text_still_refuses_in_the_wide_scopes(self):  # a concept page is not skipped: its hand text is the lane's own
+        page = f"{CONCEPTS_DIR}/lane-note.md"
+        self.push_main({page: "Main's hand text.\n"})  # the page is on main, so the lane head and PR 8 both edit main's copy
+        self.merge_into_feat("origin/main")  # the lane head holds main's page before it edits it
+        head = self.own_writes({page: "Lane 7's hand text.\n"})
+        sib = self.pr_writes(8, {page: "Lane 8's hand text.\n"}, lane_body(OTHER), start="origin/main")  # another session's open PR: the same line, edited
+        self.assertTrue(is_generated_page(page), "precondition: %s is not a generated index page, so the case probes nothing" % page)
+        self.assertEqual(self.clash(head, "origin/main"), "clean", "precondition: the lane head does not merge clean with main")
+        self.assertEqual(self.clash(sib, "origin/main"), "clean", "precondition: PR 8 does not merge clean with main")
+        self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertTrue(names_pr(fails, 8), "a clash on a concept page's hand text did not refuse in scope %s: %s" % (scope, fails))
+                self.assertIn(page, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, page, fails))
+                self.assertEqual(stop, "", "a clash on a concept page's hand text stopped in scope %s: %s" % (scope, stop))
+                skipped = [line for line in printed.splitlines() if "skipped" in line and page in line]
+                self.assertEqual(skipped, [], "scope %s skipped the concept page %s, whose hand text is no generated index: %s" % (scope, page, printed))
+
+    def test_a_conflict_naming_no_file_still_refuses_in_the_wide_scopes(self):  # no path read is no skip: the clash stays, named "(no file name read)"
+        head = self.own_writes({"shared-a.txt": "lane 7\n"})
+        sib = self.pr_writes(8, {"shared-a.txt": "lane 8\n"}, lane_body(OTHER))  # another session's open PR: the same file, edited
+        self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
+        self.assertEqual(self.clash(sib, "origin/main"), "clean", "precondition: PR 8 does not merge clean with main")
+        self.fault_merge_tree(head, sib, (1, "%s\0" % ("0" * 40)))  # git exits 1 and its output names no conflicted path
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertTrue(names_pr(fails, 8), "a conflict that names no file did not refuse in scope %s: %s" % (scope, fails))
+                self.assertIn("(no file name read)", fails, "the refusal in scope %s does not say that no file name was read: %s" % (scope, fails))
+                self.assertEqual(stop, "", "a conflict that names no file stopped in scope %s: %s" % (scope, stop))
+
+    def test_the_lane_lint_still_refuses_a_clash_only_on_the_records_page(self):  # a pin: the lane scope never skips a generated index page
+        head = self.own_writes({merge.RECORDS_PAGE: "lane 7\n"})
+        sib = self.pr_writes(8, {merge.RECORDS_PAGE: "lane 8\n"}, lane_body(OTHER))  # another session's PR, named by --with
+        self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
+        self.assertEqual(self.clash(sib, "origin/main"), "clean", "precondition: PR 8 does not merge clean with main")
+        self.use_ci_job(PASSING, 0)
+        rc, text, lints, _, _ = self.measured("--lane-lint", "7", "--with", "8")
+        self.assertEqual(rc, 1, "the lane lint did not refuse a clash only on the records page with --with 8: " + text)
+        self.assertTrue(names_pr(text, 8), "the refusal does not name PR #8: " + text)
+        self.assertIn(merge.RECORDS_PAGE, text, "the refusal does not name the records page: " + text)
+        self.assertEqual(lints, 0, "the ci-job lint ran beside the refusal: " + text)
 
     # The batch integration PRs (the integration rule). PR 7 is a batch integration PR when its body holds a freeze block and its branch is
     # merge.integration_branch of that block's name. A clash of its head with a same-lane PR is a report line, not a FAIL; a base conflict stays a FAIL.
@@ -4291,6 +4405,21 @@ def cheap_check_steps(script):
     return [step_key(st, "name") for st in step_blocks(block) if re.search(r"(?m)^\s*python3 %s(\s|$)" % re.escape(script), run_body(st) or "")]
 
 
+# A script that runs in more than one step of job checks: its cheap check is the step named here, by its declared name. The other step runs
+# the script in another mode (hook_catalog.py --decisions-listed, a lane's own row, decision lanes-run-no-full-ci-job).
+CHEAP_CHECK_STEP = {"lint/hook_catalog.py": "Hook catalog check"}
+
+
+def cheap_check_step(script):
+    """The cheap check's step of job checks for `script`: the step CHEAP_CHECK_STEP names when it runs `script`, else the script's only step. None when
+    there is no such step, so the caller's assert names the steps it read."""
+    names = cheap_check_steps(script)
+    want = CHEAP_CHECK_STEP.get(script)
+    if want is None:
+        return names[0] if len(names) == 1 else None
+    return want if want in names else None
+
+
 def suite_step_names():
     """The names of the steps of checks.yml's suite jobs (workflow_steps.CHECKS_SUITE_JOBS) whose run: names a python test file: the steps
     bin/ci-job holds with the suites under --cheap-first --hold-suites. The stub is told these names, so it holds the steps ci-job would."""
@@ -5244,9 +5373,8 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         """The pre-ready run of the repo's real stamp list refuses a draft when the step that runs `script` FAILs. `fault` is a path the PR's
         head holds: the stub run of that step FAILs on it, standing for the check's own fault (each case names the case in its suite).
         Scope first: the real list must name the step, or the ready run never runs it."""
-        names = cheap_check_steps(script)
-        self.assertEqual(len(names), 1, "checks.yml job checks holds %d steps that run %s, want one: %r" % (len(names), script, names))
-        name, declared = names[0], real_ready_checks()
+        name, declared = cheap_check_step(script), real_ready_checks()
+        self.assertIsNotNone(name, "no cheap-check step of job checks runs %s: CHEAP_CHECK_STEP names %r, and its steps are %r" % (script, CHEAP_CHECK_STEP.get(script), cheap_check_steps(script)))
         self.assertIn(name, declared, "merge.readyChecks does not name %r, the step that runs %s, so the ready run never runs that check" % (name, script))
         self.on("feat", {fault: "the fault this check reports\n"})
         self.pre_ready_lane(declared=declared)
@@ -5342,9 +5470,8 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         records page on a pull-request run (lint/hook_catalog.py pull_request_run, which reads GITHUB_BASE_REF: ci-job sets it from --base). A
         stale docs/catalog.md still fails (lint/test_hook_catalog.py
         test_b10_the_catalog_page_is_red_when_stale_on_a_pull_request_or_missing_unless_listed). Wanted: the step passes here and the draft goes ready."""
-        names = cheap_check_steps("lint/hook_catalog.py")
-        self.assertEqual(len(names), 1, "checks.yml job checks holds %d steps that run the catalog check, want one: %r" % (len(names), names))
-        name, declared = names[0], real_ready_checks()
+        name, declared = cheap_check_step("lint/hook_catalog.py"), real_ready_checks()
+        self.assertIsNotNone(name, "no cheap-check step of job checks runs the catalog check: CHEAP_CHECK_STEP names %r, and its steps are %r" % (CHEAP_CHECK_STEP["lint/hook_catalog.py"], cheap_check_steps("lint/hook_catalog.py")))
         self.assertIn(name, declared, "merge.readyChecks does not name %r, so the ready run never runs the catalog check on this branch" % name)
         self.on("feat", {"docs/decisions/cheap-check-note.md": "Owner ruling, 2026-11-23. Process only.\n\nKind: process\n"})
         self.pre_ready_lane(declared=declared)
@@ -5567,10 +5694,10 @@ class PreReadyDeclared(unittest.TestCase):
         declared = self.declared()
         for script in CHEAP_CHECK_SCRIPTS:
             with self.subTest(script=script):
-                names = cheap_check_steps(script)
-                self.assertEqual(len(names), 1, "checks.yml job checks holds %d steps that run %s, want one: %r" % (len(names), script, names))
-                self.assertIn(names[0], declared, "merge.readyChecks does not name %r, the step that runs %s, so the draft's ready run never reads it" % (names[0], script))
-                self.assert_ci_job_reads(names[0])
+                name = cheap_check_step(script)
+                self.assertIsNotNone(name, "no cheap-check step of job checks runs %s: CHEAP_CHECK_STEP names %r, and its steps are %r" % (script, CHEAP_CHECK_STEP.get(script), cheap_check_steps(script)))
+                self.assertIn(name, declared, "merge.readyChecks does not name %r, the step that runs %s, so the draft's ready run never reads it" % (name, script))
+                self.assert_ci_job_reads(name)
 
 
 class PreReadyBaseRun(CiJobStub, unittest.TestCase):

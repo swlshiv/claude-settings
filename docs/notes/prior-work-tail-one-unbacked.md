@@ -1,0 +1,1 @@
+- prior-work-tail-one-unbacked: A `tail -1` prior-work run no longer backs the Sheet check line: its sources line is cut, and `tail -2` still backs it. Decision `spawn-searches-existing-builds`. Seen: 2026-12-13 x1
