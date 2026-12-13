@@ -1797,6 +1797,17 @@ class ModelNameRed(unittest.TestCase):
         self.assertEqual(code, 1, "a word entry whose word is gone passes: %r" % out)
         self.assertTrue(names(out, "hooks/ok_probe.py", "stale"), "the stale word entry is not named: %r" % out)
 
+    def test_new_constant_or_function_holding_a_model_in_a_word_entry_file_is_red(self):
+        # A word entry names one scope of its file (FLOOR_WORD in hooks/guard_rule9.py). A new constant or a new function in that
+        # same file that holds a model word is outside the entry, so it is red at its line. Each shape runs at the short and the
+        # full-size state.
+        entries = (("hooks/guard_rule9.py", "FLOOR_WORD:haiku", "why", "-", "word"),)
+        for size, filler in SIZES:
+            for body, needle in (("FLOOR_WORD = 'haiku'\nNEW_DEFAULT_MODEL = 'sonnet'\n", "NEW_DEFAULT_MODEL"),
+                                 ("FLOOR_WORD = 'haiku'\n\n\ndef new_fallback():\n    return 'sonnet'\n", "return 'sonnet'")):
+                with self.subTest(size=size, needle=needle):
+                    self.red_at("hooks/guard_rule9.py", py_sized(body, filler), needle, entries=entries)
+
     def test_stale_file_entry_is_red(self):
         entries = (("hooks/gone_probe.py", "JUDGE_MODEL", "why", "prose judge", "model"),)
         code, out = run_names(names_root({}, rows=(PROSE_ROW,)), entries=entries)
