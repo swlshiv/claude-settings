@@ -89,7 +89,7 @@ Records and prose covers how written records and prose are shaped, placed, cited
 <!-- concept-rulings:begin -->
 Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit 3f0108a7b0f1c29b0c96ae7a0c98181fc2fb9b07
+Built from records commit caa61877751528ec62618075fba8526d990fb8c0
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
@@ -131,7 +131,6 @@ Built from records commit 3f0108a7b0f1c29b0c96ae7a0c98181fc2fb9b07
 - record, 2026-11-15: A record's Facts line is checked against live facts, ruling text: `Owner, 2026-11-15 11:27 CST, option b, on the consultant's design question.` — facts-line-checks-state, no step
 - record, 2026-10-21: A premise names its source, ruling text: `A premise is a statement, not a fact.` — premise-format, no step
 - record, 2026-11-08: A claim about code cites a live code name, ruling text: `Owner ruling, waiting-page item 386, titled "Make merges keep pace with reviews: which parts do you want?", answered 2026-11-08T04:25:43Z, which is 2026-11-07 2…` — record-cites-live-code, no step
-- record, 2026-11-25: Restated text follows its home, ruling text: `Owner, 2026-11-25 10:02 CST:…` — restated-text-follows-home, no step
 - record, 2026-11-01: A PR that removes a name also fixes each prose line that names it, ruling text: `The ste-lint CI step refuses a pull request that leaves stale prose of one kind.` — stale-cites-at-merge, no step
 - record, no date: An opt-in run checks every tracked cite, not only the range, ruling text: `` `lint/stale_cites.py --tree [REV]` reads every tracked Markdown file at REV. `` — stale-cites-whole-tree, no step
 - record, 2026-11-01: A reply never says a record was rewritten for a ruling it predates, ruling text: `` The report guard (`lint/report_guard.py`) checks each landed turn's reply. `` — rewrite-cite-predates-ruling, no step
@@ -172,5 +171,6 @@ Built from records commit 3f0108a7b0f1c29b0c96ae7a0c98181fc2fb9b07
 - record, no date: A rule sentence reads one way on the first read, ruling text: `Write each rule sentence to read one way, so a first read needs no other context.` — speak-rule-reads-one-way, no step
 - record, 2026-11-11: Stalled steps, ruling text: `` Nobody types a step's `doing` status. `` — stalled-steps, no step
 - record, 2026-12-06: A note counts its sightings and expires, ruling text: `A note is a finding Claude is not likely to hit in normal work.` — notes-sightings-expiry, no step
+- unknown: record restated-text-follows-home has no ruling section
 - unknown: record fewest-words-mandate has no ruling section
 <!-- concept-rulings:end -->
