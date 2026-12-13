@@ -156,7 +156,8 @@ def named_paths(repo, name):
 
 PLANTED = "HARNESS_" "SCOPE"  # a retired name, split so this file's own source holds none in matchable form
 OLD_WORD = "sub" "agent"  # a retired word, split the same way: a ruling's text or id carried it before the rename
-ASK_STEPS = "ask" "_steps"  # a retired name with an underscore, split the same way: GLOSSARY.md's table holds it as a row
+OLD_ASK = "ask" "_steps"  # a retired name with an underscore, split the same way: GLOSSARY.md's table holds it as a row
+OLD_GATE = "merge" "_gate"  # a retired name with an underscore, split the same way: GLOSSARY.md's table holds it as a row
 FIXTURE_ROWS = [("old-row-name", "new-row-name", "—"),  # the table every scratch repo reads unless a case gives its own
                 (PLANTED + " (inside words)", "CI_SCOPE", "—"), (OLD_WORD + " (inside words)", "agent", "—")]
 
@@ -692,14 +693,21 @@ class InsideWordsAndPaths(unittest.TestCase):
         self.assertEqual(table, [(OLD_WORD, path, None)], "an inside-words name inside a longer path word is not a hit")
 
     def test_plain_name_is_a_path_hit_only_as_a_whole_word(self):
-        """A plain name (a space, a hyphen or an underscore in it) is a path hit as a whole word, and no more: a path word that
-        only ends a longer word is no hit. Each row is its own repo: (name, path, want, cause)."""
+        """A plain name (a space, a hyphen or an underscore in it) is a path hit where no letter or digit sits next to it. In a
+        path `_`, `-`, `.`, `/` and a space separate words: a name after `test_` or before `_x` is a hit, and a name with a
+        letter after it or before it (`task_steps`, `merge_gates`) is no hit. Each row is its own repo: (name, path, want, cause)."""
         spaced = "old " + "thing"
         rows = [(spaced, "lib/an old thing.py", [(spaced, "lib/an old thing.py", None)],
                  "a plain name with a space is not a path hit as a whole word"),
-                (ASK_STEPS, "lib/%s.py" % ASK_STEPS, [(ASK_STEPS, "lib/%s.py" % ASK_STEPS, None)],
+                (OLD_ASK, "lib/%s.py" % OLD_ASK, [(OLD_ASK, "lib/%s.py" % OLD_ASK, None)],
                  "a plain name with an underscore is not a path hit as a whole word"),
-                (ASK_STEPS, "lib/task_steps.py", [],
+                (OLD_GATE, "lib/test_%s.py" % OLD_GATE, [(OLD_GATE, "lib/test_%s.py" % OLD_GATE, None)],
+                 "a name after an underscore in a path is not a path hit"),
+                (OLD_GATE, "lib/%s_x.py" % OLD_GATE, [(OLD_GATE, "lib/%s_x.py" % OLD_GATE, None)],
+                 "a name before an underscore in a path is not a path hit"),
+                (OLD_GATE, "a/%ss.py" % OLD_GATE, [],
+                 "a name with a letter after it in a path is a path hit"),
+                (OLD_ASK, "lint/task_steps.py", [],
                  "a plain name that ends a longer path word is a path hit")]
         for name, path, want, cause in rows:
             with self.subTest(cause=cause):
