@@ -6,7 +6,7 @@ owner, 2026-12-12 14:10 CST: Static counts that cut a run are banned. A static s
 
 owner, 2026-12-13 11:15 CST: "Size limits we set ourselves that have a specific citation showing they're approved specifically after the changes to numbers can be allowed too, but no we're not grandfathering in every static number if that's what you are asking"
 
-owner, 2026-12-13 11:27 CST: A tagged limit is not permitted. Its flag is mandatory and stays until the owner resolves all of the size limit stuff. The four in the 12:07 CST pick below may merge, tagged.
+owner, 2026-12-13 11:27 CST: A tagged limit is not permitted. Its flag is mandatory and stays until the owner resolves all of the size limit stuff. The flag is not a red build: main does not go red. The four in the 12:07 CST pick below may merge, tagged.
 
 owner, 2026-12-13 12:07 CST, picking "Only #4748's four" over A (every uncited limit may merge tagged): "this for now, i'll reconsider A someday maybe if i end up getting frustrated"
 
@@ -65,7 +65,7 @@ the table below lists them.
 
 Each row is one of the four self-set size limits of PR 4748, the reply-judge read-list PR. The 11:27 CST ruling tags
 each row. The 12:07 CST ruling lets each one merge, tagged. The table is closed: a new uncited limit gets no row
-without the owner's grant. A row leaves the table when the owner approves its limit with a citation approved specifically after the changes to numbers, or when the limit is removed.
+without the owner's grant. A row stays in the table until the owner resolves all of the size limit stuff. Approving one limit does not remove its row. A row also leaves the table when its limit is removed from the code.
 
 | File | Constant | Value | What it limits |
 |---|---|---|---|
@@ -74,7 +74,7 @@ without the owner's grant. A row leaves the table when the owner approves its li
 | `hooks/reply_judge.py` | `AGENT_FILES_BYTES_MAX` | 20 MiB (20 × 1024 × 1024 bytes) | Bytes of agent transcript files read, newest file first. A file left out makes the list partial. |
 | `hooks/reply_judge.py` | `MAIN_TRANSCRIPT_BYTES_MAX` | 8 MiB (8 × 1024 × 1024 bytes) | Bytes read from the end of the main transcript, back to its last compaction. A cut makes the list partial. |
 
-Step `size-limit-tag-flag` is a roadmap step, not built yet. It is the check that reads this table. It flags the four rows. The flag is mandatory. It lasts until the owner resolves all of the size limit stuff. Its cost is
+Step `size-limit-tag-flag` is a roadmap step, not built yet. It is the check that reads this table. It flags the four rows. The flag is mandatory. It is not a red build: main does not go red. It lasts until the owner resolves all of the size limit stuff. Its cost is
 unmeasured until it is built. The build states the cost, and a test proves it.
 
 ## Scope test
@@ -82,9 +82,9 @@ unmeasured until it is built. The build states the cost, and a test proves it.
 - IN: our code uses the number to stop, refuse, fail, cut, alter or affect a run.
 - OUT: the number only changes what a person reads, and nothing downstream reads it to stop, refuse or hold
   a run. Example: a page line that says a question is 5 days old.
-- An IN number is one of three kinds. The four tagged limits are IN but not permitted; they may merge, tagged. An outsider imposes it: its row names the imposer, a source, a date and a `source_kind`.
+- An IN number is one of three kinds. An outsider imposes it: its row names the imposer, a source, a date and a `source_kind`.
   Or the owner picked it: its row is marked `owner_picked: true`. Or it is a self-set size limit with the owner's cited
-  approval (see Self-set size caps).
+  approval (see Self-set size caps). The four tagged limits are IN but not permitted; they may merge, tagged.
 - An OUT number stays where it is. It keeps the existing keep marker, `time-pinned-ok: <reason>`, in a comment
   on its line.
 - The reader cannot check a `time-pinned-ok:` reason, so a marker on an IN number is caught only by review.
