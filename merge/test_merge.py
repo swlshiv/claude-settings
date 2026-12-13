@@ -23411,8 +23411,9 @@ class ReviewLogDraws(Env):
                 return False, f"round {n} names a model other than its row's"
         if fields["grant"] is not None and review_fn(self, "grant_pr")(fields["grant"])[0] != 7:
             return False, "the grant names another pull request"
-        # The stand-in holds each field round_three_refusal reads: the rounds, the head, the kind and the net value.
-        shown = types.SimpleNamespace(round=fields["rounds"], head=d["head"], kind=d.get("kind") or "normal", net_value=d["net"])
+        # The stand-in holds each field round_three_refusal reads: the rounds, the head, the kind and the net value. An older
+        # round_three_refusal also reads a guard, which no draw sets, so the stand-in holds it as None.
+        shown = types.SimpleNamespace(round=fields["rounds"], head=d["head"], kind=d.get("kind") or "normal", net_value=d["net"], guard=None)
         if review_fn(self, "round_three_refusal")(shown, []):  # the round chain, read from the draw alone: this fixture holds no earlier record
             return False, "round_three_refusal: a round 3 follows a round 2 that reads done"
         fn = review_fn(self, "review_body")
