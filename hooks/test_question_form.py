@@ -5664,8 +5664,8 @@ def case_page_pointer_exemptions_and_fields_read():
     based = (BASED[0], BASED[1], cited)
     page("a Based on line that names item 1122 with no gloss is exempt, and the decision passes", "set",
          entry_of(placed_page(based=based, added=PAST_CUTOFF)), None)
-    page("control: the same item 1122 on a line that does not start with Based on is refused", "set",
-         entry_of(placed_page(tail="\nNote: " + cited[len("Based on (measured): "):], added=PAST_CUTOFF)),
+    page("control: a bare item 1122 on a line that does not start with Based on is refused, as in 'see item 1122 for it'", "set",
+         entry_of(placed_page(tail="\nNote: see item 1122 for it", added=PAST_CUTOFF)),
          (FORM_RULE, "item 1122"))
     page("a closed decision after the cutoff with a bare pointer passes, since only an open item is judged", "set",
          entry_of(placed_page(tail="\n" + BARE_LINE, added=PAST_CUTOFF, status="closed")), None)
@@ -5676,10 +5676,19 @@ def case_page_pointer_exemptions_and_fields_read():
          (FORM_RULE, "item 92"))
 
 
+def case_sentence_opening_pointer_with_plain_words_passes():
+    # A pointer that opens its sentence is the subject, and the plain words after it say what it is. A pointer that is the
+    # object of a verb ("see item 92 for the ruling") still points, and the control keeps that refusal.
+    page("a sentence-opening pointer followed by plain words passes: 'Item 12 covers the spawn judge and is still open.'", "set",
+         entry_of(placed_page(tail="\nItem 12 covers the spawn judge and is still open.", added=PAST_CUTOFF)), None)
+    page("control: 'see item 92 for the ruling' is still refused, since the pointer is the object of the sentence", "set",
+         entry_of(placed_page(tail="\nsee item 92 for the ruling", added=PAST_CUTOFF)), (FORM_RULE, "item 92"))
+
+
 def main():
     for case in (case_chat_bare_pointer_is_refused_with_no_gloss, case_chat_box_with_no_recommendation_is_refused,
                  case_page_bare_pointer_on_an_open_decision_added_after_the_cutoff_is_refused,
-                 case_page_pointer_exemptions_and_fields_read,
+                 case_page_pointer_exemptions_and_fields_read, case_sentence_opening_pointer_with_plain_words_passes,
                  case_named_rulings_bulleted_line_is_read, case_named_rulings_ruled_id_by_bare_slug,
                  case_named_rulings_ruled_id_by_prefixed_slug, case_named_rulings_other_slug_names_none,
                  case_ruling_time_is_the_rulings_own_date, case_past_ruling_text_drops_orders_the_phrase_list_lacks,
