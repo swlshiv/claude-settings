@@ -95,6 +95,41 @@ def data_tool_hit(tool_input, cwd="", session_id=None):
     return data_tool_judge(tool_input, cwd, session_id)[0]
 
 
+# ------------------------------------------------------------------ only the page writer writes a page item
+#
+# Rule `page-writer-only` (decision session-tiers: the page writer is whoever holds `lease/triage`). guard.py calls
+# page_writer_hit for a write that page_item_hit judged an item write of this repo's waiting page, so a read, a
+# cite, a write to another collection or another page never reaches it. No model call: one lease read, at most 4 git
+# starts, only on such a write. A lane in a run with one lane passes once it holds the lease (`lease take triage`).
+PAGE_WRITER_AGENT_REASON = (
+    "an agent does not write a waiting-page item. Send the item to the session that holds the triage hat (`lease show "
+    "triage` names it), or, in a run with one lane, to the lane that holds it. "
+    "(decision session-tiers, the page writer holds the triage lease)")
+PAGE_WRITER_SESSION_REASON = (
+    "this session is not the page writer: it does not hold the triage lease (or the lease could not be read). The page "
+    "writer is whoever holds `lease/triage`. Run `~/.claude/bin/lease take triage` (it needs no relaunch and no tag) "
+    "when the hat is free, or send the item to its holder (`lease show triage`). "
+    "(decision session-tiers, the page writer holds the triage lease)")
+
+
+def page_writer_hit(payload, cwd=""):
+    """(reason, matched) when the item write in `payload` is by an agent (a non-empty `agent_id`: an agent's hook
+    session id is its parent's, so the lease cannot tell it apart), or by a session that does not hold `lease/triage`
+    under its own id (guard_merge._own_role_proved, the one home of that read; it fails closed on an unreadable
+    lease). Else ("", "")."""
+    if not isinstance(payload, dict):
+        return "", ""
+    agent = payload.get("agent_id")
+    if agent:
+        return PAGE_WRITER_AGENT_REASON, "agent " + cap_safe(str(agent), 40)
+    import guard_merge
+    session_id = payload.get("session_id") or ""
+    if guard_merge._own_role_proved(payload.get("transcript_path") or "", guard_merge.RECORD_WRITER_TIER,  # glossary-ok: RECORD_WRITER_TIER is the existing name
+                                    session_id, guard_merge._checkout_top(cwd)):
+        return "", ""
+    return PAGE_WRITER_SESSION_REASON, "session " + cap_safe(str(session_id), 40)
+
+
 # ------------------------------------------------------------------ a waiting page behind main is not published
 #
 # Rule `page-stale` (decision page-stale-publish). A publish of this repo's waiting page from a file whose
