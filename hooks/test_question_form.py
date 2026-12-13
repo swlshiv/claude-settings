@@ -3043,6 +3043,54 @@ def case_record_plural_pair_counts_as_a_shared_word():
           "decisions/rq-ceiling is left out: 'cap' is 3 letters, so it is never a shared word and never pairs with 'caps'")
 
 
+# ------------------------------------------------------------------ step rulings: a slug, path or bookkeeping phrase is no citation
+#
+# question_form._step_rulings keeps a step sentence that holds a ruling word (RULING_WORDS: ruling, owner, shiv). A word
+# in a slug or a path (owner-decisions, /srv/shivkit/x) or in a bookkeeping phrase (Lane: owner, State: waiting on owner,
+# waiting on the owner) names no ruling, so the word test runs on the sentence with those removed first. Not slugs, so
+# the sentence keeps them: owner-typed, owner-approved, owner-ruled, owner-picked, and an own- ruling id. A sentence with
+# no slug, and an undated or unquoted ruling sentence, stays as main keeps it. Each step note here is one sentence, so
+# no neighbour can be its tail. Each fixture repo is made by tcj.make_repo under its own name, and past_rulings reads it
+# through _past_candidates (the pointer is patched to it). A step line reads `<step id>: <text>`.
+STEP_RULE_QUESTION = "merge gate reads the batch step"
+
+
+def _step_lines(name, steps, question=STEP_RULE_QUESTION):
+    """The step lines (`<step id>: <text>`) that past_rulings gives for the step notes `steps` in a fixture repo `name`,
+    or None when question_form has no past_rulings."""
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    if not callable(fn):
+        return None
+    repo = tcj.make_repo(name, steps=steps)
+    candidates, _unknown = _past_candidates(fn, repo, question)
+    return [str(c) for c in candidates if str(c).split(": ", 1)[0] in steps]
+
+
+def _step_kept(lines, step_id):
+    """True when `lines` holds the step line of `step_id`."""
+    return any(line.startswith(step_id + ": ") for line in lines)
+
+
+def case_step_ruling_slug_or_path_holding_the_word_is_no_citation():
+    steps = {"rs-real": "Ruling (owner): the batch merge gate stays closed on main.",
+             "rs-slug-decisions": "The batch merge gate reads owner-decisions on each run.",
+             "rs-slug-grant": "The batch merge gate needs owner-gh-admin-grant set first.",
+             "rs-path-shiv": "The batch merge gate reads /srv/shivkit/x on each run."}
+    lines = _step_lines("step-slugs", steps)
+    check("step slug: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    check("step slug (scope): a real ruling sentence in the same fixture is a step line",
+          _step_kept(lines, "rs-real"), str(lines)[:200])
+    check("step slug: a sentence whose only ruling word is in the slug owner-decisions is no step line",
+          not _step_kept(lines, "rs-slug-decisions"), str(lines)[:200])
+    check("step slug: a sentence whose only ruling word is in the slug owner-gh-admin-grant is no step line",
+          not _step_kept(lines, "rs-slug-grant"), str(lines)[:200])
+    check("step slug: a sentence whose only ruling word is in the path /srv/shivkit/x is no step line",
+          not _step_kept(lines, "rs-path-shiv"), str(lines)[:200])
+
+
 # ------------------------------------------------------------------ records: rare words, no fixed count, the cut said
 #
 # A record's score counts its shared words, a rare word for more than a common one. Equal scores go to the newer ruling.
@@ -5568,6 +5616,7 @@ def main():
                  case_past_ruling_text_decides_stops_at_the_first_sentence_end,
                  case_past_ruling_text_unchecked_ruled_entry_keeps_its_mark,
                  case_past_ruling_text_record_with_several_rulings_shows_its_first,
+                 case_step_ruling_slug_or_path_holding_the_word_is_no_citation,
                  case_named_rulings_full_id, case_named_rulings_bare_slug, case_named_rulings_ruled_store_id,
                  case_named_rulings_several_lines_name_two_ids, case_named_rulings_code_line_yields_none,
                  case_named_rulings_problem_line_yields_none, case_named_rulings_longer_word_is_no_name,
