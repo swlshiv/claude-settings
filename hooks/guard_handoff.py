@@ -45,7 +45,7 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        content (the `handoff-shell-write` entry below): a rewrite agent put a handoff there with
                        `cp`, and these rules ran on Write and Edit only.
                        An override lifts it. Cost: reads on demand inside this call, one small read of the
-                       prompt file and, for an edit, of the handoff; no new log, hook, file or process start.
+                       prompt file and, for an edit, of the handoff; no new log, hook or process start.
                        (precompact-handoff, item 14)
   handoff-too-big      deny. A Write, Edit or MultiEdit to a session handoff, from the session or an agent, whose resulting text
                        estimates over HANDOFF_MAX_TOKENS (reread_check.py; ceil(UTF-8 bytes / 3.5)), unless the result is
@@ -53,7 +53,8 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        (history, then past review rounds, then mid-run CI reads). An edit that cannot be applied allows.
                        A Bash call that puts content on the session handoff is judged too (see handoff-sections).
                        An override lifts it. Cost: a path compare for any other file; the handoff on
-                       disk is read for an Edit (as handoff-sections does) and statted for a Write whose text is over the limit.
+                       disk is statted for a Write whose text is over the limit. A write that passes reads it (record_handoff_cuts,
+                       described after this index).
                        (precompact-handoff, "Every handoff and compaction check", rule 1)
   handoff-checked-stamp
                        deny. A Write, Edit or MultiEdit to a session handoff (as handoff-sections judges it)
@@ -98,7 +99,7 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
 
 A handoff write the rules pass stores each line it removes (record_handoff_cuts), so the next compaction audits it. It
 refuses nothing. Cost: the handoff on disk is read once for a Write or `>`; one file per session,
-state/handoff/<session id>.cuts, is appended only by a write that removes a line; no process, timer or gh call.
+state/handoff/<handoff file name>.cuts, is appended only by a write that removes a line; no process, timer or gh call.
 (precompact-handoff, item 22)
 """
 import importlib
@@ -419,7 +420,8 @@ def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False,
     gathers the drop proofs for Stop (reread_check.gather_proofs) and queues its warnings (HANDOFF_WARNINGS). `result` is
     the (before, after) pair of texts the write leaves, as handoff_sections_result gives it; False asks that function
     (a Write, Edit or MultiEdit), and a Bash write passes the pair it built (`handoff_shell_judge`). Cost: a path
-    compare for any other file; the stat of the handoff on disk only for a Write whose text is over the limit."""
+    compare for any other file; for a handoff, the stat for a Write whose text is over the limit, and one read for a
+    Write or `>` that passes (record_handoff_cuts)."""
     if result is False:
         result = handoff_sections_result(tool, tool_input, target, cwd)
     dropped = handoff_sections_hit(tool, tool_input, target, cwd, result)
