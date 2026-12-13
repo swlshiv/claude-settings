@@ -3364,6 +3364,10 @@ QUOTE_OWNER = ("Please keep the owner's quoted words — of the handoff — whol
 QUOTE_SPAN = "keep the owner’s quoted words — of the handoff — whole"   # the span the handoff quotes
 QUOTE_SPAN_TWO = "keep the rule of the second line whole"
 QUOTE_LINE = '- The owner wrote "%s" as a rule.' % QUOTE_SPAN
+RELEASE_TOKEN = "release-freeze-note"   # 19 characters: a DONE or STALE token the gone path matches (12 or more)
+RELEASE_SPAN = "release-freeze-note stays open until the freeze ends"
+RELEASE_OWNER = 'Keep it as I said: "%s" and nothing more.' % RELEASE_SPAN
+RELEASE_LINE = '- The owner wrote "%s" as a rule.' % RELEASE_SPAN
 TRANSCRIPT_NAME = os.path.basename(SESSION_TRANSCRIPT)
 TRANSCRIPT_PROBE_SRC = (probe_preamble("os.path.basename(s) == %r" % TRANSCRIPT_NAME, watch_stat=False)
                         + "\n" + ROOMY_DISK_SRC)
@@ -4226,6 +4230,82 @@ def case_done_or_stale_line_with_landing_frees_quote():
              rewrite_block_why(f["stop"], QUOTE_SPAN))
     finally:
         c2.cleanup()
+
+
+def no_landing_quote_refused(c, baseline, owner, reply, span, why):
+    """The rewrite that drops the quoted line `span` is refused at Stop, naming the span, when the audit's `reply` lists its
+    id DONE or STALE on a line that names no landing. The flow's own steps run first; a failed step returns."""
+    f = rewrite_flow(c, SID, KEPT, baseline_text=baseline, owner=owner, reply=reply)
+    if not step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
+        return
+    if not quote_state_step(c, span):
+        return
+    step(why, rewrite_block_why(f["stop"], span))
+
+
+def case_done_without_landing_keeps_quote_on_id_path():
+    """A quoted line whose id the audit lists DONE on a line with no landing is kept: the rewrite that drops it is refused.
+    The id is the one on the quoted line (the id path of quote_freed)."""
+    c = Case("done-id-no-landing")
+    try:
+        done_line = '- The owner wrote "%s" for `%s`.' % (QUOTE_SPAN, BASE_PR_DONE)
+        reply = "STALE\n- `%s` no longer standing\nDONE\n- `%s` handled\n" % (BASE_FB_STALE, BASE_PR_DONE)
+        no_landing_quote_refused(c, handoff_with(BASELINE) + done_line + "\n", (QUOTE_OWNER,), reply, QUOTE_SPAN,
+                                 "twin: a DONE line with no landing does not free the quoted line on its id, so the drop is refused, naming its span")
+    finally:
+        c.cleanup()
+
+
+def case_stale_without_landing_keeps_quote_on_id_path():
+    """A quoted line whose id the audit lists STALE on a line with no landing is kept: the rewrite that drops it is refused."""
+    c = Case("stale-id-no-landing")
+    try:
+        stale_line = '- The owner wrote "%s" for `%s`.' % (QUOTE_SPAN_TWO, BASE_FB_STALE)
+        reply = "STALE\n- `%s` no longer standing\nDONE\n- `%s` merged\n" % (BASE_FB_STALE, BASE_PR_DONE)
+        no_landing_quote_refused(c, handoff_with(BASELINE) + stale_line + "\n", (QUOTE_OWNER,), reply, QUOTE_SPAN_TWO,
+                                 "twin: a STALE line with no landing does not free the quoted line on its id, so the drop is refused, naming its span")
+    finally:
+        c.cleanup()
+
+
+def case_done_without_landing_keeps_quote_on_gone_path():
+    """A quoted line that holds a DONE token of 12 or more characters (the gone path of quote_freed) is kept when the DONE
+    line names no landing. Control: the same quoted line is freed when its DONE line names the landing (merged)."""
+    c1 = Case("done-gone-landing")
+    try:
+        reply = "STALE\n- `%s` no longer standing\nDONE\n- `%s` merged in #4002\n- `%s` merged\n" % (
+            BASE_FB_STALE, RELEASE_TOKEN, BASE_PR_DONE)
+        f = rewrite_flow(c1, SID, KEPT, baseline_text=handoff_with(BASELINE) + RELEASE_LINE + "\n",
+                         owner=(RELEASE_OWNER,), reply=reply)
+        if not step("the compaction, the read and the audit spawn run, and the spawn is allowed (landing control)", flow_why(f)):
+            return
+        if not quote_state_step(c1, RELEASE_SPAN):
+            return
+        step("control: a DONE line that names the landing frees the quoted line on the gone path, so the drop passes",
+             rewrite_passes_why(f["stop"]))
+    finally:
+        c1.cleanup()
+    c2 = Case("done-gone-no-landing")
+    try:
+        reply = "STALE\n- `%s` no longer standing\nDONE\n- `%s` handled\n- `%s` merged\n" % (
+            BASE_FB_STALE, RELEASE_TOKEN, BASE_PR_DONE)
+        no_landing_quote_refused(c2, handoff_with(BASELINE) + RELEASE_LINE + "\n", (RELEASE_OWNER,), reply, RELEASE_SPAN,
+                                 "twin: a DONE line with no landing does not free the quoted line on the gone path, so the drop is refused, naming its span")
+    finally:
+        c2.cleanup()
+
+
+def case_stale_without_landing_keeps_quote_on_gone_path():
+    """A quoted line that holds a STALE token of 12 or more characters (the gone path of quote_freed) is kept when the STALE
+    line names no landing."""
+    c = Case("stale-gone-no-landing")
+    try:
+        reply = "STALE\n- `%s` no longer standing\n- `%s` no longer standing\nDONE\n- `%s` merged\n" % (
+            RELEASE_TOKEN, BASE_FB_STALE, BASE_PR_DONE)
+        no_landing_quote_refused(c, handoff_with(BASELINE) + RELEASE_LINE + "\n", (RELEASE_OWNER,), reply, RELEASE_SPAN,
+                                 "twin: a STALE line with no landing does not free the quoted line on the gone path, so the drop is refused, naming its span")
+    finally:
+        c.cleanup()
 
 
 def case_n1_prose_line_is_not_a_heading():
@@ -5675,6 +5755,10 @@ def main() -> int:
     run_case(case_dropped_quote_line_is_refused)
     run_case(case_quote_twins_with_fold_pass)
     run_case(case_done_or_stale_line_with_landing_frees_quote)
+    run_case(case_done_without_landing_keeps_quote_on_id_path)
+    run_case(case_stale_without_landing_keeps_quote_on_id_path)
+    run_case(case_done_without_landing_keeps_quote_on_gone_path)
+    run_case(case_stale_without_landing_keeps_quote_on_gone_path)
 
     print("Part 12: the drop check, a proof from REST or the owner-feedback inbox (hooks/guard_handoff.py, hooks/reread_check.py)")
     run_case(case_drop_merged_pr_may_go)
