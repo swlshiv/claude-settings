@@ -449,8 +449,10 @@ def case_repeated_precompact_keeps_dropped():
 
 
 def case_first_compaction_writes_no_dropped():
-    """The first compaction has no stored text to compare with, so it writes no dropped list. A pin: main writes none,
-    and its mutant (a dropped list on every state) turns the check red."""
+    """A first compaction has no stored text to compare with, so the text comparison writes no dropped list. With no cut
+    recorded (no handoff write removed a line), it writes none. This is the control. A removal before the first
+    compaction is reported: case_cut_before_first_compaction_is_dropped in test_handoff_wave2.py drives the guard for it.
+    A pin of main's behaviour: its mutant (a dropped list on the first state) turns this check red."""
     c = Case("first")
     try:
         tpath = dropped_transcript(c)
@@ -461,8 +463,8 @@ def case_first_compaction_writes_no_dropped():
               "returncode=%r stderr=%r" % (proc.returncode, proc.stderr[-300:]))
         check("first: the first PreCompact writes a state file that is ok", state is not None and state.get("ok") is True,
               "state: %r" % state)
-        check("first: the first PreCompact writes no dropped list", state is not None and "dropped" not in state,
-              "dropped: %r" % dropped_of(state))
+        check("first: a first PreCompact with no recorded cut writes no dropped list",
+              state is not None and "dropped" not in state, "dropped: %r" % dropped_of(state))
     finally:
         c.cleanup()
 
