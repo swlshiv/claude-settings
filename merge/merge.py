@@ -47,7 +47,7 @@
   merge <pr> --confirm --express   go on to the merge only for a prose-only diff (main's ci-scope.sh turns on nothing) whose body has a `Ruling: <id>`
                           line naming an entry in origin/roadmap's rulings; any other case refuses before a push.
   merge <pr> --confirm, after a merge that changes skills/waiting-page/page.html: one report-only line says to republish each live page (UNKNOWN when the changed paths could not be read). The exit code is unchanged.
-  merge <pr> --confirm, and merge <pr> --ready, on a ready pull request (a draft's confirm and a batch integration PR print none): before the lock, one hint line from one read of the
+  merge <pr> --confirm, on a ready pull request (a draft's confirm, --ready and a batch integration PR print none): before the lock, one hint line from one read of the
                           CI queue (`GET actions/runs`, status queued, per_page 1, total_count). An empty queue says the PR goes alone and reads no ready list. A queue that is not empty
                           reads the ready, reviewed PRs (reviewed_read) and names the set `combine_train.py --build` takes (the ready rows but the front PR, the lowest number), with the queue depth. When the minutes verdict (combine_train.batch_verdict) folds them, a batch
                           runner gets the `combine_train.py --build` command and any other session is told to hand them to the batch runner; otherwise they merge alone. Each line gives the verdict's reason. A member whose head
@@ -632,6 +632,42 @@ def route_template(path):
     """-> the route of a `gh api` path without its repo, a number as {n} and a full sha as {sha}: the key the per-route call counts use (`pulls/7/files` -> `pulls/{n}/files`)."""
     rel = _ROUTE_REPO.sub("", path)
     return _ROUTE_NUM.sub("{n}", _ROUTE_SHA.sub("{sha}", rel)) or "(repo)"
+
+HOSTS_MADE = []  # every real Host this run made (Host.__init__), so route_cost_line reads their counts once at the end
+
+QUEUE_COMMENT_DAYS = 7  # time-pinned-ok: the window only sets how far back the advisory queue hint reads, and no merge check reads it; the queue hint reads no review record or lint comment older than this (comment_floor)
+
+def route_cost_line(hosts):
+    """-> one line, `merge: gh calls N: <method> <route>: <count>, ...` (the biggest route first), summed over `hosts`; None when no call was made. The run's cost,
+    printed once at its end by main (decision gh-api-budget, attribution)."""
+    totals = {}
+    for h in hosts:
+        for key, count in getattr(h, "route_counts", {}).items():
+            totals[key] = totals.get(key, 0) + count
+    if not totals:
+        return None
+    ranked = sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))
+    return f"merge: gh calls {sum(totals.values())}: " + ", ".join(f"{method} {route}: {count}" for (method, route), count in ranked)
+
+def comment_floor(h, pulls, now):
+    """-> the `since` of reviewed_read's one repo-wide comment read: the oldest open pull request's creation. When host `h` carries a `hint_days` window (combine_hint sets it for the queue hint), the newer of that and `now` minus the window, so one old open pull request does not
+    make the read page through every comment since it opened. A comment of an older record is then unread, so that pull request reads `no record` in the hint."""
+    since = min(d["created_at"] for d in pulls)
+    days = getattr(h, "hint_days", None)
+    if not days:
+        return since
+    cut = datetime.datetime.fromtimestamp(now - days * 86400, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return max(since, cut)
+
+@contextlib.contextmanager
+def hint_read(h, days):
+    """Inside the block, reviewed_read on host `h` is the queue hint's read: its comment read starts at most `days` days back (comment_floor), and it reads no CI column and no label event (its lines are not printed and it judges no age, so each ready head's run list and each label's events stay unread). Set on the host as bulk_reads sets a mode."""
+    before = getattr(h, "hint_days", None)
+    h.hint_days = days
+    try:
+        yield h
+    finally:
+        h.hint_days = before
 
 @contextlib.contextmanager
 def bulk_reads(h):
@@ -1389,6 +1425,7 @@ class Host:
         self.budget = {}  # remaining, limit, reset (epoch seconds) from the newest reply that had a header block; None for each one the reply lacks or garbles, so an unknown budget never refuses
         self.memo = {}  # (route, query, flags) -> the reply of this run's GET, kept until any write (api)
         self.route_counts = {}  # (method, route template) -> gh calls made, retries included (route_template)
+        HOSTS_MADE.append(self)
         self.rules_read = None  # (base, the base's rules list) from the newest read of rules/branches/<base>: ruleset_names and queue_rule share it
         self.head_rows = {}  # head sha -> the check rows of head_state's newest read of it, so confirm reads whether a job ran without a second read (ran_job)
 
@@ -4031,7 +4068,8 @@ def combine_hint(root, host, trigger=None, exclude=None):
     verdict = None
     try:
         rows, left_out = [], []
-        _lines, pulls, _totals = reviewed_read(host, None, ledger=rows)
+        with hint_read(host, QUEUE_COMMENT_DAYS if trigger is not None else None):  # the queue hint is a hint: it reads the last week of comments, not every comment since the oldest open PR
+            _lines, pulls, _totals = reviewed_read(host, None, ledger=rows)
         every = ready_batch_numbers(rows, pulls)
         lane_lints = {r["number"] for r in rows if r["act"] == "lane lint"}  # the members that hold no proof yet; a reviewed draft in the set holds its lint PASS
 
@@ -4073,10 +4111,10 @@ def combine_hint(root, host, trigger=None, exclude=None):
             f"python3 {tool} --root {root} --build --name <name>{clash}")
 
 def queue_hint(root, host, n, info):
-    """Print one line, before the lock, on `merge N --confirm` and `merge N --ready` for a ready pull request: how deep the CI queue is and whether N goes alone or a train
+    """Print one line, before the lock, on `merge N --confirm` for a ready pull request (not on `--ready` or `--review-record`: each run of this costs the queue reads below, the REST hour's biggest spend, decision gh-api-budget): how deep the CI queue is and whether N goes alone or a train
     is worth building. One read of the queued run count (Host.queued_runs). An empty queue says N goes alone and reads no ready list; any other depth goes through
     combine_hint with N as `exclude`: N stays in the ready set when it is in the batch set, a ready head with no lane lint yet (only the front PR is left out), and N is read against the others for a clash. A failed read prints one unknown line. A hint only: no verdict, no exit code. A batch integration PR gets none, and a host that
-    reads no queue (a scripted one) gets none. Under the stamp value "none" no CI is read, so none (decision private-repos-no-ci). Cost: one `actions/runs` GET, then on a queue that is not empty one ready-list read (reviewed_read) and combine_hint's reads."""
+    reads no queue (a scripted one) gets none. Under the stamp value "none" no CI is read, so none (decision private-repos-no-ci). Cost: one `actions/runs` GET, then on a queue that is not empty one ready-list read (reviewed_read, whose comment read starts at most QUEUE_COMMENT_DAYS days back) and combine_hint's reads."""
     if is_integration_pr(info) or not hasattr(host, "queued_runs"):
         return
     if getattr(host, "required", None) == "none":
@@ -6886,7 +6924,7 @@ def ready_checks_while_waiting(root, checks, n, info, base, default):
 def draft_step(root, cfg, n, host, info, merge_main=False):
     """`merge <pr> --confirm` on a draft: rebuild the generated pages on the head (the records page, the catalog, the concept pages: rebuild_pages), push the one commit, mark the pull request ready, and
     stop. So the branch is final at ready, and the ready confirm pushes nothing (decision records-index-at-merge).
-    merge_main (only `merge <pr> --ready` passes it): the step merges main into no head. A head that lacks the tip but merges cleanly with it keeps its head and the green draft run stands; the page is rebuilt on that head, a stale page is one more commit, the ready checks run once on it, and one plain push sends any page commit. The flag also turns on the queue hint after the ready mark. A conflict stops, as holds_base reads it.
+    merge_main (only `merge <pr> --ready` passes it): the step merges main into no head. A head that lacks the tip but merges cleanly with it keeps its head and the green draft run stands; the page is rebuilt on that head, a stale page is one more commit, the ready checks run once on it, and one plain push sends any page commit. A conflict stops, as holds_base reads it.
     On the default base, a conflict (holds_base) or a Record-claim head stops the step. On another base the step pushes nothing, never reads the claim, and marks the pull request ready once any readyChecks pass on the dry merge of the head into the base; a conflict stops it there only when readyChecks are declared (open_merge_worktree). A failed check or push leaves the pull request a draft. The step moves the head only by its own page commit.
     Order of the gates, before any push: the head's checks (head_state: red or unread stops), the head's config (head_config_refusal), then draft_run_verdict, which must read pass for the head as the PR holds it. An unknown run on a head that holds no draft workflow counts as a pass; any other state stops and the pull request stays a draft.
     Takes no lock, claims no number and merges no pull request: a claim stays at the ready confirm.
@@ -6986,11 +7024,9 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     ok, why = host.ready(n)
     if ok:
         say(f"merge: #{n} is ready now. No pull request was merged. When its run is green, run --confirm again to merge.")
-        if merge_main:  # only `--ready`: a draft --confirm is the records step, and prints no queue hint
-            queue_hint(root, host, n, info)
     else:
         say(f"merge: #{n} stays a draft ({' '.join(why.split()) or 'no reason given'}). Mark it ready after its draft run shows, then run --confirm again to merge. No pull request was merged.")
-    sync_type_labels(host, n, info)  # last: its writes clear the GET memo, so queue_hint's reads above stay cached
+    sync_type_labels(host, n, info)  # last: its writes clear the GET memo
     return 0
 
 READY_PAGE_CLEANUP_SECONDS = 10  # the worktree's removal gets its own budget: a read that spent its deadline must still clean up
@@ -8587,7 +8623,7 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
         pulls = h.pages("pulls", fields={"state": "open"})
         if not pulls:
             return ["no open pull requests."], [], ["longest wait from a done record: 0.0h", "open PRs with no next act: 0"]
-        rows, lints, _pointers, waits = h.issue_comments(min(d["created_at"] for d in pulls))
+        rows, lints, _pointers, waits = h.issue_comments(comment_floor(h, pulls, now))
     records = {n: [r[0] for r in rs] for n, rs in rows.items()}  # reviewed_read needs the bodies only
     posted = {n: gh_epoch(rs[-1][1]) for n, rs in rows.items()}  # when each newest record was posted
     heads = {}  # head branch -> the open pull requests that hold it, so a pull request whose base ref is one of them is stacked on it
@@ -8641,11 +8677,11 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
                 elif lint != "pass":  # a done record is not ready without the lane's lint at this head (decision lanes-run-no-full-ci-job)
                     row["lint"], lint_words[n] = False, lint
                     state, why = LINT_NOT_READY[lint][0], f"{LINT_NOT_READY[lint][1]}. Run `merge --lane-lint {n}`"
-            ci = "draft, no run" if d.get("draft") else h.head_state(n, sha=sha)
+            ci = "draft, no run" if d.get("draft") else "not read" if getattr(h, "hint_days", None) else h.head_state(n, sha=sha)  # the queue hint prints no line, so it reads no CI
             if facts is not None and bodies:
                 facts[n] = (log_state, rows[n][-1][1])
         label = pr_event_label(row)
-        if label:  # a label act ages from the label's last `labeled` event
+        if label and not getattr(h, "hint_days", None):  # a label act ages from the label's last `labeled` event; the queue hint reads no age
             stamps = [gh_epoch(e.get("created_at")) for e in h.pages(f"issues/{n}/events")
                       if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == label]
             row["label_at"] = max((t for t in stamps if t is not None), default=None)
@@ -10135,6 +10171,16 @@ def reading_leases_once(fn):
 @beating
 @reading_leases_once
 def main(argv, host=None, lock=None, hosts=None):
+    """Run one merge command (run_main), then print the run's gh calls by route as one line on stderr (route_cost_line), whatever its exit; `--audit-prs` prints its own list."""
+    HOSTS_MADE.clear()
+    try:
+        return run_main(argv, host, lock, hosts)
+    finally:
+        line = None if "--audit-prs" in argv else route_cost_line(HOSTS_MADE)
+        if line:
+            print(line, file=sys.stderr)
+
+def run_main(argv, host=None, lock=None, hosts=None):
     p = build_parser()
     a = p.parse_args(argv)
     UNDO_MEMO.clear()  # one merge run owns the memo: equal shas in another run (or test) must not reuse its verdict
@@ -10513,7 +10559,6 @@ def main(argv, host=None, lock=None, hosts=None):
                     say(note)
             if not info["draft"]:
                 say(f"merge: #{a.pr} is ready already. Nothing was changed.")
-                queue_hint(root, h, a.pr, info)
                 return 0
             return draft_step(root, cfg, a.pr, h, info, merge_main=True)
         checked = None  # the head the lane-lint PASS names; confirm refuses any other

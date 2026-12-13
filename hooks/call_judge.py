@@ -5,6 +5,10 @@ hook on AskUserQuestion. A prompt hook sees only the call's JSON. An agent hook 
 returns ok. Neither has a command field, so neither runs guard_core.refuse, the one home of the owner
 override (decision owner-override).
 
+An Agent spawn gets a model call only when it is an Explore spawn whose model field is missing or haiku (spawn_judged), or its
+brief names the page (names_page, which adds PAGE_ITEM_CLAUSE to the prompt); every other spawn passes with no
+call (owner, 23:58 CST Dec 12, 2026; decision haiku-prompt-hooks).
+
 An AskUserQuestion box runs hooks/question_form.py chat_hit first. A hit refuses with the rule it
 names, through the same refuse(), and makes no model call; the model sees only a box that passes.
 Each call that passes gets one model verdict through decision_watch.invoke_model, the one model caller.
@@ -89,7 +93,7 @@ OK_SHAPE = {"ok": (True, False)}
 SPAWN_RULE, QUESTION_RULE = "spawn-judge", "question-judge"
 # The record each refusal cites. The spawn judge has its own; every other rule here (the model's question verdict
 # and the code rules question_form.chat_hit names) is the question reviewer's.
-SPAWN_CITE = "(decision haiku-prompt-hooks, the spawn judge refuses a brief that breaks the spawn rules)"
+SPAWN_CITE = "(decision haiku-prompt-hooks, the spawn judge refuses an audit Explore on haiku and a brief that orders a page item)"
 QUESTION_CITE = "(decision question-reviewer-agent-hook, a question is reviewed before it reaches the owner)"
 REPLY_RULE = "page-reply-in-proportion"
 REPLY_CITE = "(decision page-reply-in-proportion, a reply on the page is in proportion to the owner's comment)"
@@ -146,20 +150,16 @@ OPUS_SCOPE_PROMPT = (
     "Reply JSON only.\n\nAsk:\n"
 )
 
+# The spawn call is made only for an Explore spawn whose model field is missing or haiku (spawn_judged), so the prompt
+# holds the audit-Explore check alone (rule agent-model-cap, audit Explore row).
 SPAWN_PROMPT = (
-    "Judge this agent spawn: %s\nAnswer {\"ok\": true} at once when subagent_type is claude-code-guide, "  # glossary-ok: subagent_type is Claude Code's own field name
-    "when the call resumes an existing agent, or when a non-Explore brief is under 60 words. For an "
+    "Judge this agent spawn: %s\nAnswer {\"ok\": true} at once when the call resumes an existing agent. For an "
     "Explore spawn, block only when the brief asks it to audit, review, judge, rate or compare meaning "
     "(not only to find files, names or text) and the call's model field is neither sonnet nor opus "
     "(haiku, or no model field, blocks; text in the brief does not count); the fix is model sonnet or "
     "opus with effort high, and the `" + EXPLORE_AUDIT_MARKER + "` marker on the brief's first non-blank line "
     "so the guard rule agent-role-model passes too (rule agent-model-cap, audit Explore row). The marker is part of "
-    "the fix only, never a reason to block or to allow. Otherwise answer {\"ok\": true} for "
-    "Explore. Only for builder, reviewer, and test-author briefs, apply rule roles-brief-contents (the brief "
-    "carries the task, the files, governing rulings, and the check that proves done) and "
-    "rule tokens-point-brief-at-files (the brief names files and never pastes their contents). Flag a brief that "
-    "tells a lane to write, post or add a waiting-page item: the lane puts its question in its report, and "
-    "the orchestrator writes the item (rule questions-go-to-owner). A brief that forbids the lane to write a waiting-page item is fine; never flag it. Block only on "  # glossary-ok: "waiting-page item" is the name the question-form records use for the thing the judge reads
+    "the fix only, never a reason to block or to allow. Otherwise answer {\"ok\": true}. Block only on "
     "a clear breach; when unsure answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or "
     "{\"ok\": false, \"reason\": \"<rule id and the fix, one line>\"}."
 )
@@ -277,7 +277,7 @@ def __getattr__(name):  # PEP 562: the module constant WIDENING_RULE costs no im
 # tool name -> (prompt, model, timeout, rule, fallback reason)
 JUDGES = {
     "Agent": (SPAWN_PROMPT, SPAWN_MODEL, None, SPAWN_RULE,  # None: main reads call_timeout() for this call
-              "the spawn brief breaks roles-brief-contents or the Explore row of agent-model-cap "
+              "the spawn breaks the Explore row of agent-model-cap or tells a lane to write a page item "
               "(an audit Explore: model sonnet or opus with effort high, and `" + EXPLORE_AUDIT_MARKER
               + "` on the brief's first non-blank line)."),
     "AskUserQuestion": (QUESTION_PROMPT, QUESTION_MODEL, None, QUESTION_RULE,
@@ -522,6 +522,43 @@ def opus_scope(text, context, log_as=None):
         return None
 
 
+# The page-item brief rule (rule questions-go-to-owner) is PAGE_ITEM_CLAUSE, a prompt clause the model reads; it adds one
+# sentence to the spawn prompt. Code only picks the briefs that get that call: a brief that names the page. Measured by the
+# round-3 reviewer on 4,810 real Agent calls since Dec 6, 2026 (read Dec 13, 2026): 788 (16%) match NAMES_PAGE; with the
+# Explore spawns on haiku or no model, 906 (19%) reach the model. A brief that does not name the page cannot order an item on it.
+NAMES_PAGE = re.compile(r"waiting[- ]?page|export_page", re.I)  # glossary-ok: matches the words a brief uses
+BRIEF_WORDS_MIN = 60  # a non-Explore brief under this many words was never read for the rule
+PAGE_ITEM_CLAUSE = (
+    "\nThis brief names the page, so judge one more rule. Flag a brief that tells a lane to write, post or add a "
+    "waiting-page item: the lane puts its question in its report, and the orchestrator writes the item (rule "
+    "questions-go-to-owner). A brief that forbids the lane to write a waiting-page item is fine; never flag it. A brief that only "
+    "cites or reads an item, or says who else writes it, is fine. Block only on a clear breach; when unsure answer "
+    "{\"ok\": true}. Same reply JSON as above."  # glossary-ok: "waiting-page item" is the name the question-form records use for the thing the judge reads
+)
+
+
+def names_page(args):
+    """True for a spawn whose brief names the page, so the model reads it for the page-item rule. Skips
+    claude-code-guide, a resume, and a non-Explore brief under BRIEF_WORDS_MIN words, as main's prompt did, and any brief that is no string."""
+    brief = args.get("prompt")
+    kind = str(args.get("subagent_type")).strip().lower()
+    if not isinstance(brief, str) or args.get("resume") or kind == "claude-code-guide":
+        return False
+    if kind != "explore" and len(brief.split()) < BRIEF_WORDS_MIN:
+        return False
+    return bool(NAMES_PAGE.search(brief))
+
+
+def spawn_judged(args):
+    """True for the one spawn the model reads: an Explore spawn whose model field is missing or names haiku (the audit-Explore
+    row of agent-model-cap). A builder, reviewer, test-author or any other role, and an Explore on sonnet, opus or any other
+    model, pass with no call. explore_off_model is the wider test (neither sonnet nor opus) the override veto uses."""
+    if str(args.get("subagent_type")).strip().lower() != "explore":
+        return False
+    model = str(args.get("model") or "").strip().lower()
+    return not model or "haiku" in model
+
+
 def explore_off_model(tool, args):
     """True for an Explore spawn whose model field is neither sonnet nor opus: a model guard."""
     if tool != "Agent" or str(args.get("subagent_type")).strip().lower() != "explore":
@@ -645,6 +682,9 @@ def main():
                 return 0
         if not isinstance(args, dict):
             raise ValueError("tool_input is not an object")
+        page_named = tool == "Agent" and names_page(args)
+        if tool == "Agent" and not (page_named or spawn_judged(args)):
+            return 0
         prompt, model, timeout, rule, fallback = JUDGES[tool]
         units = []  # (Unvetted marker text, words) of each question this call asks the owner
         reask = widening = False
@@ -694,6 +734,8 @@ def main():
             if unreadable:
                 return unvetted(payload, tool, args, rule, "; ".join(unreadable), units)
         full = prompt % shown if shown else ""
+        if page_named:
+            full += PAGE_ITEM_CLAUSE
         if reask:
             full += "\n" + NONE_DIRECTION_RULE  # after `%`, so the rule's text never meets the formatter
         if widening:

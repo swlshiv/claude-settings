@@ -1410,6 +1410,10 @@ def item_hit(op, entry, cwd="", session_id=None):
         hit = form_str_replace_hit(entry)
         if hit[0]:
             return hit
+        if _judged_fragment(entry.get("field")):
+            hit = pointer_miss([entry.get("new_str") or ""])
+            if hit:
+                return FORM_RULE, hit
         # The stored item is unseen, so the two text rules judge the text this edit adds, in any field.
         new = [str(entry.get("new_str") or "")]
         hit = key_named_hit(new)
@@ -1453,6 +1457,9 @@ def item_hit(op, entry, cwd="", session_id=None):
     hit = decision_form_hit(op, data)
     if hit[0]:
         return hit
+    hit = page_pointer_hit(op, data)
+    if hit:
+        return FORM_RULE, hit
     hit = option_letter_hit(op, data)
     if hit:
         return "option-letter-keys", hit
@@ -2341,7 +2348,92 @@ def _chat_question_hit(question, options):
     if miss:
         return DEPARTS_RULE, miss
     miss = _chat_sentence_miss(text, options)
+    if miss:
+        return FORM_RULE, miss
+    miss = pointer_miss(_all_strings(question)) or chat_recommendation_miss(question, options)
     return (FORM_RULE, miss) if miss else PASS
+
+
+# ------------------------------------------------------------------ two items code reads before the question judge's model call
+#
+# Owner, 23:58 CST Dec 12, 2026 (decision question-reviewer-agent-hook): of the question judge's refusals, the bare "item N"
+# or "feature N" pointer (judge item 6) and the missing recommendation (item 7) are plain words in the text, so code refuses
+# them with no model call. Each returns a miss that the form rule (question-form) carries. The model still reads any other
+# pointer outside the box, such as "my earlier message". A page decision already needs a valid `recommended` and `why`
+# (recommendation_miss), so only a chat box needs the recommendation check.
+POINTER_FROM = "2026-12-13T00:00:00-06:00"  # a set of an item added before this is not judged, so a rebuild of old items passes
+# "item 12", "items 3", "feature 4", "item #7". A gloss starts right after the number: a bracket, a comma, a colon, a dash or a quote.
+BARE_POINTER = re.compile(r"\b(?:items?|features?)[ \t]*#?[ \t]*\d+\b(?![ \t]*[(,:\u2014\u2013\"\u201c]|[ \t]+-[ \t])", re.I)
+# A source line cites its source by id in the form the owner's rulings use ("Based on (ruling): owner, item 1122 pick c"), and the
+# box's "Page item:" line names the item it moved to: neither is a pointer the reader must open.
+POINTER_EXEMPT_LINE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?(?:Based on|Page item)\b", re.I)
+POINTER_MISS = ("%s points outside the question: the owner reads the question alone, so say what it is in plain words, or "
+                "follow it with a bracket or a comma and what it names")
+RECOMMEND_WORD = re.compile(r"recommend", re.I)
+NO_RECOMMENDATION_MISS = ("no option is recommended: end the label of the one option you recommend with (Recommended)")
+
+
+# Words that say nothing about what a pointer names: the rest of the sentence after "item 12" holds no word of 4+ letters
+# outside this list, so the owner still has to open the item ("see item 12 for details", "item 12 is still open").
+POINTER_FILLER = frozenset("""still open closed answered done settled ruled decided pending waiting there here above below
+    details detail more this that same also already with from about what when then says said pick picks picked reply answer
+    answers please thanks next first last have been were will would should could before after again just only""".split())
+SENTENCE_END = re.compile(r"[.;!?](?:\s|$)")
+
+
+# A pointer that opens its sentence (after a bullet, a form label or "and"/"but") is the sentence's subject, so the words
+# after it can say what it is. A pointer in the middle of a sentence ("See item 92 for the ruling") is an object, and still points.
+SENTENCE_LEAD = re.compile(r"^[\s>*+-]*(?:[\w ()]{1,20}:\s*)?(?:(?:and|but|also|so|now|then)\s+)?$", re.I)
+
+
+def _glossed(before, rest) -> bool:
+    """True when the pointer opens its sentence (`before` is the text ahead of it on its line) and the rest of that
+    sentence holds a word of 4+ letters that is no POINTER_FILLER word, such as "Item 12 covers the spawn judge": the
+    plain words say what it is."""
+    ends = list(SENTENCE_END.finditer(before))
+    if not SENTENCE_LEAD.match(before[ends[-1].end():] if ends else before):
+        return False
+    end = SENTENCE_END.search(rest)
+    words = re.findall(r"[A-Za-z]{4,}", rest[:end.start()] if end else rest)
+    return any(word.lower() not in POINTER_FILLER for word in words)
+
+
+def bare_pointer(text) -> str:
+    """The first bare pointer ("item 12", "feature 3" with no gloss right after it, and no plain words after it that say
+    what it is as the subject of its sentence) in `text`, else "". Code spans, and the lines POINTER_EXEMPT_LINE names,
+    are not read."""
+    for line in _masked(str(text)).split("\n"):
+        if POINTER_EXEMPT_LINE.match(line):
+            continue
+        for found in BARE_POINTER.finditer(line):
+            if not _glossed(line[:found.start()], line[found.end():]):
+                return found.group(0)
+    return ""
+
+
+def pointer_miss(texts) -> str:
+    """The POINTER_MISS text for the first of `texts` that holds a bare pointer, else ""."""
+    for text in texts:
+        found = bare_pointer(text)
+        if found:
+            return POINTER_MISS % ("`%s`" % found)
+    return ""
+
+
+def page_pointer_hit(op: str, data) -> str:
+    """The pointer miss for a page write of a decision or task, over the fields the owner reads (`context`, `why`, `steps`,
+    `options`); never his `lastAnswer`. A closed item passes, and so does a `set` added before POINTER_FROM."""
+    if not _open_decision(data, ("decision", "task")):
+        return ""
+    if op == "set" and data.get("added") not in (None, "") and not _added_after_cutoff(data["added"], POINTER_FROM):
+        return ""
+    return pointer_miss(_all_strings([data.get(field) for field in ("context", "why", "steps", "options")]))
+
+
+def chat_recommendation_miss(question, options) -> str:
+    """NO_RECOMMENDATION_MISS when no option label or description, and not the question text, holds the word recommend, else ""."""
+    texts = [str(question.get("question") or "")] + [_option_text(o, key) for o in options for key in ("label", "description")]
+    return "" if any(RECOMMEND_WORD.search(text) for text in texts) else NO_RECOMMENDATION_MISS
 
 
 # ------------------------------------------------------------------ a decision on another repo is checked with that repo
@@ -3254,12 +3346,114 @@ def cited_rulings(text, ids) -> list:
     return [i for i in ids if any(_names_id(text, name) for name in _slugs(i))]
 
 
-_LIST_MARK = re.compile(r"^[ \t>]*(?:[-*+]|\d{1,9}[.)])?[ \t]*")
+_LIST_MARK = re.compile(r"^[ \t>]*(?:[-*+][ \t]+|\d{1,9}[.)][ \t]*)?")
 
 
 def is_based_line(line) -> bool:
     """Whether `line` is a Based on label line, plain, quoted or listed."""
     return bool(BASED_LABEL.match(_LIST_MARK.sub("", line, count=1)))
+
+
+# A question written in a reply's Input Needed item (decision question-form). The reply lists its lines with bullets, so
+# each line's quote mark, bullet or number is taken off before the form's own patterns read it.
+_NO_BULLET_MARK = re.compile(r"^[ \t>]*(?:\d{1,9}[.)][ \t]*)?")
+
+
+# A reply may write each form label in bold: `**Goal:**`, `**Goal**:`, `**Problem (rule):**`, `**Problem (rule)**:`,
+# `**Problem** (rule):`. The page draws only the plain labels, so the bold forms are read here, in the reply reader
+# alone, and the shared patterns stay plain.
+_BOLD_LABEL = re.compile(r"^\*\*(Goal|Problem|Based on|Departs from)((?:[ \t]*\([^()\n]*\))?)(?::\*\*|\*\*:)"
+                         r"|^\*\*(Goal|Problem|Based on|Departs from)\*\*([ \t]*\([^()\n]*\)):", re.I)
+
+
+def _plain_label(match) -> str:
+    """The plain form of a bold form label that _BOLD_LABEL matched."""
+    return "%s%s:" % (match.group(1) or match.group(3), match.group(2) or match.group(4) or "")
+
+
+def reply_lines(section, keep_bullet=False) -> str:
+    """`section` with each line's leading quote mark, bullet or number taken off, and a bold form label made plain
+    (Goal, Problem, Based on, Departs from): the text the form patterns read. With `keep_bullet` the bullet stays, so OPTION_KEY can tell a bulleted `a:` from
+    a key."""
+    mark = _NO_BULLET_MARK if keep_bullet else _LIST_MARK
+    return "\n".join(_BOLD_LABEL.sub(_plain_label, mark.sub("", line, count=1), count=1)
+                     for line in str(section).splitlines())
+
+
+def offers_options(section) -> bool:
+    """True when a reply's Input Needed item holds two or more option lines with distinct keys (OPTION_KEY). A bullet
+    with a colon (`- a: 3 files`) is a list item, never a key."""
+    keys = set()
+    for line in reply_lines(section, keep_bullet=True).splitlines():
+        match = OPTION_KEY.match(line)
+        if match and not (match.group("bullet") and match.group("close") == ":"):
+            keys.add(match.group("key").lower())
+    return len(keys) >= 2
+
+
+def reply_questions(section) -> list:
+    """The questions of a reply's Input Needed item, each as its own text, in order. A Goal line starts a new question
+    when the one before it already holds a Goal line; an option line starts one when its digit prefix differs from the
+    last option's (1a, 1b, then 2a; with a colon only `2a:` counts). Lines before the first start stay with the first question, so a single question is
+    one text. Repeated plain keys (a, b, then a, b) start none: the key check refuses those."""
+    plain = reply_lines(section).splitlines()
+    kept = reply_lines(section, keep_bullet=True).splitlines()
+    questions, now, digits, has_goal = [], [], "", False
+    for text, line in zip(plain, kept):
+        match = OPTION_KEY.match(line)
+        key = match.group("key").lower() if match and not (match.group("bullet") and match.group("close") == ":") else ""
+        # A colon after a digit key starts a question only for `a` (`2a:`, the first option, like `2a)`). `2x: slow`
+        # is an evidence line.
+        prefix = "" if match and match.group("close") == ":" and not key.endswith("a") else re.match(r"\d*", key).group(0)
+        goal = bool(GOAL_LINE.match(text))
+        if now and ((goal and has_goal) or (prefix and digits and prefix != digits)):
+            questions.append("\n".join(now))
+            now, digits, has_goal = [], "", False
+        now.append(text)
+        has_goal = has_goal or goal
+        digits = prefix or digits
+    questions.append("\n".join(now))
+    return questions
+
+
+def reply_form_hit(section):
+    """(rule, matched) for the first Goal, Problem or Based on line of a reply's Input Needed item that breaks the
+    form (the lines the box and the page check), else ("", ""). Each question of the item (reply_questions) is judged
+    on its own. The caller calls it for an item that offers a pick."""
+    for question in reply_questions(section):
+        hit = _lines_hit(question)
+        if hit[0]:
+            return hit
+    return PASS
+
+
+# A `Based on (read)` or `Based on (measured)` line says the session read or measured the premise, so its source must
+# be one this session read since its last compaction (decision question-form).
+SOURCE_KINDS = ("read", "measured")
+
+
+def source_lines(section) -> list:
+    """[(kind, text)] of the `Based on (read)` and `Based on (measured)` lines of a reply's Input Needed item, in order."""
+    return [(m.group(1).strip().lower(), m.group(2).strip()) for m in BASED_LINE.finditer(reply_lines(section))
+            if m.group(1).strip().lower() in SOURCE_KINDS]
+
+
+def based_source_hit(section, read_texts) -> str:
+    """The miss when a `Based on (read)` or `(measured)` line of a reply's Input Needed item names no source, or names
+    one that no text of `read_texts` holds, else "". A source is a token of swlshiv_precompaction.source_tokens (a path,
+    a URL, a backticked command, a run id, a hash or a record slug). `read_texts` is that module's read_call_texts, or
+    None when the transcript could not be read: then a named source reads unknown and passes, since a refusal needs a
+    read that worked. A line that names no source is refused whatever the transcript says."""
+    import swlshiv_precompaction
+    for kind, rest in source_lines(section):
+        line = "Based on (%s): %s" % (kind, rest if len(rest) <= 100 else rest[:100].rstrip() + "...")
+        tokens = swlshiv_precompaction.source_tokens(rest)
+        if not tokens:
+            return "%r names no source: a path, a command in backticks, a run id or a URL" % line
+        if read_texts is not None and not any(t in text for text in read_texts for t in tokens):
+            return "%r names a source this session has not read since its last compaction (%s)" % (
+                line, ", ".join(tokens[:3]))
+    return ""
 
 
 def named_rulings(text, ids) -> list:
