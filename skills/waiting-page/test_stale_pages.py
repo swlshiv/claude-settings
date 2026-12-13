@@ -5049,7 +5049,7 @@ class SessionLine(unittest.TestCase):
     TURN_NOW = "2026-12-13T13:17:00-06:00"  # the hook's clock (LOCAL_TIME_NOW), so no case reads the real time (P5)
     READ_VERBS = ("cat-file", "show", "rev-parse", "for-each-ref", "config", "log", "rev-list", "symbolic-ref")
     NETWORK_VERBS = ("fetch", "ls-remote", "pull", "clone", "push", "remote")
-    TURN_GIT_BOUND = 4  # git starts one turn may make: session_line's two reads, and at most two more
+    TURN_GIT_BOUND = 2  # git starts one turn may make: the measured count (hooks/local_time.py docstring, decision page-stale-publish)
 
     def staged(self):
         """The hook's staged install, built once per case: a fake ~/.claude with this repo's hooks and lint folders linked
