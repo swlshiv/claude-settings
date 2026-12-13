@@ -5575,7 +5575,8 @@ def case_offers_options_reads_keys_not_list_items():
 def case_reply_form_hit_reads_bulleted_form_lines():
     # A bulleted Goal and Problem line is read as a line, so the first miss is the missing Based on line.
     # The rest reads each question of an item on its own: a bold Goal label is a Goal line, and two full questions
-    # pass whether split by Goal or by a change of option digit. A second pick with no form lines, or a second
+    # pass whether split by Goal or by a change of option digit, and a colon after a digit key (`2x: slow`) splits none.
+    # A second pick with no form lines, or a second
     # question with no Problem line, is named as that miss (question_form.reply_questions splits the item).
     import question_form as QF
     section = ("Two ways:\n- Goal: the stamp check runs in the lint job\n"
@@ -5612,6 +5613,17 @@ def case_reply_form_hit_reads_bulleted_form_lines():
     got = QF.reply_form_hit(second_no_problem)
     check("reply form: a second question with no Problem line is refused as no Problem line",
           got[1] == "no Problem line", got)
+    # A colon after a digit key (`2x: slow`) is an evidence line, not a key: two such lines after one full question
+    # leave it one question, and it passes.
+    control = "\n".join(["One question:"] + first + ["a) fold", "b) add"])
+    evidence = "\n".join(["One question:"] + first + ["a) fold", "b) add", "2x: slow", "3x: slower"])
+    check("reply form: one full question with no evidence lines passes (control)", QF.reply_form_hit(control) == ("", ""),
+          QF.reply_form_hit(control))
+    check("reply questions: unbulleted 2x: and 3x: lines do not split a full question",
+          len(QF.reply_questions(evidence)) == 1, QF.reply_questions(evidence))
+    got = QF.reply_form_hit(evidence)
+    check("reply form: one full question with unbulleted 2x: and 3x: lines passes, with no form hit",
+          got == ("", ""), got)
 
 
 def case_based_source_hit_names_and_reads_sources():
