@@ -58,12 +58,12 @@ LAST_RUN_FILE = "last-run.json"  # in the key folder
 # About 25,000 tokens a pack. Reason: one Sonnet agent reads one pack, and the median past Sonnet run in this repo ended at
 # about 145k tokens of context (plan spot-check-plan, P5), so a pack is about a sixth of that and leaves room for the
 # agent's reasoning and its answer. That an agent finds planted repeats at this size is unmeasured: the plants measure it.
-PACK_TOKENS = 25000
+PACK_TOKENS = 25000  # time-pinned-ok: only how the repeats read is cut into packs; it stops and refuses no run
 # A raw chunk is a quarter of a pack at most, so a raw file never fills a pack alone and the chunks pack with tests.
 RAW_CHUNK_TOKENS = PACK_TOKENS // 4
 NEAREST = 5  # the brief: each target is packed with its 5 nearest
 COMMON_SHARE = 0.10  # a word in this share of the cases or more counts toward no match (it names the suite, not the case)
-CHARS_PER_TOKEN = 4  # an assumption, as the plan's own estimate (bytes / 4); the run prints it as an estimate
+CHARS_PER_TOKEN = 4  # time-pinned-ok: only sizes a pack and the printed estimate, never a limit; the plan's own estimate (bytes / 4), an assumption
 
 GUARD_ROWS_DIR = "tests/guard/"
 COMPOUND = (ast.For, ast.AsyncFor, ast.While, ast.If, ast.With, ast.AsyncWith, ast.Try) + (

@@ -2184,7 +2184,7 @@ def debts_summary(repo):
 SPOT_CHECK_ROW = "test spot check"
 SPOT_CHECK_PLANTS = "lint/spot_check_labelled.json"
 SPOT_CHECK_LAST_RUN = "test-spot-check"  # the stem of roadmap/data/meta/test-spot-check.json
-SPOT_CHECK_DAYS = 7  # the cadence the owner set (14:18 CST Dec 12, 2026): once a week
+SPOT_CHECK_DAYS = 7  # time-pinned-ok: only when the roadmap row reads due, a line a person reads; it stops no run. The cadence the owner set (14:18 CST Dec 12, 2026): once a week
 # The commit the first run starts at: main a week before the cost was measured (decision test-spot-check, "Who runs it").
 SPOT_CHECK_SEED = "816aaff2d7"
 COMMIT_WORD = re.compile(r"[0-9a-fA-F]{7,40}")
