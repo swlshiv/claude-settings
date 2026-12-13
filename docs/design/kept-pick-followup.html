@@ -244,7 +244,9 @@ a.btn { text-decoration: none; }
   <label>State
     <select id="pickState">
       <option value="all">All states</option>
+      <option value="input">0. Before Send</option>
       <option value="sent">1. After Send</option>
+      <option value="count">1, the rail count</option>
       <option value="reply">2. Reply is back</option>
       <option value="change">2, after Change</option>
       <option value="task-sent">3. Task, after Send</option>
@@ -253,6 +255,14 @@ a.btn { text-decoration: none; }
     </select></label>
   <label>Theme
     <select id="pickTheme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  <fieldset><legend>What makes it a question</legend>
+    <label><input type="checkbox" data-hide="ask-any" checked> Any text counts</label>
+    <label><input type="checkbox" data-hide="ask-press" checked> An Ask press beside the box</label>
+  </fieldset>
+  <fieldset><legend>Rail count</legend>
+    <label><input type="checkbox" data-hide="count-sent" checked> Counts as sent</label>
+    <label><input type="checkbox" data-hide="count-open" checked> Out of the count until closed</label>
+  </fieldset>
   <fieldset><legend>Where the reply lands</legend>
     <label><input type="checkbox" data-hide="tier" checked> Back in its tier</label>
     <label><input type="checkbox" data-hide="area" checked> A Follow-ups area</label>
@@ -262,6 +272,48 @@ a.btn { text-decoration: none; }
 </form>
 
 <main class="states" id="states">
+
+<!-- ================= 0. Before Send: what makes it a question ================= -->
+<section class="state" data-state="input" id="st-input">
+  <h2 class="cap">0. Before Send: how the page knows the text is a question
+    <small>Two options for notes item 1. Untick one above to hide it.</small></h2>
+  <div data-opt="ask-any">
+    <p class="optcap">Option: Any text counts</p>
+    <div class="pg"><div class="in" style="padding-block:16px">
+      <article class="card">
+        <div class="top"><span class="num">No. 1202</span><span class="turn you">Your turn</span><span>waited 1 day</span></div>
+        <h3 class="title">Show the repo colour on each card?</h3>
+        <div class="opts" role="radiogroup" aria-label="Your pick">
+          <div class="opt" role="radio" aria-checked="false" tabindex="-1"><span class="k">A</span><b>Only on the header</b><p class="how">The slim bar keeps the colour.</p></div>
+          <div class="opt sel" role="radio" aria-checked="true" tabindex="0"><span class="k">B</span><b>On each card's edge</b><p class="how">Each card takes a 4 px edge in the repo colour.</p></div>
+        </div>
+        <div class="thread" id="f-ask-any"><div class="msgrow box"><textarea aria-label="Comment">Does this also change the phone layout?</textarea></div></div>
+        <span class="lab">New: no new control; any text beside a pick goes to triage, and triage closes a note that asks nothing</span>
+        <div class="endrow"><button class="btn alt" type="button">None of these</button><button class="btn alt" type="button">Park</button><button class="btn" type="button">Send</button></div>
+      </article>
+    </div></div>
+  </div>
+  <div data-opt="ask-press">
+    <p class="optcap">Option: An Ask press beside the box</p>
+    <div class="pg"><div class="in" style="padding-block:16px">
+      <article class="card">
+        <div class="top"><span class="num">No. 1202</span><span class="turn you">Your turn</span><span>waited 1 day</span></div>
+        <h3 class="title">Show the repo colour on each card?</h3>
+        <div class="opts" role="radiogroup" aria-label="Your pick">
+          <div class="opt" role="radio" aria-checked="false" tabindex="-1"><span class="k">A</span><b>Only on the header</b><p class="how">The slim bar keeps the colour.</p></div>
+          <div class="opt sel" role="radio" aria-checked="true" tabindex="0"><span class="k">B</span><b>On each card's edge</b><p class="how">Each card takes a 4 px edge in the repo colour.</p></div>
+        </div>
+        <div class="thread"><div class="msgrow box"><textarea aria-label="Comment">Does this also change the phone layout?</textarea></div></div>
+        <div class="endrow" style="justify-content:flex-start">
+          <button class="btn alt" type="button" aria-pressed="true" id="f-ask-press" style="background:var(--acc-soft)">&#10003; This is a question</button>
+          <span class="why">On: your pick goes to work and the text waits for a reply. Off: the text is a note.</span>
+        </div>
+        <span class="lab">New: one press beside the box marks the text as a question</span>
+        <div class="endrow"><button class="btn alt" type="button">None of these</button><button class="btn alt" type="button">Park</button><button class="btn" type="button">Send</button></div>
+      </article>
+    </div></div>
+  </div>
+</section>
 
 <!-- ================= 1. After Send ================= -->
 <section class="state" data-state="sent" id="st-sent">
@@ -330,6 +382,38 @@ a.btn { text-decoration: none; }
       <div class="brow"><p class="st"><b>2</b> stay open. Pick an answer or write a comment to send.</p><button class="btn send" type="button" aria-disabled="true">Send</button></div>
     </div></div>
   </div>
+</section>
+
+<!-- ================= 1, the rail count ================= -->
+<section class="state" data-state="count" id="st-count">
+  <h2 class="cap">1, the rail count: does a kept pick count as sent?
+    <small>Two options for notes item 4, on the state 1 page. Untick one above to hide it.</small></h2>
+  <div class="pg"><div class="in" style="padding-block:16px">
+    <div class="main" style="grid-template-columns:repeat(auto-fit,minmax(240px,320px))">
+      <div data-opt="count-sent" style="display:grid;gap:8px">
+        <p class="optcap" style="margin:0;padding:0">Option: Counts as sent</p>
+        <aside class="rail" aria-label="Overview, counts as sent" id="f-count-sent">
+          <p class="sent">1 of 3 sent</p>
+          <div class="bar1"><i style="width:33%"></i></div>
+          <p class="tn"><span class="g calm"></span>Whenever <span class="ct">2</span></p>
+          <div class="chips"><span class="nchip"><b>1201</b><span>Where should the ask b…</span></span><span class="nchip"><b>1204</b><span>Sign in to the second ac…</span></span></div>
+          <p class="tn"><span class="g wait"></span>Waiting on triage <span class="ct">1</span></p>
+          <div class="chips"><span class="nchip"><b>1202</b><span>Show the repo colour…</span><i class="g wait" aria-label="Triage's turn"></i></span></div>
+        </aside>
+      </div>
+      <div data-opt="count-open" style="display:grid;gap:8px">
+        <p class="optcap" style="margin:0;padding:0">Option: Out of the count until closed</p>
+        <aside class="rail" aria-label="Overview, out of the count" id="f-count-open">
+          <p class="sent">0 of 3 sent</p>
+          <div class="bar1"><i style="width:0"></i></div>
+          <p class="tn"><span class="g calm"></span>Whenever <span class="ct">2</span></p>
+          <div class="chips"><span class="nchip"><b>1201</b><span>Where should the ask b…</span></span><span class="nchip"><b>1204</b><span>Sign in to the second ac…</span></span></div>
+          <p class="tn"><span class="g wait"></span>Waiting on triage <span class="ct">1</span></p>
+          <div class="chips"><span class="nchip"><b>1202</b><span>Show the repo colour…</span><i class="g wait" aria-label="Triage's turn"></i></span></div>
+        </aside>
+      </div>
+    </div>
+  </div></div>
 </section>
 
 <!-- ================= 2. Reply is back ================= -->

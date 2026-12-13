@@ -18,11 +18,15 @@ the page read or not".
 - Sizes: 390 and 1456, light and dark. `layout.py devices` prints `unknown` for this repo, so these
   are the brief's sizes. The page reflows at page.html's 960 px line, so the rail sits beside the
   cards at 1456 and above them at 390.
-- Deep links: `#s=sent|reply|change|task-sent|task-reply|closed`, `&t=light|dark`,
-  `&hide=tier+area+strip` (any of the three), `&labels=off`, `&chrome=off`, `&focus=<id>`.
-  No `s` shows every state, stacked.
-- Focus ids: `f-sent`, `f-place-tier`, `f-place-area`, `f-place-strip`, `f-change`, `f-task-sent`,
-  `f-task-reply`, `f-closed`.
+- Deep links: `#s=input|sent|count|reply|change|task-sent|task-reply|closed`, `&t=light|dark`,
+  `&hide=` with any of `ask-any`, `ask-press`, `count-sent`, `count-open`, `tier`, `area`, `strip`
+  joined by `+`, `&labels=off`, `&chrome=off`, `&focus=<id>`. No `s` shows every state, stacked.
+- One link per option, the others hidden:
+  - `#s=input&hide=ask-press&focus=f-ask-any`, `#s=input&hide=ask-any&focus=f-ask-press`
+  - `#s=count&hide=count-open&focus=f-count-sent`, `#s=count&hide=count-sent&focus=f-count-open`
+  - `#s=reply&hide=area+strip&focus=f-place-tier`, `#s=reply&hide=tier+strip&focus=f-place-area`,
+    `#s=reply&hide=tier+area&focus=f-place-strip`
+- Other focus ids: `f-sent`, `f-change`, `f-task-sent`, `f-task-reply`, `f-closed`.
 - Tokens: copied by value from page.html `:root`, both sets. The repo has no token file. No font
   link, so fonts fall back offline. The purple dashed labels and the Sample banner are mockup chrome.
 - Cards drawn as "stub" (title and one grey line) are today's cards, unchanged.
@@ -42,8 +46,9 @@ the page read or not".
 
 ## Design choices
 
-1. **What counts as a kept pick with a question.** A decision pick, or Mark done on a task, sent with
-   text in the comment box.
+1. **What counts as a kept pick with a question (`#s=input`).** A decision pick, or Mark done on a
+   task, sent with text in the comment box. (a) and (b) are drawn: Any text counts (`f-ask-any`) and
+   An Ask press beside the box (`f-ask-press`).
    - (a) Any text counts. The writer closes the item at once, with no reply, when the text asks
      nothing (a reason only). Gain: no new control; the owner types as today. Loss: the writer judges
      each note.
@@ -62,18 +67,22 @@ the page read or not".
    text. Pick: keep.
 3. **The bar receipt.** "No. 1202 keeps pick B. waiting-page lane acts on it now. Your question waits
    for its reply." with today's Undo send and Close. Pick: keep.
-4. **The rail count.** A kept pick counts as sent ("1 of 3 sent"), and its chip carries the
-   Triage's-turn disc. Options: (a) counts as sent; (b) stays out until closed, as `renderRail` treats
-   `withTriage` today. Gain of (a): the count says what he has decided. Loss: a sent item is not yet
-   off the page. Departs from: `renderRail` `sent`. Owner grant: yes. Pick: (a).
+4. **The rail count (`#s=count`).** Options, both drawn: (a) Counts as sent (`f-count-sent`), "1 of 3
+   sent", the chip with the Triage's-turn disc; (b) Out of the count until closed (`f-count-open`),
+   "0 of 3 sent", as `renderRail` treats `withTriage` today. Gain of (a): the count says what he has
+   decided. Loss: a sent item is not yet off the page. (a) needs a new predicate, `keptPick(it)`:
+   the answers record or `lastAnswer` has `followup: true` and the item is not closed. `renderRail`
+   counts it as sent in states 1 and 2, where `isAnswered` is false. Departs from: `renderRail`
+   `sent`. Owner grant: yes. Pick: (a).
 5. **The kept band.** One green band at the head of the card: a check, "Your pick stands: B, On each
    card's edge." (or "You marked it done."), and one line on what was done with it. Before filing:
    "Goes to <owner> to act on now." After a `filed` receipt: "<owner> acted on it. Filed in
    <home>". The pick comes from the answers record, else from `lastAnswer`, never from a picker. No
    option list shows; the context sits under Details. Gain: the pick reads as made; nothing invites a
    second pick. Loss: the options are one press away (Change). Pick: keep.
-6. **Where the reply lands (`#s=reply`).** Every option keeps the strip row. In Back in its tier the
-   open strip row adds "Go to its card".
+6. **Where the reply lands (`#s=reply`).** Every option keeps the strip row. In Back in its tier and
+   in A Follow-ups area, the open strip row adds "Go to its card" (drawn open on the tier option
+   only; the area option draws the row closed).
    - Back in its tier (`f-place-tier`): the card returns to its tier, marked Your turn and New reply,
      as a comment's card returns today. Gain: one rule for every item he owes; no new area. Loss: it
      sits among cards that ask for a pick.
@@ -99,8 +108,8 @@ the page read or not".
     Mark done is absent; Change reopens Mark done. Pick: keep.
 11. **After That answers it (`#s=closed`).** The card, its strip row and its rail chip leave at once.
     The bar shows a "Closed" stamp: "No. 1202 is closed. Your pick B stands. It leaves the page." with
-    Undo for today's window. Closed items leave whether read or not (owner, 13:05 CST Dec 13). Pick:
-    keep.
+    Undo for today's window. Closed items leave whether read or not (owner, 13:05 CST Dec 13). It
+    adds the answer value `act: "close"`, which SKILL.md must carry. Owner grant: yes. Pick: keep.
 12. **Asking again.** Reply opens today's reply box. Send reply adds a message, and the item goes back
     to Waiting on triage with its pick still kept (state 1 again). Not drawn: it is state 1 with one
     more message.
@@ -110,13 +119,14 @@ the page read or not".
 | State | The page writes or reads | The writer does |
 |---|---|---|
 | 1. After Send | Writes the answers record as today (`choice`, `label`, `optionId`, `note`; a task: `done: true`, `note`) plus a new mark `followup: true`, the shape of `commentOnly`. `asksBack` is true for it, so `withTriage` holds and the line joins Waiting on triage. | Acts on the pick at once (files it to `home`, writes the `filed` receipt). Keeps the item `status: open`. Writes `lastAnswer` = `{choice, label, at, note}`, which holds the pick. Sets no `waits`. If the note asks nothing, closes the item instead (item 1 a). |
-| 2. Reply is back | Draws the kept band from `savedOf`, else `lastOf`. For a `followup` answer, `superseded` never drops the pick, and `filedFor` does not keep it in Sent (the `commentOnly` exception extends to `followup`). A reply newer than the answer returns the item to its tier. | Writes `reply` (decision first) and `replied`, later than the answer's `at`. Keeps `lastAnswer`. |
+| 2. Reply is back | One rule: a `followup` answer is superseded by a newer reply, as a comment is. The `commentOnly` exception in `superseded`'s `filedFor` test extends to `followup`, and `routedTo` does not apply to a `followup` answer (a busy lane must not hold it in Sent). So `savedOf` is `undefined` and the item returns to its tier. The card then draws the kept band, never the options: the pick comes from `supersededOf`, else `lastOf`, and a superseded record with `followup: true` selects the band. `pickLine` (the strip row) reads the same record. | Writes `reply` (decision first) and `replied`, later than the answer's `at`. Keeps `lastAnswer`. May set `lane`: the page ignores it for a `followup` answer. |
 | 2, after Change | Writes a new answers record with the new `choice`, `followup: true`, and the old `messages`. | Undoes the old act, acts on the new pick, rewrites `lastAnswer`. |
 | 3. Task | The same as 1 and 2, with `done: true`. | The same. |
 | Ask again | Adds `{text, at}` to the answer's `messages` (today's `messagesOf`). The item goes back to Waiting on triage. | Replies again (`reply`, `replied`). |
-| 4. After That answers it | Writes `act: "close"` with its `at` on the answers record, and hides the item at once, after the Undo window. | Sets `status: closed`. The page drops a closed item, read or not (13:05 ruling). The record of the act stays in the repo. |
+| 4. After That answers it | Writes `act: "close"` with its `at` on the answers record. `asksBack` is false for `act: "close"`, as for `park`. The page hides the item from the press on, whatever the writer has done; the bar's Undo deletes the record within today's window and the item comes back. | Sets `status: closed`. The page drops a closed item, read or not (13:05 ruling). The record of the act stays in the repo. |
 
-`stale_pages.py` mirrors these predicates and needs the same `followup` reading.
+`stale_pages.py` mirrors these predicates and needs the same `followup` reading, the `routedTo`
+exception and the `act: "close"` case.
 
 ## Outside this design folder
 
