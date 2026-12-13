@@ -764,11 +764,14 @@ _HEAVY_SUITES = []   # one entry once read: (HEAVY, GUARD_SUITE, LONG, the table
 TABLE_UNREAD = ("The long-file table (.github/scripts/suite-seconds.json) could not be read in full, so a long file may be missing from this check.")
 
 
+LONG_FLAG_KEYS = ("flags", "value_flags", "eq_flags")   # the table's row fields that list words (`_suite_narrowed`)
+
+
 def _usable_row(row) -> bool:
-    """True for a table row this reader can judge: a mapping with a number `s`, a boolean `cases` when it has one, and a list of words in `flags` when it has one."""
+    """True for a table row this reader can judge: a mapping with a number `s`, a boolean `cases` when it has one, and a list of words in each of LONG_FLAG_KEYS it has."""
     return (isinstance(row, dict) and isinstance(row.get("s"), (int, float)) and not isinstance(row.get("s"), bool)
             and isinstance(row.get("cases", True), bool)
-            and isinstance(row.get("flags", []), list) and all(isinstance(flag, str) for flag in row.get("flags", [])))
+            and all(isinstance(row.get(key, []), list) and all(isinstance(flag, str) for flag in row.get(key, [])) for key in LONG_FLAG_KEYS))
 
 
 def _long_suites(root: str):
@@ -815,9 +818,15 @@ def _heavy_suites():
 
 
 RUNNER_MODULES = {"unittest.py": "unittest", "pytest.py": "pytest"}   # what `_script_operand` reads `-m unittest` and `-m pytest` as
-RUNNER_VALUE_FLAGS = ("-k", "-m", "-p", "-c", "-o", "-n", "-s", "-t", "--deselect", "--ignore", "--rootdir", "--maxfail", "--junitxml", "--durations")
+# Each test runner's flags that take their value as the next word, so the value is no test file. `-s` and `-c` take none in either runner (pytest `-s` is no
+# capture; unittest `-c` is --catch), and unittest's `-s` only follows `discover`, a form `_suite_runs` does not read. A flag left out only leaves its value
+# read as one more operand, which names no listed file.
+PYTEST_VALUE_FLAGS = ("-k", "-m", "-p", "-o", "-n", "--deselect", "--ignore", "--rootdir", "--maxfail", "--junitxml", "--durations")
+UNITTEST_VALUE_FLAGS = ("-k", "-p", "-t", "--durations")
+TEST_RUNNER_VALUE_FLAGS = {"pytest": PYTEST_VALUE_FLAGS, "unittest": UNITTEST_VALUE_FLAGS}
 RUNNER_NO_CASE_FLAGS = ("--collect-only", "--co", "-h", "--help")   # a run of the runner that runs no case
-NODE_VALUE_FLAGS = ("-r", "--require", "--import", "--loader", "--experimental-loader", "--test-name-pattern")
+NODE_VALUE_FLAGS = ("-r", "--require", "--import", "--loader", "--experimental-loader", "--test-name-pattern", "--test-reporter", "--test-timeout",
+                    "--test-concurrency", "--test-shard")
 
 
 def _node_script(tokens, index: int) -> str:
@@ -854,7 +863,7 @@ def _suite_runs(tokens, index: int, word: str, script: str):
             at += width
         elif token.startswith("-"):
             narrowed = narrowed or token.startswith("-k") or token in RUNNER_NO_CASE_FLAGS
-            at += 2 if token in RUNNER_VALUE_FLAGS else 1
+            at += 2 if token in TEST_RUNNER_VALUE_FLAGS[runner] else 1
         else:
             if token != "discover":
                 operands.append((token.replace("\\", "/"), at))
@@ -871,17 +880,31 @@ def _suite_runs(tokens, index: int, word: str, script: str):
     return runs
 
 
+def _value_flag_given(tokens, row) -> bool:
+    """True when the segment gives a value flag of the table `row` a value. A `value_flags` word narrows when a word follows it (`--name x`); an `eq_flags`
+    word narrows also as `--flag=x`. A flag with no value after it, or `--flag=` with none, narrows nothing: the file runs whole. A word listed in neither is
+    read as the exact word only (`flags`), so `--starts=1` is a whole run. Each file's own reader decides which form it takes (hooks/test_wrappers.py reads
+    `--name x` only; node reads `--test-name-pattern` in both)."""
+    two_word, with_equals = row.get("value_flags", ()), row.get("eq_flags", ())
+    for at, token in enumerate(tokens):
+        if token in two_word and at + 1 < len(tokens) and tokens[at + 1] and not redirect_width(tokens, at + 1):
+            return True
+        if any(token.startswith(flag + "=") and len(token) > len(flag) + 1 for flag in with_equals):
+            return True
+    return False
+
+
 def _suite_narrowed(tokens, at: int, guard: bool, exported: bool = False, row=None, by_word=None, path: str = "") -> bool:
     """True when the segment names a narrowing for the suite whose script sits at `at`: for the guard suite an env word
     before the script, or `exported` (an earlier segment exported one), else a word after it that is no flag and no
     redirect, or `--list`, or `--help` of a .py file. `row` is the suite's table row. Its `flags` are the words that
-    run less than the file whole, read in any place of the segment (`node --test-name-pattern=x file`), `--name=x` as `--name x`. A row with
+    run less than the file whole, read in any place of the segment as the exact word, and its value flags (`_value_flag_given`) are read for a value. A row with
     `cases` False takes no class or case name, so a word after the file narrows nothing, and nor does `--list`
     or `--help`. `by_word`, when not None, is the answer a runner's own form gave (`_suite_runs`)."""
     if guard:
         return exported or any(GUARD_NARROWING.match(token) for token in tokens[:at])
     flags = (row or {}).get("flags", ())
-    if any(token == flag or token.startswith(flag + "=") for token in tokens for flag in flags):
+    if any(token in flags for token in tokens) or _value_flag_given(tokens, row or {}):
         return True
     if not (row or {}).get("cases", True):
         return False
@@ -1079,7 +1102,7 @@ def agent_full_lint_reason(matched: str) -> str:
         if row.get("cases", True):
             text = LONG_SUITE_REASON % (matched, row["s"], row["measured"], LONG_SUITE_DRAFT if row.get("draft") else LONG_SUITE_QUEUE)
         else:
-            flags = LONG_SUITE_FLAGS % " or ".join("`%s`" % flag for flag in row["flags"]) if row.get("flags") else ""
+            flags = LONG_SUITE_FLAGS % " or ".join("`%s`" % flag for flag in row.get("flags", []) + row.get("value_flags", [])) if row.get("flags") or row.get("value_flags") else ""
             text = LONG_SUITE_WHOLE_REASON % (matched, row["s"], row["measured"], flags,
                                               LONG_SUITE_DRAFT if row.get("draft") else LONG_SUITE_WHOLE_QUEUE)
     else:
@@ -1593,8 +1616,8 @@ UNTIL_NOTE = re.compile(r"\buntil:[ \t]*(\S[^\r\n]*)", re.I)
 SCRIPT_RUNNERS = ("npm", "pnpm", "yarn", "bun", "npx", "pnpx", "bunx")
 SCRIPT_MANAGERS = ("npm", "pnpm", "yarn", "bun")
 RUNNER_VERBS = ("run", "run-script", "exec", "dlx", "x")
-# A runner flag that takes its value as the next token, so the value is not the script name.
-RUNNER_VALUE_FLAGS = ("--prefix", "-w", "--workspace", "-C", "--dir", "--filter", "-F", "--cwd",
+# A package manager's flag that takes its value as the next token, so the value is not the script name.
+PACKAGE_VALUE_FLAGS = ("--prefix", "-w", "--workspace", "-C", "--dir", "--filter", "-F", "--cwd",
                       "-p", "--package")
 SERVER_SCRIPTS = ("dev", "serve", "start", "watch", "preview")
 SERVER_PROGRAMS = ("serve", "http-server", "live-server", "nodemon", "uvicorn", "http.server")
@@ -1679,7 +1702,7 @@ def _tokens_hit(tokens) -> str:
         # The flag skip below drops `--watch` and `--hot`, so both are read on `tail`, the whole args.
         while args and (args[0].startswith("-") or args[0] in RUNNER_VERBS):
             script = script and args[0] not in ("exec", "dlx", "x")  # a package binary, not a script
-            args = args[2:] if args[0] in RUNNER_VALUE_FLAGS else args[1:]
+            args = args[2:] if args[0] in PACKAGE_VALUE_FLAGS else args[1:]
         if not args:
             return ""
         name, rest = program_name(args[0]), args[1:]
@@ -1769,7 +1792,7 @@ FG_QUICK_FLAGS = {  # per program, the flags that run nothing: an info read or a
     "make": ("-n", "--dry-run", "--just-print", "--recon"),
     "gmake": ("-n", "--dry-run", "--just-print", "--recon"),
 }
-# RUNNER_VALUE_FLAGS is the one list of a package manager's flags that take a value. These managers read one of
+# PACKAGE_VALUE_FLAGS is the one list of a package manager's flags that take a value. These managers read one of
 # its flags as taking no value: pnpm `-w` is --workspace-root and npm `-p` is --parseable.
 FG_PACKAGE_BOOL_FLAGS = {"pnpm": ("-w",), "npm": ("-p",)}
 
@@ -1841,7 +1864,7 @@ def _fg_positional(args):
 
 
 def _fg_package_positional(word: str, args):
-    """The positional words of a package manager's args. A RUNNER_VALUE_FLAGS flag's value is skipped with it,
+    """The positional words of a package manager's args. A PACKAGE_VALUE_FLAGS flag's value is skipped with it,
     so `npm --prefix web test` reads `test`, unless FG_PACKAGE_BOOL_FLAGS names that flag for this manager."""
     found, at = [], 0
     while at < len(args):
@@ -1849,7 +1872,7 @@ def _fg_package_positional(word: str, args):
         at += 1
         if not arg.startswith("-"):
             found.append(arg)
-        elif arg in RUNNER_VALUE_FLAGS and arg not in FG_PACKAGE_BOOL_FLAGS.get(word, ()):
+        elif arg in PACKAGE_VALUE_FLAGS and arg not in FG_PACKAGE_BOOL_FLAGS.get(word, ()):
             at += 1
     return found
 
