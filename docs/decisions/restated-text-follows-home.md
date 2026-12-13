@@ -10,7 +10,7 @@ Owner, 2026-12-11 21:26 CST: "it needs to be a shared space that stylism ask is 
 
 Owner, 2026-12-12 14:25 CST: "there should just be one shared space with the rest just deleted and a lot more pointering, dont you think? to the best extent that it can be of course".
 
-Owner, 2026-12-12 14:31 CST: the one standard stays "write plainly only". The words "roughly ASD-STE100 at 80% intensity" go in as a nudge. No check refuses on them. The five habits (answer first, one idea per sentence, everyday words, one name per thing, nothing nobody asked for) go in the one home, "read by every check". Code checks cannot read prose; see Judges and checks.
+Owner, 2026-12-12 14:31 CST: the one standard stays "write plainly only", and the words ASD-STE100 stay in as a nudge. No check refuses on them. Owner, 2026-12-12 14:39 CST, answered "Yes, switch" to "Switch the rule's wording to 'in the spirit of ASD-STE100'?". This supersedes the owner's 2026-11-02 13:22 CST drop of STE as a named standard, and, for rule `output-write-in-ste`, the no "STE" name part of restart plan R37. The rest of R37 stands. The five habits (answer first, one idea per sentence, everyday words, one name per thing, nothing nobody asked for) go in the one home, "read by every check". Code checks cannot read prose; see Judges and checks.
 
 The goal had no home until this record. The answer is a pointer, not a copy: text that restates a rule names the rule's id, and a check or a judge reads the live rule. Nothing here is built yet. The record cites filed with this record are text only.
 
@@ -21,7 +21,7 @@ Premise checked: decision `agent-model-cap` gives haiku to the test-author, the 
 The one home is the `**Output.**` paragraph of CLAUDE.md. Its first sentence is rule `output-write-in-ste` (the one-line writing standard). Who reads it:
 
 - Main session: loads CLAUDE.md at start.
-- Subagents: load CLAUDE.md. Measured: a local Plan agent and a refuter load it (Plan by the planner; refuter by the coordinator's report). Other types and cloud: unknown until the probe.
+- Subagents: load CLAUDE.md. Measured: a local Plan agent and a refuter load it (Plan by the planner; refuter by the coordinator's report). Other agent types: the 15:04 probe says they load it (see Open premise). Cloud: unknown.
 - Output style `shiv-stylisms`: the main session only. It keeps the chat-only rules as real text: the question form, hand-offs, times, costs and the report blockquote. Its front-matter `description` stays, because the interface shows it.
 - Judges: load nothing. `decision_watch.invoke_model` runs with an empty config dir, `--safe-mode` and no tools (hooks/reply_judge.py:8-10). Code must put the text into the judge prompt.
 
@@ -48,12 +48,12 @@ Each habit names its anchor, the rule id that a check or a judge reads. Moved an
 | Habit | Anchor | Now | Action |
 |---|---|---|---|
 | answer first | `output-start-with-point` | shiv-stylisms.md:13 | move to CLAUDE.md |
-| one idea per sentence, plus the STE nudge | `output-write-in-ste` | CLAUDE.md:92 | reword (owner 14:31) |
-| everyday words | `style-plain-words` | shiv-stylisms.md:34 | move (see the next paragraph) |
+| one idea per sentence, plus the STE nudge | `output-write-in-ste` | CLAUDE.md:92 | done in #4702 (owner 14:31, 14:39) |
+| everyday words | `style-plain-words` | shiv-stylisms.md:34 | in the home text now (#4702); anchor stays (see the next paragraph) |
 | one name per thing | `speak-one-name-per-thing` | CLAUDE.md:88 | already there |
 | nothing nobody asked for | `style-cut-narration` | shiv-stylisms.md:14 | move |
 
-Branch `build/plain-writing-nudge` (3f0108a7b0, unmerged) puts one idea per sentence and everyday words into `output-write-in-ste`. If it lands, only `output-start-with-point` and `style-cut-narration` move. Anchor `style-simple-answer-short` (answer a simple question in 1 to 3 sentences) stays in the style. Owner question: it moves with the habits, or it stays (not blocking).
+PR #4702 has merged (`build/plain-writing-nudge`, merge 623472e4ae). It put one idea per sentence and everyday words into `output-write-in-ste`, and dropped the one-to-three-sentence limit from `style-simple-answer-short` (owner, 2026-12-11 21:50 CST, for a proportion wording). So only `output-start-with-point` and `style-cut-narration` still move. The everyday-words habit now sits in the home, so anchor `style-plain-words` stays in the style. Anchor `style-simple-answer-short` (its text is now the proportion wording, shiv-stylisms.md:22) stays in the style. Owner question: it moves with the habits, or it stays (not blocking).
 
 ## Judges and checks
 
@@ -77,11 +77,11 @@ Departs from: CLAUDE.md's sentence "Rules for replies to me, and not to agents, 
 ## Order of the pull requests
 
 1. First step (this change): this record, and the big-rocks sentence removed from 12 agent files. Checks: `hooks/test_agent_brief.py`, `rule_audit`, `check_record_slugs`, `stale_cites`, `cheap-lints --diff origin/main`, `check_glossary`, `ste_lint`. This record files owner rulings, so one fresh reviewer reads it before merge (rule `roles-solo-reviews-logic-diffs-only`).
-2. Act 0: the Haiku probe above. Not a pull request. Its result goes into the open premise.
+2. Act 0: the Haiku probe above. Not a pull request. Run 2026-12-12 15:04 CST; its result is in the open premise.
 3. PR 2, the home:
    - CLAUDE.md `**Output.**` paragraph, as one list (rule `speak-never-explain-in-paragraph`). Moved anchors keep their words.
    - `output-styles/shiv-stylisms.md`: one pointer line per moved anchor. Chat-only text stays.
-   - `docs/decisions/plain-prose-lint.md` line 8: rewritten in place (owner 14:31 ruling).
+   - `docs/decisions/plain-prose-lint.md` line 8: done in #4702 (owner 14:31 and 14:39 rulings).
    - `lint/test_rule_audit.py:2448`: re-point the `style-cut-narration` assertion to an anchor that stays in the style (decision `test-practices` P12, remold before add).
    - The page-reply judge needs no change for the move. The plan's one-line `reply_rule()` change is dropped: it reads `style-simple-answer-short` and three neighbours, and the move leaves them in the style.
    - CLAUDE.md's "Rules for replies to me" sentence ends before the `output-never-paste-passing-output` anchor. Compare each anchor's `anchor_sentences` text before and after (`stale_cites` `anchor_report`). Rewriting that sentence changes the prose of the `output-never-paste-passing-output` anchor and prints one stale_cites report line. Nothing fails.
@@ -100,7 +100,7 @@ PR 2 and PR 3 wait for the branches under Collisions.
 
 ## Collisions
 
-- `build/plain-writing-nudge` (3f0108a7b0) edits CLAUDE.md, `output-styles/shiv-stylisms.md`, `lint/rule_mechanisms.json` and decision `plain-prose-lint`. Merge status unknown.
+- `build/plain-writing-nudge` (3f0108a7b0) merged as #4702 (merge 623472e4ae), so it is no longer a collision.
 - `build/reply-judge` and `build/question-form-shorten` edit `output-styles/shiv-stylisms.md`. PR 2 waits for both, and for the unpushed wording change. `build/reply-judge` also edits `hooks/call_judge.py`.
 - `claude/report-claim-check-e3abf0` edits `hooks/reply_judge.py` (PR 3).
 - `claude/question-to-writer-4270a3` edits `hooks/call_judge.py` (PR 3).
@@ -146,7 +146,7 @@ What the cite-and-confirm check leaves open, so a reader knows the limit:
 - a restatement under the wrong id;
 - text built at run time from non-constant parts.
 
-Open premise: whether every agent type, local and cloud, loads root `CLAUDE.md`. Measured: a local Plan agent and a refuter load it. Until that is proven per type, no brief line is shortened. Lines keep their full text and gain the id.
+Open premise: whether every agent type, local and cloud, loads root `CLAUDE.md`. Measured: a local Plan agent and a refuter load it. Probe, 2026-12-12 15:04 CST: agent types load it. The runner cannot force a model and ran with hooks off, so the model that ran is not pinned and behaviour with hooks on is unmeasured (debt `probe-runner-cannot-force-model`). Cloud is still unknown. Until that is proven per type, no brief line is shortened. Lines keep their full text and gain the id.
 
 ## Cost
 
