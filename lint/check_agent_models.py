@@ -547,7 +547,8 @@ class CallScan(ast.NodeVisitor):
     """The invoke_model calls, the invoke_model definitions and the `--model` argument lists of one Python source, as (line, kind, text)
     findings, kind "red" or "unknown"."""
 
-    def __init__(self, rel, rows, by_file, modules, own, aliases=frozenset()):
+    def __init__(self, rel, rows, by_file, modules, own, aliases=frozenset(), home=False):
+        self.home = home  # the source defines invoke_model: its helpers hand on the model and effort their caller gave them
         self.rel, self.rows, self.by_file, self.modules, self.own = rel, rows, by_file, modules, own
         self.aliases = aliases | {"invoke_model"}
         self.found, self.params, self.scopes = [], [], []
@@ -693,8 +694,8 @@ class CallScan(ast.NodeVisitor):
             rows = [(self.rows[key][0].lower(), self.rows[key][1]) for key in named]  # a call that names its row meets that row only
         typed = []
         for nxt in models:
-            if isinstance(nxt, ast.Name) and any(nxt.id in frame for frame in self.params):
-                continue  # the one model caller passes the model it was handed; its callers are judged
+            if self.home and isinstance(nxt, ast.Name) and any(nxt.id in frame for frame in self.params):
+                continue  # the one model caller passes the model it was handed; its callers are judged. Any other parameter is no literal
             kind, value = self.resolve(nxt)
             if kind == "unknown":
                 self.add(node, "unknown", "`%s` argument's model is no literal, so it cannot be read" % MODEL_ARGV_FLAG)
@@ -705,8 +706,8 @@ class CallScan(ast.NodeVisitor):
             elif str(value).lower() not in {model for model, _ in rows}:
                 self.add(node, "red", "`%s %s` differs from its row, which says %s." % (MODEL_ARGV_FLAG, value, " or ".join(sorted({model for model, _ in rows}))))
         for nxt in efforts:
-            if isinstance(nxt, ast.Name) and any(nxt.id in frame for frame in self.params):
-                continue  # the one caller passes the effort it was handed; its callers are judged
+            if self.home and isinstance(nxt, ast.Name) and any(nxt.id in frame for frame in self.params):
+                continue  # the one model caller passes the effort it was handed; its callers are judged
             kind, value = self.resolve(nxt)
             if kind == "unknown":
                 self.add(node, "unknown", "`%s` argument's effort is no literal, so it cannot be read" % EFFORT_ARGV_FLAG)
@@ -736,7 +737,7 @@ NO_POINTER_EXCEPTIONS = (
     ("bin/hook-cap-test", "MODEL", "a stand-alone script that starts its own `claude` run", "hook cap test", "model"),
     ("mods/decision-watch/hooks/register.mjs", "$.model.complete", "a mod runs inside the app and cannot read the table", "decision watch mod", "call scan"),
     ("mods/plain-diff/hooks/register.mjs", "$.model.complete", "a mod runs inside the app and cannot read the table", "plain-diff mod note", "call scan"),
-    ("settings.json", "CLAUDE_CODE_SUBAGENT_MODEL", "the app reads the env before any code runs", "claude_code_subagent_model", "call scan"),
+    ("settings.json", "CLAUDE_CODE_SUBAGENT_MODEL", "the app reads the env before any code runs", "CLAUDE_CODE_SUBAGENT_MODEL".lower(), "call scan"),  # the row key is the env name in lower case
 )
 
 
@@ -816,7 +817,8 @@ def judge_call_problems():
         parsed.append((rel, tree))
         modules.setdefault(os.path.splitext(os.path.basename(rel))[0], constants_of(tree))
     for rel, tree in parsed:
-        scan = CallScan(rel, rows, by_file, modules, constants_of(tree), model_aliases(tree))
+        home = any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == "invoke_model" for n in tree.body)
+        scan = CallScan(rel, rows, by_file, modules, constants_of(tree), model_aliases(tree), home)
         scan.visit(tree)
         for line, kind, text in sorted(scan.found):
             (red if kind == "red" else unknown).append("%s:%d: %s%s" % (rel, line, "unknown: " if kind == "unknown" else "", text))
