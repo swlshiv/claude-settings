@@ -267,6 +267,16 @@ class NextActShapes(LedgerCase):
         self.assertEqual(act, "lane round 2", f"#7's record fails round 1, so round 2 is the next round owed:\n{out}")
         self.assertFalse(red, f"#7 has no limit on lane round 2, and its line reads RED:\n{out}")
 
+    def test_a_record_that_fails_round_three_owes_no_round_and_reads_new_pull_request(self):
+        # Scope first: the record is open at the live head, so its next step is the one pr_next_round gives. A failed last round leaves no round to
+        # owe: pr_next_round gives None, and the act is a new pull request, not a lane round.
+        rec = tm.parse_text(self, tm.record_text(rounds=tm.REVIEW_FAILED_THREE))
+        self.assertEqual(tm.record_state(self, tm.record_text(rounds=tm.REVIEW_FAILED_THREE)), "open", "the record that fails rounds 1 to 3 does not read open")
+        self.assertIsNone(tm.review_fn(self, "pr_next_round")(rec), "pr_next_round owes a round after a failed round 3, which is the last round")
+        out = self.reviewed(LedgerHost([pull(7)], comments=[record(7, 3, rounds=tm.REVIEW_FAILED_THREE)]))
+        act, _red = self.next_act(out, 7)
+        self.assertEqual(act, "new pull request", f"#7's record fails rounds 1 to 3, so no round is left and its act is a new pull request:\n{out}")
+
     def test_a_stale_record_with_a_failed_fix_verifier_reads_fresh_full_review(self):
         fix = tm.fix_verifier_line("FAIL", head=OTHER)
         host = LedgerHost([pull(7)], comments=[record(7, 10, head=OLD, fix=(fix,))], commits={LIVE: [OLD]})
