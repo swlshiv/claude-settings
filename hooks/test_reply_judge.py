@@ -3100,6 +3100,19 @@ def case_unreadable_transcript_sends_no_list_and_no_note():
               finding_lines(config))
 
 
+def case_reads_list_rides_the_older_prompt_only():
+    config = sample_config("reads-older-only")
+    reads = read_records([read_of("hooks/reply_judge.py")])
+    run1 = run_hook(MARK, answer=OK_ANSWER, config=config, session="reads-older-only", transcript=reads)
+    check("older only: Stop 1 judges the older rules", carries_older_rules(run1), run1.calls)
+    check("older only: Stop 1 carries the Reads list", "hooks/reply_judge.py" in reads_in_prompt(run1, MARK),
+          reads_in_prompt(run1, MARK))
+    run2 = run_hook(MARK, answer=OK_ANSWER, config=config, session="reads-older-only", transcript=reads)
+    check("older only: Stop 2 makes one call, for the new rules only", new_rules_only(run2), run2.calls)
+    check("older only: Stop 2 carries no Reads list entry and no bare-claim sentence",
+          reads_in_prompt(run2, MARK) == [] and not reads_sentence(run2), reads_in_prompt(run2, MARK))
+
+
 def case_reads_claim_backed_by_a_listed_read_sends_that_read():
     reads = [read_of(".github/rulesets/main.json"), read_of("hooks/reply_judge.py")]
     run = run_hook(BACKED_REPLY, answer=OK_ANSWER, transcript=read_records(reads))
@@ -3257,6 +3270,7 @@ CASES = (
     case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim,
     case_reads_claim_backed_by_a_listed_read_sends_that_read,
     case_unreadable_transcript_sends_no_list_and_no_note,
+    case_reads_list_rides_the_older_prompt_only,
 )
 
 
