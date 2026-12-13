@@ -154,11 +154,17 @@ def held_by(hat):
     return "the holder of " + lease_ref(hat)
 
 
+def holder_re(hat):
+    """The Covers pattern for the holder of a hat's lease: held_by, with the `(hooks/lease.py)` note a line may add after it."""
+    return re.escape(held_by(hat)) + r"(?: \(hooks/lease\.py\))?"
+
+
 # The Covers text names the coordinator's merge go to its batch runner; the Never covers names the
-# merge asks that stay refused.
-MERGE_GO_SCOPE = (("sender holds the coordinator's lease", re.escape(held_by(COORDINATOR_HAT))),
-                  ("batch runner holds its lease", re.escape(held_by(lease.BATCH_HAT))),
-                  ("batch runner it created", "batch runner it created"),
+# merge asks that stay refused. The sender and receiver patterns keep their verbs and their order, so a
+# swap of the two holders fails them.
+MERGE_GO_SCOPE = (("sender holds the coordinator's lease and may send", holder_re(COORDINATOR_HAT) + r" may send\b"),
+                  ("batch runner it created, then the holder of its lease",
+                   r"batch runner it created, " + holder_re(lease.BATCH_HAT)),
                   ("same repo's remote", "on the same repo's remote"),
                   ("standing-merge-grant", "standing-merge-grant"), ("merge go", "merge go"),
                   ("named PR", "for a named PR"))
@@ -662,8 +668,9 @@ class RelayedMergeYesIsAllowed(unittest.TestCase):
 
     def test_covers_names_the_coordinator_lease(self):
         entry = self.relayed_merge_entry()
-        self.assertIn(held_by(COORDINATOR_HAT), bounds_text(entry),
-                      "Covers text must require the holder of the coordinator's lease: %s" % held_by(COORDINATOR_HAT))
+        self.assertRegex(bounds_text(entry), holder_re(COORDINATOR_HAT) + " relayed to ",
+                         "Covers text must have the holder of the coordinator's lease relay the owner yes: %s"
+                         % held_by(COORDINATOR_HAT))
 
     def test_covers_names_the_pull_request_the_relay_names(self):
         entry = self.relayed_merge_entry()
@@ -672,8 +679,9 @@ class RelayedMergeYesIsAllowed(unittest.TestCase):
 
     def test_covers_names_the_batch_runner_that_merges(self):
         entry = self.relayed_merge_entry()
-        self.assertIn(held_by(lease.BATCH_HAT), bounds_text(entry),
-                      "Covers text must name the holder of the batch runner's lease as the session that merges")
+        self.assertRegex(bounds_text(entry), r" relayed to " + holder_re(lease.BATCH_HAT),
+                         "Covers text must have the relay reach the holder of the batch runner's lease, which merges: %s"
+                         % held_by(lease.BATCH_HAT))
 
     def test_never_covers_names_a_batch_runner_not_holding_its_lease(self):
         clause = never_covers(self.relayed_merge_entry())
@@ -729,20 +737,21 @@ class ConsultantRelayedMergeYesIsAllowed(unittest.TestCase):
 
     def test_covers_names_the_consultant_lease(self):
         entry = self.consultant_merge_entry()
-        self.assertIn(held_by(CONSULTANT_HAT), bounds_text(entry),
-                      "Covers text must require a relay from the holder of the consultant's lease: %s"
-                      % held_by(CONSULTANT_HAT))
+        self.assertRegex(bounds_text(entry), holder_re(CONSULTANT_HAT) + " relayed to ",
+                         "Covers text must have the holder of the consultant's lease relay the owner yes: %s"
+                         % held_by(CONSULTANT_HAT))
 
     def test_covers_names_the_triage_lease(self):
         entry = self.consultant_merge_entry()
-        self.assertIn(held_by(TRIAGE_HAT), bounds_text(entry),
-                      "Covers text must allow the relay to pass through the holder of the triage lease: %s"
-                      % held_by(TRIAGE_HAT))
+        self.assertRegex(bounds_text(entry), "through " + holder_re(TRIAGE_HAT) + " that forwards",
+                         "Covers text must let the relay pass through the holder of the triage lease, which forwards: %s"
+                         % held_by(TRIAGE_HAT))
 
     def test_covers_names_the_batch_runner_that_merges(self):
         entry = self.consultant_merge_entry()
-        self.assertIn(held_by(lease.BATCH_HAT), bounds_text(entry),
-                      "Covers text must name the holder of the batch runner's lease as the session that merges")
+        self.assertRegex(bounds_text(entry), r" relayed to " + holder_re(lease.BATCH_HAT),
+                         "Covers text must have the relay reach the holder of the batch runner's lease, which merges: %s"
+                         % held_by(lease.BATCH_HAT))
 
     def test_covers_names_the_pull_request_the_relay_names(self):
         entry = self.consultant_merge_entry()
@@ -861,8 +870,9 @@ class BatchRunnerMergeIsAllowed(unittest.TestCase):
 
     def test_covers_names_the_coordinator_as_sender(self):
         entry = self.batch_merge_entry()
-        self.assertIn(held_by(COORDINATOR_HAT), bounds_text(entry),
-                      "Covers text must name the holder of the coordinator's lease as the merge go's sender")
+        self.assertRegex(bounds_text(entry), holder_re(COORDINATOR_HAT) + " that created it sent it a merge go",
+                         "Covers text must name the holder of the coordinator's lease as the merge go's sender: %s"
+                         % held_by(COORDINATOR_HAT))
 
     def test_covers_names_the_pull_request_the_merge_go_names(self):
         entry = self.batch_merge_entry()
