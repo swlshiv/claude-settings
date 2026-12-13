@@ -1613,7 +1613,7 @@ def case_compaction_audit_refuses_bash_and_write():
 
 def case_audit_spawn_clears_flag_and_writes_pass():
     """An Audit: spawn from the main session is allowed and marks the audit flag `sent`: the hold. The next call
-    finds no transcript (none is written here), so the hold opens and clears the flag. After it, Bash, Write
+    reads both audits' reports in the transcript, so the hold opens and clears the flag. After it, Bash, Write
     and Stop all pass."""
     c = Case("clears")
     try:
@@ -1629,7 +1629,9 @@ def case_audit_spawn_clears_flag_and_writes_pass():
         if not step("the Audit: spawn from the main session is allowed", allowed_why(spawn)):
             return
         step("the Audit: spawn marks the audit flag sent, so the hold holds it", audit_sent(c, SID))
-        step("the next call, with no transcript to read, opens the hold: Bash is allowed",
+        guard_call(c, SID, "Agent", AUDIT_WORDS_SPAWN)
+        audit_reported(c)
+        step("the next call, with both audits reported in the transcript, opens the hold: Bash is allowed",
              allowed_why(guard_call(c, SID, "Bash", BASH)))
         step("the open hold clears the audit flag",
              "" if not os.path.isfile(audit_flag(c, SID)) else "the audit flag is still set after the next call")
@@ -3351,6 +3353,17 @@ AUDIT_REPLY = "\n".join([
     "DONE", "- `%s` merged" % BASE_PR_DONE, ""])
 # The owner-words audit's reply for the flows that do not test its tokens: it lists nothing the handoff lacks.
 AUDIT_WORDS_REPLY = "\n".join(["DONE", "- `#40002` merged", ""])   # a DONE id the flows never drop: #3840 stays the handoff audit's
+AUDIT_AGENT_WORDS = "b8e4d0f21c3e5f69"   # the owner-words audit's background agent id
+AUDIT_WORDS_MISSING = "#40009"           # the owner-words audit lists it MISSING: an ask of his the handoff lost
+FIXTURE_NOW = "2026-10-03T10:01:00+00:00"   # a minute after the fixtures' audit spawns (their stamps are 10:00Z): inside the hold cap
+EPOCH_0930 = 1791019800   # 2026-10-03T09:30:00Z, before the job stamps that the fixtures write at 10:00Z
+EPOCH_1030 = 1791023400   # 2026-10-03T10:30:00Z, after them
+# The owner's words, and the handoff lines that quote them (decision precompact-handoff, item 16: a line that quotes him).
+QUOTE_OWNER = ("Please keep the owner's quoted words — of the handoff — whole, always. "
+               "Also keep the rule of the second line whole.")
+QUOTE_SPAN = "keep the owner’s quoted words — of the handoff — whole"   # the span the handoff quotes
+QUOTE_SPAN_TWO = "keep the rule of the second line whole"
+QUOTE_LINE = '- The owner wrote "%s" as a rule.' % QUOTE_SPAN
 TRANSCRIPT_NAME = os.path.basename(SESSION_TRANSCRIPT)
 TRANSCRIPT_PROBE_SRC = (probe_preamble("os.path.basename(s) == %r" % TRANSCRIPT_NAME, watch_stat=False)
                         + "\n" + ROOMY_DISK_SRC)
@@ -3366,6 +3379,13 @@ def rec(kind, blocks, **extra):
     line = {"type": kind, "message": {"content": blocks}, "timestamp": "2026-10-03T10:00:00Z"}
     line.update(extra)
     return json.dumps(line)
+
+
+def owner_rec(words):
+    """One of his typed turns in the compact form the harness writes. owner_messages matches the bytes `"type":"user"`,
+    so rec()'s spaced form would hide the turn from it."""
+    line = {"type": "user", "message": {"content": [{"type": "text", "text": words}]}, "timestamp": "2026-10-03T10:00:00Z"}
+    return json.dumps(line, separators=(",", ":"))
 
 
 def launch_shell(job, tu):
@@ -3448,12 +3468,43 @@ def state_json(c, sid):
         return f.read()
 
 
+def launch_text(agent):
+    """The text of a background agent's launch result, as the harness writes it when the record has no toolUseResult."""
+    return "Async agent launched successfully.\nagentId: %s (use SendMessage to continue this agent)." % agent
+
+
+def audit_records(mode, reply=None, words_reply=None):
+    """The two audit spawns of one compaction, as transcript records: the handoff audit's call and its result, then the
+    owner-words audit's call and its result. The handoff audit's result is `mode`: sync (`reply`, or AUDIT_REPLY when none
+    is given, as its tool result), async (its launch result only: the audit still runs), async-text (the same launch with no
+    toolUseResult), or null (an empty result)."""
+    after = [spawn_call("tu-audit", AUDIT_SPAWN)]
+    if mode == "sync":
+        after.append(spawn_result("tu-audit", AUDIT_REPLY if reply is None else reply))
+    elif mode == "null":
+        after.append(spawn_result("tu-audit", None))
+    elif mode == "async-text":
+        after.append(spawn_result("tu-audit", launch_text(AUDIT_AGENT)))
+    else:
+        after.append(spawn_result("tu-audit", "Async agent launched", toolUseResult={
+            "isAsync": True, "status": "async_launched", "agentId": AUDIT_AGENT, "outputFile": "/wave2/audit.output"}))
+    after += [spawn_call("tu-words", AUDIT_WORDS_SPAWN), spawn_result("tu-words", words_reply or AUDIT_WORDS_REPLY)]
+    return after
+
+
+def audit_reported(c):
+    """The session's transcript with both audits reported (audit_records, sync) after one message of his. The next call
+    reads the reports and opens the hold."""
+    write_transcript_at(c, [rec("user", [{"type": "text", "text": "hello"}])] + audit_records("sync"))
+
+
 def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseline=BASELINE, chained=False,
-                 full=False, baseline_text=None, rewrite_text=None, before_stop=None, words_reply=None):
+                 full=False, baseline_text=None, rewrite_text=None, before_stop=None, words_reply=None, owner=()):
     """One compaction, one audit and one rewrite. The handoff holds `baseline` at PreCompact. The audit's result is
     `mode`: sync (`reply`, or AUDIT_REPLY when none is given, as its tool result), async (the audit still runs: its
-    launch result only), or null (a result the transcript cannot read). Then the handoff becomes handoff_with(tokens),
-    and Stop runs. With `chained`, a Stop before the spawn blocks for the audit, and the Stop after the rewrite runs
+    launch result only), async-text (the same launch with no toolUseResult), or null (an empty result; see audit_records).
+    `owner` is a list of his typed messages, written before PreCompact. Then the handoff becomes handoff_with(tokens), or
+    `rewrite_text` when given, and Stop runs. With `chained`, a Stop before the spawn blocks for the audit, and the Stop after the rewrite runs
     with stop_hook_active true, as a Stop does after an earlier block. Returns the runs and the rewrite flag: pre,
     post, read, first (the Stop before the spawn; None unless chained), spawn (the guard's decision), flag, stop.
     `full` routes the rewrite through the guard instead: a six-section handoff (full_handoff) written by a plain Write
@@ -3464,7 +3515,8 @@ def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseli
     base_text = baseline_text if baseline_text is not None else (
         full_handoff(work=tok_lines(baseline)) if full else handoff_with(baseline))
     put(c.handoff(sid), base_text)
-    before = [rec("user", [{"type": "text", "text": "hello"}])] + launch_shell(JOB_DEAD, "tu-dead")
+    before = ([rec("user", [{"type": "text", "text": "hello"}])]
+              + [owner_rec(words) for words in owner] + launch_shell(JOB_DEAD, "tu-dead"))
     write_transcript_at(c, before)
     pre = pre_compact_at(c, sid)
     post = c.post_compact(sid)
@@ -3472,17 +3524,9 @@ def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseli
     first = stop_at(c, sid) if chained else None
     spawn = guard_call(c, sid, "Agent", AUDIT_SPAWN)
     flag = os.path.isfile(c.state("%s.rewrite" % sid))
-    after = [spawn_call("tu-audit", AUDIT_SPAWN)]
-    if mode == "sync":
-        after.append(spawn_result("tu-audit", AUDIT_REPLY if reply is None else reply))
-    elif mode == "null":
-        after.append(spawn_result("tu-audit", None))
-    else:
-        after.append(spawn_result("tu-audit", "Async agent launched", toolUseResult={
-            "isAsync": True, "status": "async_launched", "agentId": AUDIT_AGENT, "outputFile": "/wave2/audit.output"}))
+    after = audit_records(mode, reply, words_reply)
     # The second audit (owner words) is sent in the same message, and its reply is in by the Stop.
     guard_call(c, sid, "Agent", AUDIT_WORDS_SPAWN)
-    after += [spawn_call("tu-words", AUDIT_WORDS_SPAWN), spawn_result("tu-words", words_reply or AUDIT_WORDS_REPLY)]
     after += [finish(JOB_DEAD)] + launch_shell(JOB_NEW, "tu-new")
     write_transcript_at(c, before + after)
     window = write = None
@@ -3494,7 +3538,7 @@ def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseli
         put(c.handoff(sid), text)
         c.read(sid, c.handoff(sid))   # a read before Stop, owed by no rewrite (ruling of 16:34 CST Dec 6, 2026); it keeps each Stop case on the judgment it tests
     else:
-        put(c.handoff(sid), handoff_with(tokens))
+        put(c.handoff(sid), rewrite_text if rewrite_text is not None else handoff_with(tokens))
     if before_stop is not None:
         before_stop(c)
     calls = len(gh_calls(c))
@@ -3641,7 +3685,9 @@ def case_audit_spawn_sets_rewrite_flag():
         step("the audit spawn marks the audit flag sent, the hold", audit_sent(c, SID))
         step("the spawn itself sets no rewrite flag",
              "" if not os.path.isfile(c.state("%s.rewrite" % SID)) else "the rewrite flag is set by the spawn itself")
-        step("the next call, with no transcript to read, opens the hold: Bash is allowed",
+        guard_call(c, SID, "Agent", AUDIT_WORDS_SPAWN)
+        audit_reported(c)
+        step("the next call, with both audits reported in the transcript, opens the hold: Bash is allowed",
              allowed_why(guard_call(c, SID, "Bash", BASH)))
         step("the open hold sets the rewrite flag, state/handoff/<sid>.rewrite",
              "" if os.path.isfile(c.state("%s.rewrite" % SID)) else "no %s.rewrite flag after the hold opened" % SID)
@@ -3772,6 +3818,20 @@ def case_unreadable_audit_falls_back():
 
 
 def case_stop_quiet_while_audit_runs():
+    """Runs _stop_quiet_while_audit_runs on the synthetic clock FIXTURE_NOW, a minute after the fixtures' spawns, so the
+    audit is inside its hold cap. The real clock is ten weeks past the fixtures and would end the hold."""
+    saved = os.environ.get("LOCAL_TIME_NOW")
+    os.environ["LOCAL_TIME_NOW"] = FIXTURE_NOW
+    try:
+        _stop_quiet_while_audit_runs()
+    finally:
+        if saved is None:
+            os.environ.pop("LOCAL_TIME_NOW", None)
+        else:
+            os.environ["LOCAL_TIME_NOW"] = saved
+
+
+def _stop_quiet_while_audit_runs():
     """While the audit agent runs in the background, Stop is quiet even though the rewrite dropped an open PR. Once the
     audit's reply is in the transcript, the same drop is refused: the twin."""
     c1 = Case("quiet-async")
@@ -3813,7 +3873,9 @@ def case_failed_precompact_passes_and_clears():
         if not step("the Audit: spawn is allowed", allowed_why(spawn)):
             return
         step("the audit spawn marks the audit flag sent, the hold", audit_sent(c, SID))
-        step("the next call, with no transcript to read, opens the hold: Bash is allowed",
+        guard_call(c, SID, "Agent", AUDIT_WORDS_SPAWN)
+        audit_reported(c)   # written after PreCompact, which found no transcript: the digest failed, not the reports
+        step("the next call, with both audits reported in the transcript, opens the hold: Bash is allowed",
              allowed_why(guard_call(c, SID, "Bash", BASH)))
         step("the open hold sets the rewrite flag",
              "" if os.path.isfile(c.state("%s.rewrite" % SID)) else "no %s.rewrite flag after the hold opened" % SID)
@@ -3952,23 +4014,32 @@ def parse_audit_run(c, text):
     return json.loads(proc.stdout.strip() or "null"), ""
 
 
-def audit_reply_of(c, lines):
-    """audit_reply of the transcript `lines`, written at SESSION_TRANSCRIPT in c.proj, run in a child process that
-    loads the scratch copies of the hook (hook_dir). The path stays relative: audit_spawn accepts a spawn only when its
-    prompt names the exact path that audit_reply is given. Returns (agent, parsed, why): `why` names the one cause when
-    the child run itself fails."""
+def audit_read(c, lines, expr):
+    """`expr`, a reread_check call on `t` (the transcript path), run on the transcript `lines`, written at SESSION_TRANSCRIPT
+    in c.proj, in a child process that loads the scratch copies of the hook (hook_dir). The path stays relative: audit_spawn
+    accepts a spawn only when its prompt names the exact path that the reader is given. Returns (value, why): `why` names
+    the one cause when the child run itself fails."""
     write_transcript_at(c, lines)
     d = hook_dir(c, "audit_reply")
-    code = ("import json, sys; sys.path.insert(0, %r); import reread_check as r; "
-            "print(json.dumps(r.audit_reply(%r)))" % (d, SESSION_TRANSCRIPT))
+    code = ("import json, sys; sys.path.insert(0, %r); import reread_check as r; t = %r; "
+            "print(json.dumps(%s))" % (d, SESSION_TRANSCRIPT, expr))
     proc = subprocess.run([sys.executable, "-c", code], cwd=c.proj, capture_output=True, text=True,
                           env=c.env(), timeout=120)
     if proc.returncode != 0:
-        return None, None, "audit_reply did not run: rc=%r err=%r" % (proc.returncode, tail(proc.stderr))
+        return None, "%s did not run: rc=%r err=%r" % (expr, proc.returncode, tail(proc.stderr))
     try:
-        agent, parsed = json.loads(proc.stdout.strip())
+        return json.loads(proc.stdout.strip()), ""
     except ValueError:
-        return None, None, "audit_reply printed no (agent, parsed) pair: %r" % tail(proc.stdout)
+        return None, "%s printed no JSON: %r" % (expr, tail(proc.stdout))
+
+
+def audit_reply_of(c, lines):
+    """audit_reply of the transcript `lines` (see audit_read). Returns (agent, parsed, why): `why` names the one cause
+    when the child run itself fails."""
+    value, why = audit_read(c, lines, "r.audit_reply(t)")
+    if why:
+        return None, None, why
+    agent, parsed = value
     return agent, parsed, ""
 
 
@@ -4070,6 +4141,14 @@ def case_f6_missing_handoff_passes_and_keeps_flag():
         if not step("the Audit: spawn is allowed", allowed_why(spawn)):
             return
         if not step("the audit spawn marks the audit flag sent, the hold", audit_sent(c, SID)):
+            return
+        guard_call(c, SID, "Agent", AUDIT_WORDS_SPAWN)
+        audit_reported(c)
+        if not step("the next call, with both audits reported, opens the hold: Bash is allowed",
+                    allowed_why(guard_call(c, SID, "Bash", BASH))):
+            return
+        if not step("the open hold sets the rewrite flag, so Stop owes a judgment",
+                    "" if os.path.isfile(c.state("%s.rewrite" % SID)) else "no %s.rewrite flag after the hold opened" % SID):
             return
         os.remove(c.handoff(SID))
         stop = stop_at(c, SID)
