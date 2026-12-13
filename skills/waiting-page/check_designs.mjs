@@ -63,6 +63,7 @@ function stubDb({ doc, answers }) {
       onSnapshot: (cb) => { setTimeout(() => cb({ exists: false, data: () => null }), 0); return () => {}; },
     }),
   });
+  window.__noSlide = true; // the floor judges a wide picture fitted to the card width, not as a phone slides it (fitFrame)
   window.__dfit = 0; // each design frame reports its height once it has loaded; the page's own listener then fits it
   addEventListener("message", (e) => { if (e.data && e.data.dfit) window.__dfit++; });
   window.claude = { use: async (cap) => (cap === "db" ? { collection: coll, doc: (p) => coll(p.split("/")[0]).doc(p.split("/")[1]) } : null) };

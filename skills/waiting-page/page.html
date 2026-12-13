@@ -4550,7 +4550,8 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
     const bw = box ? Math.max(box.w, 1) : DW;
     let sc = Math.min(maxScale || 1, ww / bw, maxH ? Math.max(maxH / Math.max(box ? box.h : ht, 1), MIN_PIC / bw) : Infinity);
     // On a phone, a card picture drawn wider than a phone keeps reading size and slides, where its width alone would take it under. Height never decides this.
-    const slide = !!maxH && !folded && DW > FIT_W && onPhone() && ww / bw < READING;
+    // The design check sets __noSlide, so its floor judges each picture as fitted to the card width.
+    const slide = !window.__noSlide && !!maxH && !folded && DW > FIT_W && onPhone() && ww / bw < READING;
     if (slide) sc = READING;
     // A box more than 4 times as tall as it is wide would pass maxH. It keeps its scale and scrolls in a maxH box. A pass of 1px or less counts as fitting.
     const scroll = !!maxH && Math.ceil(Math.max(box ? box.h : ht, 1) * sc) > maxH + 1;
