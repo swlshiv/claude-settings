@@ -47,11 +47,12 @@ import json
 import math
 import os
 import re
-import subprocess
 import sys
 import textwrap
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
+import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 PLANTS_FILE = "lint/spot_check_labelled.json"
 LAST_RUN_FILE = "last-run.json"  # in the key folder
 
@@ -97,7 +98,7 @@ class Unknown(Exception):
 # ---- git ------------------------------------------------------------------------------------------------------------
 
 def git(repo, *args, check=True):
-    run = subprocess.run(["git", "-C", repo] + list(args), capture_output=True)
+    run = _nowindow.run(["git", "-C", repo] + list(args), capture_output=True)
     if run.returncode != 0 and check:
         raise Unknown("git %s failed: %s" % (" ".join(args[:2]), run.stderr.decode("utf-8", "replace").strip()[:200]))
     return run.stdout.decode("utf-8", "replace") if run.returncode == 0 else None
@@ -117,7 +118,7 @@ def require_range(repo, since, head):
     if since == head:
         raise Unknown("--since and --head are the same commit %s: an empty range reads no week of tests; if origin/main is "
                       "old, run `git fetch origin main`" % since[:10])
-    run = subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", since, head], capture_output=True)
+    run = _nowindow.run(["git", "-C", repo, "merge-base", "--is-ancestor", since, head], capture_output=True)
     if run.returncode == 1:
         raise Unknown("--since %s is no ancestor of --head %s: run `git fetch origin main`, or give a --since on the history "
                       "of --head" % (since[:10], head[:10]))
@@ -134,7 +135,7 @@ def pack_tally(count, not_checked):
 def blobs(repo, rev, paths):
     """{path: text or None} for each path at rev, through one `git cat-file --batch`. None when the path is not there."""
     request = "".join("%s:%s\n" % (rev, p) for p in paths).encode("utf-8")
-    run = subprocess.run(["git", "-C", repo, "cat-file", "--batch"], input=request, capture_output=True)
+    run = _nowindow.run(["git", "-C", repo, "cat-file", "--batch"], input=request, capture_output=True)
     if run.returncode != 0:
         raise Unknown("git cat-file failed: %s" % run.stderr.decode("utf-8", "replace").strip()[:200])
     data, at, found = run.stdout, 0, {}
