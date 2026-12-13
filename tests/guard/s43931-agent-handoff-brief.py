@@ -16,7 +16,7 @@ AB_OTHER = os.path.join(ROOT, "ab-notes.md")    # another file, not a session ha
 AB_HANDOFF = hs_handoff(HS_CFG)                 # the parent session's handoff under the installed prompt
 AB_BRIEF_NAMED = "Prior work: none. Rewrite the session handoff at %s whole, keeping every section." % AB_HANDOFF
 AB_BRIEF_PLAIN = "Prior work: none. Read the repo and list its tests."
-# A workflow agent's own transcript sits in a run folder under the parent's subagents folder, not beside it. Its parent
+# A workflow agent's own transcript sits in a run folder under the parent's agent transcript folder, not beside it. Its parent
 # transcript has no spawn for it, so the brief must come from that folder or the guard reads no brief and allows.
 AB_WF_T = os.path.join(AB_DIR, "wf", "session.jsonl")          # the parent transcript of the two workflow agents
 AB_WF_AGENT = "5b1e0d3c9a7f2b64"                                # a workflow agent whose brief names no handoff
