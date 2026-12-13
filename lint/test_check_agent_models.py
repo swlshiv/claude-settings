@@ -1791,6 +1791,13 @@ class ModelNameRed(unittest.TestCase):
     def test_live_sentence_saying_a_judge_runs_a_model_is_red(self):
         self.red_at("docs/guide.md", "The judge runs haiku through the call.\n", "The judge runs", entries=())
 
+    def test_pronoun_after_a_role_that_runs_a_model_is_red(self):
+        # "It" takes the role that stands before it in the same paragraph as its subject. The second sentence has no subject of its
+        # own, so only the pronoun reader makes it a statement: a pass here means that reader did not run.
+        for size, filler in SIZES:
+            with self.subTest(size=size):
+                self.red_at("docs/guide.md", prose_sized("The builder starts first. It runs Haiku.", filler), "It runs Haiku", entries=())
+
 
 class ModelNameControls(unittest.TestCase):
     """Each control passes: a name that is no model name, or a sentence that is history or a held item. Each run also names the
@@ -1825,7 +1832,16 @@ class ModelNameControls(unittest.TestCase):
                 self.clean({"docs/guide.md": sentence})
 
     def test_quoted_model_word_is_no_prose(self):
-        self.clean({"docs/guide.md": 'The reviewer runs "opus" only.\n'})
+        # A quoted model word clears a sentence that also states a model, as in `Reviewers run Sonnet, not "opus".`: the quote
+        # alone states nothing, so the second sentence is the one the quoted word must excuse.
+        for sentence in ('The reviewer runs "opus" only.\n', 'The reviewer runs Sonnet, not "opus".\n'):
+            with self.subTest(sentence=sentence):
+                self.clean({"docs/guide.md": sentence})
+
+    def test_typed_phrase_naming_a_model_is_no_prose(self):
+        # A backticked phrase of two or more words is typed wording, so a model word inside it is no statement. Without the strip
+        # of such a phrase, the phrase's own `runs haiku at high` reads as a live rule.
+        self.clean({"docs/guide.md": "Write the phrase `builder runs haiku at high` as typed text.\n"})
 
     def test_history_heading_is_no_prose(self):
         self.clean({"docs/guide.md": "## History\n\nThe builder runs haiku.\n"})
