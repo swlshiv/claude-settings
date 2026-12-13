@@ -29,16 +29,18 @@ def sentences(text):
 def tells_push_of_own_branch(sentence):
     """True when a sentence tells a role to push its own branch.
 
-    The sentence needs a push verb and an own-branch word. A negator in the same clause before the
-    own-branch word makes it a prohibition, so `never your worktree's own branch` is allowed. A clause
-    is the text since the last comma, semicolon or colon. `git push origin HEAD:<branch>` is the
-    form the brief names, so a HEAD that a colon follows does not count.
+    The sentence needs a push verb and an own-branch word. A negator anywhere in the clause of that word
+    makes it a prohibition, so `never your worktree's own branch` and `Your own branch is never pushed.`
+    are allowed. A clause runs from the last comma, semicolon or colon before the word to the next one
+    after it. `git push origin HEAD:<branch>` is the form the brief names, so a HEAD that a colon follows
+    does not count.
     """
     if not PUSH_VERB.search(sentence):
         return False
     for found in OWN_BRANCH_WORD.finditer(sentence):
-        clause = re.split(r"[,;:]", sentence[:found.start()])[-1]
-        if not NEGATOR.search(clause):
+        before = re.split(r"[,;:]", sentence[:found.start()])[-1]
+        after = re.split(r"[,;:]", sentence[found.end():])[0]
+        if not NEGATOR.search(before + " " + after):
             return True
     return False
 
@@ -61,7 +63,7 @@ class PushForm(unittest.TestCase):
                         "Push the branch you are on.", "Run git push origin HEAD.",
                         "Push your worktree's branch to origin."):
             self.assertTrue(tells_push_of_own_branch(wording), "the matcher misses: %s" % wording)
-        for wording in ("Never push your own branch.",
+        for wording in ("Never push your own branch.", "Your own branch is never pushed.",
                         "Push only to the branch the brief names, as `git push origin HEAD:<branch>`, "
                         "never your worktree's own branch."):
             self.assertFalse(tells_push_of_own_branch(wording), "the matcher flags: %s" % wording)
