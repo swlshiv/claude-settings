@@ -574,6 +574,7 @@ class IgnoredPathTests(StaleCase):
         # No row lists `docs/` or `*.md`: either would ignore the NOTES page, and `git add -A` would not track it.
         rows = (
             ("a generated page the ignore file lists exactly is no dead cite", ["docs/records.md"], "docs/records.md\n", ()),
+            ("a concept page the ignore file lists exactly is no dead cite", ["docs/concepts/x.md"], "docs/concepts/x.md\n", ()),
             ("a generated page the ignore file does not list is a dead cite", ["docs/records.md"], "node_modules/\n", (0,)),
             ("a misspelt page the ignore file lists exactly is a dead cite", ["docs/recrds.md"], "docs/recrds.md\n", (0,)),
             ("paths the ignore file lists that no generator writes are dead cites",
