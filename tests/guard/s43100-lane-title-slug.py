@@ -22,7 +22,7 @@ _title_spec = _title_ilu.spec_from_file_location(
 _title_names = _title_ilu.module_from_spec(_title_spec)
 _title_spec.loader.exec_module(_title_names)
 LANE_TITLE_PRINTED = getattr(_title_names, "LANE_TITLE_FORM", "Lane <branch slug>:")
-LANE_TITLE_SAMPLE = LANE_TITLE_PRINTED.replace("<branch slug>", "fan-settings") + " do the task"
+LANE_TITLE_SAMPLE = LANE_TITLE_PRINTED.replace("<branch slug>", "fan-settings") + " do-the-task"
 
 # ---- Refused. A lane start whose title is missing, empty, a template placeholder, or not that form is denied. The
 # refusal prints the required form, and never the session number as its example.
@@ -55,18 +55,19 @@ add("lane-title-slug: the refusal carries the printed form verbatim", "deny", TI
 
 # ---- Allowed. A title that opens with the form passes, the record's own example included. These pass on the old code.
 add("lane-title-slug: a lane start titled with its own branch slug is allowed", "allow",
-    title="Lane lane-title-slug: make the guard refuse a free lane title", **TITLE_START)
-add("lane-title-slug: a lane start titled with a slug and a list after the colon is allowed", "allow",
-    title="Lane small-screen-fixes: 519, 520", **TITLE_START)
+    title="Lane lane-title-slug: refuse-a-free-title", **TITLE_START)
+# Refused: a topic is one slug, so a list after the colon is several words. The refusal prints the form.
+add("lane-title-slug: a lane start titled with a slug and a list after the colon is denied", "deny", TITLE_RULE,
+    title="Lane small-screen-fixes: 519, 520", carries=(TITLE_FORM,), **TITLE_START)
 add("lane-title-slug: a lane start with a one-word slug is allowed", "allow",
-    title="Lane fanfix: do the task", **TITLE_START)
+    title="Lane fanfix: do-the-task", **TITLE_START)
 add("lane-title-slug: a lane start with digits in its slug is allowed", "allow",
-    title="Lane retro2-fixes: do the task", **TITLE_START)
+    title="Lane retro2-fixes: do-the-task", **TITLE_START)
 add("lane-title-slug: a lane start with a 32-character slug at full size is allowed", "allow",
-    title="Lane " + FULL_SLUG + ": do the task", **TITLE_START)
+    title="Lane " + FULL_SLUG + ": do-the-task", **TITLE_START)
 # A title may open after leading blanks: the guard strips it before the opening is read. A control, green on the old code.
 add("lane-title-slug: a lane start whose title opens after leading blanks is allowed", "allow",
-    title="  Lane fanfix: do the task", **TITLE_START)
+    title="  Lane fanfix: do-the-task", **TITLE_START)
 # The printed form, with a sample slug for <branch slug>, is a title the guard allows: what the refusal tells the owner to write opens right.
 add("lane-title-slug: the printed form, with a sample slug, opens a title the guard allows", "allow",
     title=LANE_TITLE_SAMPLE, **TITLE_START)
@@ -85,7 +86,7 @@ add("lane-title-slug: a create_session tagged as a triage start, with no marker 
 # Refused: the marker must open the prompt. On line two it is no opening, so the start is a lane start.
 add("lane-title-slug: a standing marker on the second line does not make a create_session standing: it is denied", "deny",
     TITLE_RULE, title="Thermostat fan settings (Resideo)", carries=(TITLE_FORM,),
-    **dict(NO_TAG_START, prompt="Do the task first.\n" + STANDING_START_PROMPT))
+    **dict(NO_TAG_START, prompt=LANE_GRANT + "\n" + STANDING_START_PROMPT))
 # Allowed: the marker opens the prompt, so the start is a standing session's and is not judged, title or no title.
 add("lane-title-slug: a standing-session start with a free title is allowed", "allow",
     title="Thermostat fan settings (Resideo)", **dict(NO_TAG_START, prompt=STANDING_START_PROMPT))

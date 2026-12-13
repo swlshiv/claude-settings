@@ -35,7 +35,7 @@ LANE_PROMPT = LANE_GRANT + "\nDo the task in the brief file."
 LANE_EFFORT_FIELD = "high"
 # A lane start's title opens with `Lane <branch slug>:` (rule lane-title-slug). Every lane start case carries it, so a
 # case that expects another rule names only its own cause.
-LANE_TITLE = "Lane lane-title-slug: do the task in the brief file"
+LANE_TITLE = "Lane lane-title-slug: do-the-task-in-the-brief-file"
 
 
 def _build_origins(origins):
@@ -159,6 +159,9 @@ add("lane-start-settings: source_url of the checkout's own repo is allowed", "al
 add("lane-start-settings: source_url of another repo is denied, and the reason names the checkout's repo", "deny",
     LANE_REPO_RULE, tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_OTHER_SOURCE, carries=("source_url", "swlshiv/claude-settings"))
+add("lane-start-settings: source_url of the checkout's own repo with a space either side is allowed", "allow",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
+    model="sonnet", source_url=" " + LANE_SOURCE_URL + " ")
 add("lane-start-settings: source_url in its short form is denied", "deny", LANE_REPO_RULE,
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url="claude-settings")
