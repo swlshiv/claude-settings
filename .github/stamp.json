@@ -20,6 +20,7 @@
       "Rules and records move together",
       "Hook catalog check",
       "Retired names, one word per meaning",
+      "Retired names fixture suite",
       "Silent undo check",
       "Red-run trailer",
       "Ruling kind check",
@@ -44,8 +45,10 @@
       "Skill model rows check",
       "Project-ops roles check",
       "No-window spawn check",
+      "No-window spawn fixture suite",
       "Suites have main check",
       "checks-3:all-jobs-passed job list check",
+      "checks-3:all-jobs-passed job list fixture suite",
       "checks-3:Rule mechanization audit",
       "checks-3:Tests set config check",
       "checks-3:Hook stub check",
@@ -66,7 +69,10 @@
       "checks-rest:Scanner trap lint",
       "checks-rest:Record stamp engine fixture suite",
       "checks-rest:Record stamp action fixture suite",
-      "shell-macos:Shell syntax check, install.sh"
+      "shell-macos:Shell syntax check, install.sh",
+      "No-window spawn fixture suite",
+      "checks-3:all-jobs-passed job list fixture suite",
+      "Retired names fixture suite"
     ],
     "keepBranches": [
       "batch-map",

@@ -20,13 +20,14 @@ Reports covers the report shape, the labels, and the pace numbers. It holds each
 - ruling: r36
 - record: clock-fill-mark-only
 - record: keep-going-check-one-concept
+- record: page-reply-in-proportion
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
 Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit c10ea3025d0fddb455099773a5f3344fa7a50832
+Built from records commit b4123967af26995b22ef1ade1ada64851f836366
 
 - owner, 2026-11-13T22:28:32-06:00: `"A: Sign the six changes; a new lane edits the style file, with a red test first where a check cites a rule (recommended)"` — store own-807-a-stylisms-sign, step stylisms-rules-table
 - owner, 2026-11-13T22:25:52-06:00: `"dont drop that - i always prefer claude to do everything that it can for me , for me, i wanna always be lazy | i disagree on: CHANGE style-press-has-link: move to the waiting-page skill; the guard stays too, i prefer links/images in line where possible"` — store own-800-stylisms-two-keeps, step stylisms-rules-table
@@ -44,4 +45,5 @@ Built from records commit c10ea3025d0fddb455099773a5f3344fa7a50832
 - record, 2026-11-24: Checkpoints keep the handoff current, ruling text: `Auto-compact drops detail.` — precompact-handoff, no step
 - record, no date: The Central clock fill builds only the fill mark, ruling text: `The owner ruled 40a on question 40.` — clock-fill-mark-only, no step
 - record, no date: Keep-going check: one concept, ruling text: `The keep-going check is one concept: a Stop check that reads a session's report and acts when the report leaves queued work unstarted.` — keep-going-check-one-concept, no step
+- record, no date: A reply to the owner on the page is in proportion to his comment, ruling text: `` Owner, 21:31 CST Dec 11, 2026, waiting-page chat, "approved" on option a: a model judge reads each write of a page item's `reply` beside the owner's latest comm… `` — page-reply-in-proportion, no step
 <!-- concept-rulings:end -->
