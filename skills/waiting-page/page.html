@@ -120,9 +120,8 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 @media (pointer: coarse) { .nchip, .pairchips .nchip { height: 44px; } }
 @media (max-width: 960px) { .main { grid-template-columns: minmax(0, 1fr); } .main > .rail { position: static; padding: 16px; gap: 16px; } .ov-tier { padding-top: 12px; gap: 12px; } }
 
-/* One reading column: the list, and on a narrow screen the whole page part, is capped near 75 characters. Every box in a card fills the card. */
-.list { display: grid; gap: 30px; min-width: 0; grid-column: 2; max-width: 50rem; }
-@media (max-width: 960px) { .list { grid-column: 1; } .main { max-width: 50rem; } }
+.list { display: grid; gap: 30px; min-width: 0; grid-column: 2; }
+@media (max-width: 960px) { .list { grid-column: 1; } }
 .main :is(p, li, .lab, .tsub) { text-wrap: pretty; }
 .whyhere .w { white-space: nowrap; }
 .tier { display: grid; gap: 12px; scroll-margin-top: 64px; }
@@ -152,11 +151,11 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .hline > .turn { min-height: 22px; }
 .hline .stake.holds { color: var(--holds); }
 .hline .stake.due { color: var(--due); background: none; box-shadow: none; }
-.title { font: 700 clamp(19px, 2vw, 22px)/1.3 var(--body); }
+.title { font: 700 clamp(19px, 2vw, 22px)/1.3 var(--body); max-width: 40ch; }
 .stake { margin: 0; display: flex; gap: 10px; align-items: baseline; padding: 9px 12px; border-radius: 8px; font-size: 15px; }
 .stake.due { background: var(--due-soft); box-shadow: inset 0 0 0 1.5px var(--due); }
 .stake.due b { color: var(--due); }
-.ctx { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.ctx { margin: 0; max-width: 70ch; white-space: pre-line; overflow-wrap: anywhere; }
 .ctx.clamp, .msgtext.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 /* The context: its first paragraph, the Details control, then what the control opens. */
 .bg, .ctxall { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -425,10 +424,10 @@ ol.steps { margin: 0; padding-left: 22px; display: grid; gap: 4px; min-width: 0;
 .msgwho { margin: 0; line-height: 22px; display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; align-self: start; font-size: 13px; color: var(--muted); }
 .msgwho b { color: var(--ink); font-size: 14px; }
 .msgrow.triage > .msgwho b { color: var(--acc); }
-.msgtext { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.msgtext { margin: 0; min-width: 0; max-width: 72ch; overflow-wrap: anywhere; white-space: pre-line; }
 div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; justify-items: start; white-space: normal; }
 .msgtext > .receipt.last { width: 100%; }
-.msgtext > .reply { margin: 0; }
+.msgtext > .reply { margin: 0; max-width: none; }
 /* Show more sits under an earlier reply's clamped lines. */
 .msgrow:not(.foldrow) > .morebtn { justify-self: start; margin-top: -4px; }
 @media (pointer: coarse) { .msgrow > .morebtn, .msgrow.foldrow .morebtn, .bg > .morebtn { min-height: 44px; } }
