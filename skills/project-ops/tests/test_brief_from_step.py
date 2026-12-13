@@ -65,7 +65,7 @@ Q_ID = "Owner: hold new work until tracking lands."
 Q_ALIAS = "Owner: the restart plan governs the drain."
 Q_UNNAMED = "Owner: a ruling that no step names."
 PARA_TEXT = "Owner: keep the brief to one template."
-Q_LONG = ('Yeah approved A, and the brief is "built from the step", its rulings quoted word for word, never retyped, '
+Q_LONG = ('Yeah, picked A, and the brief is "built from the step", its rulings quoted word for word, never retyped, '
           'so each quote stays exactly as the owner typed it.')
 Q_DASH = 'Keep "one template" — the tool fills it, and nothing else writes a brief.'
 AT_OPEN = "2026-11-08T07:16:00-06:00"
