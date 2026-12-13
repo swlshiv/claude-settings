@@ -1,0 +1,133 @@
+# kept-pick-followup: notes
+
+Designer kind: informed. Mockup: `kept-pick-followup.html`. Screen: the waiting page,
+`skills/waiting-page/page.html` on `build/page-next` at a9b3c2a478. Today's look was read from a live
+render of that page with sample items, at 390 and 1456.
+
+The job: the owner picks an answer and types a question beside it. The pick stands and is acted on.
+Only the question stays open. The reply comes back to him, and he is never asked to pick again.
+
+Owner's words (Dec 13 CST, from the brief): "if there's a quesiton on an answreed item, that should
+mean it's not considered closed"; "it should just come back to the waiting area or honestly it
+should be in its own area maybe even of just replies?"; "that shouldn't be necessray if i've already
+picked an answer, it needs to be more complex than that"; 13:05: "closed items are to be deleted from
+the page read or not".
+
+## Frame
+
+- Sizes: 390 and 1456, light and dark. `layout.py devices` prints `unknown` for this repo, so these
+  are the brief's sizes. The page reflows at page.html's 960 px line, so the rail sits beside the
+  cards at 1456 and above them at 390.
+- Deep links: `#s=sent|reply|change|task-sent|task-reply|closed`, `&t=light|dark`,
+  `&hide=tier+area+strip` (any of the three), `&labels=off`, `&chrome=off`, `&focus=<id>`.
+  No `s` shows every state, stacked.
+- Focus ids: `f-sent`, `f-place-tier`, `f-place-area`, `f-place-strip`, `f-change`, `f-task-sent`,
+  `f-task-reply`, `f-closed`.
+- Tokens: copied by value from page.html `:root`, both sets. The repo has no token file. No font
+  link, so fonts fall back offline. The purple dashed labels and the Sample banner are mockup chrome.
+- Cards drawn as "stub" (title and one grey line) are today's cards, unchanged.
+
+## Today, with cites (page.html at a9b3c2a478)
+
+- `asksBack` counts only `choice === NONE` with a note on a decision, or `done !== true` with a note
+  on a task. A pick with a question, or Mark done with a question, asks nothing. So `withTriage` is
+  false and the card sinks to Sent. The question folds under "Show note" (`receipt`). A reply then
+  sits under "Hide note and reply". This is the defect.
+- `superseded` drops `savedOf` once a reply is newer than a None-with-note answer, so that card comes
+  back with its options and "None of these" to press again. A kept pick must never take that path.
+- `filedFor` keeps a filed answer in Sent after a newer reply, unless the answer has `commentOnly`.
+  A kept pick is filed and still open, so it needs its own mark of the same shape.
+- Decision `answered-returns-waiting` (an item the owner still owes comes back from Answered), "The
+  return covers" list: "Neither covers: a plain option pick". This design changes that sentence.
+
+## Design choices
+
+1. **What counts as a kept pick with a question.** A decision pick, or Mark done on a task, sent with
+   text in the comment box.
+   - (a) Any text counts. The writer closes the item at once, with no reply, when the text asks
+     nothing (a reason only). Gain: no new control; the owner types as today. Loss: the writer judges
+     each note.
+   - (b) A separate "Ask a question" press beside the box. Gain: no judging. Loss: one more control on
+     every card.
+   - (c) The page counts text that ends in "?". Gain: no control. Loss: wrong on a question with no
+     mark, or a reason that quotes one.
+   - Pick: (a). Departs from: `asksBack` and decision `answered-returns-waiting` ("Neither covers: a
+     plain option pick"). Owner grant: yes.
+2. **After Send (`#s=sent`).** The card leaves its tier for Waiting on triage, as a comment does
+   today. Its line reads "B stands." in the done colour, then "You:" and the question. Opened, it
+   shows the kept band, the thread, "Waiting for waiting-page lane" and today's add box. The group's
+   line changes from "Comments wait here for triage. A reply returns each to its tier, marked New
+   reply." to "Questions wait here for triage. A reply brings each one back." Gain: the question is
+   never hidden in Sent. Loss: the group now holds two kinds of line. Departs from: `#tier-wait` header
+   text. Pick: keep.
+3. **The bar receipt.** "No. 1202 keeps pick B. waiting-page lane acts on it now. Your question waits
+   for its reply." with today's Undo send and Close. Pick: keep.
+4. **The rail count.** A kept pick counts as sent ("1 of 3 sent"), and its chip carries the
+   Triage's-turn disc. Options: (a) counts as sent; (b) stays out until closed, as `renderRail` treats
+   `withTriage` today. Gain of (a): the count says what he has decided. Loss: a sent item is not yet
+   off the page. Departs from: `renderRail` `sent`. Owner grant: yes. Pick: (a).
+5. **The kept band.** One green band at the head of the card: a check, "Your pick stands: B, On each
+   card's edge." (or "You marked it done."), and one line on what was done with it. Before filing:
+   "Goes to <owner> to act on now." After a `filed` receipt: "<owner> acted on it. Filed in
+   <home>". The pick comes from the answers record, else from `lastAnswer`, never from a picker. No
+   option list shows; the context sits under Details. Gain: the pick reads as made; nothing invites a
+   second pick. Loss: the options are one press away (Change). Pick: keep.
+6. **Where the reply lands (`#s=reply`).** Every option keeps the strip row. In Back in its tier the
+   open strip row adds "Go to its card".
+   - Back in its tier (`f-place-tier`): the card returns to its tier, marked Your turn and New reply,
+     as a comment's card returns today. Gain: one rule for every item he owes; no new area. Loss: it
+     sits among cards that ask for a pick.
+   - A Follow-ups area (`f-place-area`): a new area above the tiers holds only kept picks with a reply.
+     Gain: one place for "only a question is open". Loss: one more area and one more rail group.
+   - The replies strip only (`f-place-strip`): the strip row holds the kept band, the thread, Reply
+     and That answers it, and stays until That answers it. No card in the tiers. Gain: the reply is
+     where he looks first. Loss: the strip's rule "It leaves once you close it" no longer holds for
+     this row, and the strip grows.
+   - Pick: Back in its tier. Owner grant: yes (the other two depart from the page's areas).
+7. **The thread.** Oldest first: his question, then the reply, then each later message. The reply
+   leads with its decision in bold, as the kept replies-and-settled design says. Departs from: today's
+   returned card draws the reply above his note. Pick: keep.
+8. **The end row.** "Reply" (outline) asks again. "That answers it" (solid) closes the item. One grey
+   line beside them: "Only your question is open. That answers it takes the item off the page."
+   Labels considered: "Close" (taken by the strip row and the receipts), "Mark done" (taken by the
+   task card), "Done" (reads as Mark done on a task). Pick: "That answers it". Owner grant: yes (new
+   act name).
+9. **Change (`#s=change`).** The quiet "Change" in the band is today's act name. It opens the options
+   with the current pick marked. Send stays off until a different pick; "Keep my pick" puts the band
+   back. The thread stays. The writer undoes the old act and acts on the new pick. Pick: keep.
+10. **A task (`#s=task-sent`, `#s=task-reply`).** The same flow. The band reads "You marked it done.";
+    Mark done is absent; Change reopens Mark done. Pick: keep.
+11. **After That answers it (`#s=closed`).** The card, its strip row and its rail chip leave at once.
+    The bar shows a "Closed" stamp: "No. 1202 is closed. Your pick B stands. It leaves the page." with
+    Undo for today's window. Closed items leave whether read or not (owner, 13:05 CST Dec 13). Pick:
+    keep.
+12. **Asking again.** Reply opens today's reply box. Send reply adds a message, and the item goes back
+    to Waiting on triage with its pick still kept (state 1 again). Not drawn: it is state 1 with one
+    more message.
+
+## What the page and the writer must store or do
+
+| State | The page writes or reads | The writer does |
+|---|---|---|
+| 1. After Send | Writes the answers record as today (`choice`, `label`, `optionId`, `note`; a task: `done: true`, `note`) plus a new mark `followup: true`, the shape of `commentOnly`. `asksBack` is true for it, so `withTriage` holds and the line joins Waiting on triage. | Acts on the pick at once (files it to `home`, writes the `filed` receipt). Keeps the item `status: open`. Writes `lastAnswer` = `{choice, label, at, note}`, which holds the pick. Sets no `waits`. If the note asks nothing, closes the item instead (item 1 a). |
+| 2. Reply is back | Draws the kept band from `savedOf`, else `lastOf`. For a `followup` answer, `superseded` never drops the pick, and `filedFor` does not keep it in Sent (the `commentOnly` exception extends to `followup`). A reply newer than the answer returns the item to its tier. | Writes `reply` (decision first) and `replied`, later than the answer's `at`. Keeps `lastAnswer`. |
+| 2, after Change | Writes a new answers record with the new `choice`, `followup: true`, and the old `messages`. | Undoes the old act, acts on the new pick, rewrites `lastAnswer`. |
+| 3. Task | The same as 1 and 2, with `done: true`. | The same. |
+| Ask again | Adds `{text, at}` to the answer's `messages` (today's `messagesOf`). The item goes back to Waiting on triage. | Replies again (`reply`, `replied`). |
+| 4. After That answers it | Writes `act: "close"` with its `at` on the answers record, and hides the item at once, after the Undo window. | Sets `status: closed`. The page drops a closed item, read or not (13:05 ruling). The record of the act stays in the repo. |
+
+`stale_pages.py` mirrors these predicates and needs the same `followup` reading.
+
+## Outside this design folder
+
+- `skills/waiting-page/page.html`: `answerBody` (`followup`), `asksBack`, `superseded`, `filedFor`,
+  `withTriage`, `renderRail` (`sent`), the Waiting on triage line and its header text, the kept band
+  on the returned card, the end row, Change on a kept pick, the close act and its bar receipt.
+- `skills/waiting-page/SKILL.md`: the `followup` and `act: "close"` answer fields; the writer's duty
+  to act on a kept pick at once, keep the item open with `lastAnswer`, and close it on `act: "close"`.
+- `skills/waiting-page/stale_pages.py`: the same predicates.
+- Decision `answered-returns-waiting`: the "Neither covers" sentence and the group's description.
+
+## Critique pass
+
+See the report of this run. Findings fixed here are listed in the items above.
