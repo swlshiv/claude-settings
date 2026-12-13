@@ -4264,7 +4264,7 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_merge.py reads the commit message that the case-new-searched check reads (guard_search_claim.case_new_hit).
     # The octopus-push reader (octopus_push_hit) holds the drops-lines-trailer push refusal too, so its families meet the
     # guard_merge mutants.
-    "hooks/guard_merge.py": ["merge", "dispatch-pr-head", "case-new-searched", "octopus-push"],
+    "hooks/guard_merge.py": ["merge", "dispatch-pr-head", "case-new-searched", "octopus-push", "refuter-line-unread"],
     "hooks/guard_mask_script.py": ["mask-script"],
     "hooks/guard_argv.py": ["argv"],
     "hooks/guard_review_log.py": ["review-log"],
@@ -4320,8 +4320,8 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_agent_tree_scratch.py holds the agent-tree-scratch rule. Its mutants meet that family's section.
     "hooks/guard_agent_tree_scratch.py": ["agent-tree-scratch"],
     # hooks/guard_search_claim.py holds the send-time Sheet check rule, the gripe check rule and the case-new-searched rule.
-    # Its mutants meet the search-claim-matches-search, check-before-add and case-new-searched sections.
-    "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add", "case-new-searched"],
+    # Its mutants meet the search-claim-matches-search, check-before-add, case-new-searched and refuter-line-unread sections.
+    "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add", "case-new-searched", "refuter-line-unread"],
     # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
     # finished, or on the default branch. Its mutants meet that family's section.
     "hooks/guard_run_cancel.py": ["run-cancel"],
