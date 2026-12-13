@@ -573,17 +573,30 @@ def queued_send_cleared(records, use_id, failed, checkin_tools):
     return False
 
 
-def last_incoming_index(records, acks=None, queued=False):
+def _holds_tool_result(rec):
+    """True when the user record `rec` carries a tool_result block."""
+    content = (rec.get("message") or {}).get("content")
+    return isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content)
+
+
+def last_incoming_index(records, acks=None, queued=False, after_reply=False):
     """Index of the last incoming message (is_incoming), or None when the transcript has none. With `queued` true, a
     queued_command attachment (queued_prompt) counts as incoming too: the message that reached the session while it ran.
+    With `after_reply` true, a queued message counts only when it follows an assistant's closing reply: one that arrives
+    between two tool calls (the last main-session assistant or user record before it holds a tool call or a tool result)
+    joins the turn it arrives in and starts none. A user message record starts a turn as before, except a Stop hook's
+    feedback record, which starts none: the correction answers the turn the hook refused.
 
     `acks` maps a sender id to the send targets that reach it. A peer message from that sender, after a
     send of the same turn to one of those targets, is the ack of that send: it starts no turn, and the
     sends before it stay in the turn. The ack uses up that sender's targets, so only its first reply is an
     ack; a later message from it starts a turn."""
-    found, sent = None, set()
+    found, sent, between_calls = None, set(), False
     for i, rec in enumerate(records):
-        if is_incoming(rec) or (queued and queued_prompt(rec) is not None):
+        queued_here = queued and queued_prompt(rec) is not None
+        if is_incoming(rec) or queued_here:
+            if after_reply and ((queued_here and between_calls) or is_stop_feedback(rec)):
+                continue
             reach = acks.get(peer_sender(rec), set()) if acks else set()
             if reach & sent:
                 sent -= reach
@@ -592,6 +605,12 @@ def last_incoming_index(records, acks=None, queued=False):
         elif acks and not rec.get("isSidechain"):
             for use in tool_uses(rec):
                 sent |= send_targets(use)
+        if rec.get("isSidechain") or rec.get("type") == BLOB_TYPE:
+            continue
+        if rec.get("type") == "assistant":
+            between_calls = any(True for _ in tool_uses(rec))
+        elif rec.get("type") == "user":
+            between_calls = _holds_tool_result(rec)
     return found
 
 
