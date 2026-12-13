@@ -8693,6 +8693,10 @@ READS_OF_OUTPUT = (
      {"command": "cd %s && tail -n 20 %s" % (os.path.dirname(BG_OUTPUT), os.path.basename(BG_OUTPUT))}, QUEUE_LINE_12),
     ("the Read tool, queue line", "Read", {"file_path": BG_OUTPUT}, read_tool_shows(QUEUE_LINE_12)),
     ("the Read tool, merged-as line", "Read", {"file_path": BG_OUTPUT}, read_tool_shows(MERGED_AS_LINE_12)),
+    ("a brace list that names the task id's output file", "Bash",
+     {"command": "cat /fixture/tasks/bq{11,12}.output"}, QUEUE_LINE_12),
+    ("a loop that names the task id's output file", "Bash",
+     {"command": "for id in 12; do tail -n 20 /fixture/tasks/bq$id.output; done"}, QUEUE_LINE_12),
 )
 
 
@@ -8896,7 +8900,11 @@ class QueueMergeTurnTests(unittest.TestCase):
         self.assertNotIn("run_in_background", json.dumps(moved), "scope: the moved call has no run_in_background key")
         self.assertIn("moved to the background", json.dumps(moved), "scope: the harness moved the merge run to the background")
         self.assertIn(BG_OUTPUT, json.dumps(moved), "scope: the moved run names its output file")
-        starts = (("a background run", background_history()), ("a merge the harness moved to the background", moved))
+        numbered = background_history(command="N=12; merge $N --confirm")
+        self.assertNotIn("merge 12", json.dumps(numbered), "scope: the run's number is a shell variable, not a literal")
+        self.assertIn("merge $N --confirm", json.dumps(numbered), "scope: the run merges the pull request number held in $N")
+        starts = (("a background run", background_history()), ("a merge the harness moved to the background", moved),
+                  ("a background run whose number is a shell variable", numbered))
         for start_label, history in starts:
             for label, name, input_, shown in READS_OF_OUTPUT:
                 with self.subTest(start=start_label, read=label):
