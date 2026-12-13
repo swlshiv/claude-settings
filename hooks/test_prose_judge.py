@@ -630,6 +630,9 @@ RECORD_REL = os.path.join("docs", "decisions", "agent-model-cap.md")
 RECORD_HEAD = "| Point | Model | Effort |\n|---|---|---|\n"
 PROSE_ROW = ("| prose judge (`hooks/prose_judge.py`, PreToolUse on Edit and Write) "
              "| sonnet, through `decision_watch.invoke_model` | high |\n")
+# The model and effort the clone's record holds in case_j_a_pointer_with_no_record_reads_the_clone_row: neither the fallback's
+# (haiku, xhigh) nor the live prose row's (haiku, xhigh), so the call can only run on what the case wrote.
+CLONE_FIXTURE_MODEL, CLONE_FIXTURE_EFFORT = "opus", "low"
 RECORDED_CHILD = r"""
 import builtins, io, json, os, sys
 sys.path.insert(0, sys.argv[1])
@@ -721,20 +724,21 @@ def case_j_an_unreadable_table_falls_back_and_says_so():
 
 def case_j_a_pointer_with_no_record_reads_the_clone_row():
     # The rules pointer holds no record, but the clone that holds the code does: the row's model runs, and no fallback is said.
-    from guard_agent_spawn import judge_rows
-    rows = judge_rows(REPO_ROOT) or {}
-    row = rows.get("prose judge")
-    check("case_j_clone_row: scope: the record beside the code holds the prose judge row", row is not None,
-          "no prose judge row in the record beside the code: %r" % (sorted(rows),))
-    if row is None:
-        return
-    _, result, err = recorded_run(decision_edit(), settings_config(None))
+    # The clone's record is written here, with a model and effort that neither the fallback nor the live prose row holds, so a
+    # reader that fell back, or that read the live table, fails the call check.
+    clone = tempfile.mkdtemp(dir=_test_temp.run_folder())
+    record = os.path.join(clone, RECORD_REL)
+    os.makedirs(os.path.dirname(record))
+    with open(record, "w", encoding="utf-8") as handle:
+        handle.write(RECORD_HEAD + "| prose judge (`hooks/prose_judge.py`, PreToolUse on Edit and Write) "
+                     "| %s, through `decision_watch.invoke_model` | %s |\n" % (CLONE_FIXTURE_MODEL, CLONE_FIXTURE_EFFORT))
+    _, result, err = recorded_run(decision_edit(), settings_config(None), clone=clone)
     calls = (result or {}).get("calls")
     check("case_j_clone_row: no fallback line is said when the clone's record is readable", "fallback" not in err.lower(),
           "the clone's record is readable, and stderr names the fallback: %r" % err)
     check("case_j_clone_row: the call runs on the row's model and effort from the clone's record",
-          calls == [{"model": row[0], "effort": row[1]}],
-          "the model call got %r, not the prose judge row %r" % (calls, row))
+          calls == [{"model": CLONE_FIXTURE_MODEL, "effort": CLONE_FIXTURE_EFFORT}],
+          "the model call got %r, not the clone's prose judge row %r" % (calls, (CLONE_FIXTURE_MODEL, CLONE_FIXTURE_EFFORT)))
 
 
 def case_k_a_skipped_path_reads_no_table():

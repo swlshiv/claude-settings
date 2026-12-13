@@ -818,8 +818,23 @@ def case_invoke_model_argv():
         _invoke_model_argv_body()
 
 
+def _pointer_with_decision_watch_row(model, effort):
+    """A rules pointer's folder whose model record holds the decision watch row at `model` and `effort`, written by the caller."""
+    root = tempfile.mkdtemp(dir=_test_temp.run_folder())
+    record = os.path.join(root, "docs", "decisions", "agent-model-cap.md")
+    os.makedirs(os.path.dirname(record))
+    with open(record, "w", encoding="utf-8") as handle:
+        handle.write("| Point | Model | Effort |\n|---|---|---|\n"
+                     "| decision watch (`hooks/decision_watch.py`) | %s | %s |\n" % (model, effort))
+    return root
+
+
 def _invoke_model_argv_body():
     captured = {}
+    # The row the pointer's record holds is a model and effort that neither the fallback (haiku, xhigh) nor the live row holds, so a
+    # reader that always fell back, or that read the clone's record, fails the argv checks below.
+    row_model, row_effort = "sonnet", "medium"
+    pointer = _pointer_with_decision_watch_row(row_model, row_effort)
 
     def fake_run(argv, **kwargs):
         captured["argv"] = argv
@@ -827,10 +842,12 @@ def _invoke_model_argv_body():
         envelope = json.dumps({"result": json.dumps({"verdict": "ALLOW"})})
         return _FakeCompletedProcess(0, envelope, "")
 
+    import guard_agent_spawn
     real_subprocess_run = dw.subprocess.run
     dw.subprocess.run = fake_run
     try:
-        verdict, error = dw.invoke_model("JUDGE THIS PROMPT")
+        with mock.patch.object(guard_agent_spawn, "pointer_checkout", lambda: pointer):
+            verdict, error = dw.invoke_model("JUDGE THIS PROMPT")
     finally:
         dw.subprocess.run = real_subprocess_run
 
@@ -839,10 +856,6 @@ def _invoke_model_argv_body():
 
     argv = captured.get("argv") or []
     kwargs = captured.get("kwargs") or {}
-    # The expected model and effort are the call's row, read by the reader the call uses, under this test's env (owner
-    # ruling 14:43 CST Dec 12, 2026: one model table). A typed haiku or xhigh here would pin a copy of the row.
-    import guard_agent_spawn
-    row_model, row_effort = guard_agent_spawn.judge_model_effort(dw.DECISION_WATCH_ROW)
     # The prompt travels on stdin, never in argv: Windows refuses a command line past 32,767
     # chars (WinError 206), so a prompt in argv cannot reach `claude` at its real size.
     pairs = list(zip(argv, argv[1:]))
