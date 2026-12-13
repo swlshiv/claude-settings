@@ -207,7 +207,7 @@ def kept_in(cut, parents):
 
 
 def rebinds(statement, name, parents):
-    """The line of the first statement after STATEMENT that gives NAME a new value on every path from it, or None. It
+    """The end position (line, column) of the first statement after STATEMENT that gives NAME a new value on every path from it, or None. It
     is a plain assignment that sits after STATEMENT, or after a statement that holds it, in one block of the same scope,
     and whose value does not read NAME: a value that reads the name (`shown = [fmt(r) for r in shown]`) still carries
     the cut. A rebinding in a branch the keep is not in does not count: another path reaches the use with the cut."""
@@ -226,7 +226,7 @@ def rebinds(statement, name, parents):
                     targets = later.targets if isinstance(later, ast.Assign) else [later.target]
                     if any(isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Store)
                            for t in targets for n in ast.walk(t)):
-                        return later.lineno
+                        return later.end_lineno, later.end_col_offset
         if isinstance(parent, SCOPES):
             return None
         node = parent
@@ -235,7 +235,7 @@ def rebinds(statement, name, parents):
 
 def kept_cuts(tree, parents):
     """{id of a cut slice: the cut} for each cut that a name keeps and that name later feeds text or a printing loop in its
-    scope, on a line after the cut and up to a rebinding that ends the follow (see rebinds)."""
+    scope, after the cut (by position, so on its own line too) and up to a rebinding that ends the follow (see rebinds)."""
     kept = {}
     for cut in ast.walk(tree):
         statement, names = kept_in(cut, parents) if is_cut(cut) else (None, set())
@@ -243,10 +243,10 @@ def kept_cuts(tree, parents):
             continue
         scope = scope_of(statement, parents)
         for name in names:
-            end = rebinds(statement, name, parents) or float("inf")
+            end = rebinds(statement, name, parents) or (float("inf"), 0)
             for use in scope_nodes(scope):
                 if isinstance(use, ast.Name) and use.id == name and isinstance(use.ctx, ast.Load) \
-                        and statement.end_lineno < use.lineno <= end:
+                        and (statement.end_lineno, statement.end_col_offset) < (use.lineno, use.col_offset) <= end:
                     if feeds_text(use, parents) or feeds_printing_loop(use, parents):
                         kept[id(cut)] = cut
     return kept
