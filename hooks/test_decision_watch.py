@@ -818,14 +818,15 @@ def case_invoke_model_argv():
         _invoke_model_argv_body()
 
 
-def _pointer_with_decision_watch_row(model, effort):
-    """A rules pointer's folder whose model record holds the decision watch row at `model` and `effort`, written by the caller."""
+def _pointer_with_decision_watch_row(model, effort, key="decision watch (`hooks/decision_watch.py`)"):
+    """A rules pointer's folder whose model record holds the row `key` (the decision watch row unless a case names another) at `model`
+    and `effort`, written by the caller."""
     root = tempfile.mkdtemp(dir=_test_temp.run_folder())
     record = os.path.join(root, "docs", "decisions", "agent-model-cap.md")
     os.makedirs(os.path.dirname(record))
     with open(record, "w", encoding="utf-8") as handle:
         handle.write("| Point | Model | Effort |\n|---|---|---|\n"
-                     "| decision watch (`hooks/decision_watch.py`) | %s | %s |\n" % (model, effort))
+                     "| %s | %s | %s |\n" % (key, model, effort))
     return root
 
 
@@ -1661,7 +1662,12 @@ def case_emit_prompt_prints_needs_model_and_calls_no_model():
     # --emit-prompt on a due model call prints {needs_model, prompt, model, key} and
     # spawns no model. It writes no cache, so a second run still asks.
     name = "emit_needs"
-    with scratch_config(name):
+    # The mod row's model is read from a record this case writes, at a model that is neither the fallback (haiku) nor the live
+    # row's (haiku), so a reader that printed the fallback fails the model check.
+    import guard_agent_spawn
+    row_model = "sonnet"
+    pointer = _pointer_with_decision_watch_row(row_model, "high", key="decision watch mod (`mods/decision-watch/hooks/register.mjs`)")
+    with scratch_config(name), mock.patch.object(guard_agent_spawn, "pointer_checkout", lambda: pointer):
         hook = _judged_hook(name)
         out1, spawns1 = _main_in_process(hook, ["--emit-prompt"])
         out2, _ = _main_in_process(hook, ["--emit-prompt"])
@@ -1677,7 +1683,8 @@ def case_emit_prompt_prints_needs_model_and_calls_no_model():
     check("emit-prompt: prints exactly needs_model, prompt, model, key",
           isinstance(got, dict) and set(got) == {"needs_model", "prompt", "model", "key"}, out1[:200])
     check("emit-prompt: needs_model is true", isinstance(got, dict) and got.get("needs_model") is True, out1[:200])
-    check("emit-prompt: model is MODEL", isinstance(got, dict) and got.get("model") == dw.MODEL, out1[:200])
+    check("emit-prompt: model is the mod row's model from the record this case wrote",
+          isinstance(got, dict) and got.get("model") == row_model, out1[:200])
     check("emit-prompt: prompt names the protected file",
           isinstance(got, dict) and "CLAUDE.md" in str(got.get("prompt")), out1[:200])
     check("emit-prompt: the prompt is the one run() would send",
