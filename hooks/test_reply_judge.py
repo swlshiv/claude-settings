@@ -3410,7 +3410,13 @@ def case_agent_record_before_the_last_compact_boundary_is_dropped():
           "docs/main-after.md" in entries, entries)
 
 
+MAIN_CAP_BYTES = 8 * 1024 * 1024  # the cap on the main transcript's tail (MAIN_TRANSCRIPT_BYTES_MAX), as a literal
 RULESET_CLAIM = "Done. The ruleset requires no checks."  # a bare claim: it shares "ruleset" with a read of the rules file
+
+
+def padding_record(size):
+    """A user record whose text is `size` characters, to set a transcript's byte count."""
+    return {"type": "user", "message": {"role": "user", "content": "y" * size}}
 
 
 def case_bare_claim_keeps_the_read_its_words_name():
@@ -3422,6 +3428,21 @@ def case_bare_claim_keeps_the_read_its_words_name():
           ".github/rulesets/main.json" in entries, entries[:2])
     check("bare claim words: the newest unrelated read still rides the list",
           any(e.startswith("docs/long/entry-20") for e in entries), entries[-1:])
+
+
+def case_read_cut_by_the_main_cap_makes_the_list_partial():
+    big = padding_record(MAIN_CAP_BYTES)  # one record of the cap's size: the tail window cuts it, so no record starts it
+    path = write_jsonl(os.path.join(ROOT, "reads-main-cap.jsonl"), [big] + read_records([read_of("docs/cap-after.md")]))
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=path)
+    check("main cap: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("main cap: the read after the cut rides the list",
+          "docs/cap-after.md" in reads_in_prompt(run, BARE_REPLY), reads_in_prompt(run, BARE_REPLY))
+    check("main cap: a cut by the byte cap makes the list partial",
+          "partial, some reads left out" in run.prompt(), run.prompt()[-300:])
+    small = session_files("reads-main-small", read_records([read_of("docs/cap-after.md")]))
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=small)
+    check("main cap, control: a transcript under the cap is not partial",
+          "partial, some reads left out" not in run.prompt(), run.prompt()[-300:])
 
 
 CASES = (
@@ -3584,6 +3605,7 @@ CASES = (
     case_agent_file_over_the_byte_cap_makes_the_list_partial,
     case_agent_record_before_the_last_compact_boundary_is_dropped,
     case_bare_claim_keeps_the_read_its_words_name,
+    case_read_cut_by_the_main_cap_makes_the_list_partial,
 )
 
 
