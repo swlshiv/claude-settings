@@ -4,7 +4,8 @@ FAMILY = "lane-step-dup"
 # Rule lane-step-dup, part one: a live session carries the step. A create_session that starts a lane titled
 # `Lane <slug>: <topic>`, or a send_message whose first non-blank line is `Lane brief: <slug>. Topic: <topic>.`, is refused
 # when another live session in the same repo is a lane on <slug>. A lane's step is the slug its title opens with, and its
-# repo is the repo its session_context.sources name. Tags are retired, so no fixture here holds one. The refusal names that
+# repo is the repo its session_context.sources name. A row that names no repo counts as the same repo: unknown is never an
+# allow. Tags are retired, so no fixture here holds one. The refusal names that
 # session's id. The guard reads this session's transcript: the list_sessions reads, their cursors, the create_session calls
 # with their results, the archive_session calls, and the target's get_session record. A list that is not whole (one read with
 # no cursor, or a chain of reads whose cursor is the last row of the page before, ending with has_more false), or that cannot
@@ -85,6 +86,8 @@ STEPDUP_PAGE_B = stepdup_lane_row("session_STEPDUPPAGEB", "dup-step-c")
 STEPDUP_LINES = {
     # One whole read of one page.
     "stepdup-create-carrier": stepdup_list("l1", [STEPDUP_CARRIER_ROW]),
+    # A live lane on the step whose row names no repo (no session_context). Its repo is unknown, so it counts as the same repo.
+    "stepdup-create-no-repo": stepdup_list("l1", [stepdup_lane_row(STEPDUP_CARRIER, "dup-step-a", sources=None)]),
     "stepdup-create-archived": stepdup_list("l1", [stepdup_lane_row(STEPDUP_CARRIER, "dup-step-a", STEPDUP_ARCHIVED)]),
     "stepdup-create-near": stepdup_list("l1", [stepdup_lane_row(STEPDUP_CARRIER, "dup-step-ab")]),
     "stepdup-create-other-repo": stepdup_list("l1", [stepdup_lane_row(STEPDUP_CARRIER, "dup-step-a",
@@ -179,9 +182,10 @@ def stepdup_send(name, expected, transcript, message, target=STEPDUP_NEW, carrie
         env_path=env_path, session_id=target, message=message)
 
 
-# Refused: a live lane carries the step. The refusal names that session.
-stepdup_create("a create_session titled for a lane on dup-step-a is refused while a live lane in the repo is on it, and names that session",
-               "deny", role_path("stepdup-create-carrier"), carries=STEPDUP_CARRIER)
+# Refused: a live lane carries the step, and its row names no repo. That row counts as the same repo, so it holds the step.
+# The refusal names that session. An in-repo carrier is refused by the chain and full-page cases below.
+stepdup_create("a create_session titled for a lane on dup-step-a is refused while a live lane on it names no repo, and names that session",
+               "deny", role_path("stepdup-create-no-repo"), carries=STEPDUP_CARRIER)
 stepdup_send("a brief for dup-step-a to a new lane is refused while a live lane is on the step, and names that session",
              "deny", role_path("stepdup-send-carrier"), STEPDUP_BRIEF, carries=STEPDUP_CARRIER)
 # Refused: the carrier is read from a chain's second page, so the chain is read to its end.
