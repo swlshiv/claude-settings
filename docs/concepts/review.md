@@ -80,11 +80,7 @@ Review covers review rounds, fix verifiers, refuters, and review records. A ruli
 <!-- concept-rulings:begin -->
 Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-<<<<<<< ours
-Built from records commit 9f2d8372cb067973469e322bf0309e861775d4dc
-=======
-Built from records commit 38b41a2b1c8b0da27352ec8e5e356b7e74ee247c
->>>>>>> theirs
+Built from records commit afaa5faaf1060218833e26bf4a24a81b0930cd69
 
 - owner, 2026-11-16T15:37:00-06:00: `"ya you shouldn't have mentioned osnnet there  -- A is correct."` — store own-review-any-model, step review-gate-any-reviewer-model
 - owner, 2026-11-16T00:04:00-06:00: `"B"` — store own-round3-builder-sonnet, step roles-third-round-builder-sonnet

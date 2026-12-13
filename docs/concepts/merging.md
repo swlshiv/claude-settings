@@ -109,11 +109,7 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 <!-- concept-rulings:begin -->
 Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-<<<<<<< ours
-Built from records commit 9f2d8372cb067973469e322bf0309e861775d4dc
-=======
-Built from records commit 38b41a2b1c8b0da27352ec8e5e356b7e74ee247c
->>>>>>> theirs
+Built from records commit afaa5faaf1060218833e26bf4a24a81b0930cd69
 
 - owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
