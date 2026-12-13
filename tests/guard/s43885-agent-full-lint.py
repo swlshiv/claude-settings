@@ -287,7 +287,6 @@ AL_NO_CASE_FILES = (
     ("python3 hooks/test_stall_watch_stop.py", "hooks/test_stall_watch_stop.py"),
     ("python3 hooks/test_scratchpad_owner.py", "hooks/test_scratchpad_owner.py"),
     ("python3 hooks/test_ci_wake.py", "hooks/test_ci_wake.py"),
-    ("python3 hooks/test_handoff_wave2.py", "hooks/test_handoff_wave2.py"),
     ("python3 actions/ste-lint/test_action.py", "actions/ste-lint/test_action.py"),
     ("node --test skills/roadmap/tests/page.test.mjs", "skills/roadmap/tests/page.test.mjs"),
 )
@@ -298,6 +297,12 @@ for _run, _path in AL_NO_CASE_FILES:
 # merge/test_install_from_main.sh takes case names (WANT="$*"), so a case name after it is a narrowing, not a whole-file run.
 al_suite_add("agent-full-lint: a run of merge/test_install_from_main.sh with a case name from an agent is allowed", "allow",
              "Bash", "sh merge/test_install_from_main.sh case5", False, cwd=AL_TABLE_CWD)
+# hooks/test_handoff_wave2.py takes case names (run_named in its __main__), so a case name after it is a narrowing. Its whole-file
+# run stays refused.
+al_suite_add("agent-full-lint: a run of hooks/test_handoff_wave2.py with a case name from an agent is allowed", "allow",
+             "Bash", "python3 hooks/test_handoff_wave2.py case_safe_stop_entry_pinned", False, cwd=AL_TABLE_CWD)
+al_suite_add("agent-full-lint: a whole-file run of hooks/test_handoff_wave2.py from an agent is refused", "deny", "Bash",
+             "python3 hooks/test_handoff_wave2.py", False, carries=("a whole-file run",), cwd=AL_TABLE_CWD)
 
 # A narrowing flag a file marked cases false names (`flags`) narrows its run, and --help on a unittest file only prints help.
 # A node whole-file run is refused, since page.test.mjs takes no case name.
