@@ -45,6 +45,8 @@ First re-check on main each dated Finding or Checked step-note claim; stop at a 
 Before hand-in, report `~/.claude/bin/merge --lane-lint <pr>` (repos with `bin/ci-job`); red never hands in. Run `merge --lane-lint` from the main checkout, never from a session or agent isolated in a worktree: Claude Code's worktree check can refuse it there.
 Coordinator-started lanes hand in a draft PR to the batch runner; only claude-settings lanes merge their own (`session-tiers`, merge path).
 
+A hold, freeze or "waiting" line in this brief carries `Ends: <the event that ends it>` in the same line.
+
 ## Report cap
 
 [lane] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". Put each question in your report, sent to your parent that turn; triage files it on the page under its step (`waiting-page`). Green head and branch: coordinator.
