@@ -122,7 +122,7 @@ DIGEST_SINCE_CAP = 200_000
 REFUSED_MAX_LINES = 50
 REFUSED_MAX_CHARS = 200
 # A .dir, .reread, .audit, .rewrite, .gone or .checkpoint record this old has no live session: Claude Code deletes a transcript after
-# cleanupPeriodDays (default 30), so no session that old can resume. The record sets no value. A paused .audit stays: the owner ends it.
+# cleanupPeriodDays (default 30), so no session that old can resume. The record sets no value. A paused .audit stays: no path ends it.
 STALE_AGE = 30 * 86400
 NUDGE_FLOOR = 200_000
 NUDGE_STEP = 150_000
@@ -615,7 +615,7 @@ def audit_flag_path(session_id):
     return os.path.join(config_dir(), "state", "handoff", "%s.audit" % session_id)
 
 
-# The audit flag's text once the hold has paused (decision precompact-handoff, item 21). Only the owner's word ends it, so
+# The audit flag's text once the hold has paused (decision precompact-handoff, item 21). No path ends a pause, so
 # SessionEnd, the sweep and PostCompact leave a flag with this text alone. reread_check owns the other texts.
 AUDIT_PAUSED = "paused"
 
@@ -783,7 +783,7 @@ def run_session_end(payload):
     for flag in (reread_flag_path(session_id), audit_flag_path(session_id), rewrite_flag_path(session_id),
                  gone_path(session_id), plans_flag_path(session_id)):
         if paused and flag == audit_flag_path(session_id):
-            continue   # a paused audit is the owner's to end
+            continue   # no path ends a pause
         try:
             os.remove(flag)
         except OSError:
@@ -927,7 +927,7 @@ def sweep(cwd):
                 old = now - os.path.getmtime(path) > STALE_AGE
             except OSError:
                 continue
-            if old and not (ext == ".audit" and audit_paused(base)):   # a paused audit is the owner's to end
+            if old and not (ext == ".audit" and audit_paused(base)):   # no path ends a pause
                 _remove(path)
 
 

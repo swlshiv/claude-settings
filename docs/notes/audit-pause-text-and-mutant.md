@@ -1,0 +1,1 @@
+- audit-pause-text-and-mutant: The paused compaction-audit refusal says no call runs, yet Read, Grep, TaskStop, CronCreate, ScheduleWakeup and Monitor still run; hooks/mutate_guard.py has no row for the pause paths.

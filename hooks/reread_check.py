@@ -41,8 +41,8 @@ Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per 
       opens (audit_clear drops the flag and sets the rewrite flag, <sid>.rewrite), re-owes a denied spawn, or holds the
       call until the agent's report or its `completed` notice. It pauses (the flag reads `paused`) when the agent is silent
       for AUDIT_SILENCE_SECONDS, a TaskStop of it is in the transcript, its notice ends failed, killed or stopped with no
-      report, or the transcript cannot be read. Only the owner's override ends a pause. A Stop while it holds prints
-      nothing; while paused it prints a systemMessage.
+      report, the transcript cannot be read, or the flag refuses a write. No path ends a pause: the owner's override lifts
+      one refusal and the flag stays `paused`. A Stop while it holds prints nothing; while paused it prints a systemMessage.
   --stop (Stop), with the audit flag cleared and the rewrite flag set: judges the rewritten handoff (rewrite_check).
       Required: each `#N`, `fb-`, `step:` and `lane:` id the handoff held at PreCompact (the baseline in the state file),
       each token the audit's MISSING list names, and each job or agent that still runs (stall_watch.scan_jobs). A token
@@ -299,7 +299,8 @@ AUDIT_SENT = "sent"
 AUDIT_SILENCE_SECONDS = 600
 AUDIT_PAUSED_NOTICE = (
     "The handoff audit is paused: its agent was silent, stopped or lost, and no release by time follows. The session "
-    "stays stopped until the owner acts. To resume, the owner types `override compaction-audit`. "
+    "stays stopped until the owner acts. `override compaction-audit`, typed by the owner, lifts one refusal; the audit "
+    "stays paused. "
     "(decision precompact-handoff, item 21)")
 
 
@@ -315,7 +316,7 @@ def audit_flag_state(sid):
 
 
 def audit_pause(sid):
-    """Write `paused` into the audit flag: the hold stops the session until the owner's word. Never raises."""
+    """Write `paused` into the audit flag: the hold stops the session. Never raises."""
     try:
         with open(ph.audit_flag_path(sid), "w", encoding="utf-8") as f:
             f.write(ph.AUDIT_PAUSED)
@@ -423,9 +424,10 @@ def audit_held(payload):
       denied (the spawn's own result is an error): the flag is written back as owed, and ("owed", path, None);
       running: ("held", path, agent) while the agent has written within AUDIT_SILENCE_SECONDS (audit_silent), else the
         flag is written `paused` and the state is ("paused", path, agent);
-      lost (stopped, or ended with no report), unreadable transcript, or any failure here: paused (decision
-        precompact-handoff, item 21). The hold has no release by time: only a report, a `completed` notice or the owner's
-        word ends it.
+      lost (stopped, or ended with no report), unreadable transcript, a `sent` flag that refuses a write (a pause could
+        not be recorded, so it is read as paused), or any failure here: paused (decision precompact-handoff, item 21).
+      The hold has no release by time: only a report or a `completed` notice ends a running one. Nothing ends a paused
+      one: an owner override lifts one refusal.
     An agent's call, a bad payload and any other flag text give ("", "", None) before any transcript open. Never raises."""
     none = ("", "", None)
     sid = None
@@ -438,6 +440,8 @@ def audit_held(payload):
             return ("paused", ph.handoff_path(sid), None)
         if state != AUDIT_SENT:
             return none
+        with open(ph.audit_flag_path(sid), "r+b"):
+            pass   # raises on a flag that refuses a write: audit_pause could not record a pause there, so fail closed
         path = payload.get("transcript_path")
         outcome, spawned, agent = audit_state(path) if isinstance(path, str) and path else ("unreadable", None, None)
         if outcome == "denied":
@@ -1156,7 +1160,7 @@ def main():
             os.makedirs(os.path.dirname(flag), exist_ok=True)
             with open(flag, "w", encoding="utf-8") as f:
                 f.write("1")
-            if audit_flag_state(sid) != ph.AUDIT_PAUSED:   # the pause is the owner's to end
+            if audit_flag_state(sid) != ph.AUDIT_PAUSED:   # PostCompact keeps a pause
                 with open(audit_flag, "w", encoding="utf-8") as f:
                     f.write("1")
             with open(ph.plans_flag_path(sid), "w", encoding="utf-8") as f:

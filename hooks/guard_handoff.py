@@ -24,10 +24,11 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        hold opens, and the rewrite flag is set, on the audit's report, the agent's `completed` notice, or no
                        spawn after the last compact_boundary; a denied spawn owes the audit again. No time opens it. The
                        audit agent silent for reread_check.AUDIT_SILENCE_SECONDS, a TaskStop of it, a failed, killed or
-                       stopped notice with no report, or an unreadable transcript writes the flag `paused`: every call is
-                       refused with COMPACTION_AUDIT_PAUSED_REASON until the owner's override. TaskStop, CronCreate and
+                       stopped notice with no report, an unreadable transcript or a flag that refuses a write pauses:
+                       every call is refused with COMPACTION_AUDIT_PAUSED_REASON. TaskStop, CronCreate and
                        ScheduleWakeup are not in this guard's matcher, so they never reach it. A payload with `agent_id`
-                       passes and marks nothing. An override lifts it and keeps the flag. A failed import allows.
+                       passes and marks nothing. An override lifts one refusal and keeps the flag, `paused` included. A
+                       failed import allows.
                        While the handoff is unread, handoff-unread speaks first. Cost: two flag-file
                        reads on a call with no flag; one transcript read per call while the flag reads `sent`;
                        one small file written at compaction (reread_check --post-compact); no log line, hook,
@@ -898,7 +899,8 @@ COMPACTION_AUDIT_HELD_REASON = (
 # The refusal for a call while the hold is paused. The owner's override line follows it, added by the refusal.
 COMPACTION_AUDIT_PAUSED_REASON = (
     "Rule (compaction audit): the handoff audit is paused. Its agent was silent for 10 minutes, was stopped or ended "
-    "with no report, or its transcript cannot be read, so this session stops until the owner acts: no call runs, and no time releases it. Remedy: end your "
+    "with no report, or its transcript cannot be read or its flag cannot be written, so this session stops until the "
+    "owner acts: no call runs, and no time releases it. Remedy: end your "
     "turn and tell the owner the audit is paused. (decision precompact-handoff, item 21)"
 )
 def audit_hold_judge(payload, tool, tool_input, cleanup_hit) -> str:
