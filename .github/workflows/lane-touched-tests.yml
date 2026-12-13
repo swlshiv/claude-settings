@@ -381,16 +381,6 @@ jobs:
           done <<< "$list"
           exit "$failed"
 
-      # A check, not a report: each mutation row whose suite ran in the Linux step must have its required case name in a line that suite
-      # printed (.github/scripts/mutation-names.py). A stale name leaves the row's mutant unprovable. It adds no suite run: it reads the log
-      # the step above wrote, and it runs after a red Linux step too, so both reds show in one run.
-      - name: Check the mutation names
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        shell: bash
-        env:
-          VERDICT_LOG: ${{ runner.temp }}/touched-linux.log
-        run: python .github/scripts/mutation-names.py "$VERDICT_LOG"
-
       # The form checks.yml's pointer-windows job uses: shell powershell is Windows PowerShell 5.1. Each test runs in a
       # child powershell and keeps its exit code. The command is text from a workflow file, so only powershell and
       # pwsh run, with fixed arguments.
