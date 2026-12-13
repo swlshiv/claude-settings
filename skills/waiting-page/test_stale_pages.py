@@ -5315,6 +5315,13 @@ class SessionLine(unittest.TestCase):
         retry = self.turn(root, "turn-a")
         self.assert_one_behind_line(retry)
 
+    def test_3_the_turn_reads_the_extras_file_at_the_path_the_layout_names(self):
+        root = self.root("at-layout", extras=False)
+        write_text(os.path.join(root, *layout.layout()["extras"].split("/")),
+                   json.dumps({"kinds": {}, "waiting-page": URL % "sspage"}))
+        self.roadmap(root, self.record(self.other_blob))
+        self.assert_one_behind_line(self.turn(root, "turn-a"))
+
 
 if __name__ == "__main__":
     unittest.main()
