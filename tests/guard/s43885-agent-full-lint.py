@@ -304,9 +304,32 @@ for _label, _command in (
         ("lint/test_ci_job.py with --help", "python3 lint/test_ci_job.py --help"),
 ):
     al_suite_add("agent-full-lint: a run of %s from an agent is allowed" % _label, "allow", "Bash", _command, False, cwd=AL_TABLE_CWD)
+# The runner reads a flag only in the exact form its own argv check names: `--name TEXT`, `--starts` and `--exit-cases`. The `=` form
+# (`--name=TEXT`, `--starts=1`, `--exit-cases=1`) and a `--name` with no text after it are no flag to the runner, so the whole file runs.
+for _label, _command in (
+        ("hooks/test_wrappers.py with --name=foo", "python3 hooks/test_wrappers.py --name=foo"),
+        ("hooks/test_wrappers.py with --name as the last word", "python3 hooks/test_wrappers.py --name"),
+        ("hooks/test_wrappers.py with --starts=1", "python3 hooks/test_wrappers.py --starts=1"),
+        ("hooks/test_checks_never_raise.py with --exit-cases=1", "python3 hooks/test_checks_never_raise.py --exit-cases=1"),
+):
+    al_suite_add("agent-full-lint: a whole-file run of %s from an agent is refused" % _label, "deny", "Bash", _command, False,
+                 carries=AL_NO_CASE_CARRIES, cwd=AL_TABLE_CWD)
+al_suite_add("agent-full-lint: a run of hooks/test_wrappers.py with a bare --starts from an agent is allowed", "allow", "Bash",
+             "python3 hooks/test_wrappers.py --starts", False, cwd=AL_TABLE_CWD)
 al_suite_add("agent-full-lint: a whole-file run of skills/roadmap/tests/page.test.mjs by node --test from an agent is refused", "deny",
              "Bash", "node --test skills/roadmap/tests/page.test.mjs", False, carries=AL_NO_CASE_CARRIES + ("--test-name-pattern",),
              cwd=AL_TABLE_CWD)
+al_suite_add("agent-full-lint: a whole-file run of skills/roadmap/tests/page.test.mjs with --test-reporter from an agent is refused",
+             "deny", "Bash", "node --test --test-reporter spec skills/roadmap/tests/page.test.mjs", False,
+             carries=AL_NO_CASE_CARRIES + ("--test-name-pattern",), cwd=AL_TABLE_CWD)
+al_suite_add("agent-full-lint: a run of skills/roadmap/tests/page.test.mjs with --test-name-pattern=x from an agent is allowed", "allow",
+             "Bash", "node --test --test-name-pattern=x skills/roadmap/tests/page.test.mjs", False, cwd=AL_TABLE_CWD)
+al_suite_add("agent-full-lint: a whole-file run of skills/roadmap/tests/page.test.mjs with a trailing --test-name-pattern from an agent is refused",
+             "deny", "Bash", "node --test skills/roadmap/tests/page.test.mjs --test-name-pattern", False,
+             carries=AL_NO_CASE_CARRIES + ("--test-name-pattern",), cwd=AL_TABLE_CWD)
+al_suite_add("agent-full-lint: a whole-file run of skills/roadmap/tests/page.test.mjs with --test-timeout from an agent is refused",
+             "deny", "Bash", "node --test --test-timeout 5000 skills/roadmap/tests/page.test.mjs", False,
+             carries=AL_NO_CASE_CARRIES + ("--test-name-pattern",), cwd=AL_TABLE_CWD)
 
 # A unittest file run by a runner's own form (`python3 -m unittest`, `python3 -m pytest`, `pytest`) is read as the same file: a whole
 # run is refused, and a class, a node id or -k narrows it.
@@ -314,6 +337,8 @@ for _label, _command in (
         ("lint/test_ci_job.py by python3 -m unittest", "python3 -m unittest lint.test_ci_job"),
         ("lint/test_ci_job.py by python3 -m pytest", "python3 -m pytest lint/test_ci_job.py"),
         ("lint/test_ci_job.py by pytest", "pytest lint/test_ci_job.py"),
+        ("lint/test_ci_job.py by pytest with -s", "pytest -s lint/test_ci_job.py"),
+        ("lint/test_ci_job.py by pytest with -c", "pytest -c cfg.ini lint/test_ci_job.py"),
 ):
     al_suite_add("agent-full-lint: a whole-file run of %s from an agent is refused" % _label, "deny", "Bash", _command, False,
                  carries=LONG_DRAFT_CARRIES, lacks=("merge queue",), cwd=AL_TABLE_CWD)
@@ -323,6 +348,7 @@ for _label, _command in (
         ("a -k run of lint/test_ci_job.py by python3 -m pytest", "python3 -m pytest lint/test_ci_job.py -k passing"),
         ("a node-id of lint/test_ci_job.py by pytest", "pytest lint/test_ci_job.py::Steps"),
         ("a -k run of lint/test_ci_job.py by pytest", "pytest lint/test_ci_job.py -k passing"),
+        ("a -k run of lint/test_ci_job.py by pytest with a config file", "pytest -c cfg.ini -k passing lint/test_ci_job.py"),
 ):
     al_suite_add("agent-full-lint: %s from an agent is allowed" % _label, "allow", "Bash", _command, False, cwd=AL_TABLE_CWD)
 
