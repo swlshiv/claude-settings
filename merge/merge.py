@@ -6332,9 +6332,10 @@ def ready_job_groups(checks):
 
 def ready_list_at_head(wt, checks):
     """-> (kept, dropped): `checks` (main's merge.readyChecks) less each name that the head in `wt` retires. A name is retired only when the head's own merge.readyChecks lacks it
-    AND no job of any workflow file of the head has a step of that name: ci-job would only answer `no step ... has this name`, and the pull request could never go ready.
-    A name whose step still stands runs, whatever the head's list says. A head list or workflow that cannot be read retires nothing (ci-job then reads unknown), and a list
-    that would retire every name retires none, so a run is never empty. Names the head adds to its list are not run: the list is main's (load_config reads the base only).
+    AND its bare step name stands in no workflow file of the head, by a plain text search: ci-job would only answer `no step ... has this name`, and the pull request could never go ready.
+    The search reads no YAML, so any spelling of a live step (quoted, trailing comment, flow map, other spacing) holds the name, and a mention in a comment holds it too: a miss fails towards running the check.
+    A head list or workflow that cannot be read retires nothing (ci-job then reads unknown), and a list that would retire every name retires none, so a run is never empty.
+    Names the head adds to its list are not run: the list is main's (load_config reads the base only).
     Cost: one stamp read; the workflow files are read only when a name is missing from the head's list."""
     try:
         with open(os.path.join(wt, ".github", "stamp.json"), encoding="utf-8") as f:
@@ -6344,22 +6345,19 @@ def ready_list_at_head(wt, checks):
         gone = [c for c in checks if c not in own]
         if not gone:
             return checks, []
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint"))
-        from workflow_steps import job_block, step_blocks, step_key  # the one home of the step parser
         folder = os.path.join(wt, ".github", "workflows")
-        held = set()
+        texts = []
         for n in sorted(os.listdir(folder)):
             if n.endswith((".yml", ".yaml")):
                 with open(os.path.join(folder, n), encoding="utf-8") as f:
-                    text = f.read()
-                held.update(step_key(st, "name") for job in re.findall(r"^  ([\w-]+):\s*$", text, re.M) for st in step_blocks(job_block(text, job)))
-    except (OSError, UnicodeError, ValueError, KeyError, TypeError, ImportError):
+                    texts.append(f.read())
+    except (OSError, UnicodeError, ValueError, KeyError, TypeError):
         return checks, []
-    dropped = [c for c in gone if (READY_JOB_PREFIX.match(c).group(2) if READY_JOB_PREFIX.match(c) else c) not in held]
+    dropped = [c for c in gone if not any((READY_JOB_PREFIX.match(c).group(2) if READY_JOB_PREFIX.match(c) else c) in t for t in texts)]
     if len(dropped) == len(checks):
         return checks, []
     for name in dropped:
-        say(f"merge: left out ready check {name}: the head's merge.readyChecks drops it and no job of its workflows has a step of that name {READY_CHECKS_CITE}")
+        say(f"merge: left out ready check {name}: the head's merge.readyChecks drops it and no workflow file of the head names that step {READY_CHECKS_CITE}")
     return [c for c in checks if c not in dropped], dropped
 
 def base_read_phrases(wt, base, failing, body=None):
@@ -6502,7 +6500,7 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
     guard_load_brake.wait_for_cpu("ready-checks")  # the brake's one CPU wait, before any ci-job run
     checks, _ = ready_list_at_head(wt, checks)
     rows, (state, lines, log) = pre_ready_rows(wt, n, base, checks, pre)
-    short =git(wt, "rev-parse", "--short=9", "HEAD")[1]
+    short = git(wt, "rev-parse", "--short=9", "HEAD")[1]
     lone_clash = len(rows) == 1 and rows[0][1] == CLASH_ROW_NAME and rows[0][0] != "pass"  # pre_ready_rows stopped at a clash row that is no pass: no job ran, so the bad-row refusal below names it. A stopped cheap phase whose only row is a passing clash is no lone clash: its state refuses
     if state != "pass" and not lone_clash:
         message = "\n".join([f"the ready checks of {short} against {base} {'FAIL' if state == 'fail' else 'are unknown, not a pass'}:", *lines, *log,
