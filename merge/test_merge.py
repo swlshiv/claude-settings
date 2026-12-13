@@ -14457,6 +14457,72 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(self.host.readies, [7])
         self.assertNotIn("could not", out)
 
+    # A base that lists a generated page in its .gitignore and holds none (origin/main after the page left the tree). The head's edit
+    # of that page conflicts with the base (a modify/delete): the base has no page to take, so the repair removes the page.
+    def drop_repo(self, name, edited, ignore=True):
+        """A repository of its own in this run's folder, named `name`: main holds both generated pages and src/app.py, and feat edits each
+        page of `edited`. Then main removes both pages, and lists them in .gitignore when `ignore`. -> (the repo, feat's sha, main's sha)."""
+        repo = os.path.join(self.t, name)
+        sh(self.t, "git", "init", "-q", "-b", "main", repo)
+        put(os.path.join(repo, *merge.RECORDS_PAGE.split("/")), "# Records index\nv0\n")
+        put(os.path.join(repo, *merge.CATALOG_PAGE.split("/")), "# Hook catalog\nv0\n")
+        put(os.path.join(repo, "src", "app.py"), "x = 1\n")
+        sh(repo, "git", "add", "-A"); sh(repo, "git", "commit", "-qm", "base")
+        sh(repo, "git", "checkout", "-q", "-b", "feat")
+        for rel in edited:
+            put(os.path.join(repo, *rel.split("/")), "# edited by the lane\n")
+        sh(repo, "git", "add", "-A"); sh(repo, "git", "commit", "-qm", "feat edits the pages")
+        head = sh(repo, "git", "rev-parse", "HEAD")
+        sh(repo, "git", "checkout", "-q", "main")
+        sh(repo, "git", "rm", "-q", merge.RECORDS_PAGE, merge.CATALOG_PAGE)
+        if ignore:
+            put(os.path.join(repo, ".gitignore"), f"{merge.RECORDS_PAGE}\n{merge.CATALOG_PAGE}\n")
+        sh(repo, "git", "add", "-A"); sh(repo, "git", "commit", "-qm", "main drops the pages")
+        return repo, head, sh(repo, "git", "rev-parse", "HEAD")
+
+    def test_page_conflict_only_counts_a_conflict_on_a_page_the_base_lists_and_drops(self):
+        """page_conflict_only reads a conflict on a page the base's .gitignore lists and the base lacks as the records-page repair, for each
+        page and for both. A page the base does not list is no such repair."""
+        for name, edited, ignore, want in (("records, listed", [merge.RECORDS_PAGE], True, True),
+                                           ("catalog, listed", [merge.CATALOG_PAGE], True, True),
+                                           ("both, listed", [merge.RECORDS_PAGE, merge.CATALOG_PAGE], True, True),
+                                           ("catalog, not listed", [merge.CATALOG_PAGE], False, False)):
+            with self.subTest(name):
+                repo, head, main = self.drop_repo(name.replace(", ", "-"), edited, ignore)
+                state, files = merge.merge_read(repo, main, head)
+                self.assertEqual((state, sorted(files)), ("conflict", sorted(edited)), "fixture: the conflict is not on the edited pages")
+                self.assertEqual(merge.page_conflict_only(repo, "main", head), want, name)
+
+    def test_a_conflict_on_a_page_the_base_drops_is_repaired_by_removing_it_and_stops_after_the_push(self):
+        self.page_base()
+        head = self.head_adds_gap_b()
+        self.on("main", {merge.RECORDS_PAGE: None, ".gitignore": f"{merge.RECORDS_PAGE}\n"}, "untooled push: main drops the page")
+        main_tip = self.head("main")
+        self.assertEqual(self.clean_merge_tree(main_tip, head, names=True, cwd=self.bare), [merge.RECORDS_PAGE],
+                         "fixture: the head and main do not conflict on the records page alone")
+        self.rollup_reads(head)
+        self.flag_follows_branch()
+        rc, out = self.run_merge_once("7", "--confirm")
+        self.assertEqual(rc, 1, "the repair of a page the base drops did not stop after its push:\n" + out)
+        self.assertIn("dropped docs/records.md from feat", out, out)
+        self.assertIn("Run --confirm again", out, out)
+        self.assertFalse(getattr(self.host, "merged", False), "merged on the push that removed the page:\n" + out)
+        self.assertEqual(self.host.waits, [], "the repair waited on a check before it stopped")
+        healed = self.rev("origin/feat")
+        self.assertEqual(self.parents_of(healed), [head, main_tip], "the pushed head is not one merge of the base onto the head")
+        self.assertNotIn(merge.RECORDS_PAGE, self.tree_names(healed), "the pushed head still tracks the page the base drops")
+        self.assertNotEqual(self.subject(healed), merge.PAGE_SUBJECT, "a page commit sits above the merge that removed the page")
+        self.assertEqual(self.claims(), 0, "claimed a number for a page the repair removed")
+
+    def test_a_draft_names_the_git_rm_that_settles_a_conflict_on_a_page_the_base_drops(self):
+        self.page_base()
+        head = self.head_adds_gap_b()
+        self.on("main", {merge.RECORDS_PAGE: None, ".gitignore": f"{merge.RECORDS_PAGE}\n"}, "untooled push: main drops the page")
+        rc, out = self.draft_confirm()
+        self.assertEqual(rc, 1, "the draft step did not refuse a head that conflicts with a page the base drops:\n" + out)
+        self.assertIn("`git rm docs/records.md`", out, "the draft step does not name the git rm that settles the conflict:\n" + out)
+        self.assertEqual(self.head(), head, "a refused draft step pushed")
+
 class RecordsRebuildReal(RecordsEnv):
     """The same seam with the real generator, lint/hook_catalog.py, as merge.RECORDS defaults to it."""
     def test_the_default_generator_is_the_one_in_this_checkout(self):
