@@ -8694,9 +8694,9 @@ READS_OF_OUTPUT = (
     ("the Read tool, queue line", "Read", {"file_path": BG_OUTPUT}, read_tool_shows(QUEUE_LINE_12)),
     ("the Read tool, merged-as line", "Read", {"file_path": BG_OUTPUT}, read_tool_shows(MERGED_AS_LINE_12)),
     ("a brace list that names the task id's output file", "Bash",
-     {"command": "cat /fixture/tasks/bq{11,12}.output"}, QUEUE_LINE_12),
+     {"command": "cat /fixture/tasks/{bq11,bq12}.output"}, QUEUE_LINE_12),
     ("a loop that names the task id's output file", "Bash",
-     {"command": "for id in 12; do tail -n 20 /fixture/tasks/bq$id.output; done"}, QUEUE_LINE_12),
+     {"command": "for id in bq12; do tail -n 20 /fixture/tasks/$id.output; done"}, QUEUE_LINE_12),
 )
 
 
