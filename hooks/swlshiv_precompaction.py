@@ -1114,6 +1114,8 @@ def stamp_changes(before, after, name=None):
 def _strings(value):
     if isinstance(value, str):
         yield value
+    elif isinstance(value, int) and not isinstance(value, bool):  # an MCP read's number field backs a PR or issue number
+        yield str(value)
     elif isinstance(value, dict):
         for item in value.values():
             yield from _strings(item)

@@ -3198,17 +3198,25 @@ def is_based_line(line) -> bool:
 _NO_BULLET_MARK = re.compile(r"^[ \t>]*(?:\d{1,9}[.)][ \t]*)?")
 
 
-# A reply may write the Goal label in bold. The page draws only the plain `Goal:`, so the bold forms are read here, in
-# the reply reader alone, and the shared GOAL_LINE stays plain.
-_BOLD_GOAL = re.compile(r"^(?:\*\*Goal:\*\*|\*\*Goal\*\*:)", re.I)
+# A reply may write each form label in bold: `**Goal:**`, `**Goal**:`, `**Problem (rule):**`, `**Problem (rule)**:`,
+# `**Problem** (rule):`. The page draws only the plain labels, so the bold forms are read here, in the reply reader
+# alone, and the shared patterns stay plain.
+_BOLD_LABEL = re.compile(r"^\*\*(Goal|Problem|Based on|Departs from)((?:[ \t]*\([^()\n]*\))?)(?::\*\*|\*\*:)"
+                         r"|^\*\*(Goal|Problem|Based on|Departs from)\*\*([ \t]*\([^()\n]*\)):", re.I)
+
+
+def _plain_label(match) -> str:
+    """The plain form of a bold form label that _BOLD_LABEL matched."""
+    return "%s%s:" % (match.group(1) or match.group(3), match.group(2) or match.group(4) or "")
 
 
 def reply_lines(section, keep_bullet=False) -> str:
-    """`section` with each line's leading quote mark, bullet or number taken off, and a bold Goal label made plain:
-    the text the form patterns read. With `keep_bullet` the bullet stays, so OPTION_KEY can tell a bulleted `a:` from
+    """`section` with each line's leading quote mark, bullet or number taken off, and a bold form label made plain
+    (Goal, Problem, Based on, Departs from): the text the form patterns read. With `keep_bullet` the bullet stays, so OPTION_KEY can tell a bulleted `a:` from
     a key."""
     mark = _NO_BULLET_MARK if keep_bullet else _LIST_MARK
-    return "\n".join(_BOLD_GOAL.sub("Goal:", mark.sub("", line, count=1), count=1) for line in str(section).splitlines())
+    return "\n".join(_BOLD_LABEL.sub(_plain_label, mark.sub("", line, count=1), count=1)
+                     for line in str(section).splitlines())
 
 
 def offers_options(section) -> bool:
@@ -3225,7 +3233,7 @@ def offers_options(section) -> bool:
 def reply_questions(section) -> list:
     """The questions of a reply's Input Needed item, each as its own text, in order. A Goal line starts a new question
     when the one before it already holds a Goal line; an option line starts one when its digit prefix differs from the
-    last option's (1a, 1b, then 2a). Lines before the first start stay with the first question, so a single question is
+    last option's (1a, 1b, then 2a; with a colon only `2a:` counts). Lines before the first start stay with the first question, so a single question is
     one text. Repeated plain keys (a, b, then a, b) start none: the key check refuses those."""
     plain = reply_lines(section).splitlines()
     kept = reply_lines(section, keep_bullet=True).splitlines()
@@ -3233,8 +3241,9 @@ def reply_questions(section) -> list:
     for text, line in zip(plain, kept):
         match = OPTION_KEY.match(line)
         key = match.group("key").lower() if match and not (match.group("bullet") and match.group("close") == ":") else ""
-        # A colon after a digit key (`2x: slow`) is an evidence line, not a key that starts a question.
-        prefix = "" if match and match.group("close") == ":" else re.match(r"\d*", key).group(0)
+        # A colon after a digit key starts a question only for `a` (`2a:`, the first option, like `2a)`). `2x: slow`
+        # is an evidence line.
+        prefix = "" if match and match.group("close") == ":" and not key.endswith("a") else re.match(r"\d*", key).group(0)
         goal = bool(GOAL_LINE.match(text))
         if now and ((goal and has_goal) or (prefix and digits and prefix != digits)):
             questions.append("\n".join(now))

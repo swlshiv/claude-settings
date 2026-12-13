@@ -145,8 +145,8 @@ Text: the miss from `reply_form_hit` in `hooks/question_form.py`, in the owner l
 Text: the miss from `based_source_hit` in `hooks/question_form.py`, in the owner line. Rule `question-form` (a premise marked read or measured names a source the session read).
 
 - Read the source the line names, then repeat the reply.
-- Or change the kind to `assumed`, which names no source.
-- A source is a path, a URL, a command in backticks or a run id. The refusal names the line, and says whether it names no source or names one this session has not read since its last compaction.
+- Or change the kind to `notes` (an agent report not yet checked, decision premise-format) or `assumed`, which names no source.
+- A source is a path, a URL, a command in backticks, a run or job id (six digits or more), a hash of seven or more hex characters with a digit, a record slug after a record word (decision, debt, rule, step, lane, item), or a PR or issue number (`PR 4744`). The refusal names the line, and says whether it names no source or names one this session has not read since its last compaction.
 
 ### Mistake guard (landed turns with a valid report)
 
