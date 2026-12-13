@@ -1397,6 +1397,14 @@ class JudgeCalls(unittest.TestCase):
         self.assertEqual(code, 1, "an argv model in one word that differs from its row passes: %r" % out)
         self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "'--model=opus'")), "the one-word argv model is not named: %r" % out)
 
+    def test_argv_effort_that_is_no_literal_is_unknown_and_exits_2(self):
+        # The `--effort` value is a parameter, so the scan cannot read it. It cannot be compared with the row, so it is unknown, not a pass.
+        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku", effort="xhigh"),)
+        text = "def alpha(prompt, level):\n    return ['claude', '-p', '--model', 'haiku', '--effort', level, '--name', 'alpha judge']\n"
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
+        self.assertEqual(code, 2, "an argv effort that is no literal is not unknown: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "'--effort'")), "the unknown argv effort is not named: %r" % out)
+
     def test_spread_that_is_not_the_wrappers_own_is_unknown(self):
         # A spread of a value the function does not own cannot be read, so the call is unknown, never a pass.
         text = ("import decision_watch\n\n\ndef judge(prompt, rows):\n"
