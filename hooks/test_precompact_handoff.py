@@ -5227,9 +5227,10 @@ def case_owner_quote_past_any_cap_is_kept():
 
 
 def case_reworded_quote_is_refused():
-    """A quoted line that changes one word of the owner's whole words is not the quote: a rewrite that keeps the reworded
-    line in place of the owner's words is blocked at Stop, and the block names the owner's words. Control: a rewrite that
-    keeps the owner's words exactly passes Stop."""
+    """A quote keeps the owner's whole words inside its double quotes. A rewrite that changes one of those words is
+    blocked at Stop, and so is one that keeps the words with the quote marks dropped, since the words then stand as prose
+    and the span is no longer quoted. Each block names the owner's words. Control: a rewrite that keeps the owner's
+    words exactly, in quotes, passes Stop."""
     reworded = WHOLE_QUOTE.replace("next", "following")
     c = Case("quote-reworded")
     try:
@@ -5241,6 +5242,9 @@ def case_reworded_quote_is_refused():
         reason = stop_block(c, tpath, first, section_text([quote_line(reworded), KEEP_LINE]))
         check("reworded quote: a rewrite that replaces the owner's words with one changed word is blocked at Stop, naming them",
               WHOLE_QUOTE in reason, "the Stop reason: %r" % reason[:160])
+        unquoted = stop_block(c, tpath, first, section_text(["- Owner: %s" % WHOLE_QUOTE, KEEP_LINE]))
+        check("unquoted quote: a rewrite that keeps the owner's words with the quote marks dropped is blocked at Stop, naming them",
+              WHOLE_QUOTE in unquoted, "the Stop reason: %r" % unquoted[:160])
     finally:
         c.cleanup()
 
