@@ -7,8 +7,9 @@ FAMILY = "compaction-audit"
 # the rewrite flag and says so on stderr: the call passes, and the cap ends the hold once the record reads. A spawn that still runs
 # holds every call but the helper command, the disk cleanup and another Audit: spawn, and the refusal tells the session
 # to end its turn. A spawn that was denied owes the audit again.
-# A subagent's payload (agent_id) on every compaction hook path prints no rewrite order and sets no flag of the parent: the
-# subagent table case, which runs PreCompact, PostCompact, the SessionStart compact reorient and the Stop checkpoint.
+# An agent's payload (agent_id) on every compaction hook path prints no block or rewrite order and sets no flag of the parent:
+# the agent table case, which runs PreCompact, PostCompact, the SessionStart compact reorient, the Stop checkpoint and the
+# Stop re-read check.
 # The cases run the real guard as a subprocess (ca_call), and reread_check's --stop and its file hooks (ca_hook, ca_stop).
 # Every case runs on a synthetic clock: LOCAL_TIME_NOW, which local_time.clock() reads. Each case's first step asserts that
 # the flag holds right after the spawn (ah_spawn_held): a guard that clears the flag in the spawn's own call fails it.
@@ -33,7 +34,7 @@ AH_AGENT_WORDS = "b8e4d0f21c3e5f69"            # the owner-words background agen
 AH_BUILD_INPUT = {"description": "build", "subagent_type": "Explore", "model": "sonnet",
                   "prompt": "Run the build and report the result.", "run_in_background": True}   # no Audit: marker
 AH_AGENT_BUILD = "c9d5e1a32d4f6a70"            # a background build agent that is no audit: a live job
-AH_SUB = "d4a1f0b2c3e5470a"                    # a subagent's agent id, as its payload carries it
+AH_SUB = "d4a1f0b2c3e5470a"                    # an agent's id, as its payload carries it
 
 
 def ah_timed(check):
@@ -692,11 +693,25 @@ AH_SUB_PATHS = (
     ("PostCompact", "reread_check.py", ["--post-compact"], {}),
     ("SessionStart compact reorient", "swlshiv_precompaction.py", ["--reorient"], {"source": "compact"}),
     ("Stop checkpoint", "swlshiv_precompaction.py", ["--nudge"], {"hook_event_name": "Stop"}),
+    ("Stop re-read check", "reread_check.py", ["--stop"], {"hook_event_name": "Stop"}),
 )
 
 
+def ah_install_prompt(cfg):
+    """The installed prompt file in the config folder. The Stop checkpoint reads the sections a handoff must hold from it
+    (swlshiv_precompaction.required_sections); with no prompt there, it reads none and stays silent."""
+    target = os.path.join(cfg, "hooks", "precompact_handoff_prompt.md")
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    shutil.copy(os.path.join(REPO, "hooks", "precompact_handoff_prompt.md"), target)
+
+
+def ah_nudge_path(cfg):
+    """The parent session's Stop checkpoint state file (swlshiv_precompaction.run_nudge writes it)."""
+    return os.path.join(cfg, "state", "handoff", CA_SID + ".nudge.json")
+
+
 def ah_hook(folder, cfg, where, script, argv, extra, agent=None):
-    """One run of a compaction hook of the copy. The payload is the parent session's, or a subagent's when `agent` names it."""
+    """One run of a compaction hook of the copy. The payload is the parent session's, or an agent's when `agent` names it."""
     body = {"session_id": CA_SID, "cwd": where, "transcript_path": CA_TRANSCRIPT}
     body.update(extra)
     if agent:
@@ -708,7 +723,7 @@ def ah_hook(folder, cfg, where, script, argv, extra, agent=None):
 def ah_flag_files(cfg):
     """The parent session's flag files, by name, as their texts (None when a file is missing): the audit, re-read,
     rewrite and state files, and the checkpoint's nudge file."""
-    paths = dict(ah_paths(cfg), nudge=os.path.join(cfg, "state", "handoff", CA_SID + ".nudge.json"))
+    paths = dict(ah_paths(cfg), nudge=ah_nudge_path(cfg))
     out = {}
     for key, path in sorted(paths.items()):
         try:
@@ -719,12 +734,24 @@ def ah_flag_files(cfg):
     return out
 
 
+def ah_compaction_flags(folder, cfg, where):
+    """The state a compaction leaves before one hook leg: the parent's PostCompact sets the re-read, audit and plans
+    flags, and the nudge state goes, since the checkpoint flags a handoff's mtime once. -> PostCompact's process."""
+    try:
+        os.remove(ah_nudge_path(cfg))
+    except OSError:
+        pass
+    return ah_hook(folder, cfg, where, "reread_check.py", ["--post-compact"], {})
+
+
 def _ah_agent_compaction_hooks_silent():
-    """A subagent's payload through every compaction hook path (PreCompact, PostCompact, the SessionStart compact
-    reorient, the Stop checkpoint) prints no rewrite order and sets no flag for the parent. The control runs the
-    parent's own reorient first, which must print the rewrite order, so a silent subagent proves that the path ran."""
+    """An agent's payload through every compaction hook path (PreCompact, PostCompact, the SessionStart compact
+    reorient, the Stop checkpoint, the Stop re-read check) prints no block or rewrite order and sets no flag for the
+    parent. The controls run the parent's own reorient, Stop checkpoint and re-read check first, and each must print,
+    so a silent agent proves that the path ran."""
     folder = ca_copy("intact", drop_layout=False)
     cfg = ca_config("agent-cfg", None)
+    ah_install_prompt(cfg)
     where = ca_where("agent")
     flag, why = ca_owed(folder, cfg)   # the parent's PostCompact and handoff Read: its audit and re-read flags are set
     if why:
@@ -732,14 +759,27 @@ def _ah_agent_compaction_hooks_silent():
     control = ah_hook(folder, cfg, where, "swlshiv_precompaction.py", ["--reorient"], {"source": "compact"})
     if "rewrite" not in (control.stdout or "").lower():
         return False, "control: the parent's own reorient prints no rewrite order: %r" % (control.stdout or "")[:120]
-    before = ah_flag_files(cfg)
+    setup = ah_compaction_flags(folder, cfg, where)
+    if setup.returncode != 0:
+        return False, "setup: the parent's PostCompact exited %d" % setup.returncode
+    checkpoint = ah_hook(folder, cfg, where, "swlshiv_precompaction.py", ["--nudge"], {"hook_event_name": "Stop"})
+    if '"decision"' not in (checkpoint.stdout or ""):
+        return False, "control: the parent's own Stop checkpoint prints no block: %r" % (checkpoint.stdout or "")[:120]
+    ah_compaction_flags(folder, cfg, where)
+    stop = ah_hook(folder, cfg, where, "reread_check.py", ["--stop"], {"hook_event_name": "Stop"})
+    if '"decision"' not in (stop.stdout or ""):
+        return False, "control: the parent's own Stop re-read check prints no block: %r" % (stop.stdout or "")[:120]
     for label, script, argv, extra in AH_SUB_PATHS:
+        ah_compaction_flags(folder, cfg, where)   # each leg starts from the state a compaction leaves
+        before = ah_flag_files(cfg)
         proc = ah_hook(folder, cfg, where, script, argv, extra, agent=AH_SUB)
-        if "rewrite" in (proc.stdout or "").lower():
-            return False, "the %s path of a subagent prints a rewrite order for the parent: %r" % (label, proc.stdout[:160])
+        out = proc.stdout or ""
+        if '"decision"' in out or "rewrite" in out.lower():
+            return False, "the %s path of an agent prints a block or a rewrite order for the parent: %r" % (label, out[:160])
         if ah_flag_files(cfg) != before:
-            return False, "the %s path of a subagent changed a flag file of the parent session" % label
-    return True, "a subagent's payload through PreCompact, PostCompact, the SessionStart compact reorient and the Stop checkpoint prints no rewrite order and sets no parent flag"
+            return False, "the %s path of an agent changed a flag file of the parent session" % label
+    return True, ("an agent's payload through PreCompact, PostCompact, the SessionStart compact reorient, the Stop checkpoint "
+                  "and the Stop re-read check prints no block or rewrite order and sets no parent flag")
 
 
 def _ah_words_marker_copy_holds_shared_text():
@@ -805,7 +845,7 @@ AH_CHECKS = (
      _ah_failopen_rewrite_sets_no_read_flag),
     ("compaction-audit hold: the fallback copy of the owner-words marker in swlshiv_precompaction holds the shared text",
      _ah_words_marker_copy_holds_shared_text),
-    ("compaction-audit hold: a subagent's payload through every compaction hook path prints no rewrite order and sets no parent flag",
+    ("compaction-audit hold: an agent's payload through every compaction hook path prints no block or rewrite order and sets no parent flag",
      _ah_agent_compaction_hooks_silent),
 )
 # Joined like section 43700's log checks: LOG_CHECKS directly, each label's family set on LOG_FAMILY.
