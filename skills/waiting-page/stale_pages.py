@@ -583,11 +583,12 @@ def read_record_stamp(root):
     return blob.strip() if isinstance(blob, str) and re.fullmatch(r"[0-9a-f]{40}", blob.strip()) else None
 
 
-def session_line(root, main_checkout=None):
+def session_line(root, main_checkout=None, blob=None):
     """One line about the repo's page, or "". A repo with no page in its extras gives "". No stamp at all gives the freshness-unknown
     line (FRESHNESS_UNKNOWN_LINE): an unread state is named, never reported as behind and never silent. Either stamp (the page-built stamp on origin/roadmap, the local stamp) equal to main's blob gives
     "". Otherwise the behind line. A missing or unreadable page-built stamp leaves the local stamp alone (decision
-    page-stale-publish). With stamps but main unreadable, "" too."""
+    page-stale-publish). With stamps but main unreadable, "" too. `blob` is main's blob sha when the caller already read it
+    ("" for unreadable); None reads it here."""
     import layout
     url = layout.waiting_page(root)
     if url == "unknown":
@@ -595,12 +596,56 @@ def session_line(root, main_checkout=None):
     stamps = [x for x in (read_record_stamp(root), read_stamp(root)) if x]
     if not stamps:
         return FRESHNESS_UNKNOWN_LINE % url
-    blob = main_blob(main_checkout)
+    if blob is None:
+        blob = main_blob(main_checkout)
     if not blob or blob in stamps:
         return ""
     return ("waiting page %s is behind main's page.html: it was last published from another version. "
             "The writer runs stale_pages.py --page <file> --write <out> and publishes <out> "
             "(skill waiting-page, \"Keep the page on main's code\")." % url)
+
+
+# Added to the session line at turn start (hooks/local_time.py): the owner wakes a page writer, and it republishes before other work.
+TURN_ORDER = " The page writer republishes this page first, before other work. Any other session tells the page writer."
+
+
+def turn_line(root, url, base):
+    """session_line plus TURN_ORDER, once per session per version of main's page.html, else "". `base` is the session's file
+    stem. git runs only when a file in `watched` changed since this session's last check, which <base>.pagecheck records.
+    <base>.pageshown is the mark: one line per version already printed. packed-refs is watched because a packed ref has no
+    file of its own."""
+    checkout = checkout_of(HERE) or pointer_checkout()
+    watched = [url]
+    for top, names in ((checkout, ("refs/remotes/origin/main", "packed-refs", "FETCH_HEAD")),
+                       (root, ("refs/remotes/" + RECORD_REF, "packed-refs", STAMP))):  # glossary-ok: STAMP is this file's constant for the page stamp
+        common = common_git_dir(top) if top else None
+        for name in names if common else ():
+            try:
+                found = os.stat(os.path.join(common, name))
+                watched.append([common, name, found.st_mtime_ns, found.st_size, found.st_ino])
+            except OSError:
+                watched.append([common, name])
+    state = json.dumps(watched)
+    try:
+        with open(base + ".pagecheck", encoding="utf-8") as f:
+            if f.read() == state:
+                return ""
+    except OSError:
+        pass
+    blob = main_blob(checkout) or ""
+    line = session_line(root, checkout, blob=blob)
+    os.makedirs(os.path.dirname(base), exist_ok=True)
+    with open(base + ".pagecheck", "w", encoding="utf-8") as f:
+        f.write(state)
+    if not line:
+        return ""
+    version = "%s %s" % (url, blob)
+    with open(base + ".pageshown", "a+", encoding="utf-8") as f:
+        f.seek(0)
+        if version in f.read().splitlines():
+            return ""
+        f.write(version + "\n")
+    return line + TURN_ORDER
 
 
 def load_docs(path, what="items", keyed=False):

@@ -1,6 +1,6 @@
 # Repo pages
 
-Read this when a repo makes its waiting page, when its roadmap block changes, or when a batch republishes each waiting page.
+Read this when a repo makes its waiting page, when its roadmap block changes, or when a batch changes `page.html`.
 
 ## Make a repo's page
 
@@ -80,8 +80,10 @@ Page URL keys and the retired roadmap URL: skill `roadmap`, first paragraph.
 
 ## Update a repo's pages
 
-A batch that changes `page.html` republishes each waiting page this account can reach, before the
-batch report. The pages are every link of the waiting-page entries in the repos' extras files,
+Each repo's page writer republishes its own repo's page (owner, 13:17 CST Dec 13, 2026; decision
+`page-stale-publish`). The turn-start line tells it when the page is behind. A batch that changes
+`page.html` names each page that is behind in its report. The pages are every link of the
+waiting-page entries in the repos' extras files,
 else their old `waiting-page` keys, read by `live_pages()` in `~/.claude/lint/layout.py`. Fetch each link:
 `stale_pages.py` judges a repo by the links it could read, and lists an unread link of a read repo as
 `other-account` (a page this account could not read: no re-file line, no exit 1).
