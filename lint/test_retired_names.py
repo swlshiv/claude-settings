@@ -523,10 +523,11 @@ TABLE_HEADING = "## Retired names"  # GLOSSARY.md's table of old names: one head
 TABLE_HEAD = "| Old name | New name | Old name may stay in |"
 
 
-def retired_table(rows):
-    """GLOSSARY.md text whose retired-names table holds `rows`, each (old name, new name, where the old one may stay)."""
-    lines = ["# Glossary", "", TABLE_HEADING, "", TABLE_HEAD, "|---|---|---|"]
-    lines += ["| %s | %s | %s |" % row for row in rows]
+def retired_table(rows, before=(), after=()):
+    """GLOSSARY.md text whose retired-names table holds `rows`, each (old name, new name, where the old one may stay).
+    `before` lines stand between the heading and the table, and `after` lines follow its last row."""
+    lines = ["# Glossary", "", TABLE_HEADING, ""] + list(before) + [TABLE_HEAD, "|---|---|---|"]
+    lines += ["| %s | %s | %s |" % row for row in rows] + list(after)
     return "\n".join(lines) + "\n"
 
 
@@ -628,6 +629,26 @@ class RetiredTableContract(unittest.TestCase):
                 code, first, _ = self.run_check(repo)
                 self.assertEqual((code, first), (2, "check_retired_names: UNKNOWN: " + why),
                                  "%s in the retired-names table: (exit, first line) differs" % cause)
+
+    def fenced_example(self, fence):
+        """A fenced example of the table: its header, its divider and one row, between two lines of `fence`."""
+        return [fence, TABLE_HEAD, "|---|---|---|", "| example-row-name | new-example | — |", fence]
+
+    def test_fenced_example_above_the_table_is_not_read(self):
+        """A fenced example of the header and a row, above the real table, is no table. The real row is read, and the example's
+        row is not. Each fence kind gets its own pass. The scope comes first: the example stands above the real row."""
+        for fence in ("```", "~~~"):
+            with self.subTest(fence=fence):
+                glossary = retired_table([("real-row-name", "new-real", "—")], before=self.fenced_example(fence) + [""])
+                self.assertLess(glossary.index("| example-row-name |"), glossary.index("| real-row-name |"),
+                                "scope: the example does not stand above the real row")
+                repo = self.repo_with(glossary, {"lib/a.py": 'x = "real-row-name"\n'})
+                code, first, _ = self.run_check(repo)
+                self.assertEqual((code, first), (1, "check_retired_names: FAIL: real-row-name -> new-real in lib/a.py"),
+                                 "a %s fenced example above the table hides the real row: (exit, first line) differs" % fence)
+                repo = self.repo_with(glossary, {"lib/b.py": 'x = "example-row-name"\n'})
+                code, _, _ = self.run_check(repo)
+                self.assertEqual(code, 0, "a %s fenced example above the table is read as a row: exit %d, expected 0" % (fence, code))
 
     def test_unreadable_repo_is_unknown_not_a_finding(self):
         folder = tempfile.mkdtemp(prefix="not-git-", dir=RUN_FOLDER)
