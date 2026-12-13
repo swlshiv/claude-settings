@@ -1667,7 +1667,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # 75, the old checks-merge-install cap (interim stopgap, decision ci-job-caps). Unmeasured for this job: a draft lane PR runs no CI, so a measured cap waits for the batch run.
+    # 75, the old checks-merge-install cap (interim stopgap, decision ci-job-caps). Unmeasured for this job: a draft lane PR runs only the lint family, so a measured cap waits for the batch run.
     timeout-minutes: 75
     permissions:
       contents: read
@@ -1702,7 +1702,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # 75, the old checks-merge-install cap (interim stopgap, decision ci-job-caps). Unmeasured for this job: a draft lane PR runs no CI, so a measured cap waits for the batch run.
+    # 75, the old checks-merge-install cap (interim stopgap, decision ci-job-caps). Unmeasured for this job: a draft lane PR runs only the lint family, so a measured cap waits for the batch run.
     timeout-minutes: 75
     permissions:
       contents: read
@@ -1737,7 +1737,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # 75, the old checks-merge-install cap (interim stopgap, decision ci-job-caps). Unmeasured for this job: a draft lane PR runs no CI, so a measured cap waits for the batch run.
+    # 75, the old checks-merge-install cap (interim stopgap, decision ci-job-caps). Unmeasured for this job: a draft lane PR runs only the lint family, so a measured cap waits for the batch run.
     timeout-minutes: 75
     permissions:
       contents: read
@@ -1773,7 +1773,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # 75, the old checks-merge-install cap (interim stopgap, decision ci-job-caps). Unmeasured for this job: a draft lane PR runs no CI, so a measured cap waits for the batch run.
+    # 75, the old checks-merge-install cap (interim stopgap, decision ci-job-caps). Unmeasured for this job: a draft lane PR runs only the lint family, so a measured cap waits for the batch run.
     timeout-minutes: 75
     permissions:
       contents: read
@@ -4105,7 +4105,7 @@ jobs:
   # Wakes a session that waits on this PR (decision ci-wait-reads-run-status, "The cloud wake").
   # A run with a red job sends no "all checks done" wake, so this job comments once when the run
   # ends red. It needs every other job (actions/ci-done-comment/test_comment.py checks the list).
-  # !cancelled() runs it after a failed job and skips it on a superseded run. A draft runs no CI.
+  # !cancelled() runs it after a failed job and skips it on a superseded run. It skips on a draft: only a ready run comments.
   ci-done:
     runs-on: ubuntu-latest
     needs:

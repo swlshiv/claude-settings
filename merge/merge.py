@@ -3331,7 +3331,8 @@ def after_merge(root, cmds):
 # ------------------------------------------------------------------ the flow
 
 MERGE_DEFAULTS = {"method": "merge", "deadlineMinutes": 45, "requiredChecks": "protection", "afterMerge": []}
-MERGE_FIELDS = set(MERGE_DEFAULTS) | {"deleteBranch", "ignoreChecks", "keepBranches", "lintJobs", "readyDiffSkip", "readyChecks", "lintSuites", "standingGrant"}
+# "readyDiffChecks" is the key `readyDiffSkip` replaced: accepted and ignored so a stamp that still holds it (main's, and every lane branched before) parses; a later PR drops it (docs/todo.md).
+MERGE_FIELDS = set(MERGE_DEFAULTS) | {"deleteBranch", "ignoreChecks", "keepBranches", "lintJobs", "readyDiffSkip", "readyDiffChecks", "readyChecks", "lintSuites", "standingGrant"}
 
 def host_default_branch(root):
     # time.sleep is looked up at call time, so a test's patch of it holds. No retry inside `shared_deadline`, as in Host.gh.
@@ -6056,8 +6057,8 @@ def head_not_green(state):
     return "the read of the head's checks is unknown: " + state
 
 def head_check_red(state, draft=False):
-    """-> the red text of `state` (Host.head_state) when a check of the head failed, else None. A draft's run skips every job: classify
-    words that NO_CHECK_RAN and judge_runs words each skipped workflow NO_JOB_RAN. That is the draft, not a failure, so those entries are not red
+    """-> the red text of `state` (Host.head_state) when a check of the head failed, else None. A draft's run skips the heavy jobs (its lint family runs): classify
+    words a head whose every check skipped NO_CHECK_RAN, and judge_runs words each workflow whose every run skipped NO_JOB_RAN. That is the draft, not a failure, so those entries are not red
     here, together or alone. Any other red entry beside them (a failed check or run) is red.
     `draft` (draft_step): the head is a draft, so a skipped workflow run is exempt with or without NO_CHECK_RAN. classify adds NO_CHECK_RAN
     only when no check row passed, so one passing row from another app (dependabot) removes it, and the skipped run is then the lone entry.
@@ -6517,15 +6518,16 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
     A clash that is not a pass refuses before any ci-job run: its row and the `not run` lines are the whole output. Otherwise every verdict line is printed before the refusal.
     The first act is the disk floor (refuse_full_disk: a full disk refuses before the wait and before any ci-job run; owner, 22:58 CST Dec 6 2026), then the CPU wait (guard_load_brake.wait_for_cpu, caller `ready-checks`; owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"): no check starts while the CPU is over the brake's limit."""
     refuse_full_disk(pre[0] if pre else wt, "the ready checks", "need room to run")
-    import guard_load_brake  # here, not at the top: it loads part of the guard set, as mutate_load_per_cpu does
-    guard_load_brake.wait_for_cpu("ready-checks")  # the brake's one CPU wait, before any ci-job run
     short = git(wt, "rev-parse", "--short=9", "HEAD")[1]
     covered = {c: v for c, v in (covered or {}).items() if c in checks}
     red = [f"fail {c}: failed in the draft run on GitHub {link}".rstrip() for c, (v, link) in covered.items() if v == "fail"]
-    if red:
+    if red:  # a covered fail refuses before the CPU wait: no local run follows it
         raise LintFail("\n".join([f"the ready checks of {short} against {base} FAIL in the draft run on GitHub:", *red,
                                   f"#{n} stays a draft and {pushed or 'nothing was pushed'}. {remedy} {READY_CHECKS_CITE}"]), red, [])
-    say(*[f"{v} {c}: read from the draft run on GitHub {link}".rstrip() for c, (v, link) in covered.items()])
+    import guard_load_brake  # here, not at the top: it loads part of the guard set, as mutate_load_per_cpu does
+    guard_load_brake.wait_for_cpu("ready-checks")  # the brake's one CPU wait, before any ci-job run
+    if covered:
+        say(*[f"{v} {c}: read from the draft run on GitHub {link}".rstrip() for c, (v, link) in covered.items()])
     rows, (state, lines, log) = pre_ready_rows(wt, n, base, [c for c in checks if c not in covered], pre)
     lone_clash = len(rows) == 1 and rows[0][1] == CLASH_ROW_NAME and rows[0][0] != "pass"  # pre_ready_rows stopped at a clash row that is no pass: no job ran, so the bad-row refusal below names it. A stopped cheap phase whose only row is a passing clash is no lone clash: its state refuses
     if state != "pass" and not lone_clash:
@@ -6807,7 +6809,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     # unread head is refused as well as a red one. Under "none" head_state reads nothing and is green.
     state = (host.head_state(n, info["head"], needs_proof=True) if needs_head_proof(cfg.get("merge", {}).get("requiredChecks"))
              else host.head_state(n, info["head"]))
-    red = head_check_red(state, draft=True)  # a draft skips its run, so a skipped run is no red here
+    red = head_check_red(state, draft=True)  # a draft skips its heavy jobs, and a workflow whose every run skipped is the draft, no red here
     if red:
         raise Stop(f"the head of #{n} has a red check, so it stays a draft and nothing was pushed {GREEN_CITE}: {red}.")
     if state.startswith("unknown"):

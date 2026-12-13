@@ -1,6 +1,6 @@
 name: lane-touched-tests
 
-# A lane PR is a draft, and checks.yml skips every job on a draft (decision draft-until-reviewed), so a test that
+# A lane PR is a draft, and checks.yml skips its heavy jobs on a draft (decision draft-until-reviewed), so a test that
 # fails on Windows or macOS alone first shows in the batch. This workflow runs only the test files a draft touches,
 # on Windows, macOS and Linux. Every job skips on a ready PR. It is not in checks.yml,
 # not in all-jobs-passed and not a required check. The selector is .github/scripts/touched-tests.py: it names each
@@ -85,7 +85,7 @@ jobs:
 
       # The head of this pull request's newest earlier green draft run, for the selector below: a change since it only to .md files
       # that map to no test selects none. The reader is the BASE branch's copy of green-head.sh, never the pull request's, because this step holds the token and
-      # the PR's own copy could print any sha. A base copy without the draft parameters reads checks.yml, where a draft run skips its jobs,
+      # the PR's own copy could print any sha. A base copy without the draft parameters reads checks.yml, where a draft run skips its heavy jobs,
       # so it prints an empty line, or the sha of a green run the PR had while ready, which the selector then takes as the green head.
       # An empty line keeps the whole-diff pick, and so does every failed read.
       - name: Find the newest green draft head
