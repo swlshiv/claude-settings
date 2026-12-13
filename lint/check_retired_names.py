@@ -43,7 +43,7 @@ TABLE_HEADING = "## Retired names"
 TABLE_HEAD = ("Old name", "New name", "Old name may stay in")
 RECORDS_PAGE = "docs/records.md"  # generated; the merge tool rebuilds it from the renamed sources (records-index-at-merge)
 DECISIONS = layout.layout()["kinds"]["decisions"]["path"] + "/"  # the decision records' folder, as the layout names it
-LISTED_CAP = 10  # lines of detail printed under one name
+LISTED_CAP = 10  # lines of detail printed under one name  # time-pinned-ok: a print length, no wait or outsider limit
 
 # retired-names: pattern block begins
 # o13 lane B retired these names (GLOSSARY.md rows agent, mutation test, red run, command). Claude
@@ -107,12 +107,12 @@ def unknown_at(number, what, fix):
 
 
 def retired_rows(glossary):
-    """[Row] for each row of the retired-names table of the GLOSSARY.md text, in table order. Fenced lines are dropped first,
-    so a fenced example of the heading or of a row is no table. Raises Unknown for no table, no rows, a broken row, a blank or
+    """[Row] for each row of the retired-names table of the GLOSSARY.md text, in table order. A fenced line reads as a blank one,
+    so a fenced example of the heading or of a row is no table, and a fence ends the table as a blank line does. Raises Unknown for no table, no rows, a broken row, a blank or
     repeated old name, an old name that holds a backtick, a comma, an asterisk or an edge space (a cell with two names, a bold
     name, text after the name), and a row-shaped line after the table's end in its section (a blank or comment line inside the
     table). Each message names its GLOSSARY.md line, where it has one, and what to do."""
-    lines = [(n, line) for n, line in lines_outside_fences(glossary) if line is not None]  # (line number, line)
+    lines = [(n, "" if line is None else line) for n, line in lines_outside_fences(glossary)]  # a fenced line reads as a blank one
     start = next((i for i, (_n, line) in enumerate(lines) if line.strip() == TABLE_HEADING), None)
     if start is None:
         raise Unknown('%s has no "%s" table. Add that heading, then the header row and one row for each retired name.'
