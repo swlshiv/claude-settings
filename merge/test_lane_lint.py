@@ -55,7 +55,7 @@ from test_merge import LANE_LINT_MARKER, NOT_OWNER, lint_comment  # noqa: E402  
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import merge  # noqa: E402
 from shared_names import GH_DEFAULT_LOGIN  # noqa: E402  the owner's login (hooks/shared_names.py): the token's login and the name a "will not count" line gives
-from hook_catalog import PAGE as CATALOG_PAGE, is_generated_page  # noqa: E402  the generated page the wide clash read drops, and its one list (lint/hook_catalog.py)
+from hook_catalog import PAGE as CATALOG_PAGE, CONCEPTS_DIR, is_generated_page  # noqa: E402  the generated page the wide clash read drops, and its one list (lint/hook_catalog.py)
 sys.path.append(os.path.join(HERE, "..", "janitor"))  # noqa: E402  janitor/sweep.py: the sweep a lane lint runs under a full floor
 import sweep  # noqa: E402
 REAL_SWEEP_REPO = sweep.sweep_repo  # read before any case patches it: the real-sweep case puts it back
@@ -3040,6 +3040,25 @@ class CrossMeasure(LaneFixture):
                 self.assertEqual(stop, "", "a generated page deleted on one side and modified on the other stopped in scope %s: %s" % (scope, stop))
                 skipped = [line for line in printed.splitlines() if "skipped" in line and page in line]
                 self.assertTrue(skipped, "scope %s printed no skipped-pages line naming %s: %s" % (scope, page, printed))
+
+    def test_a_concept_page_clash_on_its_hand_text_still_refuses_in_the_wide_scopes(self):  # a concept page is not skipped: its hand text is the lane's own
+        page = f"{CONCEPTS_DIR}/lane-note.md"
+        self.push_main({page: "Main's hand text.\n"})  # the page is on main, so the lane head and PR 8 both edit main's copy
+        self.merge_into_feat("origin/main")  # the lane head holds main's page before it edits it
+        head = self.own_writes({page: "Lane 7's hand text.\n"})
+        sib = self.pr_writes(8, {page: "Lane 8's hand text.\n"}, lane_body(OTHER), start="origin/main")  # another session's open PR: the same line, edited
+        self.assertTrue(is_generated_page(page), "precondition: %s is not a generated page, so the case probes nothing" % page)
+        self.assertEqual(self.clash(head, "origin/main"), "clean", "precondition: the lane head does not merge clean with main")
+        self.assertEqual(self.clash(sib, "origin/main"), "clean", "precondition: PR 8 does not merge clean with main")
+        self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertTrue(names_pr(fails, 8), "a clash on a concept page's hand text did not refuse in scope %s: %s" % (scope, fails))
+                self.assertIn(page, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, page, fails))
+                self.assertEqual(stop, "", "a clash on a concept page's hand text stopped in scope %s: %s" % (scope, stop))
+                skipped = [line for line in printed.splitlines() if "skipped" in line and page in line]
+                self.assertEqual(skipped, [], "scope %s skipped the concept page %s, whose hand text is no generated index: %s" % (scope, page, printed))
 
     # The batch integration PRs (the integration rule). PR 7 is a batch integration PR when its body holds a freeze block and its branch is
     # merge.integration_branch of that block's name. A clash of its head with a same-lane PR is a report line, not a FAIL; a base conflict stays a FAIL.
