@@ -124,9 +124,9 @@ any, bumps them is set per repo.
    Put the fix on the lane branch, never on the integration branch. Run CI again, once, and merge the
    rest. A drop restarts CI at once and re-lints no lane that stays: each lane was linted at hand-off and
    once at the join, before the build, and the batch head once, before the merge (decision
-   `batch-freeze-lane-set`). Fix the dropped lane in its own lane. It joins the next batch after its fix. A held lane
-   (rule `roles-review-cap-three`, three review rounds) is the exception. Drop it and park it. It
-   gets no fix lane until the owner decides.
+   `batch-freeze-lane-set`). Fix the dropped lane in its own lane. It joins the next batch after its fix. A lane that failed
+   round 3 (rule `roles-review-cap-three`, three review rounds) is the exception. Drop it. Its part that works lands in its own
+   pull request, and the rest goes in a new lane that starts at round 1 (decision `hold-unsafe-after-round-3`). Nothing waits for the owner.
    Until the cutover, no merge to main while a batch's run is in progress. The owner is included. Decision
    `no-merge-during-batch-ci` (no merge while a batch runs) holds the rule. A merge needs a green
    run, or a lane-lint PASS on a pending one, and a clean merge with the base tip (decision

@@ -74,9 +74,9 @@
                           A replacement PR with no log of its own starts the fix check from its source's newest log when the trees match, or the live tree is
                           a clean merge of main into the Head (see --reviewed).
                           The refusal of a restarting record offers, in order, carry by tree (this head holds the tree the earlier record reviewed: a new PR
-                          whose body says `Replaces #N`), a fix verifier on the delta (the trees differ and no fix check failed) or, after a failed fix check, the next full round, then a new branch as the last resort.
+                          whose body says `Replaces #N`), a fix verifier on the delta (the trees differ and no fix check failed) or, after a failed fix check, the next round, then a new branch as the last resort.
   merge --reviewed        one line per open PR, with its review state (bad when the newest record does not parse; no record when it has none),
-                          its one next act, owner and age (`; next: ACT, owner OWNER, age Nh[, RED]`; ACT is batch, in #N (a done lane that open integration PR #N carries), lane round N, fix check,
+                          its one next act, owner and age (`; next: ACT, owner OWNER, age Nh[, RED]`; ACT is batch, in #N (a done lane that open integration PR #N carries), lane round N, new pull request (an open record with no round left), fix check,
                           fresh full review, waits on debt:SLUG|page:ID, batch run, blocked on #N, lane lint or none; RED when the act is batch or batch run over its limit
                           in PR_STATE_AGE_HOURS, or none; a held, parked or replaced label with no valid Waits line reads none, even on a draft;
                           lane lint, owner lane, is a done record with no lane-lint PASS at its head; blocked on #N
@@ -7519,7 +7519,6 @@ def lint_passed(bodies):
 LINT_NOT_READY ={"none": ("no lint", "no lane-lint PASS names this head"), "fail": ("lint fail", "the lane-lint at this head is FAIL"),
                   "unknown": ("lint unknown", "the lane-lint comment for this head has no readable Result")}  # lint_state -> (state word, why)
 REVIEW_CI_LINE = "CI: read live by merge --reviewed"  # the comment never stores CI state
-REVIEW_KINDS = ("normal", "docs-only")  # docs-only is the one kind a record names; a change with no Kind line is normal (owner page item 1065 asks whether docs-only stays)
 REVIEW_KIND_READ = {"normal": "normal", "delete-only": "normal", "docs-only": "docs-only"}  # the Kind values a record may hold; a stale delete-only reads as normal
 REVIEW_ROLES, REVIEW_VERDICTS = ("reviewer", "design-reviewer"), ("PASS", "FAIL", "PARTIAL")
 REVIEW_NETS = ("not owed", "zero", "positive", "negative")
@@ -7717,6 +7716,13 @@ def last_design_line(recs):
             return line
     return None
 
+def review_next_round(rec, earlier, last):
+    """-> the round a record that is not done owes next: one past the highest round any of this pull request's records holds (`rec`, and `earlier`, the earlier
+    parsed records, None entries skipped), or None when no round is left: `last` is the review row's last round, and a granted round on `rec` is one past it.
+    The one home of "which round is next": review_state, pr_next_round and restart_remedies read it. A record with only a fix check line stands on the rounds of the earlier ones."""
+    seen = max([0, *(i for e in (rec, *earlier) if e for i, *_ in e["rounds"])])
+    return seen + 1 if seen < last + bool(rec.get("grant")) else None
+
 def review_state(rec, head, earlier=()):
     """-> (state, why) of a parsed record against the PR's live `head`. States: bad (rec is None), stale, done, open.
     `earlier` is this pull request's earlier parsed records, oldest first. A record with no round line carries the last design-reviewer line of the
@@ -7725,13 +7731,13 @@ def review_state(rec, head, earlier=()):
     the review for every change, with no net value owed. The last round is all PASS, or a fix verifier PASS counts as
     that round passing (every fix verifier runs on sonnet), and the last design-reviewer line (by position, across all rounds) is PASS
     or absent; or the row owes no round and none is recorded. The rounds a pass must reach, the final round and whether net value is owed
-    come from the one review row (review_policy: the model record's second table, decision agent-model-cap); a docs-only record owes no round and no net value.
+    come from the one review row (review_policy: the model record's second table, decision agent-model-cap); a docs-only record owes no round, and a failed last round owes the row's net value as for every change.
     A Net value of negative is open and never done, whatever the rounds say, and nothing lifts it: a head that makes main worse on net does not land, and its fix is a new
     pull request (decision hold-unsafe-after-round-3). A design-reviewer FAIL or PARTIAL as the last such line keeps the PASS path open, and the why of a final-round done names it.
     A failed round is open. A failed final round (the row's last, or the granted one past it) is done when the row owes no net value, or
     when Net value is zero or positive, and open while a row that owes its net value has none.
     A fix check (rec["fix"], decision hold-unsafe-after-round-3) is not a round and is read after the negative net value rule. A FAIL is open, whatever the
-    rounds say, and its why names the next full round: one past the top recorded round, or none left after the final round. A non-sonnet fix check is open.
+    rounds say, and its why names the next round (review_next_round), or none left after the final round. A non-sonnet fix check is open.
     A PASS counts as the last recorded round passing, even when that round failed. With no round recorded it is done when the row owes a
     round after a pass (the fix verifier is the first passing reviewer), and open when the row owes none."""
     if rec is None:
@@ -7749,14 +7755,14 @@ def review_state(rec, head, earlier=()):
     owed, last, net_owed = review_policy()  # the model record's one review row
     final = last + bool(rec.get("grant"))  # the row's last round, or a granted round after it, is the final round
     if fix and fix[3] != "PASS":
-        seen = max([top, *(i for e in earlier if e for i, *_ in e["rounds"])])  # a record with only a fix check line stands on the rounds the earlier records hold
-        return "open", (f"the fix verifier failed, so the next full round is round {seen + 1}, a fresh review of the live head, which a clean merge of main does not replace"
-                        if seen < final else f"the fix verifier failed after round {final}, the last round, so no round is left: land what works, and what still fails goes into a new pull request in a new lane at round 1")
+        nxt = review_next_round(rec, earlier, last)
+        return "open", (f"the fix verifier failed, so the next round is round {nxt}, a fresh review of the live head, which a clean merge of main does not replace"
+                        if nxt else f"the fix verifier failed after round {final}, the last round, so no round is left: land what works, and what still fails goes into a new pull request in a new lane at round 1")
     fix_model = review_round_model(REVIEW_FIX_ROW) if fix else None
     if fix and fix[2].lower() != fix_model:
         return "open", f"the fix check must run on {fix_model}, not {fix[2]}"
-    if rec["kind"] == "docs-only":  # the exemption lives here, not in the row (owner page item 1065 asks whether it stays)
-        owed, net_owed = 0, False
+    if rec["kind"] == "docs-only":  # the exemption lives here, not in the row (owner page item 1065 asks whether it stays): it owes no round, but a failed last round owes its net value as for every change
+        owed = 0
     if fix and not top and not owed:
         return "open", "the fix check passed, but no round is recorded"
     top_pass = all(v == "PASS" for i, _, _, v in rounds if i == top)
@@ -7994,11 +8000,11 @@ def carry_source(h, m, live, main):
     how = carries_by_tree(h, rec["head"], live, main) if rec and rec["n"] == m else None
     return (rec, rows[-1], how) if how else None
 
-def restart_remedies(h, n, last, head):
+def restart_remedies(h, n, last, head, earlier=()):
     """-> the remedies the refusal of a restarting review record prints, in order. `last` is the newest earlier record on pull request `n`, parsed
-    (None when it does not parse, as the fix check reads it) and `head` the head the new record reviews. Carry by tree comes first when the tree of that record's Head equals the tree
+    (None when it does not parse, as the fix check reads it), `earlier` the parsed records before it (the next round stands on every round they hold, review_next_round) and `head` the head the new record reviews. Carry by tree comes first when the tree of that record's Head equals the tree
     of `head`: a new pull request whose body says `Replaces #n` takes the record by tree (carry_source) and the lane lint by equal tree (lint_carried). When the trees differ and
-    that record has no failed fix check, a fix verifier on the delta comes next; when it has one, the next full round does, unless the earlier records already hold the final round
+    that record has no failed fix check, a fix verifier on the delta comes next; when it has one, the next round does, unless the earlier records already hold the final round
     (REVIEW_LAST_ROUND, or one past it with a grant): then no round is left and the remedy is the ruling of decision hold-unsafe-after-round-3 alone: land what works, and put what still fails in a
     new pull request with its own three rounds, named in the report. Otherwise a new branch with a new PR is the last resort. A tree read that
     cannot run offers neither, and says so. Cost: two commit reads (same_tree) when a record exists."""
@@ -8011,13 +8017,13 @@ def restart_remedies(h, n, last, head):
         steps.append(f"First, carry by tree: this head holds the tree the earlier record reviewed, so open a new PR for it whose body has the line `Replaces #{n}`; the record and the lane lint carry to it.")
     elif match is False and not (last["fix"] and last["fix"][3] != "PASS"):
         steps.append(f"First, a fix verifier on the delta: post the earlier rounds again, with --fix-check {last['head']}:reviewer:{review_round_model(REVIEW_FIX_ROW)}:PASS, after a reviewer has read only the diff since that head.")
-    elif match is False:  # the earlier fix check failed: the next full round follows it, never a new lane first
-        top = max((i for i, *_ in last["rounds"]), default=0)
-        final = REVIEW_LAST_ROUND + bool(last.get("grant"))
-        if top >= final:
-            return unknown + (f"The fix verifier failed after round {final}, the last round, so no round is left: land what works, put what still fails in a new pull request "
+    elif match is False:  # the earlier fix check failed: the next round follows it, never a new lane first
+        row_last = review_policy()[1]
+        nxt = review_next_round(last, earlier, row_last)
+        if nxt is None:
+            return unknown + (f"The fix verifier failed after round {row_last + bool(last.get('grant'))}, the last round, so no round is left: land what works, put what still fails in a new pull request "
                               "with its own three rounds, which starts at round 1, and name that pull request in the report.")
-        steps.append(f"First, the next full round: after a fresh reviewer reads the whole diff of this head as round {top + 1}, post the earlier rounds again with that round's line and no --fix-check.")
+        steps.append(f"First, the next round: after a fresh reviewer reads the whole diff of this head as round {nxt}, post the earlier rounds again with that round's line and no --fix-check.")
     return unknown + " ".join(steps + ["A new branch with a new PR is the last resort."])
 
 def ruling_cite_unproven(cwd, n, rid):
@@ -8222,11 +8228,9 @@ def pr_waits_item(notes):
     return None
 
 def pr_next_round(rec, earlier=()):
-    """-> the round an open record owes next: one past the top recorded round, never past the final round. A failed fix check owes the next full round too. `earlier` is the pull request's earlier parsed records: a record with only a fix check line stands on their rounds."""
-    top = max((i for i, *_ in rec["rounds"]), default=0)
-    if not rec["rounds"]:
-        top = max([top, *(i for e in earlier if e for i, *_ in e["rounds"])])
-    return min(top + 1, REVIEW_LAST_ROUND + bool(rec.get("grant")))
+    """-> the round an open record owes next (review_next_round: also after a failed fix check), or None when no round is left, which pr_next_act reads as a new pull request.
+    `earlier` is the pull request's earlier parsed records: a record with only a fix check line stands on their rounds."""
+    return review_next_round(rec, earlier, review_policy()[1])
 
 def pr_event_label(row):
     """-> the label whose events date the act of `row`, or None when its act reads no label events: only a pull request that reaches the hold rule, with a
@@ -8241,7 +8245,7 @@ def pr_event_label(row):
 def pr_next_act(row, now):
     """-> (act, owner, age_hours, red): the one next act of an open pull request, and whether it has waited past its limit (PR_STATE_AGE_HOURS). Pure; `now` is epoch seconds.
     `row` holds: state (the newest record's review state at the live head, or None for no record), record_at (epoch the record was posted), next_round
-    (of an open record), fix (the record's Fix check tuple, or None), lint (a lane-lint PASS names the live head), labels, waits (`debt:..`/`page:..` or
+    (of an open record; None when no round is left, which reads act `new pull request`), fix (the record's Fix check tuple, or None), lint (a lane-lint PASS names the live head), labels, waits (`debt:..`/`page:..` or
     None), label_at (epoch of the last `labeled` event of pr_event_label, or None), based_on (the open pull request this one stacks on: its head branch is
     this one's base ref, or None), draft, touched (epoch of the last update), carried_by (optional: the open integration PR whose freeze block carries this lane).
     The first match wins, in decision pr-ledger's order: a done record (act batch, owner batch runner; `in #N` when an open integration PR #N carries the lane, so no
@@ -8259,7 +8263,7 @@ def pr_next_act(row, now):
         elif state == "done":
             act, owner = ("lane lint", "lane") if not row["lint"] else (f"in #{row['carried_by']}", "batch runner") if row.get("carried_by") else ("batch", "batch runner")
         elif state == "open":
-            act, owner = f"lane round {row['next_round']}", "lane"
+            act, owner = (f"lane round {row['next_round']}" if row["next_round"] else "new pull request"), "lane"
         else:
             act, owner = ("fix check" if row["fix"] is None else "fresh full review"), "lane"
     else:
@@ -9565,10 +9569,17 @@ def is_doc(path):
     low = path.lower()
     return low.endswith(".md") and (low.startswith("docs/") or low == "readme.md")
 
+def model_record_path():
+    """-> the repo path of the model record, which the review rules read: its round rows set each reviewer's model and its review row the done rule, so it is no doc for the docs-only kind."""
+    import guard as hook_guard  # here, not at the top: it loads the whole guard set, and only the review read needs it
+    import layout  # lint/layout.py: where the decisions folder is
+    return "/".join((layout.path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "decisions"), hook_guard.ROLE_TABLE_FILE))
+
 def kind_misfits(kind, files):
-    """-> the sorted paths that break the kind, over (path, status, additions) triples. docs-only: a path that is not a doc: a .md under docs/, or the root README.md. Any other kind has no misfit."""
+    """-> the sorted paths that break the kind, over (path, status, additions) triples. docs-only: a path that is not a doc (a .md under docs/, or the root README.md), or the model record. Any other kind has no misfit."""
     if kind == "docs-only":
-        return sorted(p for p, _, _ in files if not is_doc(p))
+        record = model_record_path()
+        return sorted(p for p, _, _ in files if not is_doc(p) or p == record)
     return []
 
 IDLE_BUILD = pathlib.Path(__file__).resolve().parents[1] / "skills/roadmap/build.py"  # the one home of the idle-lane rules
@@ -10091,7 +10102,7 @@ def main(argv, host=None, lock=None, hosts=None):
             # The cap is REVIEW_LAST_ROUND for every change, not its review row's last round: a row that owes one round would let a repeat of the first round pass with no fix verifier. A record with no round line and a fix verifier is no restart
             if earlier_top and not (a.fix_check and not a.round) and (new_top < earlier_top or (new_top == earlier_top and new_top < REVIEW_LAST_ROUND and not a.fix_check)):
                 print(f"merge: this record restarts the review: it has the same or fewer rounds than an earlier record on this pull request, stops below round {REVIEW_LAST_ROUND}, and has no fix verifier. "
-                      + restart_remedies(h, a.pr, earlier[-1], a.head) + " " + REVIEW_CITE, file=sys.stderr)
+                      + restart_remedies(h, a.pr, earlier[-1], a.head, earlier[:-1]) + " " + REVIEW_CITE, file=sys.stderr)
                 return 2
             why = round_three_refusal(a, earlier)
             if why:
