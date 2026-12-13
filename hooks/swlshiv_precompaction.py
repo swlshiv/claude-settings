@@ -30,8 +30,8 @@ the desktop app has none.
   characters. A "## Refused acts" section ends it: the first line (200 characters at most) of
   the newest 50 refused tool results in that span, oldest first. Cost: no extra file read, no
   process start, no file written beyond the digest and the state. It reads the session's cut file
-  (cuts_path), which only a handoff write that removes a line writes, and removes it once the state
-  holds its lines. The Claude config file (~/.claude.json) is read at each Stop only.
+  (cuts_path), which a handoff write that removes a line writes, or inherit_handoff's copy after
+  clear or fork, and removes it once the state holds its lines. The Claude config file (~/.claude.json) is read at each Stop only.
 
   SessionStart --reorient (stdin: session_id) -- reads that state and prints a short
   message: follow the installed prompt file, rewrite the session's own handoff at
@@ -608,7 +608,8 @@ def read_cuts(stem):
             lines = f.read().split("\n")
     except FileNotFoundError:
         return [], 0
-    except OSError:
+    except OSError as e:
+        sys.stderr.write("swlshiv_precompaction: could not read %s: %s\n" % (cuts_path(stem), e))
         return None
     rows, more = [], 0
     for line in lines:

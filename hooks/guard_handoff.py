@@ -99,7 +99,8 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
 
 A handoff write the rules pass stores each line it removes (record_handoff_cuts), so the next compaction audits it. It
 refuses nothing. Cost: the handoff on disk is read once for a Write or `>`; one file per session,
-state/handoff/<handoff file name>.cuts, is appended only by a write that removes a line; no process, timer or gh call.
+state/handoff/<handoff file name>.cuts, is appended only by a write that removes a line, and by inherit_handoff's copy after /clear or a fork; no process,
+timer or gh call.
 (precompact-handoff, item 22)
 """
 import importlib
