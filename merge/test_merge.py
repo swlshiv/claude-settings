@@ -23582,6 +23582,16 @@ class ReviewRecordRules(unittest.TestCase):
     def test_a_docs_only_change_with_no_round_is_done(self):
         self.assertEqual(record_state(self, record_text(rounds=(), kind="docs-only")), "done")
 
+    def test_a_docs_only_change_whose_rounds_one_to_three_fail_with_no_net_value_is_open(self):
+        # A docs-only change owes no round, but a failed last round owes its net value as for every change. Scope first: the row owes a net value, so
+        # the case tests the last round and not the docs-only exemption. The zero net value is the control: it ends the failed last round.
+        self.assertTrue(review_fn(self, "review_policy")()[2], "the review row owes no net value, so the case proves nothing about a failed last round")
+        state, why = record_verdict(self, record_text(rounds=REVIEW_FAILED_THREE, kind="docs-only"))
+        self.assertEqual(state, "open", f"a docs-only change whose rounds 1 to 3 fail, with no net value, must read open: {why!r}")
+        self.assertIn("net value", why, f"the why does not name the net value that the failed last round owes: {why!r}")
+        with self.subTest("control: a zero net value ends the failed last round"):
+            self.assertEqual(record_state(self, record_text(rounds=REVIEW_FAILED_THREE, kind="docs-only", net="zero")), "done")
+
     def test_a_record_for_an_older_head_is_stale(self):
         self.assertEqual(record_state(self, record_text(rounds=REVIEW_PASS, head=REVIEW_OLD_HEAD), head=REVIEW_HEAD), "stale")
 
