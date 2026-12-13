@@ -21,14 +21,16 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        override-lifted spawn marks nothing. The reason names the remedy. While the flag reads `sent` the
                        session is held (`audit_hold_judge`): every call but Read, Grep, an `Audit:` spawn, the helper command
                        and a disk cleanup is refused with COMPACTION_AUDIT_HELD_REASON, which says to end the turn. The
-                       hold opens, and the rewrite flag is set, on the reports or `completed` notices of both audits, or no
-                       spawn after the last compact_boundary; a denied spawn, or one kind never sent, owes the audit
-                       again. No time opens it. A running audit agent silent for reread_check.AUDIT_SILENCE_SECONDS, a
-                       TaskStop of one, a failed, killed or stopped notice with no report, an unreadable transcript or a
-                       flag that refuses a write pauses: every call is refused with COMPACTION_AUDIT_PAUSED_REASON.
-                       TaskStop, CronCreate and ScheduleWakeup are not in this guard's matcher, so they never reach it. A
-                       payload with `agent_id` passes and marks nothing. An override lifts one refusal and keeps the flag,
-                       `paused` included. A failed import allows.
+                       hold opens, and the rewrite flag is set, on the audit's report, the agent's `completed` notice, or no
+                       spawn after the last compact_boundary; a denied spawn owes the audit again. No time opens it. The
+                       audit agent silent for reread_check.AUDIT_SILENCE_SECONDS, a TaskStop of it, a failed, killed or
+                       stopped notice with no report, an unreadable transcript or a flag that refuses a write pauses:
+                       every call is refused with COMPACTION_AUDIT_PAUSED_REASON. TaskStop, CronCreate and
+                       ScheduleWakeup are not in this guard's matcher, so they never reach it. A payload with `agent_id`
+                       passes and marks nothing. An override lifts one refusal and keeps the flag, `paused` included. A
+                       failed import allows. Two audits run (one `Audit:`, one `Audit: owner words`): above, "the audit" and "the
+                       agent" mean each audit's, the hold opens only on the reports or `completed` notices of both, and a
+                       kind never sent owes the audit again.
                        While the handoff is unread, handoff-unread speaks first. Cost: two flag-file
                        reads on a call with no flag; one transcript read per call while the flag reads `sent`;
                        one small file written at compaction (reread_check --post-compact); no log line, hook,
@@ -912,12 +914,11 @@ def audit_flag_clear_after_allow(payload) -> None:
 # precompact-handoff, item 21). `%s` is the running agents' ids, or "the agents" with none. It ends with the cite as a literal, as
 # COMPACTION_AUDIT_REASON does.
 COMPACTION_AUDIT_HELD_REASON = (
-    "Rule (compaction audit): the handoff audit agents you sent are still running. "
+    "Rule (compaction audit): the handoff audit agents you sent are still running. Send the second brief now if you have not. "
     "Remedy: end your turn now. No other call runs until both audits report, and each agent's end wakes you. Then rewrite "
     "the handoff whole from both reports (step 3 and 4 of the handoff prompt). Reading the handoff, the audit-brief command, a "
-    "disk cleanup, a further Audit: spawn (send the second brief now if you have not), a TaskStop of an agent and one "
-    "one-time check-in (CronCreate with recurring false, or ScheduleWakeup) whose text names %s, set about 11 minutes after "
-    "the spawn, still pass. The audit-brief command "
+    "disk cleanup, a second Audit: spawn, a TaskStop of the agent and one one-time check-in (CronCreate with recurring false, "
+    "or ScheduleWakeup) whose text names %s, set about 11 minutes after the spawn, still pass. The audit-brief command "
     "should run alone, in its own call: not chained, and not beside another call. If an agent writes nothing for 10 "
     "minutes, or you stop one, this session pauses until the owner acts. (decision precompact-handoff, item 21)"
 )

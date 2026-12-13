@@ -38,12 +38,14 @@ Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per 
       `swlshiv_precompaction.py --audit-brief` prints does). A payload with no transcript_path is judged by the marker
       alone. audit_mark_sent(payload) writes `sent` into the audit flag (no transcript_path: it clears at once, as
       audit_clear does); the guard's main() calls it when judge() returns, or when a later rule crashes after the spawn
-      was marked. audit_held(payload) is the hold: while the flag reads `sent` it reads the transcript once and either
+      was marked. audit_held(payload) is the hold: it judges two audits (AUDIT_KINDS: the handoff audit and the owner-words
+      audit) and opens only when both are over; below, "the agent" is the agent of each audit. While the flag reads `sent` it
+      reads the transcript once and either
       opens (audit_clear drops the flag and sets the rewrite flag, <sid>.rewrite), re-owes a denied spawn (or a kind
-      never sent), or holds the call until both audits have reported or sent their `completed` notice (AUDIT_KINDS: the
-      handoff audit and the owner-words audit). It pauses (the flag reads `paused`) when a running audit agent is silent
-      for AUDIT_SILENCE_SECONDS, a TaskStop of one is in the transcript, the notice of one ends failed, killed or stopped
-      with no report, the transcript cannot be read, or the flag refuses a write. A later `Audit:` spawn undoes no stop and no
+      never sent), or holds the
+      call until the agent's report or its `completed` notice. It pauses (the flag reads `paused`) when the agent is silent
+      for AUDIT_SILENCE_SECONDS, a TaskStop of it is in the transcript, its notice ends failed, killed or stopped with no
+      report, the transcript cannot be read, or the flag refuses a write. A later `Audit:` spawn undoes no stop and no
       such end. No path ends a pause: the owner's override lifts
       one refusal and the flag stays `paused`. A Stop while it holds prints nothing; while paused it prints a systemMessage.
   --stop (Stop), with the audit flag cleared and the rewrite flag set: judges the rewritten handoff (rewrite_check).

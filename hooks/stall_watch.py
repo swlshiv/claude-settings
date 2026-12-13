@@ -1978,7 +1978,7 @@ def checked_in(agent, crossed, sent):
 
 
 def audit_hold_agent(call):
-    """The audit agent's id while the compaction-audit hold (flag `sent` or `paused`) holds the session, else None. The hold
+    """The audit agents' ids while the compaction-audit hold (flag `sent` or `paused`) holds the session, else (). The hold
     is the only block while it holds, so a long-agent block does not ask for a second check-in on the audit agent
     (decision precompact-handoff, item 21). Loaded by name and read only for an agent that has run past
     AGENT_LONG, so an ordinary Stop starts no read. Never raises."""
@@ -1989,7 +1989,7 @@ def audit_hold_agent(call):
             return reread_check.audit_agent(call)
     except Exception:
         pass
-    return None
+    return ()
 
 
 def agent_transcripts(session, agent, output):
@@ -2093,7 +2093,7 @@ def stop():
             if path and base:
                 real = os.path.join(base, re.split(r"[\\/]", path)[-1])
             if CI_CHECKIN_TOOLS and agent and began is not None and now - began >= long_age and not checked_in(job, began + long_age, sent) \
-                    and job != audit_hold_agent(call):
+                    and job not in audit_hold_agent(call):
                 long_rows.append('Agent "%s" (%s) has run %d min and has not finished%s.' % (
                     desc or "no description", job, (now - began) // 60,
                     "; it " + AGENT_WAITING_TEXT if waiting and AGENT_WAITING_TEXT else ""))
