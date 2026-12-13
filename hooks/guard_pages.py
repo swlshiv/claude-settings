@@ -100,11 +100,7 @@ def data_tool_hit(tool_input, cwd="", session_id=None):
 # Rule `page-writer-only` (decision session-tiers: the page writer is whoever holds `lease/triage`). guard.py calls
 # page_writer_hit for a write that page_item_hit judged an item write of this repo's waiting page, so a read, a
 # cite, a write to another collection or another page never reaches it. No model call: one lease read, at most 4 git
-# starts, only on such a write. A lane in a run with one lane passes once it holds the lease (`lease take triage`).
-PAGE_WRITER_AGENT_REASON = (
-    "an agent does not write a waiting-page item. Send the item to the session that holds the triage hat (`lease show "
-    "triage` names it), or, in a run with one lane, to the lane that holds it. "
-    "(decision session-tiers, the page writer holds the triage lease)")
+# starts, only on such a write. A lane in a run with one lane passes once it holds the lease (`lease take triage`); the holder's own agents pass with it.
 PAGE_WRITER_SESSION_REASON = (
     "this session is not the page writer: it does not hold the triage lease (or the lease could not be read). The page "
     "writer is whoever holds `lease/triage`. Run `~/.claude/bin/lease take triage` (it needs no relaunch and no tag) "
@@ -113,15 +109,12 @@ PAGE_WRITER_SESSION_REASON = (
 
 
 def page_writer_hit(payload, cwd=""):
-    """(reason, matched) when the item write in `payload` is by an agent (a non-empty `agent_id`: an agent's hook
-    session id is its parent's, so the lease cannot tell it apart), or by a session that does not hold `lease/triage`
-    under its own id (guard_merge._own_role_proved, the one home of that read; it fails closed on an unreadable
-    lease). Else ("", "")."""
+    """(reason, matched) when the session of `payload` does not hold `lease/triage` under its own id
+    (guard_merge._own_role_proved, the one home of that read; it fails closed on an unreadable lease), else
+    ("", ""). An agent's hook session id is its parent's, so an agent of the holder passes and an agent of a
+    non-holder is refused (decision session-tiers, the holder's own agents may write the page)."""
     if not isinstance(payload, dict):
         return "", ""
-    agent = payload.get("agent_id")
-    if agent:
-        return PAGE_WRITER_AGENT_REASON, "agent " + cap_safe(str(agent), 40)
     import guard_merge
     session_id = payload.get("session_id") or ""
     if guard_merge._own_role_proved(payload.get("transcript_path") or "", guard_merge.RECORD_WRITER_TIER,  # glossary-ok: RECORD_WRITER_TIER is the existing name
