@@ -6917,7 +6917,7 @@ const AP_EARLY = { id: "ask-ap-early", text: "Was the one-line rule routed befor
 const AP_CLOSED = mk("ap-closed", 70, { status: "closed", closed: "2026-11-09T15:00:00Z", home: "step:ask-phase-out", reply: "Filed as step ask-phase-out. The record stays there." });
 // Closed before the ship time: no `closed` field, so it counts as read.
 const AP_CLOSED_OLD = mk("ap-closed-old", 71, { status: "closed", home: "step:ask-phase-out", reply: "Old answer, closed before the ship time." });
-// Closed and already marked read: it leaves the page at load, with no Show read items fold.
+// Closed and already marked read: at load it sits behind Show read items, not on the page.
 const AP_READ = mk("ap-read", 72, { status: "closed", closed: "2026-11-09T15:00:00Z", dismissed: "2026-11-09T16:00:00Z", home: "step:ask-phase-out", reply: "Read already. It is on the Status tab." });
 // An open item that carries the two new fields: the page must draw both, so no field warning shows on its card.
 const AP_FIELDS = mk("ap-fields", 73, { closed: "2026-11-09T15:00:00Z", dismissed: "2026-11-09T16:00:00Z" });
@@ -7155,9 +7155,9 @@ test("ask-phase-out: control: no Mark all control is drawn with a routed ask and
 });
 
 // ---------------------------------------------------------------- ask-phase-out: a read item is counted where it is drawn (step ask-phase-out)
-// A routed item is answered and filed, with no lane and no waits, so it draws as one line. Read at load (`dismissed` on its record), it leaves
-// the page: a filed item he has read clears on its own at the next load, with no Show read items fold. A read item that a session gives a lane
-// or waits is a card from the load on, and it is counted where it is drawn too.
+// A routed item is answered and filed, with no lane and no waits, so it draws as one line. Read at load (`dismissed` on its record), it sits
+// behind Show read items in the Sent section, and it is counted nowhere: the Sent count is 0 and the rail has no Sent row. A read item that a
+// session gives a lane or waits is a card from the load on, and it is counted where it is drawn too.
 const APR_FILED = { read: "2026-10-26T02:00:00Z", filed: "2026-10-26T03:00:00Z" };
 const APR_ROUTED = mk("apr-routed", 77, { added: at(7), dismissed: "2026-11-09T16:00:00Z" });
 const APR_LANE = mk("apr-lane", 78, { added: at(8), dismissed: "2026-11-09T16:00:00Z", lane: "ci-done-comment" });
@@ -7166,12 +7166,14 @@ const APR_UNREAD = mk("apr-unread", 80, { added: at(10) });
 // A page whose store holds one answered, filed item as `it`, with no read mark unless `it` carries one. The open TASK keeps open() waiting for a card.
 const aprOpen = (t, it) => open(t, { items: [AP_OPEN], rawItems: { [it.id]: it }, answers: answerOf(it), receipts: { [it.id]: APR_FILED } });
 const answeredHeader = async (page) => ((await page.locator("#tier-answered .rhead .ct").textContent()) || "").trim();
-test("ask-phase-out: a routed item read at load is nowhere on the page, and draws no Sent section or rail row", async (t) => {
+test("ask-phase-out: a routed item read at load sits behind Show read items, and is counted nowhere", async (t) => {
   const page = await aprOpen(t, APR_ROUTED); if (!page) return;
-  // Scope first: the open task is drawn, so the absences below are real.
+  // Scope first: the open task is drawn, and the fold holding the item is drawn, so the counts below are real.
   await mustHave(page, `#item-${TASK.id}`, `the open task ${TASK.id} on the page`);
-  assert.equal(await page.locator("#tier-answered").count(), 0, `the Answered section is drawn for No. ${APR_ROUTED.n}, a filed item read at load`);
-  assert.equal(await page.locator('#rail a.ov-head[href="#tier-answered"]').count(), 0, `the rail has an Answered row for No. ${APR_ROUTED.n}, a filed item read at load`);
+  await mustHave(page, "#tier-answered #readItems", `the Show read items fold in the Sent section for No. ${APR_ROUTED.n}, a filed item read at load`);
+  const got = await answeredHeader(page);
+  assert.equal(got, "0", `the Sent header counts ${got}, but No. ${APR_ROUTED.n} is read at load and sits behind the fold`);
+  assert.equal(await page.locator('#rail a.ov-head[href="#tier-answered"]').count(), 0, `the rail has a Sent row for No. ${APR_ROUTED.n}, a filed item read at load`);
 });
 
 test("ask-phase-out: control: an unread routed item counts 1 in the Answered header before and after Change", async (t) => {
