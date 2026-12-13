@@ -40,7 +40,7 @@ Incident: at 12:05 CST on Nov 15, 2026 the REST core budget of the shared token 
 
 A run with no App folder: no new process, no file and no temp file, and no extra call: the budget comes from the reply of a call already made, and the memo removes calls.
 
-A run that reads through the App starts at most one `openssl` and sends at most one POST for each token, and mints again only when under 25 minutes of it remain or after a 401. Each host that names no repo starts at most one `git remote get-url origin`. Each `GET` of an App route costs at most two file checks and at most one read of `app.json`. Each refused App read costs at most one more call. No file is written.
+A run that reads through the App starts at most one `openssl` and sends at most one POST for each token, and mints again only when under 25 minutes of it remain or after a 401. Each host that names no repo starts at most one `git remote get-url origin`. Each `GET` of an App route costs at most two file checks and at most one read of `app.json` (unpinned: no case counts them). Each refused App read costs at most one more call. No file is written.
 
 `--audit-prs` costs a call for each page of the open pull request list and a call for each page of comments.
 
