@@ -1845,7 +1845,14 @@ class ModelNameControls(unittest.TestCase):
         self.clean({"hooks/slug_probe.py": "SLUG = 'opus-off'\n", "docs/guide.md": "The reviewer runs opus-off mode.\n"})
 
     def test_dated_ruling_sentence_is_no_prose(self):
-        self.clean({"docs/guide.md": "On 2026-12-12 the reviewer runs sonnet.\n"})
+        # A sentence that a date opens, and a model word that is no live statement: a past tense (`ran on Haiku`), a model
+        # word that names where a result was measured (`pass on Opus 4.6`), or a comparison (`shorter than on Opus`). Each
+        # runs at its own subtest, so a red names its sentence.
+        for sentence in ("On 2026-12-12 the reviewer runs sonnet.\n", "On 2026-12-12 the reviewer runs Sonnet.\n",
+                         "Its tests pass on Opus 4.6 and on Sonnet 4.6.\n", "Output on Haiku is shorter than on Opus.\n",
+                         "The reviewer ran on Haiku and missed the bug.\n"):
+            with self.subTest(sentence=sentence):
+                self.clean({"docs/guide.md": sentence})
 
     def test_quoted_model_word_is_no_prose(self):
         self.clean({"docs/guide.md": 'The reviewer runs "opus" only.\n'})
