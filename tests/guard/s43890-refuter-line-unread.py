@@ -175,9 +175,13 @@ RU_TRANSCRIPTS["label-no-word"] = ru_run("r1", "refuter", "**Verdict: STANDS WIT
 # A bare Verdict heading reads the line after it. A word two lines past the heading is not read.
 RU_TRANSCRIPTS["label-two-past"] = ru_run("r1", "refuter", "## Verdict\n\nThe plan reads well as written.\n\nholds, on a second read.",
                                           RU_START_DAY, RU_END_DAY)
-# A report reads its first eight non-blank lines. The ninth line, with a verdict word, is not read.
-RU_TRANSCRIPTS["line-nine"] = ru_run("r1", "refuter", "\n\n".join("Step %d is in order." % n for n in range(1, 9))
-                                     + "\n\nStep 9 holds on a second read.", RU_START_DAY, RU_END_DAY)
+# The first paragraph gives no verdict word, and a later paragraph says holds. The reader reads the first paragraph only, so none.
+RU_TRANSCRIPTS["later-paragraph"] = ru_run("r1", "refuter", "The plan reads well as written.\n\nPremise 1 holds. Premise 2 holds.\n\n"
+                                           "No step needs a second read.", RU_START_DAY, RU_END_DAY)
+# A title heading, a blank line, then a Verdict heading and its word. The title ends the section and is the first paragraph, which
+# gives no word, so the report reads none. Its own verdict is holds.
+RU_TRANSCRIPTS["title-verdict"] = ru_run("r1", "refuter", "# Refuter report\n\n## Verdict\nholds\n\nPremise 1 holds. Premise 2 fails.",
+                                         RU_START_DAY, RU_END_DAY)
 # One run, finished twice: the first finish gives holds, and the resumed finish gives no word.
 RU_TRANSCRIPTS["worded-then-silent"] = (ru_run("r1", "refuter", RU_HOLDS, RU_START_EARLY, RU_END_EARLY)
                                         + [ru_message("s1", RU_START_DAY, RU_RUN_A),
@@ -201,7 +205,7 @@ RU_TRANSCRIPTS["five"] = _ru_refuters(5)
 RU_TRANSCRIPT_PATHS = {key: os.path.join(RU_ROOT, "transcript", key + ".jsonl")
                        for key in list(RU_TRANSCRIPTS) + ["bad"]}
 # The transcripts whose finished runs give no verdict word: a refusal names their runs and briefs, and prints no copy line.
-RU_SILENT = ("silent", "label-no-word", "label-two-past", "line-nine", "silent-twice")
+RU_SILENT = ("silent", "label-no-word", "label-two-past", "later-paragraph", "title-verdict", "silent-twice")
 # The transcripts that finish at least one refuter run, so a refusal prints a line to copy.
 RU_WITH_RUNS = (("day", "eve", "cdt", "refuted", "body", "two", "many", "resumed", "worded-then-silent")
                 + tuple(row[0] for row in RU_SHAPES) + ("seven", "five"))
@@ -223,6 +227,10 @@ RU_LINE = {
     "1211-refuted-b": ru_line("2026-12-11", "refuted", run=RU_RUN_B),
     "1212-refuted-b": RU_COPY_B,
     "1211-revise": ru_line("2026-12-11", "revise"),
+    # A Refuter line with no run id, then a line the join must not read onto it: a list item, a heading or another Refuter line.
+    "1211-noid-list": "Refuter: refuter opus, 2026-12-11, holds\n- (run %s)" % RU_RUN_A,
+    "1211-noid-heading": "Refuter: refuter opus, 2026-12-11, holds\n## Next steps (run %s)" % RU_RUN_A,
+    "1211-noid-refuter": "Refuter: refuter opus, 2026-12-11, holds\n" + ru_line("2026-12-11", "holds"),
 }
 RU_REPOS = {key: os.path.join(RU_ROOT, "repo", key)
             for key in list(RU_LINE) + ["noline", "head", "outside", "moved-plain", "moved-rewrite", "merge", "merge-new",
@@ -294,9 +302,10 @@ def _ru_build():
     _ru_checkout(RU_REPOS["moved-rewrite"], {RU_OLD_PLAN: old_plan + "".join("Old step %d: the first draft.\n" % n
                                                                        for n in range(12))},
                  {RU_PLAN: rewritten}, removed=[RU_OLD_PLAN])
-    # The verdict wraps onto the next line: the claim (the text through the verdict) is the parent's, so the line is not added.
+    # The line wraps over three more lines, its verdict on the last: the claim (the text through the verdict) is the parent's, so the
+    # line is not added. A reader that joins only two more lines cuts the claim short, and judges it as a new line.
     _ru_checkout(RU_REPOS["rewrap"], {RU_PLAN: ru_plan(RU_LINE["1211-holds"])},
-                 {RU_PLAN: "# Trial day\n\nRefuter: refuter opus, 2026-12-11,\nholds (run %s)\n" % RU_RUN_A})
+                 {RU_PLAN: "# Trial day\n\nRefuter: refuter\nopus,\n2026-12-11,\nholds (run %s)\n" % RU_RUN_A})
     _ru_checkout(RU_REPOS["rewrap-joined"], {RU_PLAN: ru_plan(RU_LINE["1211-holds"]) + "The lane builds the plan as written.\n"},
                  {RU_PLAN: "# Trial day\n\n" + RU_LINE["1211-holds"] + " The lane builds the plan as written.\n"})
     _ru_checkout(RU_REPOS["verdict-change"], {RU_PLAN: ru_plan(RU_LINE["1211-holds"])},
@@ -360,6 +369,10 @@ def ru_unknown(name, repo, transcript, stderr):
 # Refusals. Each names one cause for its line, and the remedy the transcript calls for.
 ru_refuse("a Refuter line with no run id is refused", "1211-noid", "day", RU_NO_ID)
 ru_refuse("a bold Refuter line with no run id is refused", "bold-1211-noid", "day", RU_NO_ID)
+# The join of a Refuter line stops at the next list item, heading or Refuter line, so a run named below it is no run on that line.
+ru_refuse("a Refuter line with no run id is refused, though a list item below it names the run", "1211-noid-list", "eve", RU_NO_ID)
+ru_refuse("a Refuter line with no run id is refused, though a heading below it names the run", "1211-noid-heading", "eve", RU_NO_ID)
+ru_refuse("a Refuter line with no run id is refused, though a Refuter line below it names the run", "1211-noid-refuter", "eve", RU_NO_ID)
 ru_refuse("a line naming a run that no finished refuter of the session holds is refused", "1211-holds", "none", ru_none())
 ru_refuse("a refuter spawned and not yet finished does not back the line", "1212-holds", "unfinished", ru_none())
 ru_refuse("a refuter whose start result is a background launch does not back the line", "1212-holds", "async", ru_none())
@@ -425,8 +438,10 @@ ru_refuse("a report with no readable verdict: a refusal lists its run and brief,
 # A verdict label reads its own line and the next one, and no further. A label with no word gives none, so a word after it is no verdict.
 ru_allow("a verdict label with no word reads none, though a word follows it", "1212-revise", "label-no-word")
 ru_allow("a word two lines past a bare Verdict heading reads none", "1212-revise", "label-two-past")
-# A report reads its first eight non-blank lines: a verdict word on line nine is not read.
-ru_allow("a verdict word on line nine of a report is not read", "1212-revise", "line-nine")
+# A first paragraph with no verdict word, then a later paragraph with holds: the reader reads the first paragraph only, so none.
+ru_allow("a verdict word in a later paragraph is not read when the first paragraph has none", "1212-revise", "later-paragraph")
+# A title heading, a blank line, then a Verdict heading and its word: the reader gives none, so a line with another verdict passes.
+ru_allow("a title heading before a Verdict heading reads none, so a line with another verdict passes", "1212-revise", "title-verdict")
 # A run whose finish gives no word backs a line with the finish date. A wrong date is refused, and the refusal names the finish day.
 ru_refuse("a wordless run: a line dated the day before its only finish is refused, and the refusal names that finish day", "1211-holds",
           "silent", ru_gives("2026-12-12"), more=("finished: 2026-12-12",))
@@ -477,7 +492,7 @@ add("refuter-line-unread: a plan moved to a new name and rewritten heavily, with
 add("refuter-line-unread: a conflicted merge closed by commit is allowed when MERGE_HEAD holds the line", "allow", silent=True,
     tool="Bash", cwd=RU_REPOS["merge"], transcript=RU_TRANSCRIPT_PATHS["none"], command=RU_MERGE_COMMIT)
 # Controls: a rewrap of a line the parent holds is not a new line, whether the verdict wraps or the next line's words join it.
-add("refuter-line-unread: a rewrap that moves a Refuter line's verdict onto the next line is not judged", "allow", silent=True,
+add("refuter-line-unread: a rewrap that wraps a Refuter line over three more lines, its verdict last, is not judged", "allow", silent=True,
     tool="Bash", cwd=RU_REPOS["rewrap"], transcript=RU_TRANSCRIPT_PATHS["none"], command=RU_COMMIT)
 add("refuter-line-unread: a rewrap that joins the next line's words after a Refuter line's verdict is not judged", "allow",
     silent=True, tool="Bash", cwd=RU_REPOS["rewrap-joined"], transcript=RU_TRANSCRIPT_PATHS["none"], command=RU_COMMIT)
