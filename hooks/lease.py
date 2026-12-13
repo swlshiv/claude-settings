@@ -61,7 +61,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 import git_reads  # noqa: E402  the one home of a checkout's git directory read from files (hooks/git_reads.py)
 import own_session  # noqa: E402  the one home of the local id shape (_LOCAL_ID)
 import override  # noqa: E402  the one home of the cloud session id (hooks/override.py, remote_session_id)
-from shared_names import BATCH_HAT, HATS, STANDING_HATS  # noqa: E402  the one home of the hat names
+from shared_names import BATCH_HAT, HATS, STANDING_HATS  # noqa: E402, F401  the one home of the hat names, read here as lease.*
 
 READ_BUDGET_S = 10  # all the git calls of one read, together: a read past it is UNKNOWN, so a guard never hangs on a dead remote
 PUSH_TIMEOUT_S = 30
