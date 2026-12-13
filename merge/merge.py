@@ -5215,8 +5215,9 @@ def index_rows(wt, specs):
 def unreadable_as_file(wt, path, rows=None):
     """True when the text at `path` in the tree at `wt` must not be read as a file's text: it is a symlink on disk, or git's index records it as one
     (mode 120000: a checkout that cannot make symlinks, as Git for Windows with core.symlinks off, writes the link as a plain file of target text), or the
-    index cannot say (git failed, or holds no entry for a file the disk has, as a cite in the wrong case on a case-folding disk). `rows` is a listing
-    from index_rows (its first part) that covers `path`; with none, it costs one `git ls-files` start for this path. The index is matched case-insensitively."""
+    index cannot say (git failed, or holds no entry for a file the disk has). The index is matched case-insensitively, so a wrong-case cite of a tracked
+    symlink matches its 120000 entry and reads unknown, and a wrong-case cite of a regular file reads the file. `rows` is a listing from index_rows
+    (its first part) that covers `path`; with none, it costs one `git ls-files` start for this path."""
     if os.path.islink(os.path.join(wt, path)):
         return True
     if rows is None:
