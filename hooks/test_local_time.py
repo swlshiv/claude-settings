@@ -5182,6 +5182,14 @@ MAIL_CUT_NOW = "2026-12-02T22:17:00-06:00"  # the synthetic clock: the time line
 MAIL_CUT_EPOCH = 1796271420.0  # MAIL_CUT_NOW in Unix seconds: message ages never read the real clock
 MAIL_CUT_CAP = 1000  # small enough that 80 open messages must be cut
 MAIL_CUT_SESSION = "mail-cut-session-0001"
+# The page tool's stand-in. The page line asks lint/layout.py and skills/waiting-page/stale_pages.py; the driver preloads both
+# modules, so the stand-in files need only exist beside the hook's folder. BEHIND_LINE is the line the tool prints for a behind
+# page (the text of stale_pages.session_line and TURN_ORDER, decision page-stale-publish), so its length is the real one. The
+# tool's git reads are proven by the real tool, in skills/waiting-page/test_stale_pages.py (SessionLine, the turn cases).
+PAGE_URL = "https://claude.ai/artifact/mail-cut-page"
+BEHIND_LINE = ("waiting page %s is behind main's page.html: it was last published from another version. The writer runs "
+               "stale_pages.py --page <file> --write <out> and publishes <out> (skill waiting-page, \"Keep the page on main's code\")."
+               " The page writer republishes this page first, before other work. Any other session tells the page writer.") % PAGE_URL
 # hooks/mail.py reads its four git bounds from these rows when it loads, so the fixture limits file carries them beside the cap.
 MAIL_ROW_IDS = ("mail-remote-seconds", "mail-fetch-seconds", "mail-grep-seconds", "mail-log-seconds")
 MAIL_CUT_ROW = {"id": "fixture-stdout-cap", "value": MAIL_CUT_CAP, "unit": "chars", "imposer": "Claude Code hooks",
@@ -5199,6 +5207,16 @@ MAIL_CUT_DRIVER = ("import importlib.util, json, os, runpy, sys, types\n"
                    "fake = types.ModuleType('mail')\n"
                    "fake.turn_start_lines = lambda payload, env: mail_real.render(spec['messages'], spec['now'])\n"
                    "sys.modules['mail'] = fake\n"
+                   "layout = types.ModuleType('layout')\n"
+                   "layout.waiting_page = lambda root: spec['page_url']\n"
+                   "sys.modules['layout'] = layout\n"
+                   "tool = types.ModuleType('stale_pages')\n"
+                   "def turn_line(root, url, base):\n"  # the page tool, asked once a turn: the probe file counts the asks
+                   "    with open(spec['probe'], 'a', encoding='utf-8') as handle:\n"
+                   "        handle.write('asked\\n')\n"
+                   "    return spec['behind_line']\n"
+                   "tool.turn_line = turn_line\n"
+                   "sys.modules['stale_pages'] = tool\n"
                    "sys.argv = [hook]\n"
                    "runpy.run_path(hook, run_name='__main__')\n")
 
@@ -5209,10 +5227,13 @@ def mail_messages(count):
              "addr": "pc/box-one/acme-widgets", "sent": MAIL_CUT_EPOCH - 3600 * (n + 1)} for n in range(count)]
 
 
-def mail_cut_run(count):
+def mail_cut_run(count, page=False):
     """The prompt hook run once as Claude Code runs it, in a child of its own, with `count` open messages under the fixture
-    cap. Returns the completed process, or None when the run timed out."""
-    folder = tempfile.mkdtemp(prefix="mail_cut_", dir=ROOT)
+    cap. The payload's cwd is a checkout: with `page`, it has a waiting page, which the stand-in tool reports as behind; without,
+    it has none. Returns (the completed process or None when the run timed out, how many times the turn asked the page tool)."""
+    base = tempfile.mkdtemp(prefix="mail_cut_", dir=ROOT)
+    folder = os.path.join(base, "hooks")
+    os.makedirs(folder)
     shutil.copy(MODULE_PATH, os.path.join(folder, "local_time.py"))
     shutil.copy(os.path.join(HERE, "limits.py"), folder)
     if os.path.isfile(os.path.join(HERE, "hook_text.py")):
@@ -5221,25 +5242,45 @@ def mail_cut_run(count):
         with open(os.path.join(HERE, "limits.json"), encoding="utf-8") as live:
             mail_rows = [row for row in json.load(live)["rows"] if row["id"] in MAIL_ROW_IDS]
         json.dump({"rows": [MAIL_CUT_ROW] + mail_rows}, handle)
+    for stand_in in (("lint", "layout.py"), ("skills", "waiting-page", "stale_pages.py")):  # the gate's two file checks pass
+        path = os.path.join(base, *stand_in)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("# The page tool's stand-in: the driver preloads the module of this name.\n")
+    repo = os.path.join(base, "repo")
+    os.makedirs(os.path.join(repo, ".git"))
+    if page:
+        os.makedirs(os.path.join(repo, ".claude"))
+        with open(os.path.join(repo, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+            handle.write("{}\n")
+    probe = os.path.join(base, "page-asks")
     cfg = tempfile.mkdtemp(prefix="cfg_", dir=ROOT)
-    payload = {"hook_event_name": "UserPromptSubmit", "session_id": MAIL_CUT_SESSION, "cwd": cfg, "prompt": "continue"}
-    spec = json.dumps({"messages": mail_messages(count), "now": MAIL_CUT_EPOCH})
+    payload = {"hook_event_name": "UserPromptSubmit", "session_id": MAIL_CUT_SESSION, "cwd": repo, "prompt": "continue"}
+    spec = json.dumps({"messages": mail_messages(count), "now": MAIL_CUT_EPOCH, "page_url": PAGE_URL,
+                       "behind_line": BEHIND_LINE, "probe": probe})
     env = dict(os.environ, CLAUDE_CONFIG_DIR=cfg, HOME=cfg, USERPROFILE=cfg, LOCAL_TIME_NOW=MAIL_CUT_NOW)
     for name in ("MAILBOX_REPO", "MAILBOX_CACHE", REMOTE_ENV):  # the live mailbox and a cloud marker are not this case's
         env.pop(name, None)
     command = [sys.executable, "-c", MAIL_CUT_DRIVER, folder, os.path.join(folder, "local_time.py"),
                os.path.join(HERE, "mail.py"), spec]
     try:
-        return subprocess.run(command, input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8",
+        proc = subprocess.run(command, input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8",
                               env=env, timeout=30)
     except subprocess.TimeoutExpired:
-        return None
+        return None, 0
+    asks = 0
+    if os.path.isfile(probe):
+        with open(probe, encoding="utf-8") as handle:
+            asks = len(handle.read().splitlines())
+    return proc, asks
 
 
 def case_mail_list_is_cut_to_the_stdout_cap():
-    """80 open messages under a 1,000-character stdout cap: the stdout stays under the cap, the time line and the mail header
-    come first, the first message stays, and the last line says how many are not shown and where to list them."""
-    proc = mail_cut_run(80)
+    """80 open messages under a 1,000-character stdout cap, in a checkout whose waiting page is behind: the time line comes first,
+    the behind line second, and the stdout stays under the cap, so the cut counts the behind line. The first message stays, and
+    the last line says how many are not shown and where to list them. The turn asks the page tool once. Control: the same 80
+    with no waiting page show more messages, so the behind line took room the list would have had."""
+    proc, asks = mail_cut_run(80, page=True)
     if proc is None:
         check("mail cut: the hook finishes within 30 s", False, "timed out after 30 s")
         return
@@ -5254,6 +5295,9 @@ def case_mail_list_is_cut_to_the_stdout_cap():
     lines = proc.stdout.splitlines()
     check("mail cut: the time line comes first", bool(lines) and lines[0].startswith("Local time: "),
           "first line=%r" % (lines[:1],))
+    check("mail cut: the behind line comes second, before the mail header", len(lines) > 1 and lines[1] == BEHIND_LINE,
+          "second line=%r" % (lines[1:2],))
+    check("mail cut: the page tool is asked once for the turn", asks == 1, "the page tool was asked %d times" % asks)
     check("mail cut: the mail header stays", any(line.startswith("mail: 80 open.") for line in lines),
           "no header line among %r" % (lines[:3],))
     check("mail cut: the first message stays", any(line.startswith("mail: m-0001 ") for line in lines),
@@ -5265,12 +5309,21 @@ def case_mail_list_is_cut_to_the_stdout_cap():
           "last line=%r" % last)
     check("mail cut: the count shown is the messages kept", match is not None and int(match.group(1)) == len(kept),
           "last line=%r, %d message lines kept" % (last, len(kept)))
+    plain, plain_asks = mail_cut_run(80)  # control: the same messages, no waiting page
+    if plain is None:
+        check("mail cut control: the run with no waiting page finishes within 30 s", False, "timed out after 30 s")
+        return
+    plain_kept = [line for line in plain.stdout.splitlines() if line.startswith("mail: m-")]
+    check("mail cut control: the behind line took room, so fewer messages show than with no waiting page",
+          len(kept) < len(plain_kept), "%d shown with the line, %d without" % (len(kept), len(plain_kept)))
+    check("mail cut control: with no waiting page the turn asks the page tool nothing", plain_asks == 0,
+          "the page tool was asked %d times" % plain_asks)
 
 
 def case_mail_list_of_three_and_none_print_whole():
-    """Control: three open messages fit the same cap, so all three print and no line says any are left out. With none, only
-    the time line prints."""
-    proc = mail_cut_run(3)
+    """Control: three open messages fit the same cap, so all three print and no line says any are left out. With none, only the
+    time line prints. Neither run has a waiting page, so the turn asks the page tool nothing: the gate's cost is one file check."""
+    proc, asks = mail_cut_run(3)
     if proc is None:
         check("mail cut control: the hook finishes within 30 s", False, "timed out after 30 s")
         return
@@ -5279,16 +5332,20 @@ def case_mail_list_of_three_and_none_print_whole():
     shown = [line.split()[1] for line in proc.stdout.splitlines() if line.startswith("mail: m-")]
     check("mail cut control: all three messages print", shown == ["m-0001", "m-0002", "m-0003"],
           "printed %r" % (shown,))
+    check("mail cut control: with no waiting page the turn asks the page tool nothing", asks == 0,
+          "the page tool was asked %d times" % asks)
     showing_lines = [line for line in proc.stdout.splitlines() if line.startswith("showing ")]
     check("mail cut control: an uncut list prints no showing line", not showing_lines,
           "showing line=%r" % (showing_lines,))
-    none = mail_cut_run(0)
+    none, none_asks = mail_cut_run(0)
     if none is None:
         check("mail cut control: the empty run finishes within 30 s", False, "timed out after 30 s")
         return
     empty = none.stdout.splitlines()
-    check("mail cut control: with no open messages only the time line prints",
+    check("mail cut control: with no open messages and no waiting page only the time line prints",
           len(empty) == 1 and empty[0].startswith("Local time: "), "stdout=%r" % none.stdout[-200:])
+    check("mail cut control: a checkout with no waiting page asks the page tool nothing", none_asks == 0,
+          "the page tool was asked %d times" % none_asks)
 
 
 def suite_cases():
