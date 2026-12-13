@@ -3869,14 +3869,6 @@ class CloseBatch(FolderCase):
                 self.assertEqual(item.get("data", {}).get(key), {"__delete__": True},
                                  "a close with no lastAnswer keeps the old %s on the item: %r" % (key, item))
 
-    # A task note with no done and no reply closes. Only a none answer that asks a question needs the written reply before the close.
-    def test_a_close_batch_does_not_refuse_a_task_note_with_no_done_and_no_reply(self):
-        self.store(item=item_data(kind="task"), answer=dropped(answer_data(note="Plugged it in."), "choice"))
-        item = self.write_for(self.good_payload(), "items")
-        self.assertIsNotNone(item, "the close batch has no single items write")
-        self.assertEqual(item.get("data", {}).get("lastAnswer"), {"note": "Plugged it in.", "at": CLOSE_AT},
-                         "the close batch refuses or misreads a task note with no done and no reply: %r" % item)
-
     def test_a_close_batch_refuses_when_the_answer_is_missing(self):
         self.store(answer=None)
         self.assert_refused(self.close(), CLOSE_ID)
@@ -3893,12 +3885,30 @@ class CloseBatch(FolderCase):
         self.store(item=None)
         self.assert_refused(self.close(), CLOSE_ID)
 
-    def test_a_close_of_a_question_none_answer_is_refused_without_a_reply(self):
-        self.store(answer=answer_data(choice="none", note="Which shade?"))
-        r = self.close()
-        self.assert_refused(r, CLOSE_ID)
-        self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
-                        "the refusal does not name the missing reply: " + r.stdout)
+    # A close needs a written reply when the saved answer carries a note from the owner: a none pick, a plain pick, a task marked done, or a task
+    # not marked done (owner, 13:09 CST Dec 13: a follow-up typed beside a pick must not close unanswered). The legacy note and a park act stay exempt.
+    def test_a_close_of_an_answer_with_a_note_is_refused_without_a_reply(self):
+        for case, item, answer in (
+            ("a none pick with a note", item_data(), answer_data(choice="none", note="Which shade?")),
+            ("a plain pick with a note", item_data(), answer_data()),
+            ("a task marked done with a note", item_data(kind="task"), dropped(answer_data(note="Plugged it in.", done=True), "choice")),
+            ("a task not marked done with a note", item_data(kind="task"), dropped(answer_data(note="Plugged it in."), "choice")),
+        ):
+            with self.subTest(case=case):
+                self.store(item=item, answer=answer)
+                r = self.close()
+                self.assert_refused(r, CLOSE_ID)
+                self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
+                                "the refusal of %s does not name the missing reply: %s" % (case, r.stdout))
+        for case, answer in (  # the green controls: these close with no reply, as they did before
+            ("a legacy note on a plain pick", answer_data(note="accepted pick")),
+            ("a park act with a note", answer_data(note="Later.", act="park")),
+        ):
+            with self.subTest(case=case):
+                self.store(answer=answer)
+                closed = self.write_for(self.good_payload(), "items")
+                self.assertIsNotNone(closed, "the close of %s has no single items write" % case)
+                self.assertEqual(closed.get("data", {}).get("status"), "closed", "the close of %s does not close the item: %r" % (case, closed))
 
     def test_a_close_of_a_question_none_answer_with_an_empty_reply_is_refused(self):
         self.store(answer=answer_data(choice="none", note="Which shade?"))
