@@ -4081,11 +4081,13 @@ def case_grant_act_words_narrowed_passes():
 
 
 # The grant line: a message's first line that starts `Grant:` and holds a Central time is the owner's record of
-# a grant. Its words are not read for grant words. Every other line is read as before.
+# a grant. A standing brief opens with its marker and carries its grant on line 2, so that line is one too. Its
+# words are not read for grant words. Every other line is read as before.
 GRANT_LINE_CST = "Grant: merge any PR, owner 19:53 CST Nov 13"
 GRANT_LINE_CDT = "Grant: merge any PR, owner 19:53 CDT Nov 13"
 GRANT_LINE_NO_TIME = "Grant: merge all PRs"
 GRANT_BODY = "Rebase the lane on main, then run the checks."
+STANDING_BRIEF = shared_names.STANDING_BRIEF_MARKER + " coordinator, this run's roster"
 CENTRAL_TIME = re.compile(r"\d{1,2}:\d{2} C[SD]T")
 
 
@@ -4096,20 +4098,22 @@ def block_lines(text):
 
 
 def case_grant_line_with_a_central_time_is_not_read_passes():
-    """A first line that starts `Grant:` and holds a Central time is not read for grant words. The first line
-    holds a grant word and an act word. The body holds neither, so each row passes. The lone line is the empty
-    body state. Red now: the first line blocks each row, as it holds a grant word and an act word."""
+    """A Grant line with a Central time is not read for grant words. It is the message's first line, or line 2 of a
+    standing brief whose first line is the `Standing brief:` marker. The grant line holds a grant word and an act
+    word. The body holds neither, so each row passes. The lone line is the empty body state. Red now: the standing
+    brief row blocks, as its line 2 is read. Green control: the first-line rows pass today."""
     rows = (
-        ("the CST line with a clean body", GRANT_LINE_CST + "\n" + GRANT_BODY, ("- fb-0958-2 [note] -> noted",)),
-        ("the CDT line with a clean body", GRANT_LINE_CDT + "\n" + GRANT_BODY, ("- fb-0958-2 [note] -> noted",)),
-        ("the CST line alone", GRANT_LINE_CST, ()),
+        ("the CST line with a clean body", GRANT_LINE_CST + "\n" + GRANT_BODY, ("- fb-0958-2 [note] -> noted",), 0),
+        ("the CDT line with a clean body", GRANT_LINE_CDT + "\n" + GRANT_BODY, ("- fb-0958-2 [note] -> noted",), 0),
+        ("the CST line alone", GRANT_LINE_CST, (), 0),
+        ("the CST line on line 2 of a standing brief", STANDING_BRIEF + "\n" + GRANT_LINE_CST + "\n" + GRANT_BODY,
+         ("- fb-0958-2 [note] -> noted",), 1),
     )
-    for label, text, items in rows:
-        first = text.split("\n")[0]
-        check("grant line, %s: the first line holds a Central time" % label,
-              CENTRAL_TIME.search(first) is not None, first)
-        check("grant line, %s: the Grant line is the block's first line" % label,
-              block_lines(text)[:1] == [first], block_lines(text))
+    for label, text, items, at in rows:
+        line = text.split("\n")[at]
+        check("grant line, %s: the line holds a Central time" % label, CENTRAL_TIME.search(line) is not None, line)
+        check("grant line, %s: the Grant line is block line %d" % (label, at + 1),
+              block_lines(text)[at:at + 1] == [line], block_lines(text))
         expect_silent("grant line: %s passes" % label, homed(new_cfg(), "grant-line-time", items, text=text))
 
 
@@ -4123,8 +4127,8 @@ def case_grant_line_body_is_still_read_blocks():
 
 
 def case_grant_line_not_first_still_blocks():
-    """A Grant line that is not the first line is read like any other line, so the message blocks with no home.
-    Green control: the fix must exempt the first line only."""
+    """A Grant line after an ordinary first line is read like any other line, so the message blocks with no home.
+    Green control: the fix skips a Grant line on line 1, or on line 2 after a standing brief line, and no other."""
     text = GRANT_BODY + "\n" + GRANT_LINE_CST
     check("grant line not first: the Grant line is the block's second line",
           block_lines(text)[1:2] == [GRANT_LINE_CST], block_lines(text))
