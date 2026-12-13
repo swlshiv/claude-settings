@@ -2477,17 +2477,28 @@ RULING_WORDS = re.compile(r"ruling|owner|shiv", re.I)
 _STEP_EDGE, _STEP_END = r"(?<![\w/\\.-])", r"(?![\w/\\-]|\.\w)"
 _STEP_WHO = r"(?:rulings?|owners?|shiv(?:am)?)(?:['\u2019]s)?" + _STEP_END
 _STEP_WORD = re.compile(_STEP_EDGE + _STEP_WHO, re.I)
-_STEP_QUOTE_OR_ID = re.compile("\"[^\"]*\\w[^\"]*\"|\u201c[^\u201d]*\\w[^\u201d]*\u201d"
-                               "|(?<![\\w/-])own-[a-z0-9]+(?:-[a-z0-9]+)*")
-_STEP_VERB = re.compile(_STEP_EDGE + _STEP_WHO + r"\s+(?:(?-i:C[SD]?T|UTC)\s+)?"
-                        r"(?:pick(?:s|ed)?|ruled|rules|ruling|approved|said|answered|typed|chose)\b", re.I)
+# A quoted phrase. A straight or single quote pairs only at the outer edge of a word, so an apostrophe is no quote.
+_STEP_QUOTED = "|".join((
+    "(?<!\\w)\"(?=\\S)(?=[^\"\\w]*\\w)[^\"]*(?<=\\S)\"(?!\\w)",
+    "\u201c(?=[^\u201d\\w]*\\w)[^\u201d]*\u201d",
+    "(?<!\\w)'(?=\\S)(?=[^'\\w]*\\w)(?:[^']|'(?=\\w))*(?<=\\S)'(?!\\w)",
+    "\u2018(?=[^\u2019\\w]*\\w)(?:[^\u2019]|\u2019(?=\\w))*\u2019(?!\\w)"))
+_STEP_QUOTE_OR_ID = re.compile(_STEP_QUOTED + "|(?<![\\w/-])own-[a-z0-9]+(?:-[a-z0-9]+)*")
 _STEP_DATE = (r"\b(?:20\d\d-\d\d-\d\d|(?:Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec|January|February|March|April"
               r"|August|September|October|November|December)\.? \d{1,2}\b)")
-_STEP_DATE_OR_TIME = re.compile(_STEP_DATE + r"|\b\d{1,2}:\d\d\b")
+_STEP_TIME = r"\b\d{1,2}:\d\d\b"
+_STEP_DATE_OR_TIME = re.compile(_STEP_DATE + "|" + _STEP_TIME)
+# Between the ruling word and its pick verb: commas, dates, years, times, zones and parenthesised notes. The verb may
+# also sit inside such a note.
+_STEP_GAP = (r"(?:,?\s*(?:(?:on|at)\s+)?(?:" + _STEP_DATE + r"|20\d\d\b|" + _STEP_TIME
+             + r"|(?-i:C[SD]?T|UTC)\b|\([^()]*\)))*,?\s*(?:\([^()]*?)?")
+_STEP_VERB = re.compile(_STEP_EDGE + _STEP_WHO + _STEP_GAP
+                        + r"\b(?:pick(?:s|ed)?|ruled|rules|ruling|approved|said|answered|typed|chose)\b", re.I)
 _STEP_RULING = _STEP_EDGE + r"(?i:rulings?)" + _STEP_END
 _STEP_RULING_DATE = re.compile(r"%s.{0,20}?%s|%s.{0,20}?%s" % (_STEP_RULING, _STEP_DATE, _STEP_DATE, _STEP_RULING))
 _STEP_TAG = re.compile(r"^\[step, [^\]]*\] ")  # the mark of a step line, after its id: no part of the ruling's words
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
+_STEP_SPLIT = re.compile("(%s)|%s" % (_STEP_QUOTED, SENTENCE_SPLIT.pattern))  # one pass: a quoted phrase, else a sentence end
 UNCHECKED_MARK = " (unchecked, not law)"  # the ruled store's mark on an entry no reader has checked: the one text of it
 DATE_IN_TEXT = re.compile(r"\b20\d\d-\d\d-\d\d(?: \d\d:\d\d)?")
 WORD = re.compile(r"[a-z]{3,}")
@@ -2711,6 +2722,17 @@ def _is_step_ruling(sentence) -> bool:
                 or (_STEP_VERB.search(sentence) and _STEP_DATE_OR_TIME.search(sentence)))
 
 
+def _step_sentences(text) -> list:
+    """The sentences of a step note: cut as SENTENCE_SPLIT cuts, but never inside a quoted phrase."""
+    sentences, start = [], 0
+    for found in _STEP_SPLIT.finditer(text):
+        if found.group(1) is None:
+            sentences.append(text[start:found.start()])
+            start = found.end()
+    sentences.append(text[start:])
+    return [s for s in sentences if s]
+
+
 def _step_rulings(steps, words):
     """The top STEP_TOP ruling units of the step notes by word overlap with `words`, as
     `<step id>: [step, <status>] <text>` lines. A unit is a sentence that _is_step_ruling, plus the sentence after it
@@ -2719,7 +2741,7 @@ def _step_rulings(steps, words):
     for step_id, fields in sorted(steps.items()):
         note, why, status = fields
         status = status if isinstance(status, str) and status else "unknown"
-        sentences = [s for f in (note, why) if isinstance(f, str) for s in SENTENCE_SPLIT.split(f.strip()) if s]
+        sentences = [s for f in (note, why) if isinstance(f, str) for s in _step_sentences(f.strip())]
         for i, sentence in enumerate(sentences):
             if not _is_step_ruling(sentence):
                 continue
