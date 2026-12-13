@@ -295,14 +295,9 @@ def unread_handoff(payload):
 # The audit flag's text once an Audit: spawn passed: the audit agent may still run (decision precompact-handoff, item 16).
 # Any other text, `1` as PostCompact writes it, is an owed audit. A paused hold is ph.AUDIT_PAUSED (item 21).
 AUDIT_SENT = "sent"
-# How long the audit agent may write nothing before the hold pauses, in seconds (the owner's number: decision
-# precompact-handoff, item 21). None, on a copy that cannot read the row, is silent at once: the hold fails closed.
-try:
-    import limits  # the one home of the fixed limits (hooks/limits.json)
-    AUDIT_SILENCE_SECONDS = limits.limit("audit-silence-seconds")
-except Exception as e:
-    AUDIT_SILENCE_SECONDS = None
-    sys.stderr.write("reread_check: cannot read the audit silence window from limits: %s\n" % e)
+# How long the audit agent may write nothing before the hold pauses, in seconds. Basis: the owner's "Approved on ten
+# minutes of silence" (20:20 CST Dec 9, 2026), against a longest measured audit of 9.3 min.
+AUDIT_SILENCE_SECONDS = 600
 AUDIT_PAUSED_NOTICE = (
     "The handoff audit is paused: its agent was silent, stopped or lost, and no release by time follows. The session "
     "stays stopped until the owner acts. `override compaction-audit`, typed by the owner, lifts one refusal; the audit "
@@ -419,8 +414,7 @@ def audit_silent(payload, spawned, agent):
                 continue
             last = at if last is None else max(last, at)
             break
-    return (AUDIT_SILENCE_SECONDS is None or last is None
-            or (local_time.clock() - last).total_seconds() >= AUDIT_SILENCE_SECONDS)
+    return last is None or (local_time.clock() - last).total_seconds() >= AUDIT_SILENCE_SECONDS
 
 
 def audit_held(payload):
