@@ -345,8 +345,9 @@ def compact_twice(c, tpath, first, second):
 
 
 def check_cut_between_compactions():
-    """A line the rewrite cuts is stored under its section. The second compaction writes only the digest and the state
-    file: the cost of the drop list is one state field, and no new file."""
+    """A line the rewrite cuts is stored under its section. The second compaction writes the digest, the state file and
+    the extract the brief names, and no other file: the drop list is one state field, and the extract is the one new
+    file (decision precompact-handoff, item 16)."""
     c = Case("cut")
     try:
         tpath = dropped_transcript(c)
@@ -356,12 +357,16 @@ def check_cut_between_compactions():
               "returncode=%r stderr=%r" % (p2.returncode, p2.stderr[-300:]))
         check("cut: the second PreCompact stores the cut line under its section", drops(state, ASK_PHRASE),
               "dropped: %r" % dropped_of(state))
+        extract = extract_named(c.run(["--audit-brief"], {"session_id": c.session_id, "transcript_path": tpath,
+                                                          "cwd": c.repo, "hook_event_name": "PreCompact"}).stdout)
         added = [p for p in after if p not in before]
-        check("cut: the second PreCompact makes no new file under the config dir", not added,
-              "new files: %r" % [os.path.relpath(p, c.cfg) for p in added])
+        check("cut: the second PreCompact writes the extract file the brief names",
+              extract is not None and os.path.abspath(extract) in [os.path.abspath(p) for p in added],
+              "the brief names %r; new files: %r" % (extract, [os.path.relpath(p, c.cfg) for p in added]))
+        allowed = {c.digest_path(), c.state_path()} | ({os.path.abspath(extract)} if extract else set())
         written = changed_paths(before, after)
-        check("cut: the second PreCompact changes only the digest and the state file",
-              set(written) <= {c.digest_path(), c.state_path()},
+        check("cut: the second PreCompact changes only the digest, the state file and the extract",
+              set(os.path.abspath(p) for p in written) <= allowed,
               "changed files: %r" % [os.path.relpath(p, c.cfg) for p in written])
     finally:
         c.cleanup()
@@ -369,7 +374,7 @@ def check_cut_between_compactions():
 
 def case_precompact_writes_digest_and_state():
     """The digest and the state file, and the dropped list: a line cut between two compactions is stored under its
-    section, and the second compaction writes no file but those two."""
+    section, and the second compaction writes no file but those two and the extract the brief names."""
     c = Case("basic")
     try:
         old_block = "OLDBLOCK" + ("A" * 40000)
