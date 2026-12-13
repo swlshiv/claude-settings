@@ -937,6 +937,28 @@ class CaseFixCase(Fixture):
         self.assertTrue(self.names(out, second), "the correction of the first commit cleared the second commit's FAIL:\n" + out)
         self.assertEqual(rc, 1, "the second commit's FAIL must keep exit 1:\n" + out)
 
+    def test_case_fix_clears_one_wrong_cite_of_its_commit_not_every_one(self):
+        """One commit with two wrong cites and a correction of one of them. The commit's FAILs stay: one correction
+        does not clear both wrong cites."""
+        self.base({self.PARENT: TEST_TEXT})
+        wrong = self.commit("add widget and gadget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD,
+                            case="Case: extended " + self.WRONG, extra=("Case: extended " + self.PARENT + "::test_gone_too",))
+        self.correction(wrong, self.PARENT + "::test_widget")
+        rc, out = self.run_check()
+        self.assertTrue(self.names(out, wrong), "one correction cleared every wrong cite of the commit, not one:\n" + out)
+        self.assertEqual(rc, 1, "a commit with two wrong cites and one correction passed:\n" + out)
+
+    def test_case_fix_naming_a_case_in_another_file_clears_nothing(self):
+        """A wrong cite in one test file, and a correction that names a case the parent holds in another file. The
+        correction is not the cite's file, so the cite stays a FAIL on its commit."""
+        other = "lib/test_widgets_other.py"
+        self.base({self.PARENT: TEST_TEXT, other: TEST_TEXT})
+        wrong = self.commit("add widget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD, case="Case: extended " + self.WRONG)
+        self.correction(wrong, other + "::test_widget")
+        rc, out = self.run_check()
+        self.assertTrue(self.names(out, wrong), "a correction that names a case in another file cleared the wrong cite in %s:\n%s" % (self.PARENT, out))
+        self.assertEqual(rc, 1, "a correction in another file passed over the wrong cite:\n" + out)
+
 
 class VerifiedCase(Fixture):
     """Cases for the Verified line: each commit says how it was verified. In observe mode a gap prints and the exit
