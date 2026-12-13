@@ -32009,6 +32009,16 @@ class ProseJudge(ProseJudgeFixture):
         self.assertTrue(sh(wt, "git", "ls-files", "-s", "--", BACKING).startswith("120000 "), "scope: the index does not hold %s as a symlink" % BACKING)
         self.assertIsNone(merge.read_backing(wt, wrong), "read_backing read the wrong-case cite %s as the link's target text" % wrong)
 
+    def test_a_backing_cited_in_the_wrong_case_as_a_regular_file_is_read(self):
+        # The same wrong-case cite to a tracked regular file names the same file on a case-folding disk, so its text is read.
+        wrong = "src/widget.PY"
+        wt = self.plain_link_clone({BACKING: BACKING_TEXT}, {})
+        if not os.path.lexists(os.path.join(wt, wrong)):  # a case-sensitive disk: the wrong-case name is made, as a case-folding disk already holds it
+            put(os.path.join(wt, wrong), BACKING_TEXT)
+        self.assertTrue(os.path.isfile(os.path.join(wt, wrong)), "scope: the disk does not hold the wrong-case name %s" % wrong)
+        self.assertTrue(sh(wt, "git", "ls-files", "-s", "--", BACKING).startswith("100644 "), "scope: the index does not hold %s as a regular file" % BACKING)
+        self.assertEqual(merge.read_backing(wt, wrong), BACKING_TEXT, "read_backing did not read the wrong-case cite %s to the regular file %s" % (wrong, BACKING))
+
     def test_a_failed_index_lookup_of_a_cited_file_reads_unknown(self):
         # git cannot list the index entry of the cited file. The file is then not read from the disk: its cited line reads unknown, with the cause
         # the tool records. The fault covers only the lookups of the cited path, so the prose listing still runs.
