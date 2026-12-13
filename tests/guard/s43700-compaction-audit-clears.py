@@ -49,6 +49,22 @@ def ca_config(name, pointer_root):
     return cfg
 
 
+def ca_where(name):
+    """The folder one case's calls run from. The session's transcript (CA_TRANSCRIPT, relative) lies in it, so the hold
+    reads it there: a call run from another folder reads no transcript, and the hold reads unknown."""
+    where = os.path.join(ROOT, "compaction-audit-where", name)
+    os.makedirs(where, exist_ok=True)
+    return where
+
+
+def ca_reported(where):
+    """The session's transcript in `where`, with both audits reported: the handoff audit (t1) and the owner-words audit (t2),
+    each spawned and answered. The next call reads `reported`, so the hold clears (decision precompact-handoff, item 16).
+    The transcript builders are section 43741's, the one home of them."""
+    ah_write_transcript(where, [ah_spawn("t1", AH_RUNNING), ah_spawn("t2", AH_RUNNING, tool_input=AH_WORDS_INPUT),
+                                ah_result("t1", AH_REPLY, AH_RUNNING), ah_result("t2", AH_WORDS_REPLY, AH_RUNNING)])
+
+
 def ca_env(cfg):
     env = dict(os.environ)
     for name in ("CLAUDE_CODE_REMOTE", "PYTHONPATH", "CLAUDE_CODE_SESSION_ID"):
@@ -116,21 +132,23 @@ def ca_crash_line(cfg):
 
 def ca_crash_clears_check():
     """A pointer checkout whose lint folder lacks layout.py. The Audit: spawn is let through (the crash fails open), so
-    the spawn marks the flag sent, and the next call (no transcript to read, so the hold opens) must be allowed and
+    the spawn marks the flag sent, and the next call, with a transcript that reports both audits, must be allowed and
     clear the flag. A guard that clears at the spawn itself fails the mark step."""
     folder = ca_copy("nolayout", drop_layout=True)
     cfg = ca_config("nolayout-pointer", folder)
+    where = ca_where("nolayout-pointer")
     flag, why = ca_owed(folder, cfg)
     if why:
         return False, why
-    spawn = _decision(ca_call(folder, cfg, "Agent", CA_AUDIT))
+    spawn = _decision(ca_call(folder, cfg, "Agent", CA_AUDIT, where))
     why = ov_want(spawn[0], spawn[1], "allow", "compaction-audit")
     if why:
         return False, "the valid Audit: spawn was not let through: %s" % why
     why = ca_sent_why(flag)
     if why:
         return False, "after the crashed-through Audit: spawn, %s. Crash: %s" % (why, ca_crash_line(cfg))
-    after = _decision(ca_call(folder, cfg, "Bash", CA_BASH))
+    ca_reported(where)
+    after = _decision(ca_call(folder, cfg, "Bash", CA_BASH, where))
     why = ov_want(after[0], after[1], "allow", "compaction-audit")
     if why:
         return False, ("after the Audit: spawn the audit flag stayed, so the next call is refused: %s. Crash: %s"
@@ -141,21 +159,23 @@ def ca_crash_clears_check():
 
 
 def ca_control_check(name, drop_layout, pointer, label):
-    """A green control: the Audit: spawn marks the flag sent, and the next call (no transcript, so the hold opens) is
-    allowed and clears the flag, in a copy of the named shape."""
+    """A green control: the Audit: spawn marks the flag sent, and the next call, with a transcript that reports both audits,
+    is allowed and clears the flag, in a copy of the named shape."""
     folder = ca_copy(name, drop_layout=drop_layout)
     cfg = ca_config(name + "-cfg", folder if pointer else None)
+    where = ca_where(name)
     flag, why = ca_owed(folder, cfg)
     if why:
         return False, why
-    spawn = _decision(ca_call(folder, cfg, "Agent", CA_AUDIT))
+    spawn = _decision(ca_call(folder, cfg, "Agent", CA_AUDIT, where))
     why = ov_want(spawn[0], spawn[1], "allow", "compaction-audit")
     if why:
         return False, "control (%s): the Audit: spawn was not let through: %s" % (label, why)
     why = ca_sent_why(flag)
     if why:
         return False, "control (%s): after the Audit: spawn, %s" % (label, why)
-    after = _decision(ca_call(folder, cfg, "Bash", CA_BASH))
+    ca_reported(where)
+    after = _decision(ca_call(folder, cfg, "Bash", CA_BASH, where))
     why = ov_want(after[0], after[1], "allow", "compaction-audit")
     if why:
         return False, "control (%s): the next call was refused after the Audit: spawn: %s" % (label, why)

@@ -73,7 +73,7 @@ def cd_owed(name):
     return folder, cfg, flag, why
 
 
-def cd_run(folder, cfg, spec, tool, tool_input, tag, remote=False):
+def cd_run(folder, cfg, spec, tool, tool_input, tag, remote=False, transcript=CA_TRANSCRIPT):
     """One call through the copy's guard, under LB_PROBE, with read_load answering spec["reading"]. The probe's temp
     folder sits in the config folder, and the remote-session id is stripped, so a lane-session read cannot change the
     count. remote=True runs it as a cloud session (CLAUDE_CODE_REMOTE=true). -> (run, side, why); run is None when
@@ -88,7 +88,7 @@ def cd_run(folder, cfg, spec, tool, tool_input, tag, remote=False):
     for name in ("TMPDIR", "TEMP", "TMP"):
         env[name] = temp
     body = {"tool_name": tool, "tool_input": tool_input, "cwd": NOGIT, "session_id": CA_SID,
-            "transcript_path": CA_TRANSCRIPT}
+            "transcript_path": transcript}
     run = subprocess.run([sys.executable, "-c", LB_PROBE, os.path.join(folder, "hooks", "guard.py"), side_file,
                           json.dumps(spec)],
                          input=json.dumps(body), capture_output=True, text=True, env=env,
@@ -142,19 +142,20 @@ def cd_setup(name, reading, want, tool_input=CA_AUDIT):
     return folder, cfg, flag, ""
 
 
-def cd_call(folder, cfg, reading, tool, tool_input, tag, remote=False):
+def cd_call(folder, cfg, reading, tool, tool_input, tag, remote=False, transcript=CA_TRANSCRIPT):
     """One call of any tool through the copy's whole guard under `reading`, as the main session. -> (decision, reason,
-    side, why). The one home of a guarded call in this section: cd_bash is the Bash form of it."""
-    run, side, why = cd_run(folder, cfg, {"mode": "main", "reading": reading}, tool, tool_input, tag, remote)
+    side, why). The one home of a guarded call in this section: cd_bash is the Bash form of it. `transcript` is the
+    payload's transcript_path (cd_run)."""
+    run, side, why = cd_run(folder, cfg, {"mode": "main", "reading": reading}, tool, tool_input, tag, remote, transcript)
     if why:
         return None, "", side, why
     decision, reason = _decision(run)
     return decision, reason, side, ""
 
 
-def cd_bash(folder, cfg, reading, command, tag):
+def cd_bash(folder, cfg, reading, command, tag, transcript=CA_TRANSCRIPT):
     """One Bash call under `reading`. -> (decision, reason, side, why)."""
-    return cd_call(folder, cfg, reading, "Bash", {"command": command}, tag)
+    return cd_call(folder, cfg, reading, "Bash", {"command": command}, tag, transcript=transcript)
 
 
 # THE AUDIT SPAWN AT A FULL MEMORY. A pending audit must be able to clear when memory is over 90%: its spawn marks it sent,
@@ -197,7 +198,9 @@ def cd_pathless_refused_check(name, reading, label):
 
 def cd_spawn_marks_sent_check(name, reading, label):
     """The Audit: spawn under `reading` is allowed and marks the audit flag `sent` (the hold: no clear at the spawn), and
-    the next call opens the hold: it is allowed and clears the flag. ca_sent_why is the one home of the mark's test."""
+    the next call opens the hold: it is allowed and clears the flag. The session's transcript reports both audits by then
+    (ca_reported), so the hold reads `reported`; the next call names it by its absolute path, as the probe runs from the
+    copy's hooks folder. ca_sent_why is the one home of the mark's test."""
     folder, cfg, flag, why = cd_owed(name)
     if why:
         return False, why
@@ -210,7 +213,10 @@ def cd_spawn_marks_sent_check(name, reading, label):
     why = ca_sent_why(flag)
     if why:
         return False, "%s, %s" % (why, label)
-    decision, reason, _side, why = cd_bash(folder, cfg, reading, CD_ORDINARY, name + "-next")
+    where = ca_where(name)
+    ca_reported(where)
+    decision, reason, _side, why = cd_bash(folder, cfg, reading, CD_ORDINARY, name + "-next",
+                                           transcript=os.path.join(where, CA_TRANSCRIPT))
     if why:
         return False, why
     problem = ov_want(decision, reason, "allow", "compaction-audit")
