@@ -101,55 +101,61 @@ class Row(tuple):
         return row
 
 
+def unknown_at(number, what, fix):
+    """An Unknown that names its GLOSSARY.md line, what is wrong there and what to do."""
+    return Unknown("%s:%d: %s. %s" % (GLOSSARY, number, what, fix))
+
+
 def retired_rows(glossary):
-    """[Row] for each row of the retired-names table of the GLOSSARY.md text, in table order.
-    Raises Unknown for no table, no rows, a broken row, a blank or repeated old name, an old name that holds a backtick, a
-    comma, an asterisk or an edge space (a cell with two names, a bold name, text after the name), and a row-shaped line
-    after the table's end in its section (a blank or comment line inside the table), each with its line."""
-    lines = glossary.split("\n")
-    start = next((n for n, line in enumerate(lines) if line.strip() == TABLE_HEADING), None)
+    """[Row] for each row of the retired-names table of the GLOSSARY.md text, in table order. Fenced lines are dropped first,
+    so a fenced example of the heading or of a row is no table. Raises Unknown for no table, no rows, a broken row, a blank or
+    repeated old name, an old name that holds a backtick, a comma, an asterisk or an edge space (a cell with two names, a bold
+    name, text after the name), and a row-shaped line after the table's end in its section (a blank or comment line inside the
+    table). Each message names its GLOSSARY.md line, where it has one, and what to do."""
+    lines = [(n, line) for n, line in lines_outside_fences(glossary) if line is not None]  # (line number, line)
+    start = next((i for i, (_n, line) in enumerate(lines) if line.strip() == TABLE_HEADING), None)
     if start is None:
-        raise Unknown('%s has no "%s" table' % (GLOSSARY, TABLE_HEADING))
-    table, end, fenced = [], len(lines), False  # table: (line number, cells)
-    for number, line in enumerate(lines[start + 1:], start + 2):
+        raise Unknown('%s has no "%s" table. Add that heading, then the header row and one row for each retired name.'
+                      % (GLOSSARY, TABLE_HEADING))
+    heading = lines[start][0]
+    table, tail = [], []  # table: (line number, cells); tail: the section's lines after the table's end
+    for number, line in lines[start + 1:]:
         if line.startswith("## "):
-            end = number - 1
             break
-        if cells(line) is not None:
+        if tail or (table and cells(line) is None):  # the table ends at its first line that is no row
+            tail.append((number, line))
+        elif cells(line) is not None:
             table.append((number, cells(line)))
-        elif table:  # the table ends at its first line that is no row
-            end = number - 1
-            break
-    for number, line in enumerate(lines[end:], end + 1):
-        if line.startswith("## "):
-            break
-        if line.lstrip().startswith("```"):
-            fenced = not fenced
-        elif not fenced and cells(line) is not None:
-            raise Unknown('%s:%d: a row-shaped line follows the end of the "%s" table, which ends at its first line that is no row'
-                          % (GLOSSARY, number, TABLE_HEADING))
+    for number, line in tail:
+        if cells(line) is not None:
+            raise unknown_at(number, 'a row-shaped line follows the end of the "%s" table, which ends at its first line that is no row'
+                             % TABLE_HEADING, "Move it up into the table, or take out the blank or comment line above it.")
     if not table or tuple(table[0][1]) != TABLE_HEAD:
-        raise Unknown('the "%s" table has no header %s' % (TABLE_HEADING, "| " + " | ".join(TABLE_HEAD) + " |"))
+        raise unknown_at(table[0][0] if table else heading, 'the "%s" table has no header %s' % (TABLE_HEADING, "| " + " | ".join(TABLE_HEAD) + " |"),
+                         "Make that the first line under the heading.")
     body = [(n, c) for n, c in table[1:] if not set("".join(c)) <= set("-: ")]  # the divider line is no row
     if not body:
-        raise Unknown('the "%s" table has no rows' % TABLE_HEADING)
+        raise unknown_at(table[0][0], 'the "%s" table has no rows' % TABLE_HEADING, "Add one row for each retired name.")
     rows, seen = [], {}
     for number, (line_number, row) in enumerate(body, 1):
         if len(row) != 3:
-            raise Unknown('row %d of the "%s" table has %d cells, not 3' % (number, TABLE_HEADING, len(row)))
+            raise unknown_at(line_number, 'row %d of the "%s" table has %d cells, not 3' % (number, TABLE_HEADING, len(row)),
+                             "Give it the three cells of the header.")
         old, new = (cell.strip("`") for cell in row[:2])
         inside = old.endswith(INSIDE)
         if inside:
             old = old[:-len(INSIDE)].strip("`")
         if not old.strip():
-            raise Unknown('row %d of the "%s" table has no old name' % (number, TABLE_HEADING))
+            raise unknown_at(line_number, 'row %d of the "%s" table has no old name' % (number, TABLE_HEADING), "Write the old name in its first cell.")
         if re.search(r"\([^()]*\)\s*$", old):  # a mistyped suffix such as "(inside word)" would match nothing, in silence
-            raise Unknown('row %d of the "%s" table has an old name that ends in a parenthesis other than "%s"' % (number, TABLE_HEADING, INSIDE.strip()))
+            raise unknown_at(line_number, 'row %d of the "%s" table has an old name that ends in a parenthesis other than "%s"'
+                             % (number, TABLE_HEADING, INSIDE.strip()), 'Write the suffix as "%s", or take it off.' % INSIDE.strip())
         if old != old.strip() or any(c in old for c in "`,*"):  # such a name matches nothing, in silence
-            raise Unknown('%s:%d: the old name of row %d, %r, holds a backtick, a comma, an asterisk or an edge space'
-                          % (GLOSSARY, line_number, number, old))
+            raise unknown_at(line_number, "the old name of row %d, %r, holds a backtick, a comma, an asterisk or an edge space" % (number, old),
+                             "Write one plain name, one row for each name.")
         if old.casefold() in seen:
-            raise Unknown('row %d of the "%s" table repeats the old name of row %d' % (number, TABLE_HEADING, seen[old.casefold()]))
+            raise unknown_at(line_number, 'row %d of the "%s" table repeats the old name of row %d' % (number, TABLE_HEADING, seen[old.casefold()]),
+                             "Keep one row for the name.")
         seen[old.casefold()] = number
         rows.append(Row(old, new, tuple(items(row[2])) if row[2] not in NONE else (), inside))
     return rows
