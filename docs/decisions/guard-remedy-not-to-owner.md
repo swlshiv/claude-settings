@@ -52,7 +52,7 @@ What the check reads (`done_models_problem`, `lint/report_guard.py`):
 - A spawn's model is its `model`, else its agent file's pin, else `CLAUDE_CODE_SUBAGENT_MODEL` (`spawn_models`). `''` means unresolved, not running: `spawn_models` keeps running spawns apart in `finished`. A `<plugin>:` prefix on a role is dropped first, so `cs-build:builder` counts as a builder.
 - The "no model named" check reads this turn's spawns (`spawned`, from `spawn_models(after)`). A role with a finished spawn this turn, or one Done mentions, must have a model named in Done.
 - A model Done names for a role must be one that role ran in the turn or anywhere in the transcript (`every`, a compaction included).
-- When every window spawn of a role has a model, at least one model Done names for that role must be one of them. The window is the spawns since the session's last report, else the whole transcript (`records_since_report`). A role with no window spawn skips this check. In a turn with a spawn, the transcript check still applies to it. In a turn with no spawn, Done's roles are first cut to those with a window spawn, so a role without one skips both checks.
+- When every window spawn of a role has a model, at least one model Done names for that role must be one of them. The window is the spawns since the session's last report, else the whole transcript (`records_since_report`). A role with a window spawn also counts each of its agents whose completion notice lands after that report, a resumed agent's later one included (`report_window_models`). Such a late notice adds no role. A notice whose text already appeared before the report counts for nothing, and so does a peer session's record. A role with no window spawn skips this check. In a turn with a spawn, the transcript check still applies to it. In a turn with no spawn, Done's roles are first cut to those with a window spawn, so a role without one skips both checks.
 - An unresolved spawn never refuses a name. In the turn it lets any name pass for its role, in the window it skips that role's check, and earlier it is dropped.
 - A compaction is no cut: `read_transcript` in `lint/_transcript.py` reads the whole file, and `records_since_report` cuts only at a report that `_refused` does not mark.
 - A report the Stop hook refused does not cut the window. `_refused` in `lint/report_guard.py` walks forward. The first Stop feedback record (`is_stop_feedback` in `lint/_transcript.py`) means refused. The first assistant reply or incoming message (`is_incoming`) means not refused. It skips every other record. That includes a user record with `isMeta` and string content, which `is_incoming` would otherwise count.
@@ -175,14 +175,15 @@ Text: `OWNER_REFUSAL`. Owner ruling, 2026-11-01 23:31 CST.
 
 - Send the question to the page writer in the same turn it is asked.
 - The route: `send_message` to the page writer by its session id. The refusal names the writer's id when it is known. If the writer is unknown, the refusal names the waiting page: read it with `ArtifactData` get, then `send_message` the question to its writer.
-- A queued desktop send (result text `(delivery: queued;`) counts only when the same turn also sets a one-time check-in that did not fail, or a later record is a message from the writer. Ruling home: decision `questions-go-to-owner` (owner, 10:25 CST 2026-11-25). Set the check-in in the same turn, after the send. At the check-in, the session reads the writer's session to verify the message reached it: that verify is practice, and no check reads it. This line holds no list: the check-in tools (the constant `CI_CHECKIN_TOOLS`) and the failed-send cases are in that decision.
+- A queued desktop send (result text `(delivery: queued;`) counts only once `queued_send_cleared` is true: the writer replied, or a one-time check-in has fired and a later send to another session names the writer. A same-turn check-in alone does not count. Rule home: decision `questions-go-to-owner`, which holds the check-in tools and the failed-send cases. At the check-in, the session reads the writer's session to verify the message reached it: that verify is practice, and no check reads it.
 - In a repo with no waiting page, this check does not refuse. The question box counts instead.
 
 ### Lane pick guard (lane sessions)
 
-Text: `LANE_REFUSAL`.
+Text: `LANE_REFUSAL`, or `LANE_QUEUED_REFUSAL` when the lane's send to its parent is queued and not cleared.
 
 - A lane's own chat does not reach the owner. Send the question to your parent now: `send_message` with session_id `@parent`. A lane's page writer also counts.
+- A queued send to the parent (result text `(delivery: queued;`) counts by the same test as the page writer's (`queued_send_cleared`), for the parent's id and for `@parent`. While it is not cleared, the lane text says the send was made and only queued, from the first clause of `QUEUED_FACT`, and that it clears once the parent replies or a fired one-time check-in is followed by a send to a different session that names the parent. It never says "not sent to its parent", since a lane that read that would resend and double-message the parent. A lane that sent nothing to its parent keeps the "not sent to its parent" text.
 
 ### Rewrite-stamp guard (landed turns)
 
