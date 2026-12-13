@@ -43,7 +43,7 @@ the hook prints one JSON object on stdout and exits 0:
   old notes file line says it takes deletes only. A changed or added rule in that list reaches the brief
   with no edit to the hook.
 - A notes list past the enforced cap of additionalContext (hooks/limits.json, cut by hooks/hook_text.py fit) keeps the
-  standing rules whole and first and the first notes in order, and ends with an "N more" line and a pointer. A brief
+  standing rules whole and first and the first notes in order, and ends with a "showing K of N" line and a pointer. A brief
   under the cap is not cut.
 - The brief holds one `Local time: ...` line, the line `local_time.py --agent` prints for the same clock, so the
   SubagentStart event starts this hook alone. The clock is pinned by LOCAL_TIME_NOW (TIME_ENV). A local_time that fails
@@ -1467,15 +1467,15 @@ add("note rules unread: a check_record_slugs that will not import leaves the bri
 
 
 # HOOK TEXT CAP: additionalContext goes through hook_text.fit, so a notes list past the enforced cap is cut. The standing
-# rules stay whole and first, the first notes stay in order, and the brief ends with an "N more" line and a pointer.
+# rules stay whole and first, the first notes stay in order, and the brief ends with a "showing K of N" line and a pointer.
 CUT_RULES = ["SENTINEL cut rule %04d, a note line that the cut may drop" % i for i in range(220)]  # past the cap
 SHORT_RULES = ["SENTINEL short rule %d, kept whole" % i for i in range(3)]  # under the cap
-MORE_LINE = re.compile(r"(\d+) more\b.*?: (.*?)\]?$")  # the count and the pointer, when a line is a more line
+SHOWING_LINE = re.compile(r"^showing (\d+) of (\d+)\b.*?: (.*?)\]?$")  # the shown count, the total and the pointer, when a line is one
 
 
 def cut_check():
     """A notes list past the cap: the brief is no larger than the cap, its first line is the standing rules, its
-    standing lines are whole, its last line is hook_text's more line with a pointer, the notes it keeps are the first,
+    standing lines are whole, its last line is hook_text's showing line with a pointer, the notes it keeps are the first,
     and the time line survives the cut once, word for word."""
     text, problem = stand_in_context(CUT_RULES, extra_env=TIME_ENV)
     if problem:
@@ -1496,21 +1496,22 @@ def cut_check():
     for rule in WRITER_RULES:
         if rule not in have:
             return "the cut drops a standing line: %r" % rule[:90]
-    found = MORE_LINE.search(lines[-1])
+    found = SHOWING_LINE.search(lines[-1])
     if not found:
-        return "the last line is not an 'N more' line: %r" % lines[-1][:90]
-    count, pointer = int(found.group(1)), found.group(2)
+        return "the last line is not a 'showing K of N' line: %r" % lines[-1][:90]
+    shown, total, pointer = int(found.group(1)), int(found.group(2)), found.group(3)
     if not pointer.strip():
-        return "the 'N more' line names no pointer: %r" % lines[-1][:90]
-    if lines[-1] != hook_text._more(count, pointer):
-        return "the 'N more' line is not hook_text's form: %r" % lines[-1][:90]
+        return "the showing line names no pointer: %r" % lines[-1][:90]
+    if lines[-1] != hook_text._total(shown, total, pointer):
+        return "the showing line is not hook_text's form: %r" % lines[-1][:90]
     kept = [rule for rule in CUT_RULES if "- " + rule in have]
     if not kept:
         return "the cut keeps no note"
     if kept != CUT_RULES[:len(kept)]:
         return "the notes kept are not the first ones, in order"
-    if len(kept) + count != len(CUT_RULES):
-        return "the brief keeps %d notes and says %d more, want %d in all" % (len(kept), count, len(CUT_RULES))
+    if len(kept) != shown or total != len(CUT_RULES):
+        return "the brief keeps %d notes and says showing %d of %d, want showing %d of %d" % (
+            len(kept), shown, total, len(kept), len(CUT_RULES))
     want, problem = reference_line()
     if problem:
         return problem
@@ -1524,7 +1525,7 @@ def cut_check():
 
 def short_check():
     """Control, green on the old code: a short notes list stays whole, every rule in order, the last line the last rule,
-    and no more line."""
+    and no showing line."""
     text, problem = stand_in_context(SHORT_RULES)
     if problem:
         return problem
@@ -1532,8 +1533,8 @@ def short_check():
     if scope:
         return scope
     lines = without_time(text.split("\n"))  # the time line has its own cases
-    if any(MORE_LINE.search(line) for line in lines):
-        return "a short notes list holds an 'N more' line"
+    if any(SHOWING_LINE.search(line) for line in lines):
+        return "a short notes list holds a showing line"
     for rule in SHORT_RULES:
         if "- " + rule not in lines:
             return "a short notes list lacks its rule %r" % rule[:90]
@@ -1542,9 +1543,9 @@ def short_check():
     return None
 
 
-add("cut: a notes list past the enforced cap keeps the standing rules first, the first notes, and an N more line with a pointer",
+add("cut: a notes list past the enforced cap keeps the standing rules first, the first notes, and a showing K of N line with a pointer",
     "custom", fn=cut_check)
-add("cut control: a short notes list stays whole, with every rule and no more line", "custom", fn=short_check)
+add("cut control: a short notes list stays whole, with every rule and no showing line", "custom", fn=short_check)
 
 
 # LOCAL TIME: the brief carries the line that `local_time.py --agent` prints, so the SubagentStart event runs this hook

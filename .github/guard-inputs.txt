@@ -27,6 +27,10 @@ bin/sim-test
 bin/verdict
 actions/ci-alarm/events.json
 actions/ci-alarm/clear_rule.py
+actions/ste-lint/test_action.py
+skills/roadmap/tests/page.test.mjs
+.github/scripts/suite-seconds.json
+.github/scripts/touched-tests.py
 .github/stamp.json
 .claude/layout-extras.json
 package-lock.json
