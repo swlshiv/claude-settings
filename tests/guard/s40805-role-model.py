@@ -435,6 +435,12 @@ workflow_allow("role-model: Workflow designer-only loop on opus, a shorthand age
 workflow_allow("role-model: Workflow loop over a variable role list on opus, a shorthand agentType, is allowed (pinned to main)",
                "const roles = ['designer', 'design-reviewer'];\n"
                "for (const agentType of roles) agent(`Review the screen.`, {agentType, model: 'opus'});")
+# The `.map` and `.forEach` forms of a literal role list bind the name to each role, as the for-of loop does: the designer-only
+# map is allowed on opus, and a design reviewer in a forEach is refused on opus.
+workflow_allow("role-model: Workflow designer-only map on opus, a shorthand agentType, is allowed (the designer's row is opus)",
+               "['designer'].map((agentType) => agent(`Review the screen.`, {agentType, model: 'opus'}));")
+workflow_refuse("role-model: Workflow design-reviewer in a forEach on opus, a shorthand agentType, is denied",
+                "['design-reviewer'].forEach((agentType) => agent(`Review the screen.`, {agentType, model: 'opus'}));")
 # A spread of an object the scan cannot read hides the agentType, so the call is skipped and not judged as general-purpose.
 workflow_allow("role-model: Workflow opus agent() with a spread and no literal agentType is skipped, and allowed",
                "const base = {};\n"
