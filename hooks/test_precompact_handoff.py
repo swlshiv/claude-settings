@@ -4875,6 +4875,64 @@ def case_read_call_texts_skips_a_read_of_the_named_path():
     check("skip path: a read of another path is evidence", "docs/todo.md" in joined, "texts %r" % (texts,))
 
 
+# --------------------------------------------------------------------------- the cut file (decision precompact-handoff, item 16)
+# A handoff write's removed lines go to the cut file, which the audit reads through the dropped list. The file keeps every
+# line: a size cap taken from the handoff's own limit would leave out lines the audit needs.
+
+CUT_ROWS_SRC = "\n".join([
+    "import json, sys",
+    "sys.path.insert(0, sys.argv[1])",
+    "import reread_check",
+    "import swlshiv_precompaction as ph",
+    "if sys.argv[2] == 'few':",
+    "    rows = [['Work in flight', 'lane:cut-row-%d' % i] for i in range(3)]",
+    "else:",
+    "    # Rows until their bytes pass twice the handoff size limit: estimate_tokens is about 7 bytes for 2 tokens.",
+    "    rows, size, i = [], 0, 0",
+    "    while size < 2 * reread_check.HANDOFF_MAX_TOKENS * 7 // 2:",
+    "        rows.append(['Work in flight', 'lane:cut-row-%05d %s' % (i, 'x' * 200)])",
+    "        size += len(json.dumps(rows[-1])) + 1",
+    "        i += 1",
+    "ph.append_cuts(sys.argv[3], rows)",
+    "print(len(rows))",
+])
+
+
+def cut_rows(c, mode, stem):
+    """Run append_cuts (the writer a handoff write calls) on rows of `mode` under `stem`. Returns (rows written, the
+    cut file's values, error text): the written count is None when the run fails."""
+    p = subprocess.run([sys.executable, "-c", CUT_ROWS_SRC, HERE, mode, stem], capture_output=True, text=True,
+                       env=c.env(), cwd=c.repo)
+    if p.returncode != 0:
+        return None, [], p.stderr[-300:]
+    path = os.path.join(c.cfg, "state", "handoff", "%s.cuts" % stem)
+    values = [json.loads(line) for line in (read_text(path) or "").splitlines() if line.strip()]
+    return int(p.stdout.strip().splitlines()[-1]), values, ""
+
+
+def case_cut_file_keeps_every_row_past_the_size_limit():
+    """append_cuts keeps every row a handoff write removed, with no size cap. A few rows are stored whole (the control).
+    Rows past twice the handoff size limit are stored whole too, with no `more` count of rows left out: a cap taken from
+    HANDOFF_MAX_TOKENS cuts the audit's input at the handoff's own size, which is no limit on the cut file."""
+    c = Case("cut-cap")
+    try:
+        wrote, values, err = cut_rows(c, "few", "sess-few")
+        check("cut cap: the control run exits 0", wrote is not None, "stderr: %r" % err)
+        if wrote is not None:
+            check("cut cap: a few rows are all stored, the control", len(values) == wrote,
+                  "wrote %d, stored %d" % (wrote, len(values)))
+        wrote, values, err = cut_rows(c, "past", "sess-past")
+        check("cut cap: the large run exits 0", wrote is not None, "stderr: %r" % err)
+        if wrote is not None:
+            rows = [v for v in values if isinstance(v, list)]
+            check("cut cap: every row past twice the size limit is stored", len(rows) == wrote,
+                  "wrote %d, stored %d" % (wrote, len(rows)))
+            check("cut cap: no count of rows left out is written", not any(isinstance(v, dict) for v in values),
+                  "the file ends %r" % values[-1:])
+    finally:
+        c.cleanup()
+
+
 def main() -> int:
     case_prompt_names_audit_agent()
     case_precompact_writes_digest_and_state()
@@ -4999,6 +5057,7 @@ def main() -> int:
     case_full_size_rewrite_drops_only_the_cut_line()
     case_restamped_premise_is_not_dropped()
     case_unreadable_handoff_carries_dropped_forward()
+    case_cut_file_keeps_every_row_past_the_size_limit()
     run_goal_order_cases()
 
     if FAILED:
