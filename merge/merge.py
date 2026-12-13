@@ -3227,8 +3227,12 @@ def cut_branch(root, branch, merged):
     janitor sweep's fast path judges it removable (`remove_held_tree`); otherwise it stays, with one
     line why. Never fails the merge."""
     c, out = git(root, "push", "-q", "origin", "--delete", branch)
-    # A gone remote ref is a deleted branch: the repo may set delete_branch_on_merge.
+    # A gone remote ref is a deleted branch: the repo may set delete_branch_on_merge. A push that failed with another text may have lost a race to a second run
+    # that deleted the branch first (the server refuses the delete of a ref that went between the advertisement and the update): one read of origin tells.
     gone = c and "remote ref does not exist" in out
+    if c and not gone:
+        rc, listed = git(root, "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
+        gone = rc == 0 and not listed.strip()
     say(f"merge: origin/{branch}: " + ("deleted." if not c else "already deleted." if gone else "not deleted: " + (out.splitlines() or ["?"])[-1]))
     cut_local(root, branch, merged)
 
@@ -6889,16 +6893,19 @@ AFTER_MERGE_LOCK_WAIT_SECONDS = 300  # one after-merge run waits this long for a
 
 def take_merge_lock(lock, base, patient=False):
     """The one place the merge lock is taken, for every path (confirm, the re-take after a wait), always for the fixed LOCK_TTL_SECONDS.
-    `patient` (an enqueue under a merge queue, which holds the lock about 20 s): a live lock (Held) is waited for, ENQUEUE_LOCK_WAIT_SECONDS in tries of
-    ENQUEUE_LOCK_POLL_SECONDS through the lock's own pause, and the last Held stops the run as before. Any other stop ends the wait at once. Not patient (a PUT merge): the first Held stops."""
+    `patient` (an enqueue under a merge queue, which holds the lock about 20 s): a live lock (Held) is waited for in tries of ENQUEUE_LOCK_POLL_SECONDS through the lock's own
+    pause, and the last Held stops the run as before. The wait ends at the first of two bounds: the monotonic deadline ENQUEUE_LOCK_WAIT_SECONDS from the first try (each try makes two
+    remote reads, so a count of pauses alone would run longer), and the count of tries, ENQUEUE_LOCK_WAIT_SECONDS // ENQUEUE_LOCK_POLL_SECONDS. The count is what ends a run whose pause
+    sleeps no real time (a test lock's stubbed pause, on a frozen clock). Any other stop ends the wait at once. Not patient (a PUT merge): the first Held stops."""
     tries = ENQUEUE_LOCK_WAIT_SECONDS // ENQUEUE_LOCK_POLL_SECONDS if patient else 0
+    deadline = time.monotonic() + ENQUEUE_LOCK_WAIT_SECONDS
     said = False
     while True:
         try:
             token = lock.acquire(base, LOCK_TTL_SECONDS)
             return token
         except Held as e:
-            if tries <= 0:
+            if tries <= 0 or time.monotonic() >= deadline:
                 raise
             if not said:
                 say(f"merge: {e}\nmerge: this run enqueues, which holds the lock about 20 s, so it waits up to {ENQUEUE_LOCK_WAIT_SECONDS} s for it.")
@@ -7449,7 +7456,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
         except Exception as e:
             fail(f"unexpected {type(e).__name__} after the claim was pushed: {e}")
         say(f"merge: #{n} merged as {commit[:9]}.")
-        code, judge, where_else = after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c)
+        code, judge, where_else = after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, lock)
     finally:
         if wt:
             drop_worktree(root, tmp, wt)
@@ -7493,12 +7500,19 @@ def confirm_merged(root, cfg, n, host, info):
             drop_worktree(root, tmp, wt)
     return after_lock(root, cfg, n, host, info, commit, plan_base, judge, where_else, code)
 
+def finish_after_merge(root, base, cmds):
+    """The one command that does what a skipped after-merge run left: the configured afterMerge, run from the clone root as after_merge runs it. merge/install_from_main.sh fast-forwards the
+    local base before it installs, so alone it finishes both steps; another afterMerge may not move the base, hence the last clause."""
+    if not cmds:
+        return f"No afterMerge is set, so only the local {base} is behind: fast-forward it there."
+    return f"Run `cd {shlex.quote(os.path.abspath(root))} && {' && '.join(cmds)}` to finish it (merge/install_from_main.sh fast-forwards {base} itself; with another afterMerge, fast-forward {base} first)."
+
 @contextlib.contextmanager
 def after_merge_lock(root, wait=None):
     """Hold this clone's after-merge lock (the file `merge-after-merge.lock` in its git common dir) for the body, which moves the local base and runs afterMerge.
     Yields True with the lock held, False when it stayed held for `wait` s (the body then does none of it). An unreadable git dir yields True with no lock and says so: the
     install keeps its own lock (merge/install_from_main.sh), so the run is no worse than before this lock. Per clone, because the local base is the clone's.
-    The lock is janitor/agent_end_reap's `_log_lock`, the repo's one flock helper that waits a bounded time and gives up (it names a log, but takes any path); `wait` is its deadline. The OS drops the lock when the run dies."""
+    The lock is janitor/agent_end_reap's `_log_lock`: of the repo's flock helpers (hooks/guard_core, hooks/ci_wake and hooks/compile_queue hold the others) it is the one that takes any path (it names a log, but locks `<path>.lock`) and a deadline of the caller's, and raises LogWaitTimeout when that passes; `wait` sets the deadline. The OS drops the lock when the run dies."""
     wait = AFTER_MERGE_LOCK_WAIT_SECONDS if wait is None else wait
     c, common = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
     if c or not common.strip():
@@ -7525,11 +7539,11 @@ def after_merge_lock(root, wait=None):
             got = True
         yield got
 
-def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c):
+def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, lock=None):
     """The after-merge steps, under the lock, once the pull request is merged as `commit`: labels, the rule-file and page lines, the local base, afterMerge, the branch cut, and the plans of the
     two judges (their model calls run after the lock's release). The one home of those steps: the PUT path of confirm and confirm_merged (a pull request the merge queue merged) both call it.
     `sha` is the head that merged, `wt` a worktree at it (None when the head cannot be had), `plan_base` the base tip before the merge or None, `names` and `c` the changed-path read
-    (`git diff --name-only -z`, exit code). -> (exit code, prose judge plan, where-else plan). The merge landed either way, so a failed step is reported and never undoes it."""
+    (`git diff --name-only -z`, exit code). `lock` is the merge lock the PUT path still holds (None for a queue-merged pull request, which takes none): it is extended before the wait for the after-merge lock. -> (exit code, prose judge plan, where-else plan). The merge landed either way, so a failed step is reported and never undoes it."""
     base, branch = info["base"], info["branch"]
     rule_files = [x for x in names.split("\0") if x.lower() in RULE_FILES or x.lower().startswith(RULE_PREFIX)] if c == 0 else None
     sync_type_labels(host, n, info)  # after the merge: a refused label write prints one UNKNOWN line and never undoes it
@@ -7542,7 +7556,13 @@ def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c):
     elif PAGE_FILE in names.split("\0"):
         say(f'merge: #{n} changes {PAGE_FILE}: republish each live waiting page now (skill waiting-page, "Update a repo\'s pages"), and put "republished: <pages>" or a reason in the report.')
     ok = True
-    with after_merge_lock(root) as got:  # the local base and afterMerge (the install) are one clone's: a second run waits its turn, then finds the base already moved and the install current
+    wait = AFTER_MERGE_LOCK_WAIT_SECONDS
+    try:  # the wait below can last this long inside the merge lock, so the lock covers it first, as before an undo check
+        extend_lock(lock, wait)
+    except NetStop as e:  # the merge has landed, so the run goes on: it waits for no other run on a merge lock that could expire (one try, no wait)
+        say(f"merge: the merge landed. {e}\nmerge: this run tries the after-merge lock once and does not wait for it.")
+        wait = 0
+    with after_merge_lock(root, wait) as got:  # the local base and afterMerge (the install) are one clone's: a second run waits its turn, then finds the base already moved and the install current
         if got:
             try:
                 ff_main(root, base, commit)
@@ -7551,7 +7571,7 @@ def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c):
                 ok = False
             ok = after_merge(root, m.get("afterMerge", [])) and ok
         else:
-            say(f"merge: the merge landed. Another after-merge run on this clone held the local {base} and afterMerge for {AFTER_MERGE_LOCK_WAIT_SECONDS} s, so this run did neither. Fast-forward {base} there and run afterMerge by hand.")
+            say(f"merge: the merge landed. Another after-merge run on this clone held the local {base} and afterMerge for {wait} s, so this run did neither. {finish_after_merge(root, base, m.get('afterMerge', []))}")
             ok = False
     if m.get("deleteBranch"):  # the pull request's own branch only: a branch its head merged is another lane's, and stays
         cut_branch(root, branch, sha)

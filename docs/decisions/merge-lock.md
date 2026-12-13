@@ -31,7 +31,10 @@ merge queue already merged takes no merge lock (see the two bullets under the me
 - **Under a merge queue (2026-12-12).** A run that enqueues takes this lock like any other. It holds it 15 to
   21 s by its phase lines (five runs of 2026-12-12: take 3 to 4 s, main-run 0 s, head-checks 4 to 6 s, prove 6 to
   12 s). When it finds a live lock it waits `ENQUEUE_LOCK_WAIT_SECONDS` (60 s, in tries of
-  `ENQUEUE_LOCK_POLL_SECONDS`, 5 s, through the lock's own pause), then stops with `Held` as before. A PUT merge
+  `ENQUEUE_LOCK_POLL_SECONDS`, 5 s, through the lock's own pause), then stops with `Held` as before. The wait
+  ends at a monotonic deadline of that many seconds or at that many tries, whichever comes first: each try makes
+  two remote reads, so the tries alone would run past the minute, and the tries are what end a test lock whose
+  pause sleeps nothing. A PUT merge
   holds the lock for minutes and never waits. Code: `take_merge_lock` with `patient`, which `confirm` sets from
   the base's merge_queue rule, read before the take. The `prove` phase stays under the lock: its second undo
   check and its stamp check read the base tip and the claimed numbers this lock guards, and whether a queue needs
@@ -40,11 +43,12 @@ merge queue already merged takes no merge lock (see the two bullets under the me
   pushes nothing and reads no record of the base, and the queue orders the merges. Two such runs must not move
   this clone's local base and run afterMerge at once, so `after_landed` holds the clone's after-merge lock around
   both (`after_merge_lock`: the file `merge-after-merge.lock` in the clone's git common dir, taken with the flock
-  of `_log_lock` in `janitor/agent_end_reap.py`). The PUT path takes the same lock inside its merge lock. A run
+  of `_log_lock` in `janitor/agent_end_reap.py`). The PUT path takes the same lock inside its merge lock, and extends the merge lock
+  to cover the wait first (a merge lock that cannot be extended leaves the run one try, no wait). A run
   that finds it held waits `AFTER_MERGE_LOCK_WAIT_SECONDS` (300 s, `merge/merge.py` `after_merge_lock`). The second run then finds the local base at or
   past its commit (its line says "already holds") and the install current, because `merge/install_from_main.sh`
   reads main only once it holds its own install lock. A run still locked out after the wait skips both steps, says
-  so and exits 1. The merge stays landed. Before this change a confirm on a queue-merged pull request took the
+  so, names the one command that finishes it (the configured afterMerge, run from the clone root; `merge/install_from_main.sh` fast-forwards main itself) and exits 1. The merge stays landed. Before this change a confirm on a queue-merged pull request took the
   merge lock through the whole after-merge run, install included (the install ran 13 s at the median and 62 s at
   the 95th percentile over 531 runs since 2026-12-01), so a second enqueue was refused for that long.
 - **Release.** The run's `finally` releases its lock. The release removes the ref only while the ref holds
