@@ -130,6 +130,8 @@ def retired_rows(glossary):
             old = old[:-len(INSIDE)].strip().strip("`")
         if not old:
             raise Unknown('row %d of the "%s" table has no old name' % (number, TABLE_HEADING))
+        if re.search(r"\([^()]*\)\s*$", old):  # a mistyped suffix such as "(inside word)" would match nothing, in silence
+            raise Unknown('row %d of the "%s" table has an old name that ends in a parenthesis other than "%s"' % (number, TABLE_HEADING, INSIDE.strip()))
         if old.casefold() in seen:
             raise Unknown('row %d of the "%s" table repeats the old name of row %d' % (number, TABLE_HEADING, seen[old.casefold()]))
         seen[old.casefold()] = number
@@ -221,11 +223,11 @@ def matcher(rows):
 
 
 def path_matcher(rows):
-    """The names a file path may not hold, in any case, group `row`: as a substring, each name written `(inside words)` and each
-    plain name with a hyphen or an underscore in it (quotes cut); as a whole word, each other plain name with a space in it."""
-    sub = sorted((r[0].strip('"') for r in rows if r.inside or "-" in r[0] or "_" in r[0]), key=len, reverse=True)
-    word = sorted((r[0].strip('"') for r in rows if not r.inside and "-" not in r[0] and "_" not in r[0] and " " in r[0]),
-                  key=len, reverse=True)
+    """The names a file path may not hold, in any case, group `row`: as a substring, each name written `(inside words)`; as a whole
+    word, as in text, each other plain name with a hyphen, an underscore or a space in it (quotes cut). A plain one-word name is no
+    path hit: it would hold a common word. A path word that only ends a longer word is no hit."""
+    sub = sorted((r[0].strip('"') for r in rows if r.inside), key=len, reverse=True)
+    word = sorted((r[0].strip('"') for r in rows if not r.inside and any(c in r[0] for c in "-_ ")), key=len, reverse=True)
     parts = [re.escape(n) for n in sub]
     parts += [r"(?<!\w)(?:%s)(?!\w)" % "|".join(re.escape(n) for n in word)] if word else []
     return re.compile("(?P<row>%s)" % "|".join(parts), re.IGNORECASE) if parts else None

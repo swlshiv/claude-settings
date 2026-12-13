@@ -19,6 +19,7 @@
       "Rules and records move together",
       "Hook catalog check",
       "Retired names, one word per meaning",
+      "Retired names fixture suite",
       "Silent undo check",
       "Red-run trailer",
       "Ruling kind check",
@@ -69,7 +70,8 @@
       "checks-rest:Record stamp action fixture suite",
       "shell-macos:Shell syntax check, install.sh",
       "No-window spawn fixture suite",
-      "checks-3:all-jobs-passed job list fixture suite"
+      "checks-3:all-jobs-passed job list fixture suite",
+      "Retired names fixture suite"
     ],
     "keepBranches": [
       "batch-map",
