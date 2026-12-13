@@ -2581,7 +2581,8 @@ class SplitJobs(unittest.TestCase):
 # case reads the real file, so it is red until the change lands.
 
 # The scope condition's truth table on a run: (event, draft, the skip job's output, scope runs?). An unset output is ''.
-NIGHTLY_TRUTH = (("push", False, "", True), ("pull_request", False, "", True), ("pull_request", True, "", False),
+# A draft pull request runs scope: its run is the fast-PR form, where the lint family runs the ready checks on GitHub (owner, 21:24 CST Dec 12 2026).
+NIGHTLY_TRUTH = (("push", False, "", True), ("pull_request", False, "", True), ("pull_request", True, "", True),
                  ("workflow_dispatch", False, "", True), ("schedule", False, "false", True), ("schedule", False, "", True),
                  ("schedule", False, "true", False))
 
@@ -2927,8 +2928,7 @@ class MacOnceByBatch(unittest.TestCase):
                 "    timeout-minutes: 5  # the cap\n    permissions:  # read-only\n      actions: read  # reads runs\n      contents: read\n"
                 "    outputs:  # the gate's answer\n      skip: ${{ steps.decide.outputs.skip }}\n"
                 "    steps:\n      - id: gate\n        run: echo \"skip=false # not a comment\" >> \"$GITHUB_OUTPUT\"\n")
-        scope = ("  scope:\n    if: ${{ always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) "
-                 "&& needs.nightly-skip.outputs.skip != 'true' && needs.push-skip.outputs.skip != 'true' }}\n"
+        scope = ("  scope:\n    if: ${{ always() && needs.nightly-skip.outputs.skip != 'true' && needs.push-skip.outputs.skip != 'true' }}\n"
                  "    needs:\n      - nightly-skip\n      - push-skip\n    runs-on: ubuntu-latest\n    steps:\n"
                  "      - run: echo scope\n")
         self.assertEqual(skip_job_problems("jobs:\n" + nightly_skip), [])
@@ -2959,11 +2959,11 @@ class MacOnceByBatch(unittest.TestCase):
             "scope does not wait on nightly-skip": scope.replace("      - nightly-skip\n", ""),
             "scope does not wait on push-skip": scope.replace("      - push-skip\n", ""),
             "scope ignores nightly-skip": scope.replace(" && needs.nightly-skip.outputs.skip != 'true'", ""),
-            "a draft PR runs": scope.replace("!github.event.pull_request.draft", "true"),
+            "a draft PR is skipped": scope.replace("always() && ", "always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && ", 1),
             # R61 part 3 status function: without a top-level always() or !cancelled(), if the skip job is skipped, scope skips on push.
             "scope without a status function": scope.replace("always() && ", ""),
-            "always() only inside a quoted string": scope.replace("always() && (", "'always()' && ("),
-            "always() only under an or": scope.replace("always() && (", "(always() || github.event_name == 'push') && ("),
+            "always() only inside a quoted string": scope.replace("always() && ", "'always()' && ", 1),
+            "always() only under an or": scope.replace("always() && ", "(always() || github.event_name == 'push') && ", 1),
         }
         for label, text in scope_bad.items():
             with self.subTest(defect=label):

@@ -6,7 +6,7 @@ cancelled or was skipped, so every job all-jobs-passed needs must run on a non-d
 all-jobs-passed needs exactly the jobs that run there, derived from the file and not from a copied list; only the shard
 jobs (test_windows_split.SHARD_VAR) and the macOS jobs (daily and dispatch only) stay off it; a needed job has no job-level
 if; the job's shape, its own if (non-draft pull_request only) and its checkout pin; the action's pin form (`@stable` only,
-ruling 68b); scope skips only a draft PR; and ci-done needs all-jobs-passed.
+ruling 68b); scope runs on a draft PR too (the draft run is the fast-PR form); and ci-done needs all-jobs-passed.
 
 Stdlib only, no PyYAML. CHECKS_YML overrides the path (red runs on a scratch copy).
 Run with:  python3 lint/test_all_jobs_passed.py -v
@@ -48,7 +48,7 @@ ROLLUP_IF = "${{ always() && (github.event_name == 'merge_group' || (github.even
 # text, and a trailing comment follows a value: each must read as the value it is, not as a defect.
 GOOD = """jobs:
   scope:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -138,7 +138,7 @@ MUTATIONS = [
      "    steps:\n      - uses: actions/checkout", "    needs: []\n    steps:\n      - uses: actions/checkout"),
     ("a needed job commented out of all-jobs-passed's needs", "      - checks-macos\n    steps:\n      - uses: actions/checkout",
      "      # - checks-macos\n    steps:\n      - uses: actions/checkout"),
-    ("scope runs on a draft PR", "|| !github.event.pull_request.draft }}", "|| github.event.pull_request.draft }}"),
+    ("scope skips a draft PR", "  scope:\n    if: ${{ !cancelled() }}\n", "  scope:\n    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}\n"),
     ("no all-jobs-passed job", "  all-jobs-passed:\n", "  all-jobs-gone:\n"),
     ("the action step sets continue-on-error", "      - uses: $/actions/all-jobs-passed\n",
      "      - uses: $/actions/all-jobs-passed\n        continue-on-error: true\n"),
@@ -180,8 +180,12 @@ class AllJobsPassedJob(unittest.TestCase):
         self.assertEqual(len(lines), 1, "the rollup's scope-skips line changed: this case must follow it")
         self.assertTrue(scope_skips_problems(self.text.replace(lines[0], "", 1)), "a rollup with no scope-skips input passes the rules")
 
-    def test_scope_skips_only_a_draft_pr(self):
+    def test_scope_runs_on_a_draft_pr(self):
+        # Named failure: scope skips a draft pull request, so the draft run runs no lint-family ready check on GitHub (owner, 21:24 CST Dec 12 2026).
+        # Read the if directly as well: the rule's own verdict is the rule under test, and a red run on the old rule must still fail here.
         self.assertEqual(scope_if_problems(self.text), [])
+        expr = all_jobs(self.text).get("scope", {}).get("if")
+        self.assertTrue(eval_with(expr, "pull_request", {}, draft=True), f"scope does not run on a draft pull request: {expr}")
 
     def test_ci_done_needs_all_jobs_passed(self):
         self.assertEqual(ci_done_problems(self.text), [])
