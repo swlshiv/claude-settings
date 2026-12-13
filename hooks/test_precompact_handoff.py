@@ -5193,6 +5193,25 @@ def case_owner_quote_past_any_cap_is_kept():
         c.cleanup()
 
 
+def case_reworded_quote_is_refused():
+    """A quoted line that changes one word of the owner's whole words is not the quote: a rewrite that keeps the reworded
+    line in place of the owner's words is blocked at Stop, and the block names the owner's words. Control: a rewrite that
+    keeps the owner's words exactly passes Stop."""
+    reworded = WHOLE_QUOTE.replace("next", "following")
+    c = Case("quote-reworded")
+    try:
+        tpath = os.path.join(c.root, "transcript.jsonl")
+        write_transcript(tpath, [transcript_line("user", WHOLE_QUOTE)])
+        first = section_text([quote_line(WHOLE_QUOTE), KEEP_LINE])
+        check("reworded quote control: a rewrite that keeps the owner's words exactly passes Stop",
+              stop_block(c, tpath, first, first) == "", "Stop blocked the kept handoff")
+        reason = stop_block(c, tpath, first, section_text([quote_line(reworded), KEEP_LINE]))
+        check("reworded quote: a rewrite that replaces the owner's words with one changed word is blocked at Stop, naming them",
+              WHOLE_QUOTE in reason, "the Stop reason: %r" % reason[:160])
+    finally:
+        c.cleanup()
+
+
 def main() -> int:
     case_prompt_names_audit_agent()
     case_precompact_writes_digest_and_state()
@@ -5324,6 +5343,7 @@ def main() -> int:
     case_owner_quote_is_kept_only_when_its_words_are_whole()
     case_two_word_owner_quote_is_kept()
     case_owner_quote_past_any_cap_is_kept()
+    case_reworded_quote_is_refused()
     run_goal_order_cases()
 
     if FAILED:
