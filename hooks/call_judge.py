@@ -314,7 +314,9 @@ def judge_call(row, prompt, timeout, log_as):
     lint/check_agent_models.py can read it."""
     if row == SPAWN_ROW:
         return invoke_model(prompt, timeout=timeout, shape=OK_SHAPE, row="agent spawn judge", log_as=log_as)
-    return invoke_model(prompt, timeout=timeout, shape=OK_SHAPE, row="question reviewer", log_as=log_as)
+    if row == QUESTION_ROW:
+        return invoke_model(prompt, timeout=timeout, shape=OK_SHAPE, row="question reviewer", log_as=log_as)
+    raise ValueError("no judge row %r: add its call here" % (row,))
 
 
 def _ask_verdict(head, text):

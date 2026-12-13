@@ -199,6 +199,7 @@ async function judge($, stop, who) {
     return unknown(trace, "phase 1 printed no key, so the reply cannot be tied to the evidence judged (an old decision_watch.py?)");
   }
 
+  // out.model is for this trace line only. The call below types its own model, which lint/check_agent_models.py keeps equal to the row.
   trace.push(`model due: ${out.model}, prompt ${out.prompt.length} chars`);
   let args;
   let modelFailed = false;
