@@ -6,7 +6,8 @@
 
 Refuses a range that leaves a tracked Markdown line naming a name the range removed.
   STALE001  the line names a path the range deleted or renamed, and the path is absent at head.
-            A rename names its new home.
+            A rename names its new home. A deleted generated page that head's .gitignore lists is no finding
+            (`off_tree_pages`).
   STALE002  the line cites `<file.py> <name>` as "`file.py` `name`" or "(file.py name)", and `name` was bound
             in that file at base (read with `ast`) and is not bound at head. `names_in` walks each module-level
             statement, also inside a module-level if, try, with, for, while or match, never inside a def or
@@ -85,9 +86,10 @@ Each Markdown file is read as committed at head, never from the working tree.
 --tree [REV] reads every tracked Markdown file at REV (default HEAD) instead of a range, so it fires on lines no
 change touched. It is opt-in (the ste-lint input `tree-cites`). It needs no base, so a shallow clone is fine.
   STALE003  the line names `<folder>/.../<file.ext>` that is no tracked file (or folder) at REV, as written or
-            from the folder of the Markdown file. One tracked file with the same name elsewhere is named as a
-            hint. A cite with a placeholder character, no extension, no folder part, or a first segment that is
-            no tracked top folder is no path cite, so it never fires.
+            from the folder of the Markdown file, unless it is a generated page that REV's .gitignore lists
+            (`off_tree_pages`). One tracked file with the same name elsewhere is named as a hint. A cite with a
+            placeholder character, no extension, no folder part, or a first segment that is no tracked top folder
+            is no path cite, so it never fires.
   STALE004  the line anchors `path:N` or `path:N-M` on a tracked file, and N is below 1, M is below N, or the
             last number is past the file's last line. A dead path gives STALE003 only.
 --tree and --range are exclusive.
@@ -150,7 +152,8 @@ A range whose merge-base or diff failed adds starts to tell the cause apart, an 
 three; a base with a first-parent suffix adds a `rev-list`, so five and four; the root form `HEAD~1..HEAD` five (its
 three-dot form six); a passing run adds none.
 A --tree run starts one python3, then git rev-parse, ls-tree and one cat-file --batch. It reads each tracked .md
-once, and each file a line anchor names once more, even when that file is a .md. It writes no file and prints no report.
+once, and each file a line anchor names once more, even when that file is a .md. It writes no file and prints no report. The off-tree page test reads the root
+.gitignore blob once through that same `cat-file`, only when a dead cite or a removed path is a .md, so it starts no process.
 """
 import argparse
 import ast
@@ -166,6 +169,7 @@ import sys
 
 sys.dont_write_bytecode = True  # the cost contract: a run writes no file, so no .pyc for the import below
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks"))
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # lint/, for the lazy `import hook_catalog` in `off_tree_pages`
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import layout  # noqa: E402  the one home of where a repo keeps its decisions (lint/layout.py)
 from swlshiv_precompaction import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds (hooks/swlshiv_precompaction.py)
@@ -621,6 +625,28 @@ def disabled(line):
     return codes
 
 
+def off_tree_pages(batch, rev):
+    """A predicate: True for a path that is a generated page moved off the tree at `rev`. The generator writes the page
+    (`hook_catalog.is_generated_page`, its one list) and the root .gitignore at `rev` lists it
+    (`hook_catalog.gitignore_lists`, the one reader of that rule). Such a path is no dead cite: CI writes it to the
+    pages branch. A misspelt path, or a path ignored for another reason (node_modules, a cache, a log), is no generated
+    page, so it stays dead. The .gitignore is one blob read through `batch`, once, and only when a Markdown path asks;
+    `hook_catalog` is imported only then too."""
+    held = []  # [(hook_catalog, .gitignore text or None)] once read
+
+    def listed(path):
+        if not path.endswith(".md"):
+            return False
+        if not held:
+            import hook_catalog
+            data = batch.get("%s:.gitignore" % rev)
+            held.append((hook_catalog, None if data is None else data.decode("utf-8", "replace")))
+        catalog, text = held[0]
+        return text is not None and catalog.is_generated_page(path) and catalog.gitignore_lists(text, path)
+
+    return listed
+
+
 def in_tracked_top(cite, tops):
     """True when the first folder of a path cite is in `tops`, the tracked top folders. A cite into any other folder
     (another repo, a library, a src-layout package) names nothing this tree holds. STALE003 (`scan_tree`) and
@@ -671,8 +697,9 @@ class PathReader:
     def prepare(self, rng):
         """None when the range removes no path, else the state `line` reads."""
         gone = {}  # path -> new home or None
+        off_tree = off_tree_pages(rng.batch, rng.head)
         for path in rng.removed + list(rng.renamed):
-            if rng.batch.get("%s:%s" % (rng.head, path)) is None:
+            if rng.batch.get("%s:%s" % (rng.head, path)) is None and not (path in rng.removed and off_tree(path)):
                 gone[path] = rng.renamed.get(path)
         if not gone:
             return None
@@ -1862,6 +1889,7 @@ def scan_tree(rev):
         by_name.setdefault(p.rsplit("/", 1)[-1], []).append(p)
     mds = markdown_files(entries, exclude_patterns("."))
     batch = BlobReader()
+    off_tree = off_tree_pages(batch, rev)
     regular = set(file_paths(entries))
     counts = {}  # tracked file -> its line count, read once
 
@@ -1888,7 +1916,7 @@ def scan_tree(rev):
                     home = next((c for c in (cite, posixpath.normpath(posixpath.join(folder, cite)))
                                  if c in files or c in folders), None)
                     if home is None:
-                        if "STALE003" not in off:
+                        if "STALE003" not in off and not off_tree(cite):
                             same = by_name.get(cite.rsplit("/", 1)[-1], [])
                             hint = " (did you mean %s?)" % same[0] if len(same) == 1 else ""
                             found.setdefault((md, number, "STALE003"), []).append(
