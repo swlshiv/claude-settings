@@ -75,6 +75,8 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
    --rail-full (fitRail) holds the row at the uncapped rail's height beside a shorter list, so that cap does not move the page's end. */
 @media (min-width: 961px) {
   .main { grid-template-rows: minmax(var(--rail-full, 0px), auto); }
+  /* The replies strip takes a row of its own, so the rail's height holds the rail and list row only. */
+  .main:has(> .replies:not(:empty)) { grid-template-rows: auto minmax(var(--rail-full, 0px), auto); }
   .rail { max-height: min(calc(100vh - env(safe-area-inset-top, 0px) - 60px - var(--bar-h, 0px) - 16px), var(--rail-room, 100vh)); max-height: min(calc(100dvh - env(safe-area-inset-top, 0px) - 60px - var(--bar-h, 0px) - 16px), var(--rail-room, 100dvh)); overflow-y: auto; overscroll-behavior: contain; }
 }
 .ov-prog { display: grid; gap: 8px; }
@@ -488,6 +490,18 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .bar .st b { color: var(--ink); font-variant-numeric: tabular-nums; }
 #copyBox { flex: 1 1 100%; font: 13px var(--mono); background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .btn.send { min-height: 48px; padding-inline: 18px; white-space: nowrap; }
+/* The whole bottom stack, the receipts and the Send row, is held to 40% of the screen. The Send row keeps its height; the receipts give way and scroll. */
+.bar { display: flex; flex-direction: column; max-height: 40vh; max-height: 40dvh; }
+.bar > .in { width: 100%; flex: none; }
+.bar > .askrcpt { flex: none; }
+.bar > .sent { min-height: 0; flex: 0 1 auto; }
+/* A short screen (a phone on its side) has little room, so the Send row is tighter, and two kinds of receipt stand side by side. */
+@media (max-height: 500px) { .bar > .in { padding-block: 8px; } }
+@media (max-height: 500px) and (min-width: 600px) {
+  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .bar > .in { grid-column: 1 / -1; }
+  .bar:has(> #sent:not([hidden])) > .askrcpt .in { flex: 0 1 auto; max-height: none; }
+}
 /* Receipts stack above the Send row. The box is a column held to 40% of the screen: with two or more receipts the "N earlier" row is always in the flow above them, 24px high, empty when no receipt is above the list's top, and the list under it scrolls, so the row never lies over a receipt's words and its height never changes while the receipts stay two or more. One receipt has no row. */
 #sent { --earlier-h: 24px; --side-l: max(16px, env(safe-area-inset-left, 0px), calc((100% - 1160px) / 2 + 16px)); --side-r: max(16px, env(safe-area-inset-right, 0px), calc((100% - 1160px) / 2 + 16px)); display: flex; flex-direction: column; background: var(--surface); border-bottom: 1px solid var(--line); max-height: 40vh; max-height: 40dvh; }
 /* The list is the box's scrolling part, so it spans the screen like the box and takes the page's side padding. The browser's scroll anchoring is off: it holds the receipts still or lets them move by the frame a change lands in, so the page sets the scroll for each cause itself (renderSent for a receipt above that leaves, landSent for a Send, and a re-pin to the bottom stop for growth). */
@@ -1023,10 +1037,21 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .fab svg { flex: none; }
 .fab .fab-t { font-weight: 600; color: var(--ink); }
 .fab .fab-w { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: var(--muted); font-size: 14px; padding-inline-start: 8px; border-inline-start: 1px solid var(--line); white-space: nowrap; }
-.asksheet { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(100% + 12px); width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - var(--bar-h, 0px) - 80px); overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 12px; box-shadow: 0 16px 40px -12px color-mix(in srgb, var(--ink) 45%, transparent); }
+.asksheet { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(100% + 12px); width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - var(--bar-h, 0px) - 80px); overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 16px 40px -12px color-mix(in srgb, var(--ink) 45%, transparent); }
 .sh-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sh-h h2 { font: 700 19px/1.25 var(--body); }
-.asksheet .askform { background: none; border: 0; padding: 0; }
+/* The head with Close stays put; the form scrolls under it, with the hint and buttons held at its foot. */
+.asksheet .sh-h { flex: none; }
+.asksheet .askform { background: none; border: 0; padding: 0; min-height: 0; overflow: auto; scroll-padding-bottom: 112px; }
+.asksheet .askrow { position: sticky; bottom: 0; background: var(--surface); }
+@media (max-height: 500px) {
+  .asksheet { bottom: calc(100% + 4px); max-height: calc(100dvh - var(--bar-h, 0px) - 12px); padding-block: 8px; gap: 8px; }
+  .asksheet .askrow .askhint { grid-column: 1 / -1; min-height: 0; }
+  .asksheet .askhint .kbd { display: none; }
+  .asksheet .askrow .slot { grid-column: 1; grid-row: 2; }
+  .asksheet .askrow .btn.askadd { grid-column: 3; grid-row: 2; }
+  .asksheet .askrow .btn.askgo { grid-column: 4; grid-row: 2; }
+}
 .asksheet textarea { max-height: 40dvh; }
 .askabout { margin: 0; padding: 0; border: 0; display: grid; gap: 2px; min-width: 0; }
 .askabout legend { padding: 0; font-weight: 600; }
@@ -1034,7 +1059,9 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 @media (pointer: coarse) { .askabout label { min-height: 44px; } }
 .askrcpt { border-bottom: 1px solid var(--line); }
 .askrcpt .in > .sline { flex: 1 1 100%; }
-.askrcpt .in { padding-block: 8px; max-height: 35dvh; overflow: auto; }
+.nobr { white-space: nowrap; }
+.askrcpt { display: flex; flex-direction: column; }
+.askrcpt .in { width: 100%; min-height: 0; padding-block: 8px; max-height: 17dvh; overflow: auto; }
 @media (max-width: 520px) { .asksheet { left: 0; right: 0; width: auto; bottom: 100%; border-radius: 16px 16px 0 0; border-bottom: 0; } }
 @media (forced-colors: active) { .fab, .asksheet { border-color: CanvasText; } }
 /* A line on a card for an ask about it. */
@@ -1196,7 +1223,8 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .rs-h p { margin: 0; font-size: 14px; color: var(--muted); }
 .rs-list { list-style: none; margin: 0; padding: 4px 0 6px; display: grid; }
 .rs-row { display: grid; min-width: 0; }
-.rs-row + .rs-row { border-top: 1px solid var(--line); }
+.rs-row + .rs-row, .rs-row + .rs-closed, .rs-closed + .rs-row { border-top: 1px solid var(--line); }
+.rs-more > .rs-chev { grid-column: -2; }
 .rs-btn { width: 100%; min-height: 56px; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto 14px; align-items: center; gap: 2px 12px; padding: 8px 16px 8px 12px; background: none; border: 0; text-align: left; cursor: pointer; color: var(--ink); }
 .rs-btn:hover { background: var(--acc-soft); }
 .rs-what, .rs-t, .rs-lead { display: block; min-width: 0; }
@@ -3129,7 +3157,9 @@ const routedWatch = new IntersectionObserver((es) => es.forEach((e) => {
 /* ---------- Replies strip: each reply he has not read, one row, above the tiers ---------- */
 // kept: rows opened this visit, each drawn until Close. open: rows shown open. gone: the strip's own writes by record id, apart from the line's and the ask's presses.
 // known: the replies already drawn, so one that lands out of view nudges once. nudge: that reply, until its row is read.
-const strip = { kept: {}, open: {}, gone: { items: {}, asks: {} }, known: new Set(), nudge: null };
+const strip = { kept: {}, open: {}, gone: { items: {}, asks: {} }, known: new Set(), nudge: null, closed: false };
+// A reply on a closed item waits behind one row, so closed items never push the open questions down.
+const onClosed = (r) => !!r.it && r.it.status === "closed";
 const stripEl = h("section", { class: "rstrip", id: "rstrip", "aria-labelledby": "rsH", tabindex: "-1" });
 // An ask reply is unread until a `dismissed` at or after its answer. One answered before READ_FROM with no `dismissed` field counts as read, so no old answer fills the strip.
 const askUnread = (t, l) => { const d = Date.parse(t.dismissed), a = Date.parse(l.answered); return isNaN(d) ? !(a < READ_FROM && !("dismissed" in t)) : a > d; };
@@ -3138,7 +3168,8 @@ function replyRows() {
   const asks = askKnown() ? askThreads().flatMap((t) => { const l = askLatest(t); return l ? [{ key: "a-" + t.id, coll: "asks", id: t.id, t, l, unread: askUnread(t, l), at: Date.parse(l.answered) || 0 }] : []; }) : [];
   return [...items, ...asks].filter((r) => r.unread || strip.kept[r.key]).sort((a, b) => b.at - a.at);
 }
-const replyFrom = (r) => (r.it ? r.it.owner || askWriter() : askOwner(r.l));
+// An item's owner that is only an id has no name, so the sender reads as the page writer, who writes item replies.
+const replyFrom = (r) => (r.it ? sessionName(r.it.owner || "") || askWriter() : askOwner(r.l));
 function stripMark(r, to) {
   const head = () => "rsb-" + r.key;
   return writeRead(r.coll, r.id, to, strip.gone[r.coll], { read: head, undo: () => "rsu-" + r.key, row: head },
@@ -3178,14 +3209,22 @@ function renderStrip() {
   if (strip.nudge && !rows.some((r) => r.unread && r.key === strip.nudge.key)) strip.nudge = null;
   if (!rows.length) { stripEl.remove(); return; }
   const a0 = document.activeElement, focusId = a0 && a0.id && stripEl.contains(a0) ? a0.id : "";
+  const shut = rows.filter(onClosed);
+  const more = shut.length ? h("li", { class: "rs-closed" }, h("button", { class: "rs-btn rs-more", type: "button", id: "rs-closed", "aria-expanded": String(strip.closed), onclick: () => { strip.closed = !strip.closed; render(); } },
+    h("span", {}), h("span", { class: "rs-what rs-t" }, shut.length === 1 ? "1 reply on a closed item" : shut.length + " replies on closed items"), h("span", { class: "rs-chev", "aria-hidden": "true" }))) : null;
   stripEl.replaceChildren(h("div", { class: "rs-h" }, h("h2", { id: "rsH" }, "New replies ", h("span", { class: "ct" }, String(rows.length))), h("p", {}, "Open one to read it. It leaves once you close it.")),
-    h("ul", { class: "rs-list" }, rows.map(replyRow)));
+    h("ul", { class: "rs-list" }, [...rows.filter((r) => !onClosed(r)).map(replyRow), more, ...(strip.closed ? shut.map(replyRow) : [])].filter(Boolean)));
   if (!stripEl.isConnected) $("replies").append(stripEl);
   if (focusId && $(focusId)) $(focusId).focus({ preventScroll: true });
-  if (fresh.length && stripOut()) strip.nudge = { key: fresh[0].key, by: replyFrom(fresh[0]) };
+  if (fresh.length && stripOut()) strip.nudge = { key: fresh[0].key, by: replyFrom(fresh[0]), closed: onClosed(fresh[0]) };
 }
 function readReplies() {
   if (state.tab !== "q") $("tabQ").click();
+  // A nudged reply behind the closed row is opened and reached; any other is at the strip's head.
+  if (strip.nudge && strip.nudge.closed) {
+    const id = "rsb-" + strip.nudge.key; strip.closed = true; render();
+    const b = $(id); if (b) { jump(id); b.focus({ preventScroll: true }); return; }
+  }
   jump("rstrip"); stripEl.focus({ preventScroll: true });
 }
 
@@ -3268,7 +3307,7 @@ const queueFitRail = () => { railFitDue = railFitDue || requestAnimationFrame(()
 addEventListener("scroll", queueFitRail, { passive: true });
 addEventListener("resize", queueFitRail);
 $("rail").addEventListener("scroll", () => picEdges($("rail")), { passive: true });
-if (window.ResizeObserver) { const ro = new ResizeObserver(queueFitRail); ro.observe($("rail")); ro.observe($("list")); ro.observe($("bar")); }
+if (window.ResizeObserver) { const ro = new ResizeObserver(queueFitRail); ro.observe($("rail")); ro.observe($("list")); ro.observe($("bar")); ro.observe($("replies")); }
 
 /* ---------- Bar and Send ---------- */
 function renderBar() {
@@ -3412,7 +3451,7 @@ async function sendAll(list, solo) {
 
 /* The panel above the bar: stamp, who was told, and 8 seconds to take it back. */
 // state.sentPanels holds one panel per Send, oldest first, each with its own window, timers and Undo. A card's own Send folds in its slot (`solo`), and the
-// receipts of two such Sends stay side by side. The page's Send fills the one panel above the bar, which a newer such Send replaces.
+// receipts of two such Sends stay side by side. The page's Send fills one panel above the bar, which a newer such Send replaces once its Undo window ends.
 // The window is read from the clock, so a throttled tab cannot stretch it past what a session waits.
 const undoLeft = (p) => Math.max(0, Math.ceil((Date.parse(p.at) + UNDO_S * 1000 - Date.now()) / 1000));
 // A folded card moves to Answered when its Undo window ends, or when its panel closes.
@@ -3425,9 +3464,10 @@ function settleSolo(p) {
   render(); hold();
 }
 function dropPanel(p) { settleSolo(p); clearInterval(p.undoTimer); clearTimeout(p.closeTimer); state.sentPanels = state.sentPanels.filter((x) => x !== p); }
-// `page` marks a Send from the bar: a newer one replaces the earlier bar panel only, never the receipt of a card's own Send.
+// `page` marks a Send from the bar: a newer one replaces the earlier bar panel only, once its Undo window ends, never the receipt of a card's own Send.
 function openSent(wrote, at, solo, page) {
-  if (page) state.sentPanels.filter((x) => x.page).forEach(dropPanel);
+  // An earlier bar Send whose Undo still counts keeps its receipt until that window ends.
+  if (page) state.sentPanels.filter((x) => x.page).forEach((x) => { if (undoLeft(x) > 0 || x.busy) x.replaced = true; else dropPanel(x); });
   const p = { wrote, at, solo: solo || null, page: !!page, status: wrote.some((w) => !w.withdrawn) ? "Telling Claude…" : "" };
   state.sentPanels.push(p);
   renderSent();
@@ -3437,6 +3477,7 @@ function openSent(wrote, at, solo, page) {
       clearInterval(p.undoTimer);
       // A folded card whose session was told needs no panel after it. One that was not told keeps the panel, which says so.
       if (p.solo && !p.busy) { const told = p.status === TOLD; settleSolo(p); if (told) return closeSent(p); }
+      if (p.replaced && !p.busy) return closeSent(p);
     }
     renderSent();
   }, 1000);
@@ -3667,9 +3708,14 @@ let askTimer, askStamp = 0, askRowN = 0;
 const askId = () => { askStamp = Math.max(Date.now(), askStamp + 1); return "ask-" + askStamp.toString(36) + Math.random().toString(36).slice(2, 4).padEnd(2, "0"); };
 const asksN = (n) => n + (n === 1 ? " ask" : " asks");
 const stackLive = () => askState.stack.filter((r) => !r.gone);
-const askWriter = () => { const w = state.meta && state.meta.writer; return typeof w === "string" && w.trim() ? w.trim().slice(0, MAX_OWNER) : "triage"; };
+// A session shows by its name (replies-and-settled-notes item 6): its ids are taken out. A wake note keeps them, so it still names the session.
+const SESSION_IDS = /\b(?:session[ _])?(?:local_)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f-]*|\bsession [0-9a-f]{8}\b|\b(?:session_|cse_)\w*|\blocal_[0-9a-f]{8}[\w-]*/gi;
+const sessionName = (s) => String(s).replace(SESSION_IDS, "").replace(/\(\s*[,;]?\s*(?:\)|$)/g, "").replace(/\(\s*[,;]\s*/g, "(").replace(/\s*[,;]\s*\)/g, ")").replace(/\s+/g, " ").replace(/ ([,;)])/g, "$1").trim();
+const writerId = () => { const w = state.meta && state.meta.writer; return typeof w === "string" && w.trim() ? w.trim() : "triage"; };
+const askWriter = () => (sessionName(writerId()) || "triage").slice(0, MAX_OWNER);
 const askReply = (a) => (typeof a.reply === "string" ? a.reply.trim() : "");
-const askOwner = (a) => (typeof a.owner === "string" && a.owner.trim() ? a.owner.trim().slice(0, MAX_OWNER) : askWriter());
+const ownerId = (a) => (typeof a.owner === "string" && a.owner.trim() ? a.owner.trim() : writerId());
+const askOwner = (a) => (typeof a.owner === "string" && a.owner.trim() ? (sessionName(a.owner) || "a session").slice(0, MAX_OWNER) : askWriter());
 const askTime = (a) => { const t = Date.parse(a.at); return isNaN(t) ? -Infinity : t; };
 // An ask reads as unknown, never as none, while the store has not answered.
 const askKnown = () => state.db !== false && state.db !== null && !askState.bad && askState.map !== null;
@@ -3850,13 +3896,14 @@ function lineSpec() {
   if (a && a.busy) return { where: a.where, g: "wait", cls: "", undo: true, words: ["Taking back " + what(a.where, a.ids.length) + "…"] };
   if (ln && ln.kind === "late" && a) return { where: a.where, g: "due", cls: "bad", undo: false, words: ["Too late to undo " + what(a.where, ln.n) + ". " + (ln.n === 1 ? "It stays" : "They stay") + " sent."] };
   if (ln && ln.kind === "undofail" && a) return { where: a.where, g: "due", cls: "bad", undo: true, words: ["Undo failed (" + ln.code + "). " + (reply(a.where) ? "Your reply stays sent." : asksN(a.ids.length) + (a.ids.length === 1 ? " stays" : " stay") + " sent.")] };
-  if (a) return { where: a.where, g: "done", cls: "", undo: true, words: reply(a.where) ? [h("b", {}, "Sent " + fmt(a.at, false) + "."), " " + a.told] : [h("b", {}, "Sent."), " " + sentWords(a) + " " + a.told] };
+  if (a) return { where: a.where, g: "done", cls: "", undo: true, words: reply(a.where) ? [h("b", {}, "Sent " + fmt(a.at, false) + "."), " " + a.told] : [h("b", {}, "Sent."), " ", ...sentWords(a), " " + a.told] };
   return null;
 }
 // The box's receipt: who has the asks, what they are about when all share one item, and where the reply shows.
 function sentWords(a) {
-  const n = a.texts.length, one = n === 1, about = a.abouts[0] && a.abouts.every((x) => x === a.abouts[0]) ? " about No. " + a.abouts[0] : "";
-  return (a.total > n ? n + " of " + a.total + " sent. " : "") + askWriter() + " has your " + (one ? "ask" : n + " asks") + about + ". The " + (one ? "reply shows" : "replies show") + " at the top of the page.";
+  const n = a.texts.length, one = n === 1, about = a.abouts[0] && a.abouts.every((x) => x === a.abouts[0]) ? a.abouts[0] : null;
+  return [(a.total > n ? n + " of " + a.total + " sent. " : "") + askWriter() + " has your " + (one ? "ask" : n + " asks") + (about ? " about " : ""),
+    ...(about ? [h("span", { class: "nobr" }, "No. " + about)] : []), ". The " + (one ? "reply shows" : "replies show") + " at the top of the page."];
 }
 // Paints the line in its holder: the bar's #askLine or a thread's .replyend, where it comes first. The holder keeps its last words, so a repaint with the same words changes nothing.
 function paintLine(box, sp, reply) {
@@ -4202,7 +4249,7 @@ async function sendAsk(rk) {
   if (rp) {
     const t = threadOf(rk), re = t && askLatest(t), text = rp.text.trim();
     if (!re || !text || text.length > ASK_MAX) { syncReplyForms(); return; } // its hint says why; the words stay in the box
-    batch = [{ text, re: re.id, by: askOwner(re) }];
+    batch = [{ text, re: re.id, by: ownerId(re).slice(0, MAX_OWNER) }];
   } else {
     commitEdits();
     const text = box.value.trim();
@@ -4246,8 +4293,8 @@ async function sendAsk(rk) {
   if (!sent) return;
   const cut = (t) => { const c = plain(t); return c.slice(0, ASK_NOTICE) + (c.length > ASK_NOTICE ? "…" : ""); };
   const w0 = wrote[0];
-  const note = rp ? "Replied on the waiting page. Writer: " + askWriter() + ". Ask " + w0.id + " re " + w0.re + ", answered by " + plain(w0.by) + ": " + cut(w0.text) + "."
-    : "Asked on the waiting page. Writer: " + askWriter() + ". " + (wrote.length === 1 ? "Ask " + w0.id + ": " + cut(w0.text) + "." : wrote.length + " asks: " + wrote.map((w) => w.id + ": " + cut(w.text)).join("; ") + ".");
+  const note = rp ? "Replied on the waiting page. Writer: " + writerId().slice(0, MAX_OWNER) + ". Ask " + w0.id + " re " + w0.re + ", answered by " + plain(w0.by) + ": " + cut(w0.text) + "."
+    : "Asked on the waiting page. Writer: " + writerId().slice(0, MAX_OWNER) + ". " + (wrote.length === 1 ? "Ask " + w0.id + ": " + cut(w0.text) + "." : wrote.length + " asks: " + wrote.map((w) => w.id + ": " + cut(w.text)).join("; ") + ".");
   const told = await notifyClaude(fitBytes(note), can);
   if (s.sent === sent) { sent.told = told === true ? TOLD : NOT_TOLD(told); renderLine(); }
 }
