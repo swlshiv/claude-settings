@@ -1037,7 +1037,8 @@ class PlainFormTests(unittest.TestCase):
         # waiting page, so the Pick guard can only note the question, never block it.
         rows = [
             "Which row stands, the ask or the deny?",
-            "Pick one:\n> A: ask (my pick)\n> B: deny\n> Departs from: main keeps both rows as written — the owner "
+            "Pick one:\n" + "".join("> %s\n" % line for line in PICK_FORM_LINES) +
+            "> A: ask (my pick)\n> B: deny\n> Departs from: main keeps both rows as written — the owner "
             "picks which one stands",
         ]
         for needed in rows:
@@ -3789,6 +3790,13 @@ class CompactionCarryCostTests(unittest.TestCase):
         self.assertEqual(new, [], "the check wrote files: %r" % new)
 
 
+# The form lines a pick carries (rule question-form): Goal, then Problem with a stake, then Based on. One home: the
+# pick fixtures of this file and of test_report_guard_remedy.py take these lines, and no other copy.
+PICK_FORM_LINES = ["Goal: the stamp check runs in the lint job",
+                   "Problem (risk): the pick needs your word",
+                   "Based on (assumed): the report guard reads the Input Needed item"]
+
+
 class PickGuardTests(unittest.TestCase):
     """decisions-reach-a-clickable-pick: an Input Needed pick needs the question box or a linked waiting-page item."""
 
@@ -3798,7 +3806,8 @@ class PickGuardTests(unittest.TestCase):
     # The line a pick carries in its Input Needed item (rule question-departs): what is on main, and what changes.
     DEPARTS_LINE = "Departs from: lint/report_guard.py pick check — it also needs a Departs from line"
     PICK_BARE = ("> **Done** OTHER read the code\n"
-                 "> **Input Needed** Two ways:\n> A (my pick): fold the guard\n> B: add a second hook\n"
+                 "> **Input Needed** Two ways:\n" + "".join("> %s\n" % line for line in PICK_FORM_LINES) +
+                 "> A (my pick): fold the guard\n> B: add a second hook\n"
                  "> **Next** wait")
     PICK = PICK_BARE.replace("> **Next** wait", "> " + DEPARTS_LINE + "\n> **Next** wait")
     # The page link sits inside the report, on the Next line: a landed turn's report ends the reply.
@@ -4016,7 +4025,8 @@ class PickGuardTests(unittest.TestCase):
         # the wait. Such a pick is not blocked; the hook says it was not sent (spec v2, "No page").
         reply = ("> **Done** OTHER read the code\n"
                  "> **Input Needed** Two ways. After 5 minutes unanswered it goes to the waiting page.\n"
-                 "> A (my pick): fold the guard\n> B: add a second hook\n> " + self.DEPARTS_LINE + "\n"
+                 + "".join("> %s\n" % line for line in PICK_FORM_LINES)
+                 + "> A (my pick): fold the guard\n> B: add a second hook\n> " + self.DEPARTS_LINE + "\n"
                  "> **Next** wait")
         bare = os.path.join(self.tmp.name, "bare")
         os.makedirs(os.path.join(bare, ".git"))
@@ -4252,9 +4262,9 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     LANE_ENV = "cse_lane1"  # override.remote_session_id() reads this as LANE_ID
     LANE_ID = "session_lane1"
     DEPARTS = "Departs from: lint/report_guard.py pick check — it also needs a Departs from line"
-    PICK = ["Two ways:", "A (my pick): fold the guard", "B: add a second hook", DEPARTS]
-    PROMISE = ["Ask in chat; after 5 minutes unanswered it goes to the waiting page.",
-               "A (my pick): fold the guard", "B: add a second hook", DEPARTS]
+    PICK = (["Two ways:"] + PICK_FORM_LINES + ["A (my pick): fold the guard", "B: add a second hook", DEPARTS])
+    PROMISE = (["Ask in chat; after 5 minutes unanswered it goes to the waiting page."] + PICK_FORM_LINES +
+               ["A (my pick): fold the guard", "B: add a second hook", DEPARTS])
     LINKED = PICK + [PAGE]
     QUESTION = ["Close q_max #969 as replaced by #1010?"]
     NO_KEY = object()  # make_repo's writer default: the extras file holds no "page-writer" key
