@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Before a SendMessage, a past-ruling check, a pass for replies and standing sessions, and a wording judge read the
-call. Any refusal can be lifted by an owner override (decision owner-override), as it lifts every guard.
+call. Any refusal can be lifted by an owner override (decision owner-override), as it lifts every guard. The wording
+judge never refuses: its finding is a note (below).
 
 Rule: parallelism-no-mid-task-talk (a lane messages a peer only when the branch must hear
 something that changes its work). Spec: docs/decisions/agent-model-cap.md, the SendMessage wording row.
@@ -16,19 +17,23 @@ something that changes its work). Spec: docs/decisions/agent-model-cap.md, the S
   reply cited a decision a later ruling had replaced). Cost: two git processes, only for a settling message
   that cites a decision; any other message starts none. A missing store allows silently; an unreadable
   store, or a payload with no cwd, allows with one stderr line.
-- A send to a standing session or a reply passes with no model call (the owner's fast loosening of the rule). A reply: the target is the sender of a peer message record in the payload's own transcript, read in process
+- A send to a standing session, a reply, a send to an agent's id, and a message whose first non-blank line starts with
+  `Act:` (a lane instruction) pass with no model call (the owner's fast loosening of the rule; the last two, owner,
+  23:58 CST Dec 12, 2026). A reply: the target is the sender of a peer message record in the payload's own transcript, read in process
   (lint/_transcript.peer_sender), no process start. A standing session: the target is the session id of a row of
   the Standing sessions section of CLAUDE.md on origin/roadmap of the payload's cwd (own_session.roster_record, one
   local `git cat-file`, never a fetch). That read starts only for a target shaped like a session id, after the
   reply check fails, and only when the payload has a cwd. Any other send, or a read that fails, goes on to the judge.
-- The wording judge reads every other send, by wording only (WORDING_PROMPT). It lives here, not in a
-  settings.json prompt hook: a prompt hook sees only the call's JSON, so it cannot read the override
-  file, and a command hook cannot stop a sibling hook. There is no busy judge and no session-board read: a
+- The wording judge reads every other send, by wording only (WORDING_PROMPT), and only leaves a note (owner, 23:58 CST
+  Dec 12, 2026: of 50 refusals in 7.3 days, 4 were real and 5 were false alarms on `Act:` lane instructions). A finding
+  writes one guard.log line (decision noted) and prints one note the session reads, as the reply judge does (decision
+  reply-judge-samples-never-refuses); the send goes through. There is no busy judge and no session-board read: a
   receiver's state no longer decides a send.
 The model call goes through decision_watch.invoke_model, the one model caller.
 
-A refusal goes through guard_core.refuse(), the one home of the override check and the guard.log line.
-Fail open. Any judge error allows, with one stderr line. A refusal: one PreToolUse deny JSON, exit 0.
+A refusal (the past-ruling check, or limits that cannot be read) goes through guard_core.refuse(), the one home of the
+override check and the guard.log line. Fail open. Any judge error allows, with one stderr line. A refusal: one
+PreToolUse deny JSON, exit 0. A wording note: one PreToolUse additionalContext JSON, exit 0.
 """
 import json
 import os
@@ -58,6 +63,11 @@ WORDING_MODEL = "claude-sonnet-5-5"  # at the model's default effort (docs/decis
 RULE = "parallelism-no-mid-task-talk"
 # The cite names the record, not the rule: the deny prefix already carries the rule id once.
 RULE_CITE = "(decision haiku-prompt-hooks, the SendMessage wording judge holds a peer message to what changes its work)"
+NOTE_CITE = "(decision haiku-prompt-hooks, the SendMessage wording judge only notes a message; it never refuses one)"
+# A send the wording judge never reads. An agent's id is `a` and 16 hex digits (the folder name of its worktree is
+# `agent-<id>`). A lane instruction opens with `Act:` on its first non-blank line.
+AGENT_ID_TO = re.compile(r"a[0-9a-f]{16}")
+ACT_MARKER = "Act:"
 WORDING_PROMPT = (
     "Judge this SendMessage call: %s\nAnswer {\"ok\": true} at once for a resume, a status message, "
     "or an orchestrator instruction. Rule: parallelism-no-mid-task-talk (a lane messages a peer only "
@@ -65,7 +75,7 @@ WORDING_PROMPT = (
     "clear breach; when unsure answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or {\"ok\": false, "
     "\"reason\": \"<rule id and the fix, one line>\"}."
 )
-# A wording refusal ends with where to send instead: it names the routes the rule allows.
+# A wording note ends with where to send instead: it names the routes the rule allows.
 GO_INSTEAD = ("Instead, reply to the session id in the `from` of the message you received, send to a standing session "
               "(its id is in the roster), or send to your parent.")
 TRANSCRIPT_SCAN_MAX = 16 << 20  # bytes read from the end of the sender's transcript to find a peer message (a full miss reads in 20 to 85 ms)
@@ -293,31 +303,59 @@ def past_ruling_hit(payload, message):
     return None
 
 
-def refuse(payload, to, reason, rule=RULE, verdict=None, go_instead=False):
-    """Refuse through guard_core.refuse(), which lets an owner override lift it. refuse() exits. A refusal a model gave
-    passes its `verdict`, whose durations open the line's matched field (decision_watch.with_durations)."""
+def refuse(payload, to, reason, rule=RULE):
+    """Refuse through guard_core.refuse(), which lets an owner override lift it. refuse() exits."""
     reason = reason.strip()
     if reason.startswith(rule):
         reason = reason[len(rule):].lstrip(" :-")
     reason = reason or "the receiver must hear only what changes its work."
     cite = PAST_RULE_CITE if rule == PAST_RULE else RULE_CITE
-    text = reason + " " + (GO_INSTEAD + " " if go_instead else "") + cite  # the one text both the refuse() path and the fallback print carry
+    text = reason + " " + cite  # the one text both the refuse() path and the fallback print carry
     try:
         import guard_core
         guard_core.set_log_session(payload.get("session_id"))
         guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"), hook="sendmessage_state.py")
         guard_core.set_override_veto(lambda: False)  # a SendMessage holds no act that no override lifts
-        matched = to
-        if verdict:  # a refusal made before any model call imports nothing more, so an import error cannot cost it its override check or log line
-            from decision_watch import with_durations
-            matched = with_durations(verdict, to)
-        guard_core.refuse("SendMessage", "deny", rule, text, matched)
+        guard_core.refuse("SendMessage", "deny", rule, text, to)
     except Exception:  # no guard_core: no override can be read, so the refusal stands
         pass
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                              "permissionDecision": "deny",
                                              "permissionDecisionReason": rule + ": " + text}}))
     return 0
+
+
+def note(payload, to, reason, verdict=None):
+    """A wording finding: one guard.log line (decision noted; the model call's durations open the matched field,
+    decision_watch.with_durations) and one note on stdout that the session reads. It refuses nothing and needs no
+    override. Never raises."""
+    reason = " ".join(reason.split())
+    if reason.startswith(RULE):
+        reason = reason[len(RULE):].lstrip(" :-")
+    reason = reason or "the receiver must hear only what changes its work."
+    if reason[-1] not in ".!?":
+        reason += "."
+    try:
+        import guard_core
+        from decision_watch import with_durations
+        guard_core.set_log_session(payload.get("session_id"))
+        guard_core.record("SendMessage", "noted", RULE, with_durations(verdict, to))
+    except Exception:
+        pass
+    text = "%s: this message was sent; note: %s %s %s" % (RULE, reason, GO_INSTEAD, NOTE_CITE)
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}))
+    return 0
+
+
+def skips_wording(to, message):
+    """True for a send the wording judge never reads: to an agent's id, or with `Act:` opening the message's first
+    non-blank line (a lane instruction)."""
+    if isinstance(to, str) and AGENT_ID_TO.fullmatch(to.strip()):
+        return True
+    if isinstance(message, str):
+        first = next((line.strip() for line in message.splitlines() if line.strip()), "")
+        return first.startswith(ACT_MARKER)
+    return False
 
 
 def main():
@@ -336,6 +374,8 @@ def main():
         return refuse(payload, to if isinstance(to, str) else "",
                       "decision %s is superseded by ruling %s. Re-check the later ruling before you settle this; "
                       "an owner override lifts this refusal." % (slug, rid), PAST_RULE)
+    if skips_wording(to, message):
+        return 0
     try:
         import limits  # the one home of the judge's time left
         wording_margin = limits.limit(WORDING_MARGIN_ROW)
@@ -367,8 +407,7 @@ def main():
         print("sendmessage wording judge failed open: %s" % " ".join(error.split()), file=sys.stderr)
     elif verdict.get("ok") is False:
         reason = verdict.get("reason")
-        return refuse(payload, to if isinstance(to, str) else "", reason if isinstance(reason, str) else "",
-                      verdict=verdict, go_instead=True)
+        return note(payload, to if isinstance(to, str) else "", reason if isinstance(reason, str) else "", verdict)
     return 0
 
 

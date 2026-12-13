@@ -1410,6 +1410,10 @@ def item_hit(op, entry, cwd="", session_id=None):
         hit = form_str_replace_hit(entry)
         if hit[0]:
             return hit
+        if _judged_fragment(entry.get("field")):
+            hit = pointer_miss([entry.get("new_str") or ""])
+            if hit:
+                return FORM_RULE, hit
         # The stored item is unseen, so the two text rules judge the text this edit adds, in any field.
         new = [str(entry.get("new_str") or "")]
         hit = key_named_hit(new)
@@ -1453,6 +1457,9 @@ def item_hit(op, entry, cwd="", session_id=None):
     hit = decision_form_hit(op, data)
     if hit[0]:
         return hit
+    hit = page_pointer_hit(op, data)
+    if hit:
+        return FORM_RULE, hit
     hit = option_letter_hit(op, data)
     if hit:
         return "option-letter-keys", hit
@@ -2329,7 +2336,66 @@ def _chat_question_hit(question, options):
     if miss:
         return DEPARTS_RULE, miss
     miss = _chat_sentence_miss(text, options)
+    if miss:
+        return FORM_RULE, miss
+    miss = pointer_miss(_all_strings(question)) or chat_recommendation_miss(question, options)
     return (FORM_RULE, miss) if miss else PASS
+
+
+# ------------------------------------------------------------------ two items code reads before the question judge's model call
+#
+# Owner, 23:58 CST Dec 12, 2026 (decision question-reviewer-agent-hook): of the question judge's refusals, the bare "item N"
+# or "feature N" pointer (judge item 6) and the missing recommendation (item 7) are plain words in the text, so code refuses
+# them with no model call. Each returns a miss that the form rule (question-form) carries. The model still reads any other
+# pointer outside the box, such as "my earlier message". A page decision already needs a valid `recommended` and `why`
+# (recommendation_miss), so only a chat box needs the recommendation check.
+POINTER_FROM = "2026-12-13T00:00:00-06:00"  # a set of an item added before this is not judged, so a rebuild of old items passes
+# "item 12", "items 3", "feature 4", "item #7". A gloss starts right after the number: a bracket, a comma, a colon, a dash or a quote.
+BARE_POINTER = re.compile(r"\b(?:items?|features?)[ \t]*#?[ \t]*\d+\b(?![ \t]*[(,:\u2014\u2013\"\u201c]|[ \t]+-[ \t])", re.I)
+# A source line cites its source by id in the form the owner's rulings use ("Based on (ruling): owner, item 1122 pick c"), and the
+# box's "Page item:" line names the item it moved to: neither is a pointer the reader must open.
+POINTER_EXEMPT_LINE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?(?:Based on|Page item)\b", re.I)
+POINTER_MISS = ("%s points outside the question: the owner reads the question alone, so say what it is in plain words, or "
+                "follow it with a bracket or a comma and what it names")
+RECOMMEND_WORD = re.compile(r"recommend", re.I)
+NO_RECOMMENDATION_MISS = ("no option is recommended: end the label of the one option you recommend with (Recommended)")
+
+
+def bare_pointer(text) -> str:
+    """The first bare pointer ("item 12", "feature 3" with no gloss right after it) in `text`, else "". Code spans, and the
+    lines POINTER_EXEMPT_LINE names, are not read."""
+    for line in _masked(str(text)).split("\n"):
+        if POINTER_EXEMPT_LINE.match(line):
+            continue
+        found = BARE_POINTER.search(line)
+        if found:
+            return found.group(0)
+    return ""
+
+
+def pointer_miss(texts) -> str:
+    """The POINTER_MISS text for the first of `texts` that holds a bare pointer, else ""."""
+    for text in texts:
+        found = bare_pointer(text)
+        if found:
+            return POINTER_MISS % ("`%s`" % found)
+    return ""
+
+
+def page_pointer_hit(op: str, data) -> str:
+    """The pointer miss for a page write of a decision or task, over the fields the owner reads (`context`, `why`, `steps`,
+    `options`); never his `lastAnswer`. A closed item passes, and so does a `set` added before POINTER_FROM."""
+    if not _open_decision(data, ("decision", "task")):
+        return ""
+    if op == "set" and data.get("added") not in (None, "") and not _added_after_cutoff(data["added"], POINTER_FROM):
+        return ""
+    return pointer_miss(_all_strings([data.get(field) for field in ("context", "why", "steps", "options")]))
+
+
+def chat_recommendation_miss(question, options) -> str:
+    """NO_RECOMMENDATION_MISS when no option label or description, and not the question text, holds the word recommend, else ""."""
+    texts = [str(question.get("question") or "")] + [_option_text(o, key) for o in options for key in ("label", "description")]
+    return "" if any(RECOMMEND_WORD.search(text) for text in texts) else NO_RECOMMENDATION_MISS
 
 
 # ------------------------------------------------------------------ a decision on another repo is checked with that repo
