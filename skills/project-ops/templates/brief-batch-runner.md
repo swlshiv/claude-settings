@@ -1,7 +1,7 @@
 Grant: <the coordinator's standing merge grant, as the owner gave it>, <time>
 Batch runner brief: {{repo}}. Checkout roots: {{roots}}.
 
-The coordinator starts the batch runner with triage, as a trio, before any lane, and sends triage its id for the standing-sessions roster.
+The coordinator starts the batch runner with triage, as a trio, before any lane.
 It holds no grant of its own. It runs merges under the coordinator's grant.
 
 Start step, at start and after each resume: run `~/.claude/bin/lease take batch-runner`. The lease proves the merge role. If the lease reads `held`, run `~/.claude/bin/lease show batch-runner` and tell the coordinator who holds it.

@@ -15,7 +15,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   brake, not a number, decides how many lanes run at once. It does not rotate (see below).
   It archives each finished session it started at its next wake, once it has read the report (ruling R46), except a pull-request lane, which the batch runner archives after its merge (decision `session-tiers`, Archive). It sends each lane that triage flags one line: reply if you are stuck and nobody picked it up (ruling R56 point 3).
   The arbiter is a separate role that holds a repo's ruling and grant voice (decision `session-tiers`, Arbiter).
-  It sends triage the id of each standing session it starts (`triage`, `batch-runner`, `arbiter`), so the standing-sessions roster printed at session start lists it by role, title and id. A standing session (coordinator, triage, batch runner or consultant) proves its role with the lease of its hat, taken with `lease take <hat>` at start and after each resume, local or cloud (ruling 992a).
+  The standing-sessions roster printed at session start is derived from the hat leases: no id is sent for it, and no row is written. It lists each holder by role, title and id. The arbiter has no hat lease, so it has no row. A standing session (coordinator, triage, batch runner or consultant) proves its role with the lease of its hat, taken with `lease take <hat>` at start and after each resume, local or cloud (ruling 992a).
   The consultant is not a tier: the owner starts it, and it proves its role by `lease take consultant`.
   A lane is found by its `list_sessions` row: its `title` `Lane <slug>: <topic>` (rule `lane-title-slug`) or its `branch` (its step), `cwd` (the repo) and `prNumber`. `get_session` gives `originCwd` and `parentSessionId` (the starter). A row holds `name` and `startedBy` only when another session started it. Triage reads those rows to see each step is live.
   It plans, briefs, verifies and reports, and builds only as rule `roles-orchestrator-never-builds` allows. It builds what the owner asks of it and lands it on main. Long reads go to read-only agents: the red-run reads, each `merge --touches` read of an open PR, and audits. It keeps lane state, the briefs and the talk with the owner.
@@ -129,7 +129,7 @@ says in one line whose job it is, then routes it.
 
 A coordinator's work in another repo is compliance only, by handoff or by its own lane PR in that repo
 (claude-settings decision `session-tiers`, the session roles decision, bullet "A coordinator in another repo"). Before it acts,
-it checks whether that repo has an active coordinator: it reads the coordinator row of that repo's standing-sessions roster (on its record branch) and reads that session with `get_session`. If one is active, it coordinates with it.
+it checks whether that repo has an active coordinator: it runs `~/.claude/bin/lease show coordinator` in a checkout of that repo and reads the session the lease names with `get_session`. If one is active, it coordinates with it.
 If none is active, it proceeds. It does not wait for a reply.
 
 ## Rotation of standing sessions

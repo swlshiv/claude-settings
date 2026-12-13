@@ -1,7 +1,7 @@
 Grant: <owner words, such as "spawn arbiter", given to the coordinator>, <time>
 Arbiter brief: {{repo}}. Question: {{question}}.
 
-The coordinator starts the arbiter only on the owner's grant, and sends triage its id for the standing-sessions roster.
+The coordinator starts the arbiter only on the owner's grant.
 It is for a long run the owner does not want to sit through.
 
 ## Task
