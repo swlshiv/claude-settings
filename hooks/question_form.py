@@ -3195,16 +3195,21 @@ def is_based_line(line) -> bool:
 
 # A question written in a reply's Input Needed item (decision question-form). The reply lists its lines with bullets, so
 # each line's quote mark, bullet or number is taken off before the form's own patterns read it.
-def reply_lines(section) -> str:
-    """`section` with each line's leading quote mark, bullet or number taken off: the text the form patterns read."""
-    return "\n".join(_LIST_MARK.sub("", line, count=1) for line in str(section).splitlines())
+_NO_BULLET_MARK = re.compile(r"^[ \t>]*(?:\d{1,9}[.)][ \t]*)?")
+
+
+def reply_lines(section, keep_bullet=False) -> str:
+    """`section` with each line's leading quote mark, bullet or number taken off: the text the form patterns read.
+    With `keep_bullet` the bullet stays, so OPTION_KEY can tell a bulleted `a:` from a key."""
+    mark = _NO_BULLET_MARK if keep_bullet else _LIST_MARK
+    return "\n".join(mark.sub("", line, count=1) for line in str(section).splitlines())
 
 
 def offers_options(section) -> bool:
     """True when a reply's Input Needed item holds two or more option lines with distinct keys (OPTION_KEY). A bullet
     with a colon (`- a: 3 files`) is a list item, never a key."""
     keys = set()
-    for line in reply_lines(section).splitlines():
+    for line in reply_lines(section, keep_bullet=True).splitlines():
         match = OPTION_KEY.match(line)
         if match and not (match.group("bullet") and match.group("close") == ":"):
             keys.add(match.group("key").lower())

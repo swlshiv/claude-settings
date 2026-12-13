@@ -1844,18 +1844,15 @@ def departs_problem(text):
 
 
 def reply_input_needed(text):
-    """The Input Needed item of a reply, whether the reply is a blockquoted report or plain text, else ''. The
-    blockquote reader (input_needed_section) comes first; a plain reply falls back to hooks/reply_judge.py
-    input_needed_item, the reader that judge and the past-ruling check already use. An error there reads ''."""
-    section = input_needed_section(text)
-    if section.strip():
-        return section
+    """The Input Needed item of a reply, whether the reply is a blockquoted report or plain text, else ''. The one
+    reader is hooks/reply_judge.py input_needed_item, which calls input_needed_section for a blockquoted block. An
+    error there leaves the blockquote reader's answer."""
     try:
         _hooks_on_path()
         from reply_judge import input_needed_item
         return "\n".join(input_needed_item(text) or [])
     except Exception:
-        return ""
+        return input_needed_section(text)
 
 
 def reply_offers_a_pick(section):

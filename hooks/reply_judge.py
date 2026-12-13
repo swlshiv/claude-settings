@@ -399,11 +399,16 @@ def _item_lines(reply, want, labels):
 
 
 def input_needed_item(reply):
-    """The lines of the reply's Input Needed item, quoted or plain, else None when the reply has no such label.
-    The one reader of that item in a reply that need not be a blockquote. Raises when LABEL_ORDER cannot be read."""
+    """The lines of the reply's Input Needed item, else None when the reply has no such label. A blockquoted report
+    block is read by report_guard.input_needed_section; a reply without one by _item_lines, quoted or plain. The one
+    reader of that item in a reply that need not be a blockquote. Raises when LABEL_ORDER cannot be read."""
     if "input needed" not in reply.casefold():
         return None
     want, labels = _label_names()
+    from report_guard import input_needed_section
+    section = input_needed_section(reply)
+    if section.strip():
+        return section.splitlines()
     return _item_lines(reply, want, labels) or None
 
 
@@ -414,12 +419,12 @@ def has_input_needed(reply):
     if "input needed" not in reply.casefold():
         return False
     try:
-        want, labels = _label_names()
+        item = input_needed_item(reply)
     except Exception as exc:
         print("reply judge: cannot read LABEL_ORDER (%s: %s); judging this Stop" % (type(exc).__name__, exc),
               file=sys.stderr)
         return True
-    return not EMPTY_ITEM.match(" ".join(_item_lines(reply, want, labels)))
+    return not EMPTY_ITEM.match(" ".join(item or []))
 
 
 def log_finding(session_id, stop_n, rule, reason, verdict=None):
