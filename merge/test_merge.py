@@ -35005,6 +35005,45 @@ class HostInfoLabels(unittest.TestCase):
     def test_a_pull_request_with_no_label_reads_an_empty_list(self):
         self.assertEqual(merge.Host.info(REST.pull(7, "a" * 40, "feat", "main")).get("labels"), [], "Host.info gives no empty label list for a pull request with no label")
 
+class HostOpenPrOfHead(unittest.TestCase):
+    """Host.open_pr_of_head, the read bin/cheap-lints makes for the description of the open pull request whose head is HEAD. It is one
+    `commits/<sha>/pulls` read, matched on the open state and on the head's own sha, never on a branch name. A failed or unreadable reply
+    is a Stop, so the caller reads the description as not read, never as empty."""
+    HEAD = "c" * 40
+
+    def read_head(self, reply, sha=HEAD):
+        host = merge.Host(required=["checks"], base="main", minute=60, now=lambda: 1000.0, pause=lambda s: None)
+        with unittest.mock.patch.object(host, "api", return_value=reply) as api:
+            found = host.open_pr_of_head(sha)
+        return found, api
+
+    def test_an_open_pull_request_whose_head_is_the_sha_is_found(self):
+        rows = [REST.pull(8, "d" * 40, "moved", "main"), REST.pull(7, self.HEAD, "feat", "main", body="Rules checked: x - no change")]
+        found, api = self.read_head((0, json.dumps(rows)))
+        api.assert_called_once_with("commits/%s/pulls" % self.HEAD, memo=False)  # one fresh read of the commit's pull requests
+        self.assertIsNotNone(found, "an open pull request whose head is HEAD is not found")
+        self.assertEqual((found["head"], found["branch"], found["body"]), (self.HEAD, "feat", "Rules checked: x - no change"),
+                         "the found pull request is not the one whose head is HEAD: %r" % found)
+
+    def test_a_closed_pull_request_whose_head_is_the_sha_is_not_found(self):
+        found, _api = self.read_head((0, json.dumps([REST.pull(7, self.HEAD, "feat", "main", state="closed")])))
+        self.assertIsNone(found, "a closed pull request with head HEAD is found: %r" % found)
+
+    def test_an_open_pull_request_whose_head_moved_past_the_sha_is_not_found(self):
+        found, _api = self.read_head((0, json.dumps([REST.pull(7, "d" * 40, "feat", "main")])))
+        self.assertIsNone(found, "an open pull request whose head moved off HEAD is found: %r" % found)
+
+    def test_no_pull_request_holds_the_sha_reads_none(self):
+        found, _api = self.read_head((0, "[]"))
+        self.assertIsNone(found, "an empty reply gives a pull request: %r" % found)
+
+    def test_a_failed_or_unreadable_read_is_a_stop(self):
+        for reply in ((1, 'HTTP/2 500\n\n{"message":"Server Error"}'), (0, "not json"), (0, json.dumps({"message": "Not Found"}))):
+            with self.subTest(reply=reply):
+                with self.assertRaises(merge.Stop):
+                    self.read_head(reply)
+
+
 def local_checkout_env(test):
     """The case runs as a local checkout: CLAUDE_CODE_REMOTE is stripped for the case (a cloud session answers the ready mark and the draft route
     with a refusal, and the label cases read the local route). The patch is undone at cleanup, so no other case sees the strip."""
