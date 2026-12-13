@@ -23,7 +23,7 @@ One owner per machine ends the deadlock. A hand-off keeps the owner's guard whol
 
 Risk kind: incident, per `building-guard-needs-incident`: the 3 crashes in 8 days above, landed 2026-10-28.
 
-Cost: CI only: two CI steps, about 23 Python starts per run (one per test case, one for the suite, one for the check), no file written (unmeasured).
+Cost: CI only: one step in this repo, the suite, with one Python start per test case, no file written (unmeasured). A repo that declares a shared machine runs the check itself. This repo declares none, so its CI has no step for the check (owner, 14:18 CST Dec 12, 2026, "ok good understood and approved").
 
 Protected by `lint/test_check_shared_resources.py`.
 

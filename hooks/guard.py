@@ -375,7 +375,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        `CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` or the `_FORCE` form.
                        (agent-model-cap)
                        deny. An Agent or Task spawn that sets model opus, unless Plan, designer,
-                       design-reviewer, refuter or an Explore's `Audit:` marker
+                       refuter or an Explore's `Audit:` marker
                        covers it, or sets model fable (no standing role covers Fable). The owner's typed model name lifts agent-model-floor only (owner_names_model). The general override,
                        the owner's held model on the spawn's own model, or a step grant whose words name that model lifts the refusal of an Opus or a Fable spawn
                        (override.take); none lifts the settings-write ask.
@@ -519,7 +519,7 @@ Other tools, in `judge` order:
                        it: no answers file and no lastAnswer. A sentence ending in `?`, text in a fence or inline code,
                        and a claim by an id slug alone pass. A number not in the store, an absent ref or registry, a git
                        error or a timeout passes with one stderr line. An override lifts it. (answered-claims-match-page)
-  search-claim-matches-search, check-before-add, case-new-searched
+  search-claim-matches-search, check-before-add, case-new-searched, refuter-line-unread
                        deny. Text: hooks/guard_search_claim.py
   ci-wait-cap          deny. Text: hooks/guard_ci_wait.py
   run-cancel           deny. Text: hooks/guard_run_cancel.py
@@ -1312,6 +1312,7 @@ while True:
             WORKFLOW_TOOL,
             lift_passed_hit,
             opus_spawn_hit,
+            loop_where,
         )
         _loading = "guard_brief"
         import guard_brief  # noqa: F401  its names come in by the from-import below
@@ -2359,6 +2360,7 @@ def judge(payload) -> None:
     if opus_model:
         refuse(tool, "deny", "agent-model-cap",
                model_spawn_reason(opus_model)
+               + loop_where(tool_input, opus_role)
                + (" The scan could not read this brief, so it read no marker: " + BRIEF_LITERAL_REMEDY + "."
                   if opus_unread and role_key(opus_role) != "builder" and "fable" not in opus_model.lower() else ""),
                opus_model,

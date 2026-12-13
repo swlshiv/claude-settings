@@ -41,6 +41,18 @@ def hooks_module(name):
     return importlib.import_module(name)
 
 
+def judge_rows_here():
+    """{row key: (model, effort)} of this checkout's model record, read as the judges read it (guard_agent_spawn.judge_rows).
+    {} when the record reads no rows."""
+    return hooks_module("guard_agent_spawn").judge_rows(os.path.dirname(SETTINGS)) or {}
+
+
+def judge_model(key):
+    """The model of the row `key` names in this checkout's record, or None when the record holds no such row."""
+    row = judge_rows_here().get(key.lower())
+    return row[0] if row else None
+
+
 # The row a judge with no limit of its own reads (call_judge.spawn_timeout). Named here, not read from call_judge, so the
 # test cannot agree with a wrong constant there.
 COMMAND_HOOK_ROW = "command-hook-timeout"
@@ -620,14 +632,14 @@ def judge_hooks():
 
 class JudgeModelIds(unittest.TestCase):
     def test_every_judge_names_a_full_model_id(self):
-        # The judges' models live in hooks/call_judge.py now. Any prompt or agent hook that comes back to
-        # settings.json is held to the same rule.
+        # Each call_judge.py judge names its row's key, and the row's model is the judge's model. Any prompt or agent
+        # hook that comes back to settings.json is held to the same rule.
         found, bad = 0, []
         for tool, judge in call_judge_judges().items():
             found += 1
-            model = judge[1]
+            model = judge_model(judge[1])
             if not (isinstance(model, str) and model.startswith("claude-")):
-                bad.append("call_judge.py %s model=%r" % (tool, model))
+                bad.append("call_judge.py %s row=%r model=%r" % (tool, judge[1], model))
         for label, hook in judge_hooks():
             model = hook.get("model")
             if not (isinstance(model, str) and model.startswith("claude-")):
@@ -638,7 +650,9 @@ class JudgeModelIds(unittest.TestCase):
             self.fail("model is not a full id (must start claude-): " + "; ".join(bad))
 
     def test_the_agent_judge_runs_sonnet(self):
-        model = call_judge_judges()["Agent"][1]
+        key = call_judge_judges()["Agent"][1]
+        model = judge_model(key)
+        self.assertIsNotNone(model, "the Agent judge's row %r is not in the model record" % key)
         self.assertTrue(model.startswith("claude-sonnet-"), "the Agent spawn judge runs %r, want Sonnet" % model)
 
 
@@ -795,8 +809,10 @@ class QuestionReviewer(unittest.TestCase):
         self.assertEqual(bad, [], "a prompt or agent hook runs on ArtifactData: %s" % bad)
 
     def test_the_reviewer_runs_an_opus_id(self):
-        model = call_judge_judges()["AskUserQuestion"][1]
-        self.assertTrue(isinstance(model, str) and model.startswith(OPUS_PREFIX),
+        key = call_judge_judges()["AskUserQuestion"][1]
+        model = judge_model(key)
+        self.assertIsNotNone(model, "the question reviewer's row %r is not in the model record" % key)
+        self.assertTrue(model.startswith(OPUS_PREFIX),
                         "the question reviewer model is %r, want a full id starting %s" % (model, OPUS_PREFIX))
 
     def test_call_judge_hook_uses_only_command_hook_keys(self):
@@ -974,8 +990,8 @@ class SendMessageJudge(unittest.TestCase):
                         "SendMessage has only prompt hooks, which cannot read the Standing sessions roster or the sender's transcript")
 
 
-# Every judge in hooks/call_judge.py must have a row in the model-per-role table
-# (docs/decisions/agent-model-cap.md), and that row's model must equal the module's model.
+# Every judge in hooks/call_judge.py names a row of the model-per-role table (docs/decisions/agent-model-cap.md) by its key,
+# and the judge's model is that row's model (guard_agent_spawn.judge_rows reads both).
 RECORD = os.path.join(os.path.dirname(SETTINGS), "docs", "decisions", "agent-model-cap.md")
 ROW_NAMES = {"Agent": "Agent spawn judge", "AskUserQuestion": "question reviewer",
              "ArtifactData": "question reviewer"}  # first-cell words of each row; the question reviewer row covers both
@@ -987,29 +1003,23 @@ def table_rows(text):
             if line.startswith("|")]
 
 
-def table_gaps(text, judges):
-    """One line per judge the table does not name, or names with another model. judges: tool -> judge tuple."""
-    rows = table_rows(text)
-    gaps = []
-    for tool, judge in judges.items():
-        named = [r for r in rows if len(r) >= 2 and ROW_NAMES.get(tool, tool) in r[0]]
-        model = judge[1] or ""
-        if not named:
-            gaps.append("%s: no model-table row names it" % tool)
-        elif not any(model and model in r[1] for r in named):
-            gaps.append("%s: table model is not %s" % (tool, model))
-    return gaps
+def table_gaps(rows, judges):
+    """One line per judge whose row key the record does not hold. rows: judge_rows() of the record; judges: tool -> judge tuple,
+    whose [1] is the row key."""
+    return ["%s: no model-table row for key %r" % (tool, judge[1]) for tool, judge in judges.items()
+            if judge[1].lower() not in rows]
 
 
 class JudgeModelRows(unittest.TestCase):
     def setUp(self):
         with open(RECORD, encoding="utf-8") as f:
             self.text = f.read()
+        self.rows = judge_rows_here()
 
     def test_every_call_judge_judge_has_a_row_with_its_model(self):
         judges = call_judge_judges()
         self.assertEqual(sorted(judges), sorted(ROW_NAMES), "call_judge.py judges changed; update ROW_NAMES")
-        self.assertEqual(table_gaps(self.text, judges), [])
+        self.assertEqual(table_gaps(self.rows, judges), [])
 
     def test_the_question_row_names_the_standing_grant(self):
         # The reviewer runs Opus under the owner's class-level standing grant (decision question-reviewer-agent-hook).
@@ -1017,17 +1027,18 @@ class JudgeModelRows(unittest.TestCase):
         self.assertTrue(row and "standing grant" in row[0][1], "the question reviewer row does not name its standing grant")
 
     def test_check_goes_red_when_the_agent_row_is_missing(self):
-        # Mutation: take the Agent row's name out. The check must name it.
-        self.assertTrue(any(ROW_NAMES["Agent"] in r[0] for r in table_rows(self.text)),
-                        "the judge row changed; update this mutation")
-        mutated = self.text.replace(ROW_NAMES["Agent"], "")
-        gaps = table_gaps(mutated, call_judge_judges())
-        self.assertTrue(any(g.startswith("Agent:") for g in gaps), gaps)
-
-    def test_check_goes_red_when_the_table_model_differs(self):
+        # Mutation: the record holds no row under the Agent judge's key. The check must name that judge and key.
         judges = call_judge_judges()
-        wrong = dict(judges, Agent=(judges["Agent"][0], "claude-haiku-9-9") + tuple(judges["Agent"][2:]))
-        self.assertTrue(any(g.startswith("Agent: table model") for g in table_gaps(self.text, wrong)))
+        key = judges["Agent"][1].lower()
+        self.assertIn(key, self.rows, "the Agent judge's row is gone; update this mutation")
+        mutated = {k: v for k, v in self.rows.items() if k != key}
+        self.assertEqual(table_gaps(mutated, judges), ["Agent: no model-table row for key %r" % judges["Agent"][1]])
+
+    def test_check_goes_red_when_the_row_key_is_unknown(self):
+        # Mutation: a judge names a row key the record does not hold. The check must name that judge and key.
+        judges = call_judge_judges()
+        wrong = dict(judges, Agent=(judges["Agent"][0], "no such row") + tuple(judges["Agent"][2:]))
+        self.assertEqual(table_gaps(self.rows, wrong), ["Agent: no model-table row for key 'no such row'"])
 
 
 class PermissionsAllow(unittest.TestCase):

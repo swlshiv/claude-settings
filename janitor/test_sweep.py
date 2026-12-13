@@ -8551,13 +8551,16 @@ class AgentEndRulingTests(_AgentEndFixture):
         file outside build and package folders, with the reason shown). `build/` is not a throwaway name, so it
         keeps the tree. `.env.local` is in the throwaway set and names nothing. This runs on ANOTHER finished
         agent's idle tree (the own tree is always kept), and the control tree beside it is removed in the same
-        run. The proof reads show the files are ignored and not untracked, before any age is set."""
+        run. The proof reads show the files are ignored and not untracked, before any age is set. Three more outside
+        entries make four, so the reason names the first three and ends with the total: `showing 3 of 4`."""
         with open(os.path.join(self.primary, ".git", "info", "exclude"), "a", encoding="utf-8") as handle:
-            handle.write(".env.local\nbuild/\n")
+            handle.write(".env.local\nbuild/\nowner-b/\nowner-c/\nowner-d/\n")
         ending = self.add("igned")
         control, subject = self.control_tree("igntwin"), self.control_tree("ign")
         write(os.path.join(subject, ".env.local"), "API_TOKEN=test-only\n")
         write(os.path.join(subject, "build", "out.bin"), "built\n")
+        for name in ("owner-b", "owner-c", "owner-d"):
+            write(os.path.join(subject, name, "out.bin"), "kept\n")
         self.assertEqual(guard.porcelain(subject), [], "the fixture tree is not clean")
         self.assertTrue(any(line.startswith("!! ") for line in guard.porcelain(subject, ignored=True)),
                         "the fixture files are not git-ignored")
@@ -8566,11 +8569,13 @@ class AgentEndRulingTests(_AgentEndFixture):
         self.fire("igned", ending)
         with self.subTest(control="clean pushed tree idle 31 min is removed"):
             self.assertRemoved(control)
-        with self.subTest(arm="kept, and the reason names build/"):
+        with self.subTest(arm="kept, and the reason names build/ and ends with its total"):
             self.assertKept(subject)
             reason = str((tree_row(self.last_row(), subject) or {}).get("reason", ""))
             self.assertTrue(reason.startswith("ignored-kept"), "the tree is kept for another reason: %r" % reason)
             self.assertIn("build", reason, "the reason does not name the ignored entry build/: %r" % reason)
+            self.assertTrue(reason.endswith("; showing 3 of 4"),
+                            "the reason does not end with the total of the ignored entries: %r" % reason)
 
     def test_a_clean_pushed_tree_holding_an_ignored_owner_backup_is_kept_with_its_reason(self):
         """The owner's backup under `local/` (a folder git ignores, shown as `!! local/`) is outside the throwaway
@@ -14223,8 +14228,8 @@ class DirtyTreeArchiveTests(unittest.TestCase):
             self.assertTrue(os.path.isdir(keep), "the dirty tree was removed, not kept")
             self.assertIsNone(self.archive_sha(repo, "lane-c30"), "a push reached archive/lane-c30")
             line = self.row(out, keep) or ""
-            self.assertRegex(line, r"ignored-kept: ignored\.log\s*$",
-                             "the kept row does not read ignored-kept and name ignored.log: %r" % line)
+            self.assertRegex(line, r"ignored-kept: ignored\.log; total: 1\s*$",
+                             "the kept row does not read ignored-kept, name ignored.log and end with its total: %r" % line)
         with self.subTest(control="dirty tree whose only ignored file is throwaway is archived"):
             self.expect_archived(control, repo, "lane-c30-ctl", "control: dirty tree, only __pycache__ output ignored")
         self.assertEqual(self.archive_refs(repo), ["lane-c30-ctl"],

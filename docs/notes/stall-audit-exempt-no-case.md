@@ -1,0 +1,1 @@
+- stall-audit-exempt-no-case: hooks/stall_watch.py skips the audit agent in its long-agent check (`audit_hold_agent`). No test in hooks/ or tests/ names `audit_hold_agent`. Searched by name, with no coverage run. Seen: 2026-12-13 x1
