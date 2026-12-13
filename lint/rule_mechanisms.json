@@ -649,7 +649,7 @@
     "style-simple-answer-short": {
       "mechanism": {
         "kind": "judgment",
-        "reason": "Whether a question was simple, and whether the answer held to 1 to 3 sentences, is a content judgment."
+        "reason": "Whether an answer is in proportion to what was asked is a content judgment."
       }
     },
     "style-full-detail-on-request": {
