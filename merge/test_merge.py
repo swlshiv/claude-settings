@@ -19271,11 +19271,13 @@ class PullsHost(merge.Host):
     and the open list give it (a replacement names its source pull request in that body)."""
     def __init__(self, pulls, check_rows, pulls_error=None, required=("checks",), workflow_runs=None, ignore=None, compares=None, compare_error=None,
                  base_compare_error=None, comments=(), comments_error=None, count_gh=False, files=None, files_error=None, changed_files=None, repo=None,
-                 commits=None, trees=None, bodies=None, per_issue=None, per_issue_error=None):
+                 commits=None, trees=None, bodies=None, per_issue=None, per_issue_error=None, events=None, filter_since=False):
         super().__init__(list(required), base="main", minute=60, pause=lambda s: None, ignore=ignore, repo=repo)
         self.bodies = dict(bodies or {})  # pull request number -> its body
         self.per_issue = {int(k): list(v) for k, v in (per_issue or {}).items()}  # issue number -> its comments, served by issues/<n>/comments in the order given
         self.per_issue_error = {int(k): v for k, v in (per_issue_error or {}).items()}  # issue number -> the message of a failed read of its comments
+        self.events = None if events is None else {int(k): list(v) for k, v in events.items()}  # issue number -> its events; None: the events read is unscripted
+        self.filter_since = filter_since  # True: the repo-wide read answers only the comments updated at or after its `since`, as GitHub does
         self.pulls = [{**d, "body": self.bodies[d["number"]]} if d["number"] in self.bodies else d for d in pulls]
         self.check_rows, self.pulls_error = check_rows, pulls_error
         self.comments, self.comments_error = list(comments), comments_error  # the repo-wide issue comments, oldest first
@@ -19390,7 +19392,11 @@ class PullsHost(merge.Host):
         if rel == "issues/comments":
             if self.comments_error:
                 raise merge.Stop(self.comments_error)
-            return self.comments
+            since = (fields or {}).get("since", "")
+            return [c for c in self.comments if c["updated_at"] >= since] if self.filter_since else self.comments
+        m = re.fullmatch(r"issues/(\d+)/events", rel)
+        if m and self.events is not None:
+            return self.events.get(int(m.group(1)), [])
         m = re.fullmatch(r"commits/([^/]+)/check-runs", rel)
         if m:
             return self.check_rows.get(m.group(1), [])
@@ -20089,17 +20095,21 @@ class ReadyBatchReadsLint(Env):
     served by a PullsHost, so they hold whatever row the reader gives: the set is ready_batch_numbers on its rows, and the --build member set is
     combine_train.batch_rows on the same reader. Every head here is ready: a passing review record, with the lint `verdicts` gives it."""
 
-    def host_for(self, verdicts, drafts=(), batch=None):
+    def host_for(self, verdicts, drafts=(), batch=None, created=None, posted=None, labels=None, unrecorded=(), events=None, filter_since=False):
         """-> a PullsHost of ready heads: `verdicts` maps a pull request number to its lint, a verdict word (PASS, FAIL), "unknown" (a comment that names the
         head with no Result line), "stale" (a PASS that names the head the pull request had before its live one) or None (no lint comment). The head is
         head_of(number). `drafts` holds the numbers of reviewed drafts (batch_pull's draft flag); each carries the same passing review record. `batch`, when
         given, is (number, name, lanes): an open integration PR `number` on the integration branch of batch `name`, whose freeze block carries `lanes`
-        (their heads are head_of). It has no review record, so it reads `no record` and is no member of the set."""
+        (their heads are head_of). It has no review record, so it reads `no record` and is no member of the set.
+        The options, each a map from a pull request number unless said: `created` gives its created_at, `posted` the created_at of its record comment,
+        `labels` its label names; `unrecorded` lists open pull requests with no record (created_at and labels apply); `events` gives its events; `filter_since`
+        makes the repo-wide comment read honour `since` (PullsHost)."""
+        created, posted, labels = created or {}, posted or {}, labels or {}
         pulls, comments = [], []
         for n, verdict in sorted(verdicts.items()):
             head = head_of(n)
-            pulls.append(batch_pull(n, head, draft=n in drafts))
-            comments.append(review_comment(900 + n, n, record_text(rounds=REVIEW_PASS, head=head, n=n)))
+            pulls.append(batch_pull(n, head, draft=n in drafts, created_at=created.get(n, "2026-10-01T00:00:00Z")))
+            comments.append(review_comment(900 + n, n, record_text(rounds=REVIEW_PASS, head=head, n=n), created=posted.get(n, "2026-10-02T00:00:00Z")))
             if verdict == "unknown":
                 body = "\n".join([LANE_LINT_MARKER, f"PR: #{n}", f"Head: {head}"]) + "\n"  # no Result line: lint_state reads it unknown
                 comments.append({**lint_comment(700 + n, head, n=n), "body": body})
@@ -20107,11 +20117,16 @@ class ReadyBatchReadsLint(Env):
                 comments.append(lint_comment(500 + n, stale_head_of(n), "PASS", n=n))
             elif verdict:
                 comments.append(lint_comment(500 + n, head, verdict, n=n))
+        for n in unrecorded:
+            pulls.append(batch_pull(n, head_of(n), created_at=created.get(n, "2026-10-01T00:00:00Z")))
+        for d in pulls:
+            if d["number"] in labels:
+                d["labels"] = [{"name": name} for name in labels[d["number"]]]
         if batch:
             number, name, lanes = batch
             pulls.append(batch_pull(number, head_of(number), head_ref=merge.integration_branch(name),
                                     body="\n".join(merge.freeze_lines(name, {n: head_of(n) for n in lanes}))))
-        host = PullsHost(pulls, {}, comments=comments)
+        host = PullsHost(pulls, {}, comments=comments, events=events, filter_since=filter_since)
         host.cwd = self.co  # the clone the reader's git reads would use, never the checkout the test runs in
         return host
 
@@ -20289,8 +20304,8 @@ class ReadyBatchReadsLint(Env):
 
 
 class ConfirmBatchHint(CloudSession):
-    """The batch hint that `merge <pr> --confirm` and `merge <pr> --ready` print on a ready pull request: one read of the CI queue depth
-    (Host.queued_runs), then one line. The queue depth gates only empty against not empty: an empty queue says the pull request goes alone and
+    """The batch hint that `merge <pr> --confirm` prints on a ready pull request, and `--ready` does not (owner, 00:28 CST Dec 13, "good ya fix that"):
+    one read of the CI queue depth (Host.queued_runs), then one line. The queue depth gates only empty against not empty: an empty queue says the pull request goes alone and
     reads no ready list. A queue that is not empty reads the ready, reviewed pull requests (merge.reviewed_read) and names the set the build takes:
     combine_train.batch_rows, the lane lint rows (heads with no proof yet) but the front PR (the lowest number), which merges alone. #7 is named when it is a lane lint row. The count
     of that set is judged by the verdict (combine_train.batch_verdict) on the measures of the integration history: a fold gives a batch runner the build command, and a lane is
@@ -20624,6 +20639,7 @@ class ConfirmBatchHint(CloudSession):
         self.assertEqual(self.host.queue_reads, 0, "a batch integration PR's confirm read the queue %d times, want none" % self.host.queue_reads)
 
     def test_ready_flag_hint_after_mark(self):
+        """--ready marks #7 ready and prints no queue hint: the hint is --confirm's alone (owner, 00:28 CST Dec 13, "good ya fix that")."""
         self.host.draft = True
         events = []  # the order the mark and the queue read happen in
         mark = self.host.ready
@@ -20633,15 +20649,15 @@ class ConfirmBatchHint(CloudSession):
         rc, text, reads = self.hint_run("7", "--ready", depth=3, ready=(8,))
         self.assertEqual(events.count("ready"), 1, "scope: --ready did not mark #7 ready once: " + text)
         self.assertEqual(rc, 0, text)
-        self.assertIn("queued", events, "the queue was not read after --ready marked #7 ready: " + text)
-        self.assertLess(events.index("ready"), events.index("queued"), "the queue was read before #7 was marked ready: " + text)
-        self.assertEqual(len(batch_hint_lines(text)), 1, "--ready after the mark printed no one queue hint line: " + text)
+        self.assertNotIn("queued", events, "--ready read the CI queue after it marked #7 ready, and the hint is --confirm's alone: " + text)
+        self.assertEqual(batch_hint_lines(text), [], "--ready after the mark printed a queue hint line, and the hint is --confirm's alone: " + text)
 
     def test_ready_flag_on_a_ready_pr_prints_the_hint(self):
-        rc, text, reads = self.hint_run("7", "--ready", depth=3, ready=(8,))  # #7 is ready already: the mark is skipped, the hint is not
-        self.assertEqual(self.host.queue_reads, 1, "scope: --ready on a ready pull request read the queue %d times, want once: %s" % (self.host.queue_reads, text))
+        """#7 is ready already, and --ready reads no queue and prints no hint (owner, 00:28 CST Dec 13, "good ya fix that")."""
+        rc, text, reads = self.hint_run("7", "--ready", depth=3, ready=(8,))  # #7 is ready already: the mark is skipped, and the hint is --confirm's alone
+        self.assertEqual(self.host.queue_reads, 0, "--ready on a ready pull request read the queue %d times, want none: %s" % (self.host.queue_reads, text))
         self.assertEqual(rc, 0, text)
-        self.assertEqual(len(batch_hint_lines(text)), 1, "--ready on a ready pull request printed no one queue hint line: " + text)
+        self.assertEqual(batch_hint_lines(text), [], "--ready on a ready pull request printed a queue hint line, and the hint is --confirm's alone: " + text)
 
     def test_queued_runs_reads_the_queued_run_count_in_one_get(self):
         """Host.queued_runs, the real read: one GET of actions/runs with status queued and one run a page, reading total_count."""
@@ -20662,6 +20678,127 @@ class ConfirmBatchHint(CloudSession):
         joined = " ".join(h.calls[0])
         for want in ("actions/runs", "status=queued", "per_page=1"):
             self.assertIn(want, joined, "the queued read has no %r: %s" % (want, joined))
+
+DAY_SECONDS = 86400
+
+def iso_at(epoch):
+    """-> the UTC time `epoch` as a GitHub timestamp: the form the comment window's cut and the comments' times are compared in."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
+
+class QueueHintReads(Env):
+    """What the queue hint reads, through combine_hint (its own call), on the real reader: merge.reviewed_read served by a PullsHost whose clock is
+    FAKE_NOW. The repo-wide comment read starts at the newer of the oldest open pull request's creation and seven days back (comment_floor, hint_read).
+    The hint reads no CI column (head_state) and no label event (reviewed_read's hint_days branches). The controls run reviewed_read with no hint: the
+    window and those reads are the hint's alone. The asserts name what the reader sent or read, so the red runs on the old code are asserts."""
+
+    def hint(self, host):
+        """-> what combine_hint prints for `host`. A trigger is given, as queue_hint gives one, so the comment window applies."""
+        host.now = lambda: FAKE_NOW  # comment_floor reads the host's clock: pinned, so the cut is one value on every run
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            merge.combine_hint(self.co, host, trigger="the CI queue holds 3 queued runs")
+        return out.getvalue()
+
+    def reviewed(self, host):
+        """Control: the reviewed list with no hint, its own call."""
+        host.now = lambda: FAKE_NOW
+        merge.reviewed_read(host, None, ledger=[])
+
+    @staticmethod
+    def comment_reads(host):
+        """-> the `since` of each repo-wide comment read the host made, in order."""
+        return [fields.get("since") for rel, fields in host.list_calls if rel == "issues/comments"]
+
+    def test_the_hint_reads_comments_from_seven_days_back_when_the_oldest_pull_request_is_older(self):
+        old = iso_at(FAKE_NOW - 30 * DAY_SECONDS)
+        cut = iso_at(FAKE_NOW - 7 * DAY_SECONDS)
+        host = ReadyBatchReadsLint.host_for(self, {7: "PASS", 8: "PASS"}, created={7: old, 8: iso_at(FAKE_NOW - DAY_SECONDS)})
+        self.hint(host)
+        sent = self.comment_reads(host)
+        self.assertEqual(len(sent), 1, "scope: the hint made %d repo-wide comment reads, want one: %r" % (len(sent), host.list_calls))
+        self.assertLess(old, cut, "scope: the oldest pull request is not older than the window, so the floor is not in play")
+        self.assertEqual(sent[0], cut, "the hint's comment read starts at %s, the oldest pull request's creation, not seven days back (%s)" % (sent[0], cut))
+
+    def test_the_reviewed_list_reads_comments_from_the_oldest_pull_request_control(self):
+        """Control, green on the old code and the new: the window is the hint's alone, so the reviewed list reads from the oldest creation."""
+        old = iso_at(FAKE_NOW - 30 * DAY_SECONDS)
+        host = ReadyBatchReadsLint.host_for(self, {7: "PASS", 8: "PASS"}, created={7: old, 8: iso_at(FAKE_NOW - DAY_SECONDS)})
+        self.reviewed(host)
+        self.assertEqual(self.comment_reads(host), [old], "the reviewed list's comment read did not start at the oldest pull request's creation %s: %r" % (old, host.list_calls))
+
+    def test_the_hint_reads_from_the_oldest_creation_when_that_is_inside_the_window_control(self):
+        """Control, green on both: an oldest pull request opened two days back is the newer bound, so the read starts at its creation."""
+        young = iso_at(FAKE_NOW - 2 * DAY_SECONDS)
+        host = ReadyBatchReadsLint.host_for(self, {7: "PASS"}, created={7: young})
+        self.hint(host)
+        self.assertEqual(self.comment_reads(host), [young], "the hint's comment read did not start at the oldest creation %s inside the window: %r" % (young, host.list_calls))
+
+    def hint_fixture(self):
+        """A ready head with a record and a lint PASS (#7: a CI column the reviewed list reads), and an open pull request with the batch label and no
+        record (#9: a label event the reviewed list reads, since no record gives it a state the label rule skips)."""
+        event = {"event": "labeled", "label": {"name": "batch"}, "created_at": iso_at(FAKE_NOW - DAY_SECONDS)}
+        return ReadyBatchReadsLint.host_for(self, {7: "PASS"}, unrecorded=(9,), labels={9: ["batch"]}, events={9: [event]})
+
+    def test_the_hint_reads_no_ci_column_and_no_label_event(self):
+        host = self.hint_fixture()
+        self.hint(host)
+        self.assertIn("issues/comments", host.reads, "scope: the hint never reached the reader's comment read: %r" % (host.list_calls,))
+        self.assertNotIn("commits/%s/check-runs" % head_of(7), host.reads, "the hint read the CI column of #7 (its check runs): %r" % (host.reads,))
+        self.assertNotIn("issues/9/events", host.reads, "the hint read the label events of #9, which the hint judges no age by: %r" % (host.reads,))
+
+    def test_the_reviewed_list_reads_the_ci_column_and_the_label_event_control(self):
+        """Control, green on the old code and the new: the same fixture with no hint reads both."""
+        host = self.hint_fixture()
+        self.reviewed(host)
+        self.assertIn("commits/%s/check-runs" % head_of(7), host.reads, "the reviewed list did not read the CI column of #7: %r" % (host.reads,))
+        self.assertIn("issues/9/events", host.reads, "the reviewed list did not read the label events of #9: %r" % (host.reads,))
+
+    def test_a_record_posted_today_puts_its_pull_request_in_the_hint_set(self):
+        """#7 was opened forty days back and its record was posted two hours before the read, a lane lint still to run: it is in the set. #8 was opened an
+        hour before the read, after the record, so a comment read that starts at the newest creation would hide the record."""
+        host = ReadyBatchReadsLint.host_for(self, {7: None}, unrecorded=(8,), created={7: iso_at(FAKE_NOW - 40 * DAY_SECONDS), 8: iso_at(FAKE_NOW - 3600)},
+                                            posted={7: iso_at(FAKE_NOW - 2 * 3600)}, filter_since=True)
+        seen = []
+        real = merge.ready_batch_numbers
+        def watch(rows, pulls):
+            seen.append(real(rows, pulls))
+            return seen[-1]
+        with unittest.mock.patch.object(merge, "ready_batch_numbers", watch):
+            self.hint(host)
+        self.assertEqual(len(seen), 1, "scope: the hint sorted its ready rows %d times, want once: %r" % (len(seen), host.list_calls))
+        self.assertEqual(seen[0], [7], "the hint's set is %r, want [7]: the comment read dropped the record #7 posted today" % (seen[0],))
+
+class RouteCostLine(Env):
+    """The one stderr line a run ends with, `merge: gh calls N: <method> <route>: <count>, ...` (merge.route_cost_line), from a run that builds its own
+    real Host, so the Host's route counts reach it: the gh shim answers, and the line counts the calls by route, biggest first. Not a GhHalf subclass:
+    the GhHalf tests must not run twice."""
+    set, calls = GhHalf.set, GhHalf.calls
+
+    def setUp(self):
+        super().setUp()
+        gh_case_setup(self)
+
+    def test_a_run_ends_with_one_stderr_line_of_gh_calls_by_route(self):
+        self.set(checks_seq=[[("checks", "pass", "")]])
+        out, err = io.StringIO(), io.StringIO()
+        prior = os.getcwd()
+        os.chdir(self.co)
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = merge.main(["--reviewed"])  # no host argument: main builds its own Host, and the line counts that Host's calls
+        finally:
+            os.chdir(prior)
+        self.assertEqual(rc, 0, out.getvalue() + err.getvalue())
+        lines = [x for x in err.getvalue().splitlines() if x.startswith("merge: gh calls ")]
+        self.assertEqual(len(lines), 1, "a run that made gh calls printed %d gh-call lines on stderr, want one: %s" % (len(lines), err.getvalue()))
+        self.assertEqual(err.getvalue().splitlines()[-1], lines[0], "the gh-call line is not the run's last stderr line: %s" % err.getvalue())
+        m = re.fullmatch(r"merge: gh calls (\d+): ([A-Z]+ \S+: \d+(?:, [A-Z]+ \S+: \d+)*)", lines[0])
+        self.assertIsNotNone(m, "the gh-call line is not `merge: gh calls N: <method> <route>: <count>, ...`: " + lines[0])
+        total = int(m.group(1))
+        routes = [(method, route, int(count)) for method, route, count in re.findall(r"([A-Z]+) (\S+?): (\d+)", m.group(2))]
+        self.assertEqual(sum(c for _m, _r, c in routes), total, "the per-route counts do not add up to the total %d: %s" % (total, lines[0]))
+        self.assertEqual([c for _m, _r, c in routes], sorted((c for _m, _r, c in routes), reverse=True), "the routes are not biggest first: " + lines[0])
+        self.assertEqual(total, len(self.calls().splitlines()), "the line counts %d gh calls, the shim logged %d: %s" % (total, len(self.calls().splitlines()), lines[0]))
 
 class MergeRoleCheck(CloudSession):
     """A cloud session's `merge <pr> --confirm` runs only when the session's merge role is one the merge tool accepts: a lane's role record, or a batch runner's or a coordinator's hat lease (merge/merge.py MERGE_ROLES; decision session-tiers).
