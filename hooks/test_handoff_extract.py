@@ -78,13 +78,14 @@ def multi_edit_call(tu, path, edits):
         "timestamp": STAMP}
 
 
-def write_jsonl(folder, records):
-    """One record per line, in the compact form Claude Code writes (no space after `:` or `,`): the owner-message filter
-    reads that form, so a spaced fixture would drop every typed turn."""
+def write_jsonl(folder, records, spaced=False):
+    """One record per line, in the compact form Claude Code writes (no space after `:` or `,`). `spaced=True` writes the
+    default JSON form instead, with a space after each `:` and `,`, so a case can pin a transcript in either form."""
     path = os.path.join(folder, TRANSCRIPT_NAME)
+    separators = (", ", ": ") if spaced else (",", ":")
     with open(path, "w", encoding="utf-8") as f:
         for rec in records:
-            f.write(json.dumps(rec, separators=(",", ":")) + "\n")
+            f.write(json.dumps(rec, separators=separators) + "\n")
     return path
 
 
@@ -104,9 +105,9 @@ def no_other_handoffs(sid):
     return os.path.join(ROOT, "no-such-handoff-" + sid + ".md")
 
 
-def extract_of(folder, records, handoff_text, handoff_path_of=no_other_handoffs):
+def extract_of(folder, records, handoff_text, handoff_path_of=no_other_handoffs, spaced=False):
     """The extract's text for one transcript and one current handoff."""
-    transcript = write_jsonl(folder, records)
+    transcript = write_jsonl(folder, records, spaced=spaced)
     handoff = handoff_at(folder, handoff_text)
     return handoff_extract.build_extract(SID, transcript, handoff, handoff_path_of)
 
@@ -357,6 +358,17 @@ def case_pasted_block_is_cut_with_its_mark():
     return problems
 
 
+def case_spaced_transcript_owner_message_is_found():
+    """A transcript in the default JSON form, with a space after each colon, still holds the owner's typed message: Part 1
+    prints it whole. The compact form is the case above; this is the spaced one."""
+    folder = case_dir("spaced-transcript")
+    msg = "Keep this spaced line whole."
+    text = extract_of(folder, [typed(msg)], "# Handoff\n", spaced=True)
+    got = kinds_and_words(text)
+    if got != [("typed", msg)]:
+        return ["the owner message is not in Part 1 of a spaced transcript: got %r, want [('typed', %r)]" % (got, msg)]
+    return []
+
 CASES = (
     case_owner_messages_keep_typed_mid_turn_and_answers_in_order,
     case_owner_messages_leave_out_tool_results_and_harness_text,
@@ -367,6 +379,7 @@ CASES = (
     case_missing_transcript_keeps_both_parts_and_says_why,
     case_owner_message_of_1750_characters_prints_whole,
     case_pasted_block_is_cut_with_its_mark,
+    case_spaced_transcript_owner_message_is_found,
 )
 
 
