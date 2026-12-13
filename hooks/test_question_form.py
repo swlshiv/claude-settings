@@ -3091,6 +3091,31 @@ def case_step_ruling_slug_or_path_holding_the_word_is_no_citation():
           not _step_kept(lines, "rs-path-shiv"), str(lines)[:200])
 
 
+def case_step_ruling_bookkeeping_phrases_are_no_citation():
+    steps = {"rs-real": "Ruling (owner): the batch merge gate stays closed on main.",
+             "rs-lane": "The batch merge gate runs in Lane: owner on each step.",
+             "rs-state": "The batch merge gate, State: waiting on owner, runs on each step.",
+             "rs-waiting": "The batch merge gate is waiting on owner for each step.",
+             "rs-waiting-the": "The batch merge gate is waiting on the owner for each step.",
+             "rs-empty": "The batch merge gate\nLane: owner\nState: waiting on owner\nwaiting on the owner"}
+    lines = _step_lines("step-bookkeeping", steps)
+    check("step bookkeeping: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    check("step bookkeeping (scope): a real ruling sentence in the same fixture is a step line",
+          _step_kept(lines, "rs-real"), str(lines)[:200])
+    check("step bookkeeping: a sentence whose only ruling word is in 'Lane: owner' is no step line",
+          not _step_kept(lines, "rs-lane"), str(lines)[:200])
+    check("step bookkeeping: a sentence whose only ruling word is in 'State: waiting on owner' is no step line",
+          not _step_kept(lines, "rs-state"), str(lines)[:200])
+    check("step bookkeeping: a sentence whose only ruling word is in 'waiting on owner' is no step line",
+          not _step_kept(lines, "rs-waiting"), str(lines)[:200])
+    check("step bookkeeping: a sentence whose only ruling word is in 'waiting on the owner' is no step line",
+          not _step_kept(lines, "rs-waiting-the"), str(lines)[:200])
+    check("step bookkeeping (empty): a multi-line note whose only ruling words are bookkeeping phrases is no step line",
+          not _step_kept(lines, "rs-empty"), str(lines)[:200])
+
+
 # ------------------------------------------------------------------ records: rare words, no fixed count, the cut said
 #
 # A record's score counts its shared words, a rare word for more than a common one. Equal scores go to the newer ruling.
@@ -5617,6 +5642,7 @@ def main():
                  case_past_ruling_text_unchecked_ruled_entry_keeps_its_mark,
                  case_past_ruling_text_record_with_several_rulings_shows_its_first,
                  case_step_ruling_slug_or_path_holding_the_word_is_no_citation,
+                 case_step_ruling_bookkeeping_phrases_are_no_citation,
                  case_named_rulings_full_id, case_named_rulings_bare_slug, case_named_rulings_ruled_store_id,
                  case_named_rulings_several_lines_name_two_ids, case_named_rulings_code_line_yields_none,
                  case_named_rulings_problem_line_yields_none, case_named_rulings_longer_word_is_no_name,
