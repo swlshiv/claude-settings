@@ -237,6 +237,7 @@ def short(text, n=200):
 
 
 def run_precompact_as(c, tpath, agent_id):
+    # copy-of: hooks/test_checks_never_raise.py: the hook payload's keys come from Claude Code, outside this repo
     payload = {"session_id": c.session_id, "transcript_path": tpath, "cwd": c.repo,
                "hook_event_name": "PreCompact", "agent_id": agent_id, "agent_type": "probe:agent"}
     return c.run([], payload)
@@ -275,7 +276,100 @@ def agent_rows(c, tpath):
           after[1] is not None and after[1] != before[1], "state now: %s" % short(after[1]))
 
 
+# --------------------------------------------------------------------------- dropped lines
+# From the second compaction on, PreCompact stores the handoff's text and the lines the rewrite dropped since the
+# compaction before, in the state file: state["dropped"] holds one item per dropped line, and an item's strings
+# name the line and its section. The shape is read loosely (strings, or objects holding strings), and whitespace
+# is folded, so a case reads what an item says, not how it is keyed.
+
+ASK_PHRASE = "options as rows, recency fold"
+ASK_LINE = "- `lane:card-wording-shrink` (approved 14:00 CST, not started): " + ASK_PHRASE
+KEEP_PHRASE = "`lane:keep-me` stays in the handoff"
+KEEP_LINE = "- " + KEEP_PHRASE
+SECTION = "Work in flight"
+
+
+def folded(text):
+    return " ".join((text or "").split())
+
+
+def section_text(lines):
+    """A handoff whose one section holds `lines`, each on a line of its own."""
+    return "# Handoff\n\n## %s\n" % SECTION + "".join(line + "\n" for line in lines)
+
+
+def dropped_of(state):
+    """The state's dropped list as one folded string per item, or None when the state holds no list."""
+    if not isinstance(state, dict) or not isinstance(state.get("dropped"), list):
+        return None
+    return [folded(" ".join(flat_values(item))) for item in state["dropped"]]
+
+
+def drops(state, phrase, section=SECTION):
+    """True when one dropped item holds `phrase` and names `section`, whitespace folded."""
+    return any(folded(phrase) in item and section in item for item in (dropped_of(state) or []))
+
+
+def tree_bytes(root):
+    """Every file under `root`: {absolute path: bytes}."""
+    out = {}
+    for dp, _, names in os.walk(root):
+        for name in names:
+            path = os.path.join(dp, name)
+            with open(path, "rb") as f:
+                out[path] = f.read()
+    return out
+
+
+def changed_paths(before, after):
+    """The paths that the run made or changed: `before` maps a path to its bytes, a missing path to None."""
+    return sorted(p for p in after if before.get(p) != after[p])
+
+
+def dropped_transcript(c):
+    tpath = os.path.join(c.root, "transcript.jsonl")
+    write_transcript(tpath, [transcript_line("user", [{"type": "text", "text": "hello"}])])
+    return tpath
+
+
+def compact_twice(c, tpath, first, second):
+    """PreCompact with the handoff at `first`, then with the handoff rewritten to `second` and PreCompact again.
+    Returns the two runs, the state after the second run, and the config dir's bytes before and after the second run.
+    The snapshot is taken after the rewrite, so the rewrite itself is not in the changes."""
+    put(c.handoff_path(), first)
+    p1 = c.run_precompact(tpath)
+    put(c.handoff_path(), second)
+    before = tree_bytes(c.cfg)
+    p2 = c.run_precompact(tpath)
+    return p1, p2, c.read_state(), before, tree_bytes(c.cfg)
+
+
+def check_cut_between_compactions():
+    """A line the rewrite cuts is stored under its section. The second compaction writes only the digest and the state
+    file: the cost of the drop list is one state field, and no new file."""
+    c = Case("cut")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, before, after = compact_twice(
+            c, tpath, section_text([ASK_LINE, KEEP_LINE]), section_text([KEEP_LINE]))
+        check("cut: the second PreCompact exits 0", p2.returncode == 0,
+              "returncode=%r stderr=%r" % (p2.returncode, p2.stderr[-300:]))
+        check("cut: the second PreCompact stores the cut line under its section", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+        added = [p for p in after if p not in before]
+        check("cut: the second PreCompact makes no new file under the config dir", not added,
+              "new files: %r" % [os.path.relpath(p, c.cfg) for p in added])
+        written = changed_paths(before, after)
+        check("cut: the second PreCompact changes only the digest and the state file",
+              set(written) <= {c.digest_path(), c.state_path()},
+              "changed files: %r" % [os.path.relpath(p, c.cfg) for p in written])
+    finally:
+        c.cleanup()
+
+
 def case_precompact_writes_digest_and_state():
+    """The digest and the state file, and the dropped list: a line cut between two compactions is stored under its
+    section, and the second compaction writes no file but those two."""
     c = Case("basic")
     try:
         old_block = "OLDBLOCK" + ("A" * 40000)
@@ -332,6 +426,182 @@ def case_precompact_writes_digest_and_state():
             check("basic: state names the repo top level",
                   state_names_path(state, c.repo), "state: %r" % state)
         agent_rows(c, tpath)
+        check_cut_between_compactions()
+    finally:
+        c.cleanup()
+
+
+def case_repeated_precompact_keeps_dropped():
+    """A repeated compaction on the same text keeps the dropped list: the line a rewrite cut stays reported while the
+    handoff reads the same. Without a stored list, no line is reported."""
+    c = Case("repeat")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, _, _ = compact_twice(c, tpath, section_text([ASK_LINE, KEEP_LINE]), section_text([KEEP_LINE]))
+        check("repeat: the second PreCompact stores the cut line under its section", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+        c.run_precompact(tpath)
+        state3 = c.read_state()
+        check("repeat: a repeated PreCompact on the same text still stores the cut line", drops(state3, ASK_PHRASE),
+              "dropped after the repeat: %r" % dropped_of(state3))
+    finally:
+        c.cleanup()
+
+
+def case_first_compaction_writes_no_dropped():
+    """A first compaction has no stored text to compare with, so the text comparison writes no dropped list. With no cut
+    recorded (no handoff write removed a line), it writes none. This is the control. A removal before the first
+    compaction is reported: case_cut_before_first_compaction_is_dropped in test_handoff_wave2.py drives the guard for it.
+    A pin of main's behaviour: its mutant (a dropped list on the first state) turns this check red."""
+    c = Case("first")
+    try:
+        tpath = dropped_transcript(c)
+        put(c.handoff_path(), section_text([ASK_LINE, KEEP_LINE]))
+        proc = c.run_precompact(tpath)
+        state = c.read_state()
+        check("first: the first PreCompact exits 0", proc.returncode == 0,
+              "returncode=%r stderr=%r" % (proc.returncode, proc.stderr[-300:]))
+        check("first: the first PreCompact writes a state file that is ok", state is not None and state.get("ok") is True,
+              "state: %r" % state)
+        check("first: a first PreCompact with no recorded cut writes no dropped list",
+              state is not None and "dropped" not in state, "dropped: %r" % dropped_of(state))
+    finally:
+        c.cleanup()
+
+
+def case_whitespace_only_change_is_not_dropped():
+    """A line that changes only in its spacing is the same line: it is not reported dropped, while a line the rewrite
+    cut is. Without a stored list, no line is reported."""
+    c = Case("space")
+    try:
+        tpath = dropped_transcript(c)
+        spaced = "- `lane:spacing`  has   extra    spaces"
+        p1, p2, state, _, _ = compact_twice(
+            c, tpath, section_text([spaced, ASK_LINE]), section_text(["- `lane:spacing` has extra spaces"]))
+        check("space: the second PreCompact stores the cut line under its section", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+        check("space: a line that changes only in its spacing is not stored as dropped",
+              not drops(state, "`lane:spacing` has extra spaces"), "dropped: %r" % dropped_of(state))
+    finally:
+        c.cleanup()
+
+
+# The incident, trimmed: the 21:25 CST Dec 11 handoff held the ask under its section, and the 22:03 rewrite reworded
+# that lane's line and dropped the ask. The reworded line is new text, so the old line is reported dropped.
+INCIDENT_FIRST = section_text([ASK_LINE])
+INCIDENT_SECOND = section_text(["- `lane:card-wording-shrink` (approved 14:00 CST, not started; the reply clamp "
+                                "\"Show more\" needs a designer first): refuter said revise."])
+
+
+def case_incident_trimmed_ask_is_dropped():
+    """The incident, trimmed to the ask line and the lane line that replaced it. Without a stored list, no line is reported."""
+    c = Case("incident")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, _, _ = compact_twice(c, tpath, INCIDENT_FIRST, INCIDENT_SECOND)
+        check("incident: the reworded rewrite stores the dropped ask line under its section", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+    finally:
+        c.cleanup()
+
+
+def case_rewrite_to_empty_section_drops_every_line():
+    """Empty state: a rewrite that leaves its section empty drops every line the section held."""
+    c = Case("empty")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, _, _ = compact_twice(c, tpath, section_text([ASK_LINE, KEEP_LINE]), section_text([]))
+        check("empty: the dropped ask line is stored under its section", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+        check("empty: the dropped keep line is stored under its section", drops(state, KEEP_PHRASE),
+              "dropped: %r" % dropped_of(state))
+    finally:
+        c.cleanup()
+
+
+def case_full_size_rewrite_drops_only_the_cut_line():
+    """Full size: a handoff near the 10,000-token cap (about 34 KB) with one line cut. The cut line is stored, and no
+    other line is."""
+    filler = ["- `lane:filler-%03d` %s" % (i, "x" * 100) for i in range(280)]
+    c = Case("full")
+    try:
+        tpath = dropped_transcript(c)
+        first = section_text(filler + [ASK_LINE])
+        check("full: the first handoff is about 34 KB", 30000 <= len(first.encode("utf-8")) <= 40000,
+              "bytes: %d" % len(first.encode("utf-8")))
+        p1, p2, state, _, _ = compact_twice(c, tpath, first, section_text(filler))
+        check("full: the cut line at full size is stored under its section", drops(state, ASK_PHRASE),
+              "dropped items: %d" % len(dropped_of(state) or []))
+        check("full: no other line is stored as dropped",
+              not any("lane:filler-" in item for item in (dropped_of(state) or [])),
+              "dropped items: %d" % len(dropped_of(state) or []))
+    finally:
+        c.cleanup()
+
+
+def restamp_premises(text):
+    """HANDOFF_WITH_PREMISES with P1's Checked stamp re-dated and P2 removed."""
+    out = []
+    for line in text.splitlines(True):
+        if line.startswith("- P2 "):
+            continue
+        if line.startswith("- P1 "):
+            line = line.replace("Checked 2026-10-21.", "Re-checked 2026-12-12.")
+        out.append(line)
+    return "".join(out)
+
+
+def case_restamped_premise_is_not_dropped():
+    """A premise whose only change is its Checked stamp is not dropped, and a premise the rewrite removes is. The stamp
+    is cut before the diff (strip_premise_checks). Without a stored list, no line is reported."""
+    c = Case("restamp")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, _, _ = compact_twice(c, tpath, HANDOFF_WITH_PREMISES, restamp_premises(HANDOFF_WITH_PREMISES))
+        check("restamp: the removed premise P2 is stored under its section",
+              drops(state, "The guard denies only a Haiku model below the floor.", "Working premises"),
+              "dropped: %r" % dropped_of(state))
+        check("restamp: the re-dated premise P1 is not stored as dropped",
+              not drops(state, "An audit Explore may run Opus.", "Working premises"), "dropped: %r" % dropped_of(state))
+    finally:
+        c.cleanup()
+
+
+def case_unreadable_handoff_carries_dropped_forward():
+    """A compaction that cannot read the handoff, or finds none, carries the stored text and the dropped list forward,
+    so the next readable compaction still compares with the last readable text. The unreadable handoff is a directory
+    at its path: the read fails, and the path's mtime still reads. A missing handoff is the same, and it reports no
+    line of the kept text as dropped."""
+    c = Case("unreadable")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, _, _ = compact_twice(c, tpath, section_text([ASK_LINE, KEEP_LINE]), section_text([KEEP_LINE]))
+        check("unreadable: the readable second compaction stores the cut line", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+        os.remove(c.handoff_path())
+        os.makedirs(c.handoff_path())
+        p3 = c.run_precompact(tpath)
+        state3 = c.read_state()
+        check("unreadable: the compaction that cannot read the handoff exits 0", p3.returncode == 0,
+              "returncode=%r stderr=%r" % (p3.returncode, p3.stderr[-300:]))
+        check("unreadable: that compaction keeps the dropped ask line", drops(state3, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state3))
+        os.rmdir(c.handoff_path())
+        p4 = c.run_precompact(tpath)
+        state4 = c.read_state()
+        check("missing: the compaction that finds no handoff exits 0", p4.returncode == 0,
+              "returncode=%r stderr=%r" % (p4.returncode, p4.stderr[-300:]))
+        check("missing: that compaction keeps the dropped ask line", drops(state4, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state4))
+        check("missing: that compaction reports no line of the kept text as dropped", not drops(state4, KEEP_PHRASE),
+              "dropped: %r" % dropped_of(state4))
+        check("missing: that compaction keeps the stored text", state4 is not None and state4.get("text") == section_text([KEEP_LINE]),
+              "text: %r" % (state4 or {}).get("text"))
+        put(c.handoff_path(), section_text([]))
+        c.run_precompact(tpath)
+        state5 = c.read_state()
+        check("unreadable: the next readable compaction still compares with the last readable text",
+              drops(state5, KEEP_PHRASE), "dropped: %r" % dropped_of(state5))
     finally:
         c.cleanup()
 
@@ -4502,6 +4772,108 @@ def case_old_path_forwards_run_and_import():
         c.cleanup()
 
 
+def call_line(name, given, uid="tu1", side=False):
+    """A transcript line holding one tool_use call, as the main session (or a sidechain agent) makes it."""
+    rec = json.loads(transcript_line("assistant", [{"type": "tool_use", "id": uid, "name": name, "input": given}]))
+    rec["isSidechain"] = side
+    return json.dumps(rec)
+
+
+def case_source_tokens_take_a_six_digit_run_id():
+    """A run or job id of six digits or more is a Source token, so the stamp it backs needs a read that holds the id
+    (decision precompact-handoff; the question's Based on line reads the same tokens). A five-digit number is no token."""
+    mod = under_test()
+    tokens = mod.source_tokens("run 123456 is green")
+    check("run id: a six-digit run id is a source token", "123456" in tokens, "tokens: %r" % (tokens,))
+    check("run id: a five-digit number after run is no token", not mod.source_tokens("run 12345 is green"),
+          "tokens: %r" % (mod.source_tokens("run 12345 is green"),))
+    stamp = ("## Working premises\n- P1 [measured] The lint job passed. Source: run 123456. "
+             "Checked 2026-12-01.\n")
+    c = Case("runid")
+    try:
+        handoff = os.path.join(c.repo, "handoff.md")
+        need = mod.stamp_changes("", stamp)  # glossary-ok: calls the existing stamp_changes
+        other = os.path.join(c.root, "other.jsonl")
+        write_transcript(other, [call_line("Read", {"file_path": "docs/todo.md"}, uid="tu8")])
+        held = os.path.join(c.root, "held.jsonl")
+        write_transcript(held, [call_line("Bash", {"command": "gh run view 123456"}, uid="tu9")])
+        check("run id: a read of another file does not back the stamp that names run 123456",
+              mod.backed_premises(other, need, handoff) == set(), "need %r, backed %r"
+              % (need, mod.backed_premises(other, need, handoff)))
+        check("run id: a read that holds the id backs the stamp",
+              mod.backed_premises(held, need, handoff) == {"P1"}, "need %r" % (need,))
+    finally:
+        c.cleanup()
+
+
+def boundary_line():
+    """A compact_boundary record, the transcript's compaction marker."""
+    return json.dumps({"type": "system", "subtype": "compact_boundary"})
+
+
+def case_backed_premises_forgets_reads_before_a_compact_boundary():
+    """backed_premises: a read before a compact boundary does not back a premise after it, and a read after it does.
+    The pin fails when the boundary stops clearing the set."""
+    mod = under_test()
+    stamp = "## Working premises\n- P1 [read] The lint job passed. Source: docs/todo.md. Checked 2026-12-01.\n"
+    need = mod.stamp_changes("", stamp)  # glossary-ok: calls the existing stamp_changes
+    read = call_line("Read", {"file_path": "docs/todo.md"}, uid="tb1")
+    c = Case("boundary")
+    try:
+        handoff = os.path.join(c.repo, "handoff.md")
+        before = os.path.join(c.root, "before.jsonl")
+        write_transcript(before, [read, boundary_line()])
+        after = os.path.join(c.root, "after.jsonl")
+        write_transcript(after, [boundary_line(), read])
+        got = mod.backed_premises(before, need, handoff)
+        check("compact boundary: a read before the boundary does not back the premise", got == set(),
+              "backed %r" % (got,))
+        got = mod.backed_premises(after, need, handoff)
+        check("compact boundary: a read after the boundary backs the premise", got == {"P1"}, "backed %r" % (got,))
+    finally:
+        c.cleanup()
+
+
+def case_read_call_texts_counts_only_the_sessions_reads_after_a_boundary():
+    """read_call_texts, the one reader of what the session read (backed_premises and the question's Based on line):
+    a read before a compact boundary is cleared, and an agent's read, a failed read and a shell call that writes are
+    not evidence; a number field of a read's input is part of its text. Head-only: the function is the PR's, so main
+    has no name to call."""
+    mod = under_test()
+    lines = [call_line("Read", {"file_path": "docs/old.md"}, uid="ra1"), boundary_line(),
+             call_line("Read", {"file_path": "docs/new.md"}, uid="ra2"),
+             call_line("Read", {"file_path": "docs/agent.md"}, uid="ra3", side=True),
+             call_line("Read", {"file_path": "docs/failed.md"}, uid="ra4"),
+             tool_result("boom", "2026-12-01T10:00:00Z", is_error=True, tool_use_id="ra4"),
+             call_line("Bash", {"command": "sed -i 's/a/b/' docs/write.md"}, uid="ra5"),
+             call_line("Bash", {"command": "cat docs/shell.md"}, uid="ra6"),
+             call_line("mcp__github__pull_request_read", {"owner": "swlshiv", "repo": "claude-settings", "pullNumber": 4744},
+                       uid="ra7")]
+    texts = mod.read_call_texts([json.loads(line) for line in lines])
+    joined = "\n".join(texts)
+    check("read texts: a read before the compact boundary is cleared", "docs/old.md" not in joined,
+          "texts %r" % (texts,))
+    check("read texts: a number field of a read's input is text, so it can back a PR number", "4744" in joined,
+          "texts %r" % (texts,))
+    check("read texts: a read after the compact boundary is evidence", "docs/new.md" in joined, "texts %r" % (texts,))
+    check("read texts: an agent's read is not evidence", "docs/agent.md" not in joined, "texts %r" % (texts,))
+    check("read texts: a failed read is not evidence", "docs/failed.md" not in joined, "texts %r" % (texts,))
+    check("read texts: a shell call that writes is not evidence", "sed -i" not in joined, "texts %r" % (texts,))
+    check("read texts: a shell call that only reads is evidence", "docs/shell.md" in joined, "texts %r" % (texts,))
+
+
+def case_read_call_texts_skips_a_read_of_the_named_path():
+    """read_call_texts with skip: a Read of the skipped path (the handoff itself) is not evidence, and a Read of
+    another path is. Head-only, as the case above."""
+    mod = under_test()
+    lines = [call_line("Read", {"file_path": "/repo/handoff.md"}, uid="rs1"),
+             call_line("Read", {"file_path": "docs/todo.md"}, uid="rs2")]
+    texts = mod.read_call_texts([json.loads(line) for line in lines], skip="/repo/handoff.md")
+    joined = "\n".join(texts)
+    check("skip path: a read of the skipped path is not evidence", "handoff.md" not in joined, "texts %r" % (texts,))
+    check("skip path: a read of another path is evidence", "docs/todo.md" in joined, "texts %r" % (texts,))
+
+
 def main() -> int:
     case_prompt_names_audit_agent()
     case_precompact_writes_digest_and_state()
@@ -4585,6 +4957,10 @@ def main() -> int:
     case_nudge_sections_flags_an_empty_handoff()
     case_nudge_sections_count_numbered_headings()
     case_one_reader_for_the_premises_section()
+    case_source_tokens_take_a_six_digit_run_id()
+    case_backed_premises_forgets_reads_before_a_compact_boundary()
+    case_read_call_texts_counts_only_the_sessions_reads_after_a_boundary()
+    case_read_call_texts_skips_a_read_of_the_named_path()
     case_owner_waits_heading_missing_blocks()
     case_owner_waits_refused_act_blocks()
     case_owner_waits_none_with_refusal_blocks()
@@ -4614,6 +4990,14 @@ def main() -> int:
     case_owner_waits_alone_on_line_names_act()
     case_owner_waits_prose_line_names_no_act()
     case_f3_audit_brief_done_names_answered_items()
+    case_repeated_precompact_keeps_dropped()
+    case_first_compaction_writes_no_dropped()
+    case_whitespace_only_change_is_not_dropped()
+    case_incident_trimmed_ask_is_dropped()
+    case_rewrite_to_empty_section_drops_every_line()
+    case_full_size_rewrite_drops_only_the_cut_line()
+    case_restamped_premise_is_not_dropped()
+    case_unreadable_handoff_carries_dropped_forward()
     run_goal_order_cases()
 
     if FAILED:
