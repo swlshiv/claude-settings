@@ -166,11 +166,13 @@ file. It adds no process, file, timer or log: it reads the notes already loaded.
 
 The last upkeep row, "test spot check" (spot_check_summary, decision test-spot-check), shows only in a checkout that holds
 lint/spot_check_labelled.json. It reads roadmap/data/meta/test-spot-check.json (the last-run file), which triage copies there
-from the file lint/spot_check_pack.py writes in score mode. It reads `due`, and prints the whole pack command with its start
-commit and `--head origin/main`, when the last run is over 7 days old, when a pack of it was not trusted (the command starts at
-the commit not judged), when the file holds fewer packs than the run wrote, and when there is no file, a cut-off one included
-(the command starts at the seed commit SPOT_CHECK_SEED). A file that parses and lacks a field reads `unknown`. A malformed
-meta file is skipped with a line on stderr and never stops the build.
+from the file lint/spot_check_pack.py writes in score mode. It reads `due`, and prints the whole pack command (it starts with
+`git fetch origin main &&`, then the start commit and `--head origin/main`), when the last run is over 7 days old (the command
+starts at the commit judged), when a pack of it was not trusted or the file holds fewer packs than the run wrote (the command
+starts at the commit the run started from, "since"), and when there is no file (the command starts at the seed commit
+SPOT_CHECK_SEED). A file that parses and lacks a field reads `unknown`; so does a cut-off one, which prints the command from
+the seed commit. Each row that read a whole file ends with the pack tally ("35 packs, 34 checked, 1 not checked"; a pack with
+no plant is not checked). A cut-off meta file is skipped with a line on stderr and never stops the build.
 It adds no process, file, timer or log: the last-run file is read with the other meta files.
 
 Before it builds, it refuses a record branch with git conflict markers (step c72) in any file under
@@ -331,6 +333,7 @@ try:
     from report_guard import DONE_REF_RE  # noqa: E402  the one home of a source ref in a Done line (lint/report_guard.py)
     import ruled_store  # noqa: E402  the one home of the ruling store reader (lint/ruled_store.py)
     import check_record_slugs  # noqa: E402  the one home of Seen dates, expired notes and open debts (lint/check_record_slugs.py)
+    import spot_check_pack  # noqa: E402  the one home of the pack tally line the spot-check row prints (lint/spot_check_pack.py)
 finally:
     sys.path.remove(str(LINT))
 
@@ -493,6 +496,15 @@ def conflict_markers(source):
     return hits
 
 
+class Meta(dict):
+    """The meta files, {file stem: JSON}, and `unreadable`: the stems of the meta files that were skipped as cut off. Page data
+    stays as it was, since a skipped file is not in it."""
+
+    def __init__(self):
+        super().__init__()
+        self.unreadable = set()
+
+
 def load(source):
     """{steps, topics, meta}, each {file stem: JSON}, in file-name order."""
     folders = ("steps", "topics", "meta")
@@ -500,17 +512,19 @@ def load(source):
     texts = source.read([n for folder in folders for n in names[folder]])
     data = {}
     for folder in folders:
-        data[folder] = {}
+        data[folder] = Meta() if folder == "meta" else {}
         for name in names[folder]:
             if name not in texts:
                 continue
             try:
                 data[folder][pathlib.PurePosixPath(name).stem] = json.loads(texts[name])
             except ValueError as err:
-                # A stamp in meta is written by a script and may be cut off. It reads as missing, so a bad one never stops
-                # the build; a step or a topic stays a hard error, since the whole page rests on it.
+                # A meta file is written by a script and may be cut off. It is left out of the data, and its stem is kept for
+                # the row that reads it, so a bad one never stops the build; a step or a topic stays a hard error, since the
+                # whole page rests on it.
                 if folder != "meta":
                     raise
+                data[folder].unreadable.add(pathlib.PurePosixPath(name).stem)
                 print("%s: unreadable, skipped (%s)" % (name, err), file=sys.stderr)
     return data
 
@@ -2176,42 +2190,49 @@ COMMIT_WORD = re.compile(r"[0-9a-fA-F]{7,40}")
 
 
 def spot_check_command(since):
-    """The whole pack command, runnable as printed from a checkout that has fetched origin/main. Each run takes a new
-    folder, because a pack run refuses a folder that holds an earlier run; the key folder is the default, beside the packs."""
-    return 'python3 lint/spot_check_pack.py --since %s --head origin/main --out "$(mktemp -d)/packs"' % since
+    """The whole pack command, runnable as printed from any checkout: it fetches origin/main first, because a checkout with
+    an old origin/main reads an empty week. Each run takes a new folder, because a pack run refuses a folder that holds an
+    earlier run; the key folder is the default, beside the packs."""
+    return 'git fetch origin main && python3 lint/spot_check_pack.py --since %s --head origin/main --out "$(mktemp -d)/packs"' % since
 
 
 def spot_check_summary(repo, meta):
     """(count, detail) of the upkeep row SPOT_CHECK_ROW, or None when the checkout holds no plants file (a repo that does
     not run the spot check shows no row, never a permanent unknown). The last-run file is meta[SPOT_CHECK_LAST_RUN]:
-    {"commit", "time", "packCount", "packs": [{"pack", "score", "trusted"}]}, written by lint/spot_check_pack.py's score
-    mode ("commit" is the commit judged, or, when a pack was not trusted, the commit the run started from). The row is due,
-    with the whole pack command, when the file is over SPOT_CHECK_DAYS old, holds a pack not trusted, holds fewer packs than
-    the run wrote, or is missing (the command then starts at SPOT_CHECK_SEED). A file that load() skipped as cut off reads as
-    missing. A file that parses but lacks a field reads unknown. No process, no file written: the file is read by load()."""
+    {"commit", "since", "time", "packCount", "notChecked", "packs": [{"pack", "score", "trusted"}]}, written by
+    lint/spot_check_pack.py's score mode ("since" is the commit the run started from; "commit" is the commit judged, or, when a
+    pack was not trusted, "since"; "notChecked" is the packs that held no plant). The row is due, with the whole pack command,
+    when the file is over SPOT_CHECK_DAYS old, holds a pack not trusted, or holds fewer packs than the run wrote (the command
+    then starts at "since"), or is missing (the command starts at SPOT_CHECK_SEED). Every row that reads a whole file ends its
+    detail with the pack tally, "35 packs, 34 checked, 1 not checked". A file that load() skipped as cut off, and a file that
+    parses but lacks a field, read unknown; the cut-off one prints the command from SPOT_CHECK_SEED. No process, no file
+    written: the file is read by load()."""
     if repo is None or not (pathlib.Path(repo) / SPOT_CHECK_PLANTS).is_file():
         return None
     now = datetime.datetime.now(datetime.timezone.utc)
+    where = "roadmap/data/meta/%s.json" % SPOT_CHECK_LAST_RUN
+    if SPOT_CHECK_LAST_RUN in getattr(meta, "unreadable", ()):
+        return 1, "unknown (the last-run file at %s is cut off or not JSON): %s" % (where, spot_check_command(SPOT_CHECK_SEED))
     last = (meta or {}).get(SPOT_CHECK_LAST_RUN)
     if last is None:
-        return 1, "due (no last run at roadmap/data/meta/%s.json): %s" % (SPOT_CHECK_LAST_RUN, spot_check_command(SPOT_CHECK_SEED))
-    at = zoned_time(last.get("time")) if isinstance(last, dict) else None
-    packs = last.get("packs") if isinstance(last, dict) else None
-    commit = last.get("commit") if isinstance(last, dict) else None
-    count = last.get("packCount") if isinstance(last, dict) else None
+        return 1, "due (no last run at %s): %s" % (where, spot_check_command(SPOT_CHECK_SEED))
+    fields = [last.get(k) if isinstance(last, dict) else None for k in ("time", "packs", "commit", "since", "packCount", "notChecked")]
+    at, packs, commit, since, count, not_checked = zoned_time(fields[0]), *fields[1:]
     if (at is None or not isinstance(packs, list) or not all(isinstance(p, dict) for p in packs)
-            or not isinstance(commit, str) or not COMMIT_WORD.fullmatch(commit)
-            or isinstance(count, bool) or not isinstance(count, int)):
-        return 1, "unknown (no readable last run at roadmap/data/meta/%s.json)" % SPOT_CHECK_LAST_RUN
+            or not all(isinstance(c, str) and COMMIT_WORD.fullmatch(c) for c in (commit, since))
+            or any(isinstance(n, bool) or not isinstance(n, int) for n in (count, not_checked))
+            or not 0 <= not_checked <= count):
+        return 1, "unknown (no readable last run at %s)" % where
     if len(packs) != count:
-        return 1, "due (the run wrote %d packs, the last-run file holds %d): %s" % (count, len(packs), spot_check_command(commit))
+        return 1, "due (the run wrote %d packs, the last-run file holds %d): %s" % (count, len(packs), spot_check_command(since))
+    tally = spot_check_pack.pack_tally(count, not_checked)
     untrusted = [str(p.get("pack")) for p in packs if p.get("trusted") is not True]
     if untrusted:
-        return 1, "due (not trusted: %s): %s" % (", ".join(untrusted), spot_check_command(commit))
+        return 1, "due (not trusted: %s; %s): %s" % (", ".join(untrusted), tally, spot_check_command(since))
     age = now - at
     if age <= datetime.timedelta(days=SPOT_CHECK_DAYS):
-        return 0, ""
-    return 1, "due (judged %d days ago): %s" % (age.days, spot_check_command(commit))
+        return 0, tally
+    return 1, "due (judged %d days ago; %s): %s" % (age.days, tally, spot_check_command(commit))
 
 
 def shown_green(text):

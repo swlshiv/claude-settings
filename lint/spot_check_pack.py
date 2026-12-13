@@ -12,8 +12,12 @@ lint/spot_check_labelled.json under neutral ids, each in the frame of a real tar
 lint/spot_check_frame_measure.py); the answers to them go in KEYDIR/key.json, never in a pack. Give an agent one
 pack file only. It replies with one JSON object, {"repeats": [["T001", "T004"], ...]}, in the form the pack header asks for.
 
+Pack mode refuses, with `unknown:` and exit 2, a --since that is no ancestor of --head, and a --since equal to --head: a
+checkout whose origin/main is old reads an empty week, and a week with no range was not read. Run `git fetch origin main` first.
+
 Score mode reads one answer file per pack (ANSWERS/pack-NN.json), scores each against KEYDIR/key.json, and writes the last-run
-file that the roadmap build's upkeep row "test spot check" reads (skills/roadmap/build.py spot_check_summary). A pack that
+file that the roadmap build's upkeep row "test spot check" reads (skills/roadmap/build.py spot_check_summary). Its last line, the
+last-run file and the row say how many packs held no plant (pack_tally): "35 packs, 34 checked, 1 not checked". A pack that
 missed a planted repeat, or named a planted look-alike, is read once more: pass the second read's answers as --retry. It never
 loops: a pack still missing a plant, or still naming a look-alike, is untrusted. The last-run file is written to --last-run
 (default KEYDIR/last-run.json, so it lands the same from any checkout); triage copies it to roadmap/data/meta/test-spot-check.json
@@ -104,6 +108,27 @@ def commit_of(repo, rev):
     if not out or not out.strip():
         raise Unknown("the commit %s cannot be read (a shallow checkout may lack it)" % rev)
     return out.strip()
+
+
+def require_range(repo, since, head):
+    """Refuse a range that is not a week read: an empty one (since is head), or one whose since is no ancestor of head. A checkout
+    whose origin/main is old reads an empty week, and would turn the row green for seven days, or, with a since from the
+    future of that head, move the judged commit back."""
+    if since == head:
+        raise Unknown("--since and --head are the same commit %s: an empty range reads no week of tests; if origin/main is "
+                      "old, run `git fetch origin main`" % since[:10])
+    run = subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", since, head], capture_output=True)
+    if run.returncode == 1:
+        raise Unknown("--since %s is no ancestor of --head %s: run `git fetch origin main`, or give a --since on the history "
+                      "of --head" % (since[:10], head[:10]))
+    if run.returncode != 0:
+        raise Unknown("git merge-base failed: %s" % run.stderr.decode("utf-8", "replace").strip()[:200])
+
+
+def pack_tally(count, not_checked):
+    """The one line that says how many packs held a planted pair, and so were checked. The roadmap build's row prints it
+    too (skills/roadmap/build.py spot_check_summary)."""
+    return "%d packs, %d checked, %d not checked" % (count, count - not_checked, not_checked)
 
 
 def blobs(repo, rev, paths):
@@ -650,6 +675,7 @@ def run_pack(args):
     if old:
         raise Unknown("an earlier run is still there (%s): give empty folders, or remove it" % old[0])
     since, head = commit_of(repo, args.since), commit_of(repo, args.head)
+    require_range(repo, since, head)
     want, plants = load_plants(repo)
     paths_mod = guard_paths_module()
     units, unsplit = corpus(repo, head, paths_mod)
@@ -802,9 +828,10 @@ def run_score(args):
     claims = [(pack_id, where, reads, next(s["trusted"] for s in scored if s["pack"] == pack_id))
               for (pack_id, where), reads in sorted(named.items())]
     all_trusted = all(s["trusted"] for s in scored)
-    last_run = {"commit": head if all_trusted else since,
+    not_checked = sum(1 for e in packs.values() if not e["plants"])
+    last_run = {"commit": head if all_trusted else since, "since": since,
                 "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "packCount": len(packs), "packs": scored}
+                "packCount": len(packs), "notChecked": not_checked, "packs": scored}
     path = os.path.abspath(args.last_run or os.path.join(args.score, LAST_RUN_FILE))
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
@@ -822,6 +849,7 @@ def run_score(args):
     for pack_id, locs, reads, trusted in claims:
         print("claimed repeat (%s, named by the %s, pack %s): %s" % (
             pack_id, " and the ".join(reads), "trusted" if trusted else "NOT TRUSTED", "  <->  ".join(locs)))
+    print(pack_tally(len(packs), not_checked))
     return 0 if all_trusted else 1
 
 
