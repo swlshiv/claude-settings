@@ -3489,6 +3489,27 @@ def case_tail_reader_cut_by_the_cap_drops_the_partial_first_line():
           [r.get("type") for r in records])
 
 
+def case_tail_reader_finds_a_boundary_that_straddles_a_chunk_edge():
+    before = read_records([read_of("docs/straddle-before.md")])
+    after = read_records([read_of("docs/straddle-after.md")])
+    boundary = tail_bytes_line(boundary_record())
+    # The reader's first chunk starts 5 bytes before the marker word: the marker is in that chunk, the line's start is not.
+    edge = boundary.find(b"compact_boundary") - 5
+    after_bytes = b"".join(tail_bytes_line(rec) for rec in after)
+    empty_pad = len(tail_bytes_line(padding_record(0)))
+    # The bytes after the boundary line make the file end one chunk past the edge.
+    pad = padding_record(edge + TAIL_CHUNK_BYTES - len(boundary) - len(after_bytes) - empty_pad)
+    head = b"".join(tail_bytes_line(rec) for rec in before)
+    path = os.path.join(ROOT, "tail-straddle.jsonl")
+    with open(path, "wb") as f:
+        f.write(head + boundary + after_bytes + tail_bytes_line(pad))
+    records, bad, cut = _transcript.read_transcript_tail_counted(path, MAIN_CAP_BYTES)
+    check("tail straddle: the boundary is found across the chunk edge, so the reads before it are not read",
+          records == [boundary_record()] + after + [pad], [r.get("type") for r in records])
+    check("tail straddle: a boundary found across the edge is not cut and holds no bad line", cut is False and bad == 0,
+          (cut, bad))
+
+
 CASES = (
     case_stop_hook_active_never_calls_model,
     case_reply_with_no_older_trigger_makes_one_call,
@@ -3653,6 +3674,7 @@ CASES = (
     case_tail_reader_without_a_boundary_reads_a_small_transcript_whole,
     case_tail_reader_with_a_boundary_reads_from_it_on,
     case_tail_reader_cut_by_the_cap_drops_the_partial_first_line,
+    case_tail_reader_finds_a_boundary_that_straddles_a_chunk_edge,
 )
 
 
