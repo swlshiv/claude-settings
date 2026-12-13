@@ -1,8 +1,9 @@
 name: lane-touched-tests
 
 # A lane PR is a draft, and checks.yml skips every job on a draft (decision draft-until-reviewed), so a test that
-# fails on Windows or macOS alone first shows in the batch. This workflow runs only the test files a draft touches,
-# on Windows, macOS and Linux. Every job skips on a ready PR. It is not in checks.yml,
+# fails on macOS alone first shows in the batch. This workflow runs only the test files a draft touches, on macOS only
+# (owner, 23:21 CST Dec 12, 2026: the merge queue's run repeats the Linux and Windows legs in full, and it never runs macOS,
+# so the draft run is the only Mac test before main). Every job skips on a ready PR. It is not in checks.yml,
 # not in all-jobs-passed and not a required check. The selector is .github/scripts/touched-tests.py: it names each
 # touched test it does not run, and exits non-zero on a diff it cannot read, and on an unguarded POSIX-only call that a touched
 # heavy suite adds.
@@ -135,16 +136,18 @@ jobs:
           esac
           python .github/scripts/touched-tests.py
 
-      # The matrix keeps one leg per system the selector listed tests for: it leaves a system out when its list is empty,
-      # so a draft that touches no macOS-tested file starts no macOS runner. `any` is true when a leg is left. An entry
-      # for any other system is dropped: the run job has no step for it.
+      # The matrix keeps the macOS leg when the selector listed tests for it: it leaves the system out when its list is empty,
+      # so a draft that touches no macOS-tested file starts no macOS runner. `any` is true when a leg is left. An entry for
+      # the Windows or Linux leg is dropped, since the merge queue runs both in full (owner, 23:21 CST Dec 12, 2026). The selector
+      # still lists them, and its exit on an unguarded POSIX-only call that a touched heavy suite adds still stops the touched job.
+      # To run another leg again, add its runner name to this list; the run job's steps for it stay.
       - name: Keep the legs this workflow runs
         id: legs
         shell: bash
         env:
           MATRIX: ${{ steps.select.outputs.matrix }}
         run: |
-          python -c 'import json, os; m = json.loads(os.environ["MATRIX"]); inc = [e for e in m["include"] if e["os"] in ("windows-latest", "macos-latest", "ubuntu-latest")]; open(os.environ["GITHUB_OUTPUT"], "a", newline="\n").write("matrix=" + json.dumps({"include": inc}) + "\nany=" + ("true" if inc else "false") + "\n")'
+          python -c 'import json, os; m = json.loads(os.environ["MATRIX"]); inc = [e for e in m["include"] if e["os"] in ("macos-latest",)]; open(os.environ["GITHUB_OUTPUT"], "a", newline="\n").write("matrix=" + json.dumps({"include": inc}) + "\nany=" + ("true" if inc else "false") + "\n")'
 
   run:
     # A Linux shard's entry has a name (`ubuntu-latest, shard 1 of 3`, or `ubuntu-latest, guard shard 1 of 4` for the whole guard suite), so each shard's check run has its own name; the merge tool reads each by its ubuntu token.
@@ -377,16 +380,6 @@ jobs:
             if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ] && [ -n "$wrapped" ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (a PowerShell test: it runs in the Windows PowerShell step, not in this step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
-
-      # A check, not a report: each mutation row whose suite ran in the Linux step must have its required case name in a line that suite
-      # printed (.github/scripts/mutation-names.py). A stale name leaves the row's mutant unprovable. It adds no suite run: it reads the log
-      # the step above wrote, and it runs after a red Linux step too, so both reds show in one run.
-      - name: Check the mutation names
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        shell: bash
-        env:
-          VERDICT_LOG: ${{ runner.temp }}/touched-linux.log
-        run: python .github/scripts/mutation-names.py "$VERDICT_LOG"
 
       # The form checks.yml's pointer-windows job uses: shell powershell is Windows PowerShell 5.1. Each test runs in a
       # child powershell and keeps its exit code. The command is text from a workflow file, so only powershell and
