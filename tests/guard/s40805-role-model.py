@@ -441,6 +441,12 @@ workflow_allow("role-model: Workflow designer-only map on opus, a shorthand agen
                "['designer'].map((agentType) => agent(`Review the screen.`, {agentType, model: 'opus'}));")
 workflow_refuse("role-model: Workflow design-reviewer in a forEach on opus, a shorthand agentType, is denied",
                 "['design-reviewer'].forEach((agentType) => agent(`Review the screen.`, {agentType, model: 'opus'}));")
+# The same literal role list through `.map` binds the name as the forEach does, so the map callback is refused too, in both
+# its parenthesised and its bare-parameter shapes. Without `map` in the loop read, each one is allowed.
+workflow_refuse("role-model: Workflow design-reviewer in a map on opus, a shorthand agentType, is denied",
+                "['design-reviewer'].map((agentType) => agent(`Review the screen.`, {agentType, model: 'opus'}));")
+workflow_refuse("role-model: Workflow design-reviewer in a map with a bare arrow parameter on opus, a shorthand agentType, is denied",
+                "['design-reviewer'].map(agentType => agent(`Review the screen.`, {agentType, model: 'opus'}));")
 # A spread of an object the scan cannot read hides the agentType, so the call is skipped and not judged as general-purpose.
 workflow_allow("role-model: Workflow opus agent() with a spread and no literal agentType is skipped, and allowed",
                "const base = {};\n"
