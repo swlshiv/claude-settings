@@ -5165,9 +5165,9 @@ def prose_judge_lines(wt, sha, base_ref, changed):
     """{path: {line: (text, [cite])}}: the governed prose lines the model judges, from the tree at `wt` (the head). A line that cites
     a changed file (stale_cites.backed_lines, the one selector), and each non-heading line the range adds to a governed file."""
     import stale_cites
-    rows = index_rows(wt, ["*.md"])
+    rows, why = index_rows(wt, ["*.md"])
     if rows is None:
-        raise Stop("git ls-files failed, so no prose line was judged (decision claims-carry-backing, part (iv))")
+        raise Stop(f"git ls-files failed, so no prose line was judged (decision claims-carry-backing, part (iv)): {why}")
     excludes = stale_cites.exclude_patterns(wt)
     texts = {}
     for path in sorted({p for _, p in rows if stale_cites.governed(p, excludes)}):
@@ -5206,21 +5206,21 @@ def plain_text(text):
     return C0_CONTROL.sub("", str(text))
 
 def index_rows(wt, specs):
-    """-> [(mode, path)] for each index entry of the pathspecs `specs` at `wt` (one `git ls-files -s -z` start), or None when git fails."""
+    """-> ([(mode, path)], "") for each index entry of the pathspecs `specs` at `wt` (one `git ls-files -s -z` start), or (None, git's output) when git fails."""
     c, out = git(wt, "ls-files", "-s", "-z", "--", *specs)
     if c:
-        return None
-    return [(head.split(" ", 1)[0], path) for head, _, path in (row.partition("\t") for row in out.split("\0") if row)]
+        return None, out
+    return [(head.split(" ", 1)[0], path) for head, _, path in (row.partition("\t") for row in out.split("\0") if row)], ""
 
 def unreadable_as_file(wt, path, rows=None):
     """True when the text at `path` in the tree at `wt` must not be read as a file's text: it is a symlink on disk, or git's index records it as one
     (mode 120000: a checkout that cannot make symlinks, as Git for Windows with core.symlinks off, writes the link as a plain file of target text), or the
     index cannot say (git failed, or holds no entry for a file the disk has, as a cite in the wrong case on a case-folding disk). `rows` is a listing
-    from index_rows that covers `path`; with none, it costs one `git ls-files` start for this path. The index is matched case-insensitively."""
+    from index_rows (its first part) that covers `path`; with none, it costs one `git ls-files` start for this path. The index is matched case-insensitively."""
     if os.path.islink(os.path.join(wt, path)):
         return True
     if rows is None:
-        rows = index_rows(wt, [":(literal,icase)" + path])
+        rows, _ = index_rows(wt, [":(literal,icase)" + path])
     if rows is None:
         return True
     modes = [mode for mode, name in rows if name.casefold() == path.casefold()]
@@ -5645,7 +5645,7 @@ def where_else_evidence(wt):
     rel = rule_audit.section_dir()
     folder = os.path.join(wt, *rel.split("/")) if rel else ""
     rows = []
-    listing = index_rows(wt, [":(literal)" + rel]) if rel else []
+    listing = index_rows(wt, [":(literal)" + rel])[0] if rel else []
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         full = os.path.join(folder, name)
         if name.endswith(".py") and not unreadable_as_file(wt, f"{rel}/{name}", listing):
