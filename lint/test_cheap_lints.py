@@ -403,19 +403,25 @@ class DiffFlag(unittest.TestCase):
         self.assertEqual(rc, 0, "exit %d for --diff main with only passing rows, want 0: a row outside readyDiffChecks ran" % rc)
         self.assertIn("cheap-lints --diff: 2 of 2 checks pass against origin/main", lines, "no --diff summary line: %r" % lines)
 
-    def test_diff_runs_every_readyDiffChecks_row_of_the_repo_and_holds_the_four_new_checks(self):
-        """The rows of a --diff run are the repo's own stamp readyDiffChecks, read at test time, and the stamp holds the four checks
-        this change added. A fixture workflow holds one step per row, each passing (the records step needs the PR body), so the run
-        names each row it reads and no other. Red on a stamp that drops one of the four: the premise fails, named."""
-        new_rows = ("Glossary homes and avoided names", "Cost line pins", RECORDS_STEP, "Decisions on a concept page")
+    def test_diff_runs_every_readyDiffChecks_row_of_the_repo_and_holds_the_new_checks(self):
+        """The rows of a --diff run are the repo's own stamp readyDiffChecks, read at test time. The stamp holds the new checks
+        and has ten rows. A fixture workflow holds each row as a step in the job its prefix names (`checks-3:` is job checks-3,
+        a row with no prefix is job checks), each passing (the records step needs the PR body), so the run names each row it
+        reads and no other. Red on a stamp that drops one of the new rows, or on a stamp of another size: the premise fails, named."""
+        new_rows = ("Glossary homes and avoided names", "Cost line pins", RECORDS_STEP, "Decisions on a concept page", TIME_PINNED)
         rows = real_ready_checks("readyDiffChecks")
         for name in new_rows:
             self.assertIn(name, rows, "the stamp's readyDiffChecks does not hold %r: a --diff run cannot run that check" % name)
-        steps = ""
+        self.assertEqual(len(rows), 10, "the stamp's readyDiffChecks has %d rows, not the ten this pin names" % len(rows))
+        jobs = {}
         for name in rows:
-            stub = "import os, sys; sys.exit(0 if os.environ.get('PR_BODY') else 1)" if name == RECORDS_STEP else "print('ok')"
-            steps += "      - name: %s\n        run: python3 -c \"%s\"\n" % (name, stub)
-        workflow = "name: diff rows fixture\non: push\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n" + steps
+            job, sep, bare = name.partition(":")
+            if not sep:
+                job, bare = "checks", name
+            stub = "import os, sys; sys.exit(0 if os.environ.get('PR_BODY') else 1)" if bare == RECORDS_STEP else "print('ok')"
+            jobs[job] = jobs.get(job, "") + "      - name: %s\n        run: python3 -c \"%s\"\n" % (bare, stub)
+        workflow = "name: diff rows fixture\non: push\njobs:\n" + "".join(
+            "  %s:\n    runs-on: ubuntu-latest\n    steps:\n%s" % (job, steps) for job, steps in jobs.items())
         case = new_case()
         repo = make_fixture(case, config_text(rows, diff=rows), workflow=workflow)
         rc, lines = run_repo(repo, case, CHEAP, args=["--diff", "main"], body="Rules checked: a-record - no change\n")
