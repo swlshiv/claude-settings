@@ -1411,7 +1411,10 @@ def sort_status_pointer(c, notes):
 APP_CITE = "(decision gh-api-budget, an allowlisted read uses the App's token and budget)"
 APP_READS = False  # main() alone turns it on, for its run: a hook or a script that loads this file mints nothing
 APP_ROUTES = re.compile(r"pulls|pulls/\d+/files|issues/comments|issues/\d+/events|commits/[^/]+(?:/(?:check-runs|status|pulls))?|compare/.+")  # fullmatch of a route under the repo; never pulls/{n}
-APP_REFUSED = re.compile(r"HTTP/\d(?:\.\d)? (40[13])\b")  # .match: the status line of a `-i` reply
+APP_REFUSED = re.compile(r"HTTP/\d(?:\.\d)? (401|403|429)\b")  # .match: the status line of a `-i` reply
+# GitHub's own number (https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api): "If GitHub takes more than 10 seconds to process
+# an API request, GitHub will terminate the request". It bounds the mint's POST, and its local openssl call too; past it the mint has failed.
+APP_MINT_TIMEOUT = 10
 APP_TOKEN_FLOOR = 25 * 60  # a token with less time than this left is minted again
 _APP_TOKENS = {}  # App folder -> (token, expires epoch), or None after a failed mint, which is not tried again
 _APP_LOCK = threading.Lock()  # reads in threads share one mint
@@ -1430,12 +1433,12 @@ def mint_app_token(app_id, installation_id, key_path):
     now = int(time.time())
     claims = {"iat": now - 60, "exp": now + 540, "iss": str(app_id)}  # GitHub refuses a JWT that lives over 10 minutes; iat is back 60 s for clock drift
     signed = part(json.dumps({"alg": "RS256", "typ": "JWT"}).encode()) + b"." + part(json.dumps(claims).encode())
-    c, signature = sh(["openssl", "dgst", "-sha256", "-sign", key_path], input=signed, raw=True)
+    c, signature = sh(["openssl", "dgst", "-sha256", "-sign", key_path], input=signed, raw=True, timeout=APP_MINT_TIMEOUT)
     if c:
         raise RuntimeError("openssl could not sign with the App key")
     headers = {"Authorization": "Bearer " + (signed + b"." + part(signature)).decode(), "Accept": "application/vnd.github+json", "User-Agent": "claude-merge"}
     request = urllib.request.Request(f"https://api.github.com/app/installations/{int(installation_id)}/access_tokens", method="POST", headers=headers)
-    with urllib.request.urlopen(request) as reply:
+    with urllib.request.urlopen(request, timeout=APP_MINT_TIMEOUT) as reply:
         made = json.load(reply)
     return made["token"], calendar.timegm(time.strptime(made["expires_at"], "%Y-%m-%dT%H:%M:%SZ"))
 
@@ -1465,6 +1468,13 @@ def app_token(host, rel):
             print(f"merge: the App token could not be made ({type(e).__name__}: {' '.join(str(e).split())[:200]}), so this run reads with the owner's login {APP_CITE}.", file=sys.stderr)
             return None
     return held[0]
+
+def drop_app_token(token):
+    """Forget a token GitHub answered 401, so the next App read mints again."""
+    with _APP_LOCK:
+        for folder, held in list(_APP_TOKENS.items()):
+            if held and held[0] == token:
+                del _APP_TOKENS[folder]
 
 class Host:
     """The GitHub half: `gh` for the pull request, the required checks, the wait and the merge.
@@ -1503,7 +1513,7 @@ class Host:
         """-> (code, output). The one home of every Host `gh` call. `token`, when given, is that one call's GH_TOKEN, set in the child's environment and nowhere else. A network error on a GET, or on a call marked `idempotent`, is retried NET_RETRIES times with
         `self.pause`; after that NetStop. Any other write is sent once on a 5xx or network error, unless the caller gives `landed` (retry_net checks it first); a rate limit retries any method. Any other failure returns at once. `self.net_retries` counts the retries
         of the last call. A call that passes `-i` gets the reply with its header block, for a caller that reads a header. ponytail: no retry inside `shared_deadline` (the guard's hard hook budget has no room for a pause).
-        `app`: `token` is the App's, so the reply's budget is the App's, and a 401 or 403 returns at once, with no rate wait and no NetStop: api sends the read again as the owner."""
+        `app`: `token` is the App's, so the reply's budget is the App's, and a 401, 403 or 429 returns at once, with no rate wait and no NetStop: api sends the read again as the owner."""
         raw = []
         env = {**os.environ, "GH_TOKEN": token} if token else None
 
@@ -1595,7 +1605,8 @@ class Host:
         A GET is kept for the run, keyed on its route and query, and a repeat is no call: `memo=False` always reads (a poll that waits for a change). Any other method
         clears the memo. A bulk read (`bulk`, or inside bulk_reads) is refused below a tenth of the budget (refuse_bulk); it is always sent and never kept, so it
         reads fresh. A write is never refused.
-        A GET of an App route with no `token` goes with the App's token (app_token). A 401 or 403 to it is sent again as the owner, with one line."""
+        A GET of an App route with no `token` goes with the App's token (app_token). A 401, 403 or 429 to it is sent again as the owner, with one line;
+        a 401 also drops the token (drop_app_token)."""
         route = f"repos/{self.repo}" if self.repo else "repos/{owner}/{repo}"
         wants_headers = "-i" in extra
         extra = extra if wants_headers else (*extra, "-i")
@@ -1626,6 +1637,8 @@ class Host:
                     os.unlink(tmp)
         refused = APP_REFUSED.match(out) if app and c else None
         if refused:
+            if refused.group(1) == "401":
+                drop_app_token(app)
             print(f"merge: GitHub refused the App's read of {rel} (HTTP {refused.group(1)}), so it is sent again with the owner's login {APP_CITE}.", file=sys.stderr)
             if bulk:
                 self.refuse_bulk(rel)
