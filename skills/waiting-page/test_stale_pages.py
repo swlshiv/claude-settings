@@ -4897,6 +4897,26 @@ class SessionLine(unittest.TestCase):
                        json.dumps({"kinds": {}, "waiting-page": URL % "sspage"}))
         return root
 
+    def record_root(self, name="record"):
+        """A record-branch checkout: origin/main holds the extras file that names the page, and the checkout's own files do not,
+        so the turn reads the page from the default branch."""
+        root = self.root(name, extras=False)
+        extras = os.path.join(root, *layout.layout()["extras"].split("/"))
+        write_text(extras, json.dumps({"kinds": {}, "waiting-page": URL % "sspage"}))
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "main")
+        git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        os.remove(extras)
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "record")
+        return root
+
+    def move_default_branch(self, root):
+        """origin/main of `root` moves to a new commit with the same tree, as a merge that adds no file does."""
+        tree = git(root, "rev-parse", "refs/remotes/origin/main^{tree}").stdout.strip()
+        moved = git(root, "commit-tree", tree, "-p", "refs/remotes/origin/main", "-m", "moved").stdout.strip()
+        git(root, "update-ref", "refs/remotes/origin/main", moved)
+
     def roadmap(self, root, record):
         """origin/roadmap of `root` is a commit that holds the record file with the text `record`, or no record file when None."""
         if record is not None:
@@ -5187,27 +5207,35 @@ class SessionLine(unittest.TestCase):
         self.roadmap(behind, self.record(self.other_blob))
         self.assert_one_behind_line(self.turn(behind, "turn-b", path=path))  # control: a page's repo in the same install prints the line
 
-    def test_3_a_turn_with_no_change_to_a_ref_or_record_starts_no_git(self):  # new: none covers the turn-start page-behind line
-        root = self.root()
-        self.roadmap(root, self.record(self.other_blob))
+    def test_3_a_turn_with_no_change_to_a_ref_or_record_starts_no_git(self):
         log, path = self.git_shim()
-        self.assert_one_behind_line(self.turn(root, "turn-a", path=path))
-        self.assertTrue(self.git_calls(log), "the first turn read no git, so it could not read main's page")  # scope
-        write_text(log, "")
-        second = self.turn(root, "turn-a", path=path)
-        self.assert_turn_ran(second)
-        self.assertEqual(self.git_calls(log), [], "a turn with no change to a ref or record started git")
+        for kind, root in (("checkout", self.root()), ("record", self.record_root())):
+            with self.subTest(kind=kind):
+                self.roadmap(root, self.record(self.other_blob))
+                write_text(log, "")
+                self.assert_one_behind_line(self.turn(root, "turn-" + kind, path=path))
+                self.assertTrue(self.git_calls(log), "the first turn read no git, so it could not read main's page")  # scope
+                write_text(log, "")
+                second = self.turn(root, "turn-" + kind, path=path)
+                self.assert_turn_ran(second)
+                self.assertEqual(self.git_calls(log), [], "a turn with no change to a ref or record started git")
 
-    def test_3_a_moved_origin_main_ref_starts_git_again(self):  # new: none covers the turn-start page-behind line
-        root = self.root()
-        self.roadmap(root, self.record(self.other_blob))
+    def test_3_a_moved_origin_main_ref_starts_git_again(self):
         log, path = self.git_shim()
-        self.assert_one_behind_line(self.turn(root, "turn-a", path=path))
-        write_text(log, "")
-        self.new_main_version("<!doctype html>\n<title>Queue, newer</title>\n")
-        second = self.turn(root, "turn-a", path=path)
-        self.assert_turn_ran(second)
-        self.assertTrue(self.git_calls(log), "a moved origin/main ref started no git, so the turn could not see the new version")
+        for kind in ("checkout", "record"):
+            with self.subTest(kind=kind):
+                root = self.root() if kind == "checkout" else self.record_root()
+                self.roadmap(root, self.record(self.other_blob))
+                write_text(log, "")
+                self.assert_one_behind_line(self.turn(root, "turn-" + kind, path=path))
+                write_text(log, "")
+                if kind == "checkout":
+                    self.new_main_version("<!doctype html>\n<title>Queue, newer</title>\n")
+                else:
+                    self.move_default_branch(root)
+                second = self.turn(root, "turn-" + kind, path=path)
+                self.assert_turn_ran(second)
+                self.assertTrue(self.git_calls(log), "a moved %s origin/main ref started no git, so the turn could not see the new version" % kind)
 
     def test_3_the_line_writes_only_the_session_mark_beyond_a_quiet_turn(self):  # new: none covers the turn-start page-behind line
         quiet = self.root("quiet")
@@ -5251,6 +5279,19 @@ class SessionLine(unittest.TestCase):
         root = self.root()
         self.roadmap(root, self.record(self.other_blob))
         self.assert_turn_ran(self.turn(root, "turn-a"))
+
+    def test_3_a_repo_whose_default_branch_holds_no_page_starts_no_git_on_a_quiet_turn(self):
+        root = self.root("nopage-main", extras=False)
+        git(root, "commit", "-q", "--allow-empty", "-m", "main")
+        git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        log, path = self.git_shim()
+        first = self.turn(root, "turn-a", path=path)
+        self.assert_turn_ran(first)
+        self.assertEqual(self.behind_lines(first), [], "a repo whose default branch holds no page printed a behind line:\n" + first.stdout)
+        write_text(log, "")
+        quiet = self.turn(root, "turn-a", path=path)
+        self.assert_turn_ran(quiet)
+        self.assertEqual(self.git_calls(log), [], "a quiet turn in a repo whose default branch holds no page started git")
 
 
 if __name__ == "__main__":
