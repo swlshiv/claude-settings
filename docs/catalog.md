@@ -1,6 +1,6 @@
 # Hook, judge, mod and skill catalog
 
-Built from commit 8ec194a429871479dd722806d7dd4d42d133ac15
+Built from commit d5bc358a7db76fddfbb19a412d51440f72a1885b
 
 This page says what each hook, judge, mod and skill in this repo does. A script writes it. Do not edit it by hand.
 
@@ -102,6 +102,7 @@ These numbers are imposed on our runs by an outsider, or picked by the owner. `h
 |---|---|---|---|---|---|
 | `after-merge-lock-wait` | 300 | s | the install run of the after-merge steps, measured | The install's own run (merge/install_from_main.sh start to end) took 13 s at the median, 44 s at the 90th percentile and 62 s at the 95th, n = 531 runs in ~/.claude/claude-settings-install.log (the December runs, read 2026-12-12). | 2026-12-12 |
 | `agent-hook-timeout` | 60 | s | Claude Code hooks | https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: "Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent." | 2026-12-02 |
+| `audit-silence-seconds` | 600 | s | owner (owner-picked) | owner, 20:20 CST Dec 9 2026: ten minutes of silence pauses the audit hold (decision precompact-handoff, item 21) | 2026-12-09 |
 | `bash-call-seconds` | 600 | s | Claude Code Bash tool | https://code.claude.com/docs/en/env-vars.md, BASH_MAX_TIMEOUT_MS: "Maximum timeout the model can set for a foreground Bash or PowerShell tool command, in milliseconds (default: 600000, or 10 minutes)." | 2026-12-02 |
 | `command-hook-timeout` | 600 | s | Claude Code hooks | https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: "Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent." | 2026-12-02 |
 | `compaction-blocking-margin` | 13000 | tokens | Claude Code compaction | hooks/cc_compaction_baseline.json facts.blocking_margin (Claude Code 2.1.316) and decision precompact-handoff item 1: the hard trigger is the effective window minus 13,000 | 2026-11-01 |
