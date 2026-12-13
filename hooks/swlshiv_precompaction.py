@@ -1107,7 +1107,8 @@ def audit_brief(session_id, transcript):
         "- DONE: handoff lines whose work landed on main, or whose question or feedback id is answered, closed or "
         "withdrawn. A step or lane whose work is finished is DONE too.",
         "Each DONE line says in words how its work landed: `merged`, `landed`, `closed`, `answered` or `withdrawn`, "
-        "such as `merged in #N`. A PR number alone says no landing. A STALE line frees no quote of the owner.",
+        "such as `merged`. A PR number alone says no landing. A STALE line frees no quote of the owner. A quote is "
+        "freed only by a DONE list item (`- `) that names no PR but the one its token names.",
         "",
     ])
 

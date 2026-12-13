@@ -82,6 +82,14 @@ def owner_messages(transcript):
     return found
 
 
+def quoted_spans(text):
+    """The double-quoted spans of `text`, folded, as a set. A span may wrap over the lines of one list item or
+    paragraph, never past a blank line, a list mark or a heading."""
+    import reread_check   # the one fold of quotes, dashes and white space
+    blocks = re.split(r"\n(?=[ \t]*(?:\r?\n|[-*+][ \t]|\d+[.)][ \t]|#{1,6}[ \t]))", text)
+    return {m.group(1) for block in blocks for m in _QUOTED.finditer(reread_check.fold(block))}
+
+
 def inherited_ids(text):
     """The session ids that `text` says it was copied from, once each, in order."""
     return list(dict.fromkeys(INHERITED.findall(text)))
