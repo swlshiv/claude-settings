@@ -38,8 +38,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   words is the one exception: capture saves the words without the block (`override._typed`) and without
   the artifact view element after it (`_transcript.strip_view_note`). It saves nothing when none are left
   or they start with a head in `shared_names.BEHIND_BLOCK_HEADS`: a notice tag, an app frame, a reminder
-  with attributes, or the brief a host writes for a started session. The Stop check reads owner records
-  the same way. Hand-backs and the
+  with attributes, or the brief a host writes for a started session (`Background` or `Task` head). The Stop
+  check reads owner records the same way. Hand-backs and the
   `<cross-session-message` frame are skipped. That skip is a bandaid (owner ruling 2026-11-01
   04:29 CST, covering this skip only; debt `inbox-saves-other-notices`, which tracks other notices
   the inbox saves). Other peer messages are skipped by a tag, or by their own transcript record

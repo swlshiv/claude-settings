@@ -83,12 +83,13 @@ NOTICE_FRAMES = tuple(tag + end
                       for tag in ("<webhook-payload", "<wake", "<teammate-message", "<side-sessions-event", "<ci-monitor-event")
                       for end in "> \t\n\r") + ("[SYSTEM NOTIFICATION",)
 
-# The first line of the brief a host writes as the first prompt of a session that another session started. It is that
-# session's words, not the owner's.
-SPAWN_SEED_HEAD = "Background (from the session that started this one):"
+# The first line of the brief a host writes as the first prompt of a session that another session started: one of these
+# two heads. It is that session's words, not the owner's.
+SPAWN_SEED_HEADS = ("Background (from the session that started this one):",
+                    "Task (from the session that started this one):")
 # What is no typed word when it follows an app block: a notice tag, the app's frames, a reminder with attributes and a
 # started session's seed. Read only behind an app block, so a prompt with no block is judged by MACHINE_TAGS alone.
-BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder", SPAWN_SEED_HEAD)
+BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAWN_SEED_HEADS
 
 # An Explore may run Sonnet, above its Haiku row, only when its brief's first non-blank line carries this marker
 # (rule agent-role-model). Here, not in the guard, so the spawn judge names it without importing the guard.
