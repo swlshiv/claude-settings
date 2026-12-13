@@ -804,7 +804,7 @@ test("a read but unfiled answer shows Read by the owner beside Change", async (t
   assert.match((await c.locator(".ans").textContent()).trim(), /^Sent /);
 });
 
-test("a receipt older than the answer is ignored: a changed answer reads filing pending", async (t) => {
+test("a receipt older than the answer is ignored: a changed answer reads sent", async (t) => {
   const later = { [DECISION.id]: { ...SAVED_A[DECISION.id], at: "2026-10-26T04:00:00Z" } };
   const page = await open(t, { answers: later, receipts: { [DECISION.id]: { read: "2026-10-26T02:00:00Z", filed: "2026-10-26T03:00:00Z" } } }); if (!page) return;
   const c = card(page, DECISION);
@@ -812,7 +812,7 @@ test("a receipt older than the answer is ignored: a changed answer reads filing 
   assert.equal(await c.locator(".ans.filed").count(), 0);
   assert.equal(await c.locator(".receipt .read").count(), 0);
   assert.doesNotMatch(await page.locator("#c-" + DECISION.id).getAttribute("class"), /filed/);
-  assert.match(await page.locator("#c-" + DECISION.id).getAttribute("aria-label"), /filing pending$/);
+  assert.match(await page.locator("#c-" + DECISION.id).getAttribute("aria-label"), /, sent$/);
 });
 
 test("times are 24-hour Chicago time with the zone named", async (t) => {
