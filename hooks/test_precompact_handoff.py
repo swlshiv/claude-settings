@@ -4947,6 +4947,55 @@ def case_cut_file_keeps_every_row_past_the_size_limit():
         c.cleanup()
 
 
+# --------------------------------------------------------------------------- the one audit brief (decision precompact-handoff, item 16)
+
+def extract_named(brief):
+    """The path the brief's `Extract:` line names, or None when the line is missing or says none was written."""
+    for line in brief.splitlines():
+        if line.startswith("Extract:"):
+            path = line[len("Extract:"):].strip()
+            return None if not path or path.lower().startswith("none") else path
+    return None
+
+
+def case_audit_brief_names_extract_and_the_rules():
+    """The one audit brief: its first line is the `Audit:` marker, it names the extract file that PreCompact wrote, and it
+    carries the rules the hand-run audit used. An id alone does not hold an owner ask. A line that says done when only part
+    is done lists its open part under MISSING. The owner's feedback log is read too. The brief states no line or word
+    count of its own, so no self-set number caps what the audit reports. Control: the brief names the transcript path."""
+    c = Case("brief-rules")
+    try:
+        tpath = dropped_transcript(c)
+        # Two compactions, so the brief has a dropped line to name, and the count it may state shows.
+        compact_twice(c, tpath, section_text([ASK_LINE, KEEP_LINE]), section_text([KEEP_LINE]))
+        p = c.run(["--audit-brief"], {"session_id": c.session_id, "transcript_path": tpath, "cwd": c.repo,
+                                      "hook_event_name": "PreCompact"})
+        check("brief: --audit-brief exits 0", p.returncode == 0,
+              "rc=%r err=%r" % (p.returncode, p.stderr[-160:]))
+        brief = p.stdout
+        text = " ".join(brief.split())
+        check("brief control: the brief names the transcript path", tpath in brief, "no transcript path in the brief")
+        lines = brief.splitlines()
+        check("brief: the first line is the Audit: marker, and it is the only one",
+              bool(lines) and lines[0].startswith("Audit:") and sum(1 for x in lines if x.startswith("Audit:")) == 1,
+              "first line: %r" % (lines[:1],))
+        path = extract_named(brief)
+        check("brief: it names the extract file, and PreCompact wrote that file",
+              path is not None and os.path.isfile(path), "the brief names %r" % (path,))
+        check("brief: an id alone does not hold an owner ask",
+              re.search(r"\bid\b[^.]{0,80}\balone\b", text, re.I) is not None,
+              "the brief has no id-alone rule")
+        check("brief: a line that says done when only part is done lists its open part under MISSING",
+              re.search(r"\bdone\b[^.]{0,100}\bpart\b", text, re.I) is not None,
+              "the brief has no half-done rule")
+        check("brief: the owner's feedback log is read too", re.search(r"feedback log", text, re.I) is not None,
+              "the brief never names the feedback log")
+        counts = re.findall(r"\b\d+\s+(?:lines?|words?)\b", text)
+        check("brief: it states no line or word count of its own", not counts, "the brief states %r" % counts)
+    finally:
+        c.cleanup()
+
+
 def main() -> int:
     case_prompt_names_audit_agent()
     case_precompact_writes_digest_and_state()
@@ -5072,6 +5121,7 @@ def main() -> int:
     case_restamped_premise_is_not_dropped()
     case_unreadable_handoff_carries_dropped_forward()
     case_cut_file_keeps_every_row_past_the_size_limit()
+    case_audit_brief_names_extract_and_the_rules()
     run_goal_order_cases()
 
     if FAILED:
