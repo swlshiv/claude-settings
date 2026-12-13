@@ -143,6 +143,22 @@ Text: the miss from `departs_hit` in `hooks/question_form.py`, in the owner line
 - If the change only restates what main does, do not ask. Act on main's behaviour.
 - The refusal names the miss. It may be: no Departs from line; no separator (an em dash, " - " or " -- ") between the two sides; an empty side; a placeholder side; or a change side that says no change. It names the word that says so.
 
+### Question-form guard (any reply with a pick)
+
+Text: the miss from `reply_form_hit` in `hooks/question_form.py`, in the owner line. Rules `question-form` and `owner-judge` (a pick states Goal, Problem and Based on).
+
+- Write the lines in order: "Goal: <the goal>", "Problem (<stake>): <the problem>", then one to three "Based on (<kind>): <premise>".
+- A "Based on (read)" line names path:line. The kind is one of `PREMISE_KINDS`.
+- The refusal names the miss: a missing line, lines out of order, a count outside one to three, a kind outside the set, or a placeholder.
+
+### Based-on guard (any reply with a Based on read or measured line)
+
+Text: the miss from `based_source_hit` in `hooks/question_form.py`, in the owner line. Rule `question-form` (a premise marked read or measured names a source the session read).
+
+- Read the source the line names, then repeat the reply.
+- Or change the kind to `notes` (an agent report not yet checked, decision premise-format) or `assumed`, which names no source.
+- A source is a path, a URL, a command in backticks, a run or job id (six digits or more), a hash of seven or more hex characters with a digit, a record slug after a record word (decision, debt, rule, step, lane, item), or a PR or issue number (`PR 4744`). The refusal names the line, and says whether it names no source or names one this session has not read since its last compaction.
+
 ### Mistake guard (landed turns with a valid report)
 
 Text: `MISTAKE_REASON`. Rule `building-mistake-names-its-guard` (a mistake names the guard that would have stopped it).

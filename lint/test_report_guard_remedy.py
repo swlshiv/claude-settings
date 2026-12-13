@@ -190,8 +190,11 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
     TWO_TOOLS = ("Agent", "Write")  # two refused tools; "Write" is an imperative word in SESSION_IMPERATIVES
     THREE_TOOLS = ("Agent", "Write", "Send")  # three refused tools; "Write" and "Send" open with an imperative word
     REFUSAL_SID = "remedy-refusal"
-    PICK = ("> **Done** OTHER read the code\n> **Input Needed** Two ways:\n> A (my pick): fold the guard\n"
-            "> B: add a second hook\n> **Next** wait")
+    # The two-key set of trg.KEYS_SAME, with the form lines a pick carries, so the key check is the first refusal.
+    KEYS_FORM = trg.KEYS_SAME + "".join("\n> %s" % line for line in trg.PICK_FORM_LINES)
+    PICK = ("> **Done** OTHER read the code\n> **Input Needed** Two ways:\n"
+            + "".join("> %s\n" % line for line in trg.PICK_FORM_LINES)
+            + "> A (my pick): fold the guard\n> B: add a second hook\n> **Next** wait")
     PROSE = "Nothing landed. The state is unchanged."
     HAND_OFF = ("Why yours: I can't push from here, since check_red_run showed the trailer needs the owner.\n"
                 "> **Done** OTHER read the code\n> **Next** wait")
@@ -258,7 +261,7 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
                                                trg.assistant_text(trg.RELAY)], "past-ruling", decided,
                                               env={"CJ_ANSWER": judge_answer(
                                                   tcj.APPS_SLUG + " settles this. " + JUDGE_ORDER)}),
-            "keys": lambda: case([trg.human("decide"), *self.sent_to_writer(), trg.assistant_text(trg.KEYS_SAME)],
+            "keys": lambda: case([trg.human("decide"), *self.sent_to_writer(), trg.assistant_text(self.KEYS_FORM)],
                                  "key", bare),
             "pick": lambda: case([trg.human("decide"), trg.assistant_text(trg.RELAY)], "pick", bare),
             # Recovered: a landed report after a compaction that carries no Recovered line.

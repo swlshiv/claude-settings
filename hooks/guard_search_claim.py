@@ -71,6 +71,7 @@ import re
 import sys
 from datetime import datetime, timezone
 
+import cut_list  # the one home of a cut list's total line
 import shared_names
 from answered_claims import TEXT_FIELDS
 from guard_core import refuse
@@ -156,7 +157,7 @@ def box_refusal(text, transcript):
         return ""
     if not lines:
         return ""
-    return BOX_REASON + "".join("\n- " + line for line in lines[:LISTED_MAX]) + "\n" + SEARCH_CLAIM_CITE
+    return BOX_REASON + cut_list.bulleted(lines, LISTED_MAX) + "\n" + SEARCH_CLAIM_CITE
 
 
 GRIPE_TOOLS = ("Edit", "MultiEdit", "Write")
@@ -264,7 +265,7 @@ def hit(call):
         return
     if lines:
         refuse(call.tool, "deny", "search-claim-matches-search",
-               SEARCH_CLAIM_REASON + "".join("\n- " + line for line in lines[:LISTED_MAX]) + "\n" + SEARCH_CLAIM_CITE,
+               SEARCH_CLAIM_REASON + cut_list.bulleted(lines, LISTED_MAX) + "\n" + SEARCH_CLAIM_CITE,
                lines[0][:120])
 
 
@@ -301,7 +302,7 @@ def case_new_hit(call):
     searched = _searched(call, lambda found: all(search_claims.covers_store(found, guard_paths.is_test_rel, b, True, root)
                                                  for b in behaviours), "case-new-searched")
     if searched is False:
-        refuse(call.tool, "deny", "case-new-searched", CASE_REASON + "".join("\n- " + b for b in behaviours[:LISTED_MAX])
+        refuse(call.tool, "deny", "case-new-searched", CASE_REASON + cut_list.bulleted(behaviours, LISTED_MAX)
                + "\n" + CASE_CITE, behaviours[0][:120])
     elif searched is None:
         print("case-new-searched check failed open: the call has no session transcript to read", file=sys.stderr)
@@ -592,7 +593,7 @@ def refuter_line_hit(call):
         return
     if unbacked:
         refuse(call.tool, "deny", "refuter-line-unread",
-               REFUTER_REASON + "".join("\n- %s: %s: %s" % (path, line.strip(), cause) for path, line, cause in unbacked[:LISTED_MAX])
+               REFUTER_REASON + cut_list.bulleted(["%s: %s: %s" % (path, line.strip(), cause) for path, line, cause in unbacked], LISTED_MAX)
                + "\n" + refuter_remedy(runs) + "\n" + REFUTER_CITE, unbacked[0][1].strip()[:120])
 
 
@@ -611,14 +612,11 @@ def refuter_remedy(runs):
     rows = list(lines.items())
     text = ""
     if rows:
-        shown = "" if len(rows) <= LISTED_MAX else " (showing %d of %d)" % (LISTED_MAX, len(rows))
-        text = REFUTER_COPY.replace("newest first:", "newest first%s:" % shown)
-        text += "".join("\n- %s\n    brief: %s" % (line, brief or "none") for line, brief in rows[:LISTED_MAX])
+        text = REFUTER_COPY + cut_list.bulleted(["%s\n    brief: %s" % (line, brief or "none") for line, brief in rows], LISTED_MAX)
     if silent:
-        shown = "" if len(silent) <= LISTED_MAX else " (showing %d of %d)" % (LISTED_MAX, len(silent))
-        text += ("\n" if text else "To fix: ") + REFUTER_SILENT + shown + ":" + "".join(
-            "\n- run %s\n    brief: %s\n    finished: %s" % (agent, brief or "none", ", ".join(days))
-            for agent, (brief, days) in list(silent.items())[:LISTED_MAX])
+        text += ("\n" if text else "To fix: ") + REFUTER_SILENT + ":" + cut_list.bulleted(
+            ["run %s\n    brief: %s\n    finished: %s" % (agent, brief or "none", ", ".join(days))
+             for agent, (brief, days) in silent.items()], LISTED_MAX)
     return text
 
 

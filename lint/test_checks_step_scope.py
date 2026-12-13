@@ -139,6 +139,9 @@ NO_MD = [
     'Wait-until helper fixture suite',
     'Hook-cap-test classify fixture suite',
     'Hook text helper fixture suite',
+    'Cut list helper fixture suite',
+    'Red-run refusal reason fixture suite',
+    'Cut list check fixture suite',
     'Outline helper fixture suite',
     'sim-lease fixture suite',
     'Fixture copy helper suite',
@@ -186,6 +189,7 @@ NO_MD = [
 NAMES_ONLY = [
     'Windows split guard',
     'Hook stub check',
+    'Cut list check',
 ]
 
 # The audit's MUST-STAY-UNSCOPED steps: each reads a .md file at run time, or is not audited yet (fail safe), so each stays unscoped.
@@ -276,6 +280,7 @@ DOC_STEPS = {
     'Prompt rule-id fixture suite': ("any",),
     'Hook catalog fixture suite': ("any",),
     'Hook catalog check': ("any",),
+    'Decisions on a concept page': ("any",),
     'Pages script fixture suite': ("any",),
     'Stale prose check fixture suite': ("any",),
     'Compliance probes fixture suite': ("any",),
@@ -456,6 +461,9 @@ MAIN_STEPS = [
     'Wait-until helper fixture suite',
     'Hook-cap-test classify fixture suite',
     'Hook text helper fixture suite',
+    'Cut list helper fixture suite',
+    'Red-run refusal reason fixture suite',
+    'Cut list check fixture suite',
     'Outline helper fixture suite',
     'Now-central helper fixture suite',
     'sim-lease fixture suite',
@@ -498,8 +506,10 @@ MAIN_STEPS = [
     'Mod version fixture suite',
     'Hook catalog fixture suite',
     'Hook catalog check',
+    'Decisions on a concept page',
     'Pages script fixture suite',
     'Hook stub check',
+    'Cut list check',
     'Hook dup-name check',
     'Record slug length',
     'Cost line pins',
