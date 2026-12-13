@@ -144,7 +144,7 @@ class DerivedStatus(DriftFixture):
         session = test_build.session_row("session_derive01", "SESSION_STATUS_RUNNING", self.REPO,
                                          "cs-step:c7", "cs-build:lane", status_bucket=test_build.BUCKET_WORKING)
         self.publish(sessions=[session], items=[])
-        out = self.out_with_live(expect=(1,))
+        out = self.out_with_live(expect=(0,))  # c7 is todo and not stalled: the tag adds no exit 1 (drift never sets the code)
         self.assert_drift(out, [("p2", "doing", "done")], "a live cs-step session on c7 derives nothing for c7")
 
     def test_no_live_file_or_no_pulls_list_reads_the_row_unknown(self):
