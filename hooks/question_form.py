@@ -2827,15 +2827,36 @@ def _read_steps(root):
                 pass
 
 
+# A step note's bookkeeping about who holds a step: it names no ruling.
+BOOKKEEPING_PHRASE = re.compile(r"\b(?:lane:\s*|waiting\s+on\s+(?:the\s+)?)owner(?![\w-])", re.I)
+SLUG_OR_PATH = re.compile(r"[\w.~/\\-]+")  # a token; it is a slug or a path when it holds "-", "/" or "\"
+NOT_SLUGS = frozenset(("owner-typed", "owner-approved", "owner-ruled", "owner-picked"))
+OWN_RULING_ID = re.compile(r"(?<![\w-])own-\w", re.I)  # an owner ruling's id, alone or in its file's path
+
+
+def _drop_slug_or_path(match) -> str:
+    token = match.group()
+    name = token.lstrip(".-").rstrip("./\\-")  # without the sentence's own punctuation
+    if not set(name) & set("-/\\") or name.lower() in NOT_SLUGS or OWN_RULING_ID.search(name):
+        return token
+    return " "
+
+
+def _ruling_test_text(sentence) -> str:
+    """`sentence` as _step_rulings tests it for a ruling word: with no bookkeeping phrase, slug or path, since a
+    word inside one names no ruling."""
+    return SLUG_OR_PATH.sub(_drop_slug_or_path, BOOKKEEPING_PHRASE.sub(" ", sentence))
+
+
 def _step_rulings(steps, words):
     """The top STEP_TOP ruling units of the step notes by word overlap with `words`, as `<step id>: <text>`
-    lines. A unit is a sentence holding Ruling, owner or shiv, plus the sentence after it (a ruling's detail
-    often sits there). Overlap 0 never counts."""
+    lines. A unit is a sentence holding Ruling, owner or shiv (as _ruling_test_text reads it), plus the sentence
+    after it (a ruling's detail often sits there). Overlap 0 never counts."""
     scored = []
     for step_id, fields in sorted(steps.items()):
         sentences = [s for f in fields if isinstance(f, str) for s in SENTENCE_SPLIT.split(f.strip()) if s]
         for i, sentence in enumerate(sentences):
-            if not RULING_WORDS.search(sentence):
+            if not RULING_WORDS.search(_ruling_test_text(sentence)):
                 continue
             tail = sentences[i + 1] if i + 1 < len(sentences) and not RULING_WORDS.search(sentences[i + 1]) else ""
             unit = (sentence + " " + tail).strip()
