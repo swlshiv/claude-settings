@@ -172,10 +172,19 @@ def iso_ago(minutes):
     return when.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def session_row(sid, status, *tags, status_bucket=None):
-    """One sessions row, as triage copies it from list_sessions. The status_bucket key (get_session's bucket) is
-    added only when given, so a row without it reads as the live file's rows did before the key existed."""
-    row = {"id": sid, "session_status": status, "tags": list(tags)}
+def session_row(sid, status, *tags, status_bucket=None, title=None, sources=()):
+    """One sessions row, as triage copies it from list_sessions. A key a case does not give is left out: the title
+    (a lane's `Lane <slug>: <topic>`), the session_context whose sources name GitHub repos (`sources`, owner/name
+    slugs, the shape shared_names.record_repos reads), the status_bucket (get_session's bucket) and the tags. A new
+    row gives no tags, so it carries no tags key. `tags` is for the one case that still names a retired tag."""
+    row = {"id": sid, "session_status": status}
+    if tags:
+        row["tags"] = list(tags)
+    if title is not None:
+        row["title"] = title
+    if sources:
+        row["session_context"] = {"sources": [{"git_repository": {"url": "https://github.com/" + slug}}
+                                              for slug in sources]}
     if status_bucket is not None:
         row["status_bucket"] = status_bucket
     return row
@@ -945,9 +954,11 @@ class UpkeepFixture(Fixture):
         """An ISO createdAt `minutes` before the live read, when that read was read_ago minutes before now."""
         return iso_ago(read_ago + minutes)
 
-    def session_in_repo(self, sid, status, *tags):
-        """A sessions row for this fixture repo, carrying the cs-repo tag the script checks."""
-        return session_row(sid, status, self.REPO, *tags)
+    def session_in_repo(self, sid, status, step, topic="fixture lane", status_bucket=None):
+        """A lane row for this fixture repo: its title opens `Lane <step>: <topic>` and its session_context names this
+        repo, the two things the build reads in place of the retired tags."""
+        return session_row(sid, status, title=shared_names.lane_title(step, topic), sources=[self.SLUG],
+                           status_bucket=status_bucket)
 
     def listed_ids(self, entries):
         return re.findall(r"([^,()\s]+) \(set to ", entries)
@@ -1128,7 +1139,7 @@ class LedgerActs(UpkeepFixture):
     def test_a_draft_no_live_lane_holds_reads_no_live_lane_a_lane_holds_does_not_and_unread_sessions_read_lane_unknown(self):
         draft = self.draft(7, "feat-seven", title="Draft seven")
         ledger = {"readAt": self.FRESH, "rows": [ledger_row(7, "lane round 1", owner="lane")]}
-        lane = session_row("session_test01", "SESSION_STATUS_RUNNING", self.REPO, "cs-step:feat-seven", status_bucket=BUCKET_WORKING)
+        lane = self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "feat-seven", status_bucket=BUCKET_WORKING)
         with self.subTest(sessions="read, and no session holds the branch"):
             self.publish_read([draft], ledger, sessions=[])
             row = self.baked(self.build())
@@ -1154,7 +1165,7 @@ class LedgerActs(UpkeepFixture):
         # The holding lane's row has tags as text, not a list, so live_work skips it and never sees the lane's step.
         draft = self.draft(7, "feat-seven", title="Draft seven")
         ledger = {"readAt": self.FRESH, "rows": [ledger_row(7, "lane round 1", owner="lane")]}
-        held = session_row("session_test01", "SESSION_STATUS_RUNNING", self.REPO, "cs-step:feat-seven", status_bucket=BUCKET_WORKING)
+        held = self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "feat-seven", status_bucket=BUCKET_WORKING)
         skipped = dict(held, id="session_test02", tags="cs-step:feat-seven")
         with self.subTest(sessions="control: the same lane, well-formed, is seen"):
             self.publish_read([draft], ledger, sessions=[held])
@@ -1244,7 +1255,7 @@ class LedgerActs(UpkeepFixture):
         # The branch key is optional (the roadmap skill's pull row). With no branch, no lane's hold can be told, so the
         # draft reads lane unknown, never no live lane. The control's branch is the one the live lane holds.
         ledger = {"readAt": self.FRESH, "rows": [ledger_row(5, "lane round 1", owner="lane")]}
-        lane = session_row("session_test01", "SESSION_STATUS_RUNNING", self.REPO, "cs-step:foo", status_bucket=BUCKET_WORKING)
+        lane = self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "foo", status_bucket=BUCKET_WORKING)
         keyless = self.draft(5, "lane/foo", no_branch=True)
         for name, pull, sessions in (
             ("no branch key, and a live lane holds step foo", keyless, [lane]),
@@ -1269,7 +1280,7 @@ class LedgerActs(UpkeepFixture):
         # out, so its reason never says the list is missing. With no GitHub name no sessions are read at all: that reason is the build's own.
         draft = self.draft(7, "feat-seven", title="Draft seven")
         ledger = {"readAt": self.FRESH, "rows": [ledger_row(7, "lane round 1", owner="lane")]}
-        held = session_row("session_test01", "SESSION_STATUS_RUNNING", self.REPO, "cs-step:feat-seven", status_bucket=BUCKET_WORKING)
+        held = self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "feat-seven", status_bucket=BUCKET_WORKING)
         with self.subTest(control="a well-formed row holds the branch: no lane reason"):
             self.publish_read([draft], ledger, sessions=[held])
             page = self.build()
@@ -1350,7 +1361,7 @@ class LandedPulls(UpkeepFixture):
         self.commit_step("c2", status="doing", order=2)
         self.commit_step("c1", status="doing")  # control: its live session keeps it off the stalled lines
         self.no_trailer_on_main()
-        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c1")],
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1")],
                      items=[], landed=[self.pull_row(12, "c2", merged=True)])
         page, out = self.landed_build()
         self.assertEqual(build_info(page)["landed"], {"c2": ["#12"]}, "a merged row on branch c2 marks c2 landed")
@@ -1583,7 +1594,7 @@ class LiveThreadsOptional(UpkeepFixture):
         self.assertEqual(self.panel(page)["read"], value["readAt"])
 
     def test_pulls_sessions_and_items_work_without_threads(self):
-        session = self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c1")
+        session = self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1")
         for pulls in ([], [self.draft(7, "c1")]):  # an empty and a full pulls list
             with self.subTest(pulls=len(pulls)):
                 value = self.publish(threads=_ABSENT, pulls=pulls, sessions=[session], items=[self.item(12, lane=None)])
@@ -1651,7 +1662,7 @@ class StaleInProgress(UpkeepFixture):
         for status in ("SESSION_STATUS_RUNNING", "SESSION_STATUS_IDLE",
                        "SESSION_STATUS_REQUIRES_ACTION", "SESSION_STATUS_PENDING"):
             with self.subTest(status=status):
-                self.publish(sessions=[self.session_in_repo("session_test01", status, "cs-step:c1")])
+                self.publish(sessions=[self.session_in_repo("session_test01", status, "c1")])
                 count, entries = self.stale(self.out_with_live(expect=(1,)))
                 self.assertEqual((count, self.listed_ids(entries)), (1, ["c2"]))
 
@@ -1673,12 +1684,12 @@ class StaleInProgress(UpkeepFixture):
 
     def test_archived_session_does_not_keep_its_step_live(self):
         self.commit_step("c1", status="doing")
-        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_ARCHIVED", "cs-step:c1")])
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_ARCHIVED", "c1")])
         self.assertEqual(self.stale(self.out_with_live(expect=(1,))), (1, "c1 (set to todo)"))
 
     def test_step_page_does_not_match_tag_or_branch_page_name_queue(self):
         self.commit_step("page", status="doing", note="Lane page-name-queue: draft PR #874")
-        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:page-name-queue")],
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "page-name-queue")],
                      pulls=[{"number": 874, "title": "Page name queue", "branch": "page-name-queue"}])
         self.assertEqual(self.stale(self.out_with_live(expect=(1,))), (1, "page (set to todo)"))
 
@@ -1727,7 +1738,7 @@ class StaleInProgress(UpkeepFixture):
 
     def test_malformed_session_rows_are_skipped_named_and_read_the_row_unknown(self):
         self.commit_step("c1", status="doing")
-        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c1"),
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1"),
                                {"id": "session_test02", "session_status": "SESSION_STATUS_RUNNING", "tags": "cs-step:c2"},
                                "session_test03"])
         page, out = self.build_from_main("--live", str(self.live))
@@ -1771,20 +1782,19 @@ class StaleInProgress(UpkeepFixture):
     def test_session_in_an_unseen_status_keeps_its_step_live(self):
         self.commit_step("c1", status="doing")
         self.commit_step("c2", status="doing", order=2)  # control: listed
-        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_SOMETHING_NEW", "cs-step:c1")])
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_SOMETHING_NEW", "c1")])
         count, entries = self.stale(self.out_with_live(expect=(1,)))
         self.assertEqual((count, self.listed_ids(entries)), (1, ["c2"]))
 
-    def test_session_counts_only_with_this_repos_cs_repo_tag(self):
+    def test_session_counts_only_with_this_repos_source(self):
         self.commit_step("c1", status="doing")
         self.commit_step("c2", status="doing", order=2)  # control: listed
+        title = shared_names.lane_title("c1", "fixture lane")
         rows = {
-            "this repo's tag keeps c1 live": (session_row("session_test01", "SESSION_STATUS_RUNNING",
-                                                          self.REPO, "cs-step:c1"), ["c2"]),
-            "no cs-repo tag leaves c1 listed": (session_row("session_test01", "SESSION_STATUS_RUNNING",
-                                                            "cs-step:c1"), ["c1", "c2"]),
-            "another repo's tag leaves c1 listed": (session_row("session_test01", "SESSION_STATUS_RUNNING",
-                                                                "cs-repo:other/repo", "cs-step:c1"), ["c1", "c2"]),
+            "this repo's source keeps c1 live": (self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1"), ["c2"]),
+            "no source leaves c1 listed": (session_row("session_test01", "SESSION_STATUS_RUNNING", title=title), ["c1", "c2"]),
+            "another repo's source leaves c1 listed": (session_row("session_test01", "SESSION_STATUS_RUNNING", title=title,
+                                                                   sources=["other/repo"]), ["c1", "c2"]),
         }
         for name, (row, listed) in rows.items():
             with self.subTest(name):
@@ -1792,7 +1802,7 @@ class StaleInProgress(UpkeepFixture):
                 count, entries = self.stale(self.out_with_live(expect=(1,)))
                 self.assertEqual((count, sorted(self.listed_ids(entries))), (len(listed), listed))
         git(self.repo, "remote", "remove", "origin")
-        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c1")])
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1")])
         self.assertEqual(self.stale(self.out_with_live()),
                          (1, "unknown (the repo's GitHub name could not be read)"))
 
@@ -1817,21 +1827,22 @@ class StaleInProgress(UpkeepFixture):
         self.commit_step("c2", status="doing", order=2)  # control: listed
         tagless = [{"id": "session_test02", "session_status": "SESSION_STATUS_IDLE"},
                    {"id": "session_test03", "session_status": "SESSION_STATUS_RUNNING", "tags": None}]
-        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c1")] + tagless)
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1")] + tagless)
         page, out = self.build_from_main("--live", str(self.live), expect=(1,))
         self.assertEqual(build_info(page)["live"]["skipped"], [])
         self.assertEqual(self.stale(out), (1, "c2 (set to todo)"))
         with self.subTest("a tags string is still skipped"):
-            self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c1"),
+            self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1"),
                                    {"id": "session_test04", "session_status": "SESSION_STATUS_RUNNING", "tags": "cs-step:c1"}])
             page, out = self.build_from_main("--live", str(self.live))
             self.assertEqual(build_info(page)["live"]["skipped"], ["session 2"])
             self.assertEqual(self.stale(out), (1, "unknown (1 session rows skipped)"))
 
-    def test_repo_tag_compares_without_case(self):
+    def test_repo_source_compares_without_case(self):
         self.commit_step("c1", status="doing")
         self.commit_step("c2", status="doing", order=2)  # control: listed
-        self.publish(sessions=[session_row("session_test01", "SESSION_STATUS_RUNNING", "cs-repo:Owner/Fixture", "cs-step:c1")])
+        self.publish(sessions=[session_row("session_test01", "SESSION_STATUS_RUNNING",
+                                           title=shared_names.lane_title("c1", "fixture lane"), sources=["Owner/Fixture"])])
         self.assertEqual(self.stale(self.out_with_live(expect=(1,))), (1, "c2 (set to todo)"))
 
 
@@ -1864,7 +1875,7 @@ class StalledStep(UpkeepFixture):
     def test_a_live_step_is_not_printed_beside_a_stalled_one(self):
         self.commit_step("c1", status="doing")  # control: its live session keeps it off the lines
         self.commit_step("c2", status="doing", order=2)
-        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c1")], items=[])
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1")], items=[])
         page, out = self.build_from_main("--live", str(self.live), expect=(0, 1))
         self.stalled_block(page)
         self.assertEqual(self.stalled_lines(out), [self.RESUME], "only c2 is stalled")
@@ -1873,7 +1884,7 @@ class StalledStep(UpkeepFixture):
     def test_page_is_written_before_exit_1_and_lists_the_stalled_ids(self):
         self.commit_step("c1", status="doing")  # control: live, so not in the stalled ids
         self.commit_step("c2", status="doing", order=2)
-        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c1")], items=[])
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1")], items=[])
         page, out = self.build_from_main("--live", str(self.live), expect=(0, 1))
         stalled = self.stalled_block(page)
         self.assertEqual([s["id"] for s in stalled["steps"]], ["c2"], "the page's stalled steps are c2 only")
@@ -1882,7 +1893,7 @@ class StalledStep(UpkeepFixture):
     def test_landed_doing_step_reads_done_with_its_pr(self):
         self.commit_step("c1", status="doing")  # control: live, so not printed
         self.land("c2", 12, order=2)  # landed on main with a Step: trailer, still doing, no lane
-        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c1")], items=[])
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1")], items=[])
         page, out = self.build_from_main("--live", str(self.live), expect=(0, 1))
         self.stalled_block(page)
         self.assertEqual(self.stalled_lines(out), ["stalled step: c2 (done: landed in #12)"])
@@ -1895,10 +1906,10 @@ class StalledStep(UpkeepFixture):
         for bucket in (BUCKET_COMPLETED, BUCKET_FAILED):  # coordinator 14:40 CST Nov 7: an ended lane is not live
             with self.subTest(bucket=bucket):
                 self.publish(sessions=[
-                    self.session_in_repo("session_test01", "SESSION_STATUS_IDLE", "cs-step:c1"),
-                    session_row("session_test02", "SESSION_STATUS_IDLE", self.REPO, "cs-step:c2", status_bucket=bucket),
-                    session_row("session_test03", "SESSION_STATUS_IDLE", self.REPO, "cs-step:c3",
-                                status_bucket=BUCKET_REVIEW_READY),
+                    self.session_in_repo("session_test01", "SESSION_STATUS_IDLE", "c1"),
+                    self.session_in_repo("session_test02", "SESSION_STATUS_IDLE", "c2", status_bucket=bucket),
+                    self.session_in_repo("session_test03", "SESSION_STATUS_IDLE", "c3",
+                                         status_bucket=BUCKET_REVIEW_READY),
                 ], items=[])
                 page, out = self.build_from_main("--live", str(self.live), expect=(0, 1))
                 self.stalled_block(page)
@@ -1906,14 +1917,27 @@ class StalledStep(UpkeepFixture):
                                  "only c2 is stalled; the idle and review ready lanes hold c1 and c3")
                 self.assertEqual(self.code, 1, "a stalled step must exit 1")
 
-    def test_doing_step_with_a_trailing_space_on_its_cs_step_tag_is_not_stalled(self):
-        self.commit_step("c1", status="doing")  # control: no session, so it is stalled
+    def test_title_not_in_lane_form_names_no_lane_for_its_step(self):
+        self.commit_step("c1", status="doing")  # control: a lane title in form keeps c1 live
         self.commit_step("c2", status="doing", order=2)
-        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c2 ")], items=[])
+        bad = session_row("session_test02", "SESSION_STATUS_RUNNING", sources=[self.SLUG],
+                          title="Lane c2 : fixture lane")  # the colon follows a space, so the title is not lane form
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1"), bad], items=[])
         page, out = self.build_from_main("--live", str(self.live), expect=(0, 1))
         self.stalled_block(page)
-        self.assertEqual(self.stalled_lines(out), ["stalled step: c1 (resume, pause or done)"],
-                         "the stray space still names c2's lane, so c2 is not stalled")
+        self.assertEqual(self.stalled_lines(out), [self.RESUME],
+                         "only c2 is stalled: a title that is not in lane form names no lane, and c1's lane is live")
+
+    def test_lane_title_with_no_source_reads_the_steps_unknown_never_stalled(self):
+        # A lane title names no repo, and the row has no session_context to name one, so no step can be shown live or not.
+        self.commit_step("c1", status="doing")
+        self.commit_step("c2", status="doing", order=2)
+        bare = session_row("session_test01", "SESSION_STATUS_RUNNING", title=shared_names.lane_title("c1", "fixture lane"))
+        self.publish(sessions=[bare], items=[])
+        page, out = self.build_from_main("--live", str(self.live), expect=(0, 1))
+        self.stalled_block(page)
+        self.assertRegex(out, r"(?m)^stalled step: unknown \(", "the steps read as known with no repo to judge them by")
+        self.assertEqual(self.stalled_lines(out), [], "c1 and c2 were printed as stalled from a row whose repo is unknown")
 
     def test_valid_paused_field_exits_0_and_lists_the_step_as_paused(self):
         self.commit_step("c2", status="doing", order=2, paused=self.PAUSE)
@@ -1989,7 +2013,7 @@ class StalledStep(UpkeepFixture):
         self.commit_step("c2", status="doing", order=2)
         self.commit_step("c3", status="active", order=3)
         self.land("c4", 14, order=4)  # landed, so the row reads set to done
-        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c1")], items=[])
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1")], items=[])
         page, out = self.build_from_main("--live", str(self.live), expect=(0, 1))
         stalled = self.stalled_block(page)
         _, detail = self.row(out, StaleInProgress.ROW)
@@ -2001,23 +2025,23 @@ class StalledStep(UpkeepFixture):
 
     def test_no_stalled_step_reads_an_empty_list_not_unknown(self):
         self.commit_step("c1", status="doing")  # live, so nothing is stalled
-        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c1")], items=[])
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1")], items=[])
         page, out = self.build_from_main("--live", str(self.live))
         stalled = self.stalled_block(page)
         self.assertEqual(stalled["steps"], [], "zero stalled steps is an empty list, not unknown")
         self.assertEqual(stalled["items"], [], "an empty items list reads zero, not unknown")
         self.assertEqual(self.stalled_lines(out), [])
 
-    def test_topic_session_does_not_keep_a_doing_step_live(self):
-        self.commit_step("c1", status="doing")  # control: its cs-step session keeps c1 live, so c1 is not stalled
+    def test_topic_of_a_lane_title_does_not_keep_a_doing_step_live(self):
+        self.commit_step("c1", status="doing")  # control: its lane title keeps c1 live, so c1 is not stalled
         self.commit_step("c2", status="doing", order=2)
-        topic = self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c1", "cs-topic:c2")
+        topic = self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1", topic="c2")
         self.publish(sessions=[topic], items=[])
         page, out = self.build_from_main("--live", str(self.live), expect=(0, 1))
         stalled = self.stalled_block(page)
         self.assertIsNotNone(stalled["steps"], "the live read is known, so the steps list is a list")
-        self.assertNotIn("c1", [s["id"] for s in stalled["steps"]], "the cs-step:c1 session keeps c1 live")
-        self.assertEqual([s["id"] for s in stalled["steps"]], ["c2"], "a cs-topic tag never keeps a step live")
+        self.assertNotIn("c1", [s["id"] for s in stalled["steps"]], "the lane title's slug c1 keeps c1 live")
+        self.assertEqual([s["id"] for s in stalled["steps"]], ["c2"], "a lane title's topic never keeps a step live")
         self.assertEqual(self.stalled_lines(out), [self.RESUME])
         self.assertEqual(self.code, 1, "a stalled step must exit 1")
 
@@ -2098,13 +2122,13 @@ class StalledItem(UpkeepFixture):
         self.assertEqual(self.code, 0, "an unknown items read exits 0")
 
     def test_live_topic_session_clears_the_item_lane(self):
-        topic = self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-topic:x")
+        topic = self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c9", topic="x")
         self.publish(sessions=[topic], items=[self.item(12, status="open", lane="x"),
                                              self.item(13, status="open", lane="y")])  # control: lane y has no work
         page, out = self.build_from_main("--live", str(self.live), expect=(0, 1))
         stalled = self.stalled_block(page)
         self.assertIsNotNone(stalled["items"], "the live read is known, so the items list is a list")
-        self.assertEqual(stalled["items"], [{"n": 13, "lane": "y"}], "a live cs-topic:x session clears item 12")
+        self.assertEqual(stalled["items"], [{"n": 13, "lane": "y"}], "a live lane whose topic is x clears item 12")
         self.assertEqual(self.item_lines(out), ["stalled step: item 13 (lane y: re-route, close or resume)"])
         self.assertEqual(self.code, 1, "a stalled item must exit 1")
 
@@ -2253,16 +2277,16 @@ class ReadyNotStarted(ReadyFixture):
     def test_cs_step_session_excludes_the_step(self):
         self.ready_step("c2", order=2)
         self.ready_step("c3", order=3)  # control
-        self.known_read(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c2")])
+        self.known_read(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c2")])
         page, _ = self.build_from_main("--live", str(self.live))
-        self.assertEqual(self.ready_ids(self.ready_block(page)), ["c3"], "a live cs-step:c2 session holds c2 back")
+        self.assertEqual(self.ready_ids(self.ready_block(page)), ["c3"], "a live lane titled c2 holds c2 back")
 
     def test_cs_topic_session_does_not_exclude_the_step(self):
         self.ready_step("c2", order=2)
         self.ready_step("c3", order=3)
-        self.known_read(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-topic:c2")])
+        self.known_read(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c9", topic="c2")])
         page, _ = self.build_from_main("--live", str(self.live))
-        self.assertEqual(self.ready_ids(self.ready_block(page)), ["c2", "c3"], "a cs-topic tag never holds a step back")
+        self.assertEqual(self.ready_ids(self.ready_block(page)), ["c2", "c3"], "a lane title's topic never holds a step back")
 
     def test_valid_paused_excludes_the_step_and_a_wrong_shaped_one_keeps_it(self):
         self.ready_step("c3", order=3)  # control
@@ -2421,19 +2445,21 @@ class ReadyNotStarted(ReadyFixture):
         page, _ = self.build_from_main("--live", str(self.live))
         self.assertEqual(self.ready_ids(self.ready_block(page)), ["c3"], "an empty lane is unanswered, so it holds c2 back")
 
-    def test_cs_step_tag_with_a_trailing_space_holds_the_step_back(self):
-        self.ready_step("c2", order=2)
-        self.ready_step("c3", order=3)  # control: no session names it
-        # idle_lanes strips the step id from the tag, so the live read must too: the stray space still names c2.
-        self.known_read(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c2 ")])
+    def test_title_not_in_lane_form_does_not_hold_its_step_back(self):
+        self.ready_step("c2", order=2)  # control: its lane title is in form, so it holds c2
+        self.ready_step("c3", order=3)
+        bad = session_row("session_test02", "SESSION_STATUS_RUNNING", sources=[self.SLUG],
+                          title="Lane c3 : fixture lane")  # the colon follows a space, so the title is not lane form
+        self.known_read(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c2"), bad])
         page, _ = self.build_from_main("--live", str(self.live))
-        self.assertEqual(self.ready_ids(self.ready_block(page)), ["c3"], "a cs-step:c2 tag with a trailing space holds c2")
+        self.assertEqual(self.ready_ids(self.ready_block(page)), ["c3"],
+                         "c2 is held by its lane; c3's title is not in lane form, so c3 holds nothing back")
 
     def test_todo_step_whose_only_lane_is_completed_or_failed_is_ready_and_starts_a_lane(self):
         self.ready_step("c2", order=2)  # coordinator 14:40 CST Nov 7: an ended lane holds no step
         for bucket in (BUCKET_COMPLETED, BUCKET_FAILED):
             with self.subTest(bucket=bucket):
-                ended = session_row("session_test01", "SESSION_STATUS_IDLE", self.REPO, "cs-step:c2", status_bucket=bucket)
+                ended = self.session_in_repo("session_test01", "SESSION_STATUS_IDLE", "c2", status_bucket=bucket)
                 self.known_read(sessions=[ended])
                 page, out = self.build_from_main("--live", str(self.live))
                 ready = self.ready_block(page)
@@ -2447,8 +2473,8 @@ class ReadyNotStarted(ReadyFixture):
         self.ready_step("c3", order=3)  # held by a review ready lane
         self.ready_step("c4", order=4)  # control: no lane
         self.known_read(sessions=[
-            self.session_in_repo("session_test01", "SESSION_STATUS_IDLE", "cs-step:c2"),
-            session_row("session_test02", "SESSION_STATUS_IDLE", self.REPO, "cs-step:c3", status_bucket=BUCKET_REVIEW_READY),
+            self.session_in_repo("session_test01", "SESSION_STATUS_IDLE", "c2"),
+            self.session_in_repo("session_test02", "SESSION_STATUS_IDLE", "c3", status_bucket=BUCKET_REVIEW_READY),
         ])  # coordinator 14:40 CST Nov 7: only a completed or failed lane ends its hold
         page, _ = self.build_from_main("--live", str(self.live))
         self.assertEqual(self.ready_ids(self.ready_block(page)), ["c4"], "an idle lane and a review ready lane hold their steps")
@@ -2603,7 +2629,7 @@ class ReadyNextAct(ReadyFixture):
         self.assertEqual([stalled[0]["age"], ready[0]["age"]], [3, 3], "age is whole hours from updatedAt, on both")
 
     def test_an_excluded_step_prints_no_red_line_even_when_it_is_old(self):
-        live_session = [self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c2")]
+        live_session = [self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c2")]
         open_item = [self.item(4, home="step c2", status="open", lane=None)]
         cases = {  # name: (fields for c2, arguments of known_read)
             "live cs-step lane": ({}, {"sessions": live_session}),
@@ -3873,7 +3899,7 @@ class ReadyAndDraftRows(UpkeepFixture):
         # c1 is doing, so the pair line stays quiet. Its live session carries this repo's tag and the step's tag.
         self.commit_step("c1", status="doing")
         self.serve_pulls([self.rest_draft(1001, "c1", 780), self.rest_draft(1002, "lone-draft", 780)])
-        self.publish(sessions=[session_row("session_test01", "SESSION_STATUS_RUNNING", self.REPO, "cs-step:c1")],
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1")],
                      pulls=[self.live_pull(1001, "c1"), self.live_pull(1002, "lone-draft")])
         count, detail = self.row(self.out_with_live(), self.DRAFT)
         self.assertEqual((count, self.entries(detail)), (1, ["#1002 (lone-draft)"]))
@@ -3886,10 +3912,8 @@ class ReadyAndDraftRows(UpkeepFixture):
         self.commit_step("c2", status="doing", order=2)
         self.serve_pulls([self.rest_draft(1001, "c1", 780), self.rest_draft(1002, "c2", 780)])
         self.publish(sessions=[
-            session_row("session_done", "SESSION_STATUS_IDLE", self.REPO, "cs-build:lane", "cs-step:c1",
-                        status_bucket=BUCKET_COMPLETED),
-            session_row("session_run", "SESSION_STATUS_RUNNING", self.REPO, "cs-build:lane", "cs-step:c2",
-                        status_bucket=BUCKET_WORKING)],
+            self.session_in_repo("session_done", "SESSION_STATUS_IDLE", "c1", status_bucket=BUCKET_COMPLETED),
+            self.session_in_repo("session_run", "SESSION_STATUS_RUNNING", "c2", status_bucket=BUCKET_WORKING)],
             pulls=[dict(self.mark(1001), branch="c1"), dict(self.mark(1002), branch="c2")])
         count, detail = self.row(self.out_with_live(), self.DRAFT)
         self.assertEqual((count, self.entries(detail)), (1, ["#1001 (c1)"]))
@@ -3898,7 +3922,7 @@ class ReadyAndDraftRows(UpkeepFixture):
         # The head ref lane/c1 is the lane of step c1, as c1 is. lone-draft is the control: no live step.
         self.commit_step("c1", status="doing")
         self.serve_pulls([self.rest_draft(1001, "lane/c1", 780), self.rest_draft(1002, "lone-draft", 780)])
-        self.publish(sessions=[session_row("session_test01", "SESSION_STATUS_RUNNING", self.REPO, "cs-step:c1")],
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1")],
                      pulls=[self.live_pull(1001, "lane/c1"), self.live_pull(1002, "lone-draft")])
         count, detail = self.row(self.out_with_live(), self.DRAFT)
         self.assertEqual((count, self.entries(detail)), (1, ["#1002 (lone-draft)"]))
@@ -3908,16 +3932,20 @@ class ReadyAndDraftRows(UpkeepFixture):
         # c91 is the control: its branch is the step, so it is laned.
         self.serve_pulls([self.rest_draft(1001, "c91-cleanup", 780, title="Follow-up for c91"),
                           self.rest_draft(1002, "c91", 780)])
-        self.publish(sessions=[session_row("session_test01", "SESSION_STATUS_RUNNING", self.REPO, "cs-step:c91")],
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c91")],
                      pulls=[self.live_pull(1001, "c91-cleanup", "Follow-up for c91"), self.live_pull(1002, "c91")])
         count, detail = self.row(self.out_with_live(), self.DRAFT)
         self.assertEqual((count, self.entries(detail)), (1, ["#1001 (c91-cleanup)"]))
 
-    def test_empty_step_tag_names_no_draft(self):
-        # An empty step id names nothing, so the title "a: b" does not lane this draft.
-        self.serve_pulls([self.rest_draft(1001, "lone-draft", 780, title="a: b")])
-        self.publish(sessions=[session_row("session_test01", "SESSION_STATUS_RUNNING", self.REPO, "cs-step:")],
-                     pulls=[self.live_pull(1001, "lone-draft", "a: b")])
+    def test_title_not_in_lane_form_names_no_draft(self):
+        # A title with no slug (`Lane : topic`) names no step, so that row lanes no draft. c2 is the control: its lane
+        # title is in form, so its draft is laned and not listed.
+        self.commit_step("c2", status="doing", order=2)
+        self.serve_pulls([self.rest_draft(1001, "lone-draft", 780, title="a: b"), self.rest_draft(1002, "c2", 780)])
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c2"),
+                               session_row("session_test02", "SESSION_STATUS_RUNNING", sources=[self.SLUG],
+                                           title="Lane : fixture lane")],
+                     pulls=[self.live_pull(1001, "lone-draft", "a: b"), self.live_pull(1002, "c2")])
         count, detail = self.row(self.out_with_live(), self.DRAFT)
         self.assertEqual((count, self.entries(detail)), (1, ["#1001 (lone-draft)"]))
 
@@ -4769,7 +4797,7 @@ class SessionsSource(UpkeepFixture):
         # The live file's session holds c1, but the reader's rows hold only c2. #1001 (c1) is listed; #1002 (c2) is held.
         reader = mock.Mock(return_value=({"session-b": ["c2"]}, None))
         self.serve_pulls([self.rest_draft(1001, "c1", 780), self.rest_draft(1002, "c2", 780)])
-        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c1")],
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "c1")],
                      pulls=[self.live_pull(1001, "c1"), self.live_pull(1002, "c2")])
         with self.register_source("fake", reader):
             _, out = self.source_out("fake")
@@ -6132,9 +6160,11 @@ class IdleLanes(UpkeepFixture):
 
     def lane(self, sid, step, bucket=BUCKET_COMPLETED, status="SESSION_STATUS_IDLE", idle_since=_ABSENT,
              unarchived=_ABSENT, tags=()):
-        """A sessions row for a lane of this repo that names `step`, with its get_session bucket and any extra tags.
-        idle_since and unarchived (the row's unarchived_epoch) are left out unless given."""
-        row = session_row(sid, status, "cs-build:lane", "cs-step:" + step, self.REPO, *tags, status_bucket=bucket)
+        """A sessions row for a lane of this repo whose title names `step`, with its get_session bucket. `tags` is only
+        for a case that still carries a retired tag. idle_since and unarchived (the row's unarchived_epoch) are left
+        out unless given."""
+        row = session_row(sid, status, *tags, title=shared_names.lane_title(step, ""), sources=[self.SLUG],
+                          status_bucket=bucket)
         if idle_since is not _ABSENT:
             row["idle_since"] = idle_since
         if unarchived is not _ABSENT:
@@ -6322,8 +6352,7 @@ class IdleLanes(UpkeepFixture):
         self.publish(sessions=[self.lane("session_blocked", "c1", bucket=BUCKET_BLOCKED),
                                self.lane("session_failed", "c2", bucket=BUCKET_FAILED),
                                self.lane("session_working", "c3", bucket=BUCKET_WORKING, status="SESSION_STATUS_RUNNING"),
-                               session_row("session_unbucketed", "SESSION_STATUS_IDLE", "cs-build:lane",
-                                           "cs-step:c4", self.REPO),
+                               self.session_in_repo("session_unbucketed", "SESSION_STATUS_IDLE", "c4", topic=""),
                                self.lane("session_ok", "c5")])
         count, entries = self.archive()
         self.assertEqual((count, self.ids(entries)), (1, ["session_ok"]))
@@ -6339,8 +6368,7 @@ class IdleLanes(UpkeepFixture):
         # list_sessions rows carry the enum name. A lowercase `completed` is no name a real row carries, so its lane is
         # never listed. The enum-named lane beside it is the control.
         self.land({"c1": {"status": "done", "order": 1}, "c2": {"status": "done", "order": 2}})
-        lowercase = session_row("session_lower", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c1", self.REPO,
-                                status_bucket="completed")
+        lowercase = self.session_in_repo("session_lower", "SESSION_STATUS_IDLE", "c1", topic="", status_bucket="completed")
         self.publish(sessions=[lowercase, self.lane("session_a", "c2")])
         count, entries = self.archive()
         self.assertEqual((count, self.ids(entries)), (1, ["session_a"]))
@@ -6354,27 +6382,23 @@ class IdleLanes(UpkeepFixture):
 
     def test_other_repos_lane_is_ignored_not_listed_and_not_unknown(self):
         self.land({"c1": {"status": "done", "order": 1}, "c2": {"status": "done", "order": 2}})
-        other = session_row("session_other", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c1",
-                            "cs-repo:other/repo", status_bucket=BUCKET_COMPLETED)
+        other = session_row("session_other", "SESSION_STATUS_IDLE", title=shared_names.lane_title("c1", ""),
+                            sources=["other/repo"], status_bucket=BUCKET_COMPLETED)
         self.publish(sessions=[other, self.lane("session_a", "c2")])
         count, entries = self.archive()
         self.assertEqual((count, self.ids(entries)), (1, ["session_a"]))
 
-    def test_lane_with_no_cs_step_is_held_with_its_reason_and_never_listed(self):
-        # A completed lane with no cs-step tag is held, and the hold names the missing tag. A working lane with no step is
-        # not idle, so it reads no line. session_a is the listed control.
+    def test_completed_row_whose_title_is_not_lane_form_is_no_lane_and_reads_no_line(self):
+        # A row whose title does not open `Lane <slug>:` names no lane, so it reads no line, hold or otherwise. A
+        # working row is not idle. session_a is the listed control.
         self.land({"c1": {"status": "done", "order": 1}})
-        no_step = session_row("session_nostep", "SESSION_STATUS_IDLE", "cs-build:lane", self.REPO,
-                              status_bucket=BUCKET_COMPLETED)
-        busy = session_row("session_busy", "SESSION_STATUS_RUNNING", "cs-build:lane", self.REPO,
-                           status_bucket=BUCKET_WORKING)
-        self.publish(sessions=[no_step, busy, self.lane("session_a", "c1")])
+        untitled = session_row("session_untitled", "SESSION_STATUS_IDLE", sources=[self.SLUG], status_bucket=BUCKET_COMPLETED)
+        busy = session_row("session_busy", "SESSION_STATUS_RUNNING", sources=[self.SLUG], status_bucket=BUCKET_WORKING)
+        self.publish(sessions=[untitled, busy, self.lane("session_a", "c1")])
         entries = self.reported()
         self.assertEqual(self.line_for(entries, "session_a"), "session_a (c1; topic -)", entries)
-        line = self.line_for(entries, "session_nostep")
-        self.assert_held(line, "session_nostep")
-        self.assertIn("no cs-step tag", line)
-        self.assertEqual([e for e in entries if "session_busy" in e], [], "a working lane with no step got a line: %r" % (entries,))
+        self.assertEqual([e for e in entries if "session_untitled" in e or "session_busy" in e], [],
+                         "a row with no lane title got a line: %r" % (entries,))
         self.assert_no_unknown_line(entries)
 
     def test_session_without_the_lane_tag_is_ignored(self):
@@ -6486,14 +6510,14 @@ class IdleLanes(UpkeepFixture):
         # No Step trailer on main, and the lane also carries another repo's cs-repo tag. The hold names that tag.
         # session_a is the listed control.
         self.land({"c1": {"status": "done", "order": 1}})
-        other = session_row("session_orphan", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:ghost", self.REPO,
-                            "cs-repo:owner/other", status_bucket=BUCKET_COMPLETED)
+        other = session_row("session_orphan", "SESSION_STATUS_IDLE", title=shared_names.lane_title("ghost", ""),
+                            sources=[self.SLUG, "owner/other"], status_bucket=BUCKET_COMPLETED)
         self.publish(sessions=[other, self.lane("session_a", "c1")])
         entries = self.reported()
         self.assertEqual(self.line_for(entries, "session_a"), "session_a (c1; topic -)", entries)
         line = self.line_for(entries, "session_orphan")
         self.assert_held(line, "session_orphan")
-        self.assertIn("cs-repo:owner/other", line)
+        self.assertIn("owner/other", line)
         self.assert_no_unknown_line(entries)
 
     def test_absent_step_with_a_trailer_and_another_repo_tag_is_still_listed(self):
@@ -6501,8 +6525,8 @@ class IdleLanes(UpkeepFixture):
         # proof here, so the lane is listed. session_a is the listed control.
         self.land({"c1": {"status": "done", "order": 1}})
         self.trailer_on_main("ghost")
-        other = session_row("session_orphan", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:ghost", self.REPO,
-                            "cs-repo:owner/other", status_bucket=BUCKET_COMPLETED)
+        other = session_row("session_orphan", "SESSION_STATUS_IDLE", title=shared_names.lane_title("ghost", ""),
+                            sources=[self.SLUG, "owner/other"], status_bucket=BUCKET_COMPLETED)
         self.publish(sessions=[other, self.lane("session_a", "c1")])
         entries = self.reported()
         self.assertEqual(self.line_for(entries, "session_a"), "session_a (c1; topic -)", entries)
@@ -6615,11 +6639,11 @@ class IdleLanes(UpkeepFixture):
         # carrying status_bucket, the list cannot say which lane is idle, so it reads unknown.
         self.land({"c1": {"status": "done", "order": 1}, "c2": {"status": "done", "order": 2}})
         self.publish(sessions=[self.lane("session_a", "c1"),
-                               session_row("session_b", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c2", self.REPO)])
+                               self.session_in_repo("session_b", "SESSION_STATUS_IDLE", "c2", topic="")])
         count, entries = self.archive()
         self.assertEqual((count, self.ids(entries)), (1, ["session_a"]))
-        self.publish(sessions=[session_row("session_a", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c1", self.REPO),
-                               session_row("session_b", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c2", self.REPO)])
+        self.publish(sessions=[self.session_in_repo("session_a", "SESSION_STATUS_IDLE", "c1", topic=""),
+                               self.session_in_repo("session_b", "SESSION_STATUS_IDLE", "c2", topic="")])
         count, entries = self.archive()
         self.assertEqual(count, 1, "lane rows with no status_bucket read as an empty list: %r" % (entries,))
         self.assertTrue(entries and entries[0].startswith("unknown ("), entries)
@@ -6717,7 +6741,7 @@ class IdleLanes(UpkeepFixture):
         # Green on the old code: a live row with an enum bucket makes the no-bucket check false, so the archived row
         # with no bucket changes nothing. The live lane is judged normally. session_a is the control.
         self.land({"c1": {"status": "done", "order": 1}})
-        archived = session_row("session_old", "SESSION_STATUS_ARCHIVED", "cs-build:lane", "cs-step:c1", self.REPO)
+        archived = self.session_in_repo("session_old", "SESSION_STATUS_ARCHIVED", "c1", topic="")
         self.publish(sessions=[archived, self.lane("session_a", "c1")])
         count, entries = self.archive()
         self.assertEqual((count, self.ids(entries)), (1, ["session_a"]))
@@ -6729,7 +6753,7 @@ class IdleLanes(UpkeepFixture):
         self.land({"c1": {"status": "done", "order": 1}, "c2": {"status": "done", "order": 2}})
         archived = self.lane("session_old", "c1", status="SESSION_STATUS_ARCHIVED")
         self.publish(sessions=[archived,
-                               session_row("session_b", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c2", self.REPO)])
+                               self.session_in_repo("session_b", "SESSION_STATUS_IDLE", "c2", topic="")])
         count, entries = self.archive()
         self.assertEqual(count, 1, "live rows with no bucket read as %r, not one unknown entry" % (entries,))
         self.assertTrue(entries and entries[0].startswith("unknown ("), entries)
@@ -6743,10 +6767,8 @@ class IdleLanes(UpkeepFixture):
         self.publish(sessions=[self.lane("session_a", "c1")])
         count, entries = self.archive()
         self.assertEqual((count, self.ids(entries)), (1, ["session_a"]))
-        wrong = [session_row("session_lower", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c2", self.REPO,
-                             status_bucket="completed"),
-                 session_row("session_upper", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c3", self.REPO,
-                             status_bucket="COMPLETED")]
+        wrong = [self.session_in_repo("session_lower", "SESSION_STATUS_IDLE", "c2", topic="", status_bucket="completed"),
+                 self.session_in_repo("session_upper", "SESSION_STATUS_IDLE", "c3", topic="", status_bucket="COMPLETED")]
         self.publish(sessions=wrong)
         count, entries = self.archive()
         self.assertEqual(count, 1, "wrong-form buckets read as %r, not one unknown entry" % (entries,))
@@ -7095,8 +7117,7 @@ class IdleLanes(UpkeepFixture):
         # session_c works on s1 under its own row, so s1 is live on another session and the stale draft on s1 is not the
         # lane's alone. session_b is the control.
         self.land({"s1": {"status": "done", "order": 1}, "c2": {"status": "done", "order": 2}})
-        working = session_row("session_c", "SESSION_STATUS_RUNNING", "cs-build:lane", "cs-step:s1", self.REPO,
-                              status_bucket=BUCKET_WORKING)
+        working = self.session_in_repo("session_c", "SESSION_STATUS_RUNNING", "s1", topic="", status_bucket=BUCKET_WORKING)
         self.publish(sessions=[self.idle_lane("session_a", "s1", idle_since=self.created_before(26 * 60)), working,
                                self.idle_lane("session_b", "c2")],
                      pulls=[self.stale_pull(101, "s1", hours=25), self.stale_pull(102, "lane/c2")])
@@ -7259,17 +7280,8 @@ class IdleLanes(UpkeepFixture):
                                  "a lane whose unarchived_epoch is %s printed a joint line" % label)
 
     def test_a_lane_with_a_doing_step_among_its_tags_gets_no_joint_line(self):
-        self.land({"c1": {"status": "done", "order": 1}, "c2": {"status": "done", "order": 2},
-                   "c3": {"status": "doing", "order": 3}})
-        busy = self.idle_lane("session_a", "c1")
-        busy["tags"].append("cs-step:c3")  # c3 is on the lane's tags and still doing, so the lane is not done
-        self.publish(sessions=[busy, self.idle_lane("session_b", "c2")],
-                     pulls=[self.stale_pull(101, "lane/c1"), self.stale_pull(102, "lane/c2")])
-        steps, marks = self.steps_and_marks()
-        self.assertEqual((steps["c3"].get("status"), "c3" in marks), ("doing", False), "scope: c3 is not an open step")
-        entries = self.reported()
-        self.assertEqual(len(self.joint_for(entries, "session_b")), 1, "control: the lane with no doing step printed no joint line")
-        self.assertEqual(self.joint_for(entries, "session_a"), [], "a lane with a doing step on its tags printed a joint line")
+        # Design stop (Input Needed): a lane title names one slug, so a lane with a second doing step has no title form yet.
+        self.fail("design stop: the multi-step lane case has no title form; see Input Needed")
 
     def test_a_doing_step_under_the_lane_holds_it_and_prints_no_joint_line(self):
         self.land({"c1": {"status": "done", "order": 1}, "c2": {"status": "done", "order": 2},
@@ -7646,11 +7658,10 @@ class LaneBoard(UpkeepFixture):
     def test_the_board_leaves_off_a_lane_the_lanes_to_archive_row_lists(self):
         self.commit_step("c1", status="done", lane="s_a", order=1)
         self.commit_step("c2", status="doing", lane="s_b", order=2)
-        # lanes to archive lists a session only with cs-build:lane, this repo's cs-repo tag and its cs-step tag.
-        self.publish(sessions=[session_row("s_a", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c1", self.REPO,
-                                           status_bucket=BUCKET_COMPLETED),
-                               session_row("s_b", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c2", self.REPO,
-                                           status_bucket=BUCKET_COMPLETED)], items=[])
+        # lanes to archive lists a session only with a lane title (`Lane <slug>:`) and this repo as its source.
+        self.publish(sessions=[self.session_in_repo("s_a", "SESSION_STATUS_IDLE", "c1", topic="", status_bucket=BUCKET_COMPLETED),
+                               self.session_in_repo("s_b", "SESSION_STATUS_IDLE", "c2", topic="", status_bucket=BUCKET_COMPLETED)],
+                     items=[])
         out = self.out_with_live(expect=(0, 1))
         archive = self.entries(self.row(out, "lanes to archive")[1])
         self.assertTrue(any(e.startswith("s_a (") for e in archive),

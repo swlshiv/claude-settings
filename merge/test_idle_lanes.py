@@ -5,8 +5,7 @@ Run: python3 merge/test_idle_lanes.py
 
 WHAT IT PROVES. The command prints one line per lane to archive, then one `hold (...)` line per idle lane that a hold
 reason keeps from archiving now, then one summary line that counts both. A hold line is never archived. Its reasons:
-no cs-step tag; a step off the record branch with no Step trailer on main; or a step still doing under the lane and
-not landed on main. A waiting lane prints no line. A whole-read failure prints one `unknown (` line and exits 1. It
+a step off the record branch with no Step trailer on main; or a step still doing under the lane and not landed on main. A waiting lane prints no line. A whole-read failure prints one `unknown (` line and exits 1. It
 takes its steps, marks and repo name from the checkout, as the roadmap build does. It stands alone: no other flag, and
 no merge role in a cloud session. A missing --live file exits 1 and prints no summary, so an unread list never reads
 as an empty one. A lane that only stale drafts hold prints one `joint (` line instead of nothing; the summary counts it
@@ -39,7 +38,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
 import test_build as roadmap  # noqa: E402  the roadmap fixture: make_repo, session_row, iso_ago (one home)
 
-REPO = "cs-repo:owner/fixture"
+SLUG = "owner/fixture"  # the GitHub repo a lane's session_context names as its source
 SUMMARY_ONE = "merge: 1 lanes to archive. Run get_session on each lane in one message, then archive them in the next message."
 SUMMARY_ZERO = "merge: 0 lanes to archive. Run get_session on each lane in one message, then archive them in the next message."
 SUMMARY_LINE = re.compile(r"^merge: \d+ lanes to archive\b", re.M)
@@ -79,9 +78,10 @@ def tearDownModule():
 
 
 def lane(sid, step, bucket=roadmap.BUCKET_COMPLETED, status="SESSION_STATUS_IDLE", tags=()):
-    """A lane row of this repo. step=None leaves out the cs-step tag."""
-    step_tags = ("cs-step:" + step,) if step else ()
-    return roadmap.session_row(sid, status, "cs-build:lane", *step_tags, REPO, *tags, status_bucket=bucket)
+    """A lane row of this repo: its title opens `Lane <step>:` and its session_context names this repo. `tags` is only
+    for the archive-ready case, which still names its retired tag."""
+    return roadmap.session_row(sid, status, *tags, title=roadmap.shared_names.lane_title(step, ""), sources=[SLUG],
+                               status_bucket=bucket)
 
 
 def archived(sid, step, slug):
@@ -170,15 +170,26 @@ class IdleLanesCli(unittest.TestCase):
         self.assertIn("ghost", lines[0])
         self.assertEqual(lines[1], HELD_ONE, out)
 
-    def test_lane_with_no_cs_step_prints_a_hold_line_and_exit_0(self):
-        self.publish([lane("session_nostep", None)])
+    def test_row_whose_title_is_not_lane_form_prints_no_line_and_exit_0(self):
+        # A completed row that names no lane (its title is not `Lane <slug>:`) prints no line. control: the lane beside it
+        # is listed, so the summary is not the only line.
+        untitled = roadmap.session_row("session_nostep", "SESSION_STATUS_IDLE", sources=[SLUG],
+                                       status_bucket=roadmap.BUCKET_COMPLETED)
+        self.publish([untitled, lane("session_a", "c1")])
         code, out, err = self.run_merge("--idle-lanes", "--live", str(self.live))
         self.assertEqual(code, 0, err)
-        lines = out.splitlines()
-        self.assertEqual(len(lines), 2, out)
-        self.assertTrue(lines[0].startswith("hold (") and lines[0].endswith("; lane session_nostep)"), out)
-        self.assertIn("no cs-step tag", lines[0])
-        self.assertEqual(lines[1], HELD_ONE, out)
+        self.assertNotIn("session_nostep", out, out)
+        self.assertIn("session_a (c1; topic -)", out, out)
+
+    def test_lane_whose_repo_cannot_be_known_reads_unknown_never_zero(self):
+        # A lane title with no session_context names no repo, so the lane cannot be judged. It must not print the zero summary.
+        bare = roadmap.session_row("session_bare", "SESSION_STATUS_IDLE", title=roadmap.shared_names.lane_title("c1", ""),
+                                   status_bucket=roadmap.BUCKET_COMPLETED)
+        self.publish([bare])
+        code, out, err = self.run_merge("--idle-lanes", "--live", str(self.live))
+        self.assertEqual(code, 1, out + err)
+        self.assertFalse(ZERO_LINE.search(out), "a lane with no known repo printed the zero summary: %r" % out)
+        self.assertTrue(any(line.startswith("unknown (") for line in out.splitlines()), out)
 
     def test_archive_lines_and_hold_lines_are_counted_together(self):
         # The control is session_a, listed on c1. The held lane counts as held, never as a lane to archive.
