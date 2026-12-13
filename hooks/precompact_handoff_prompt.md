@@ -45,7 +45,8 @@ clears nothing.
   the summary that follows it. A line that only quotes the text, such as this prompt in a tool result, is no marker. It
   reports three lists in 40 lines or fewer, one item per line, each with one backticked token: MISSING (rulings, facts
   and work in the transcript that the handoff lacks), STALE (handoff lines the transcript replaced) and DONE (handoff
-  lines whose work landed on main, or whose question or feedback id is answered, closed or withdrawn).
+  lines whose work landed on main, or whose question or feedback id is answered, closed or withdrawn). Its brief also
+  points at the handoff lines dropped by earlier rewrites, and it lists each one that is still missing.
 - Agent 2 covers the whole session. The helper first runs a script that writes every message the owner typed (mid-turn
   messages and question-box answers included) and every line an earlier handoff version had that this one lacks, and brief
   2 names that file. Agent 2 lists each ask or ruling of his that is not done, answered or withdrawn and is missing, with
