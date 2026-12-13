@@ -718,7 +718,7 @@ def _merge_firsts(history):
     """{pull request number: index in `history` of the first main-session tool result that shows it merged}. A result shows a
     merge when it holds a merged line (queue_merged_line_res) for the pull request its call named, or reads a pull request of
     this session's own (own_prs) MERGED (_read_says_merged). A call is a Bash run of the merge tool, a read of the pull request,
-    or a read (Bash `tail`, `cat` or `grep`, or the Read tool) of the output file of a run of the merge tool that went to the
+    or a Bash read (`tail`, `cat` or `grep`) of the output file of a run of the merge tool that went to the
     background: its start result says `Output is being written to: <file>`, whether the call typed run_in_background or the app
     moved it there when a message arrived (BACKGROUND_OUTPUT_RE). A
     result that is an error still counts: the merge tool can print the line and then fail an after-merge step. A sidechain's
@@ -732,7 +732,7 @@ def _merge_firsts(history):
             continue
         for b in tool_uses(rec):
             inp, id_ = b.get("input") or {}, b.get("id")
-            cmd, path = inp.get("command"), inp.get("file_path")
+            cmd = inp.get("command")
             if b.get("name") == "Bash" and isinstance(cmd, str) and cmd.strip():
                 found = _pr_calls(cmd)
                 runs = [n for kind, n in found if kind == "merge"]
@@ -740,8 +740,6 @@ def _merge_firsts(history):
                     background[id_] = runs
                 if inp.get("run_in_background") is not True:
                     calls[id_] = found + [("merge", n) for out, ns in files.items() if _names_file(cmd, out) for n in ns]
-            elif b.get("name") == "Read" and path in files:
-                calls[id_] = [("merge", n) for n in files[path]]
         for result in tool_results(rec):
             text = _result_text(result.get("content"))
             id_ = result.get("tool_use_id")
@@ -770,7 +768,7 @@ def turn_landed(records, history=None, start=None):
     """True when the turn's `records` landed something: a git or gh write, a landing tool, or a tool result that first shows one
     of this session's own pull requests merged (_merge_firsts) after the message at index `start` of `history`, the whole
     transcript, that began the turn. With no `history` or `start`, a merge shown in a result is not read."""
-    if not any(b.get("name") in ("Bash", "Read") or b.get("name") in LANDING_TOOLS
+    if not any(b.get("name") == "Bash" or b.get("name") in LANDING_TOOLS
                for rec in records for b in tool_uses(rec)):
         return False
     if guard is None:
@@ -3727,7 +3725,8 @@ def relay_reply_problem(records, start, text):
     message that began the turn (last_incoming_index, which leaves out the ack of a send this turn made). The reply is
     exempt when the turn landed something (turn_landed: the report rules judge it), reports something broken
     (RELAY_BROKEN_RE), or asks the owner (an Input Needed item or a prose line ending in `?`). Cost: a regex read of the
-    reply, and the turn's records already in hand; no file, no process, no log."""
+    reply, and the records already in hand: the turn's, and the history that landed_in_turn scans for a merge a result
+    shows (_merge_firsts, memoised). No file read, no process, no log."""
     if start is None or not one_line_turn_opened(records[start]):
         return ""
     lines = [line for line in text.splitlines() if line.strip()]
