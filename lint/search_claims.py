@@ -30,7 +30,7 @@ import os
 import posixpath
 import re
 import sys
-from collections import deque, namedtuple
+from collections import namedtuple
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # the layout module sits beside this file
 HOOKS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks")  # where guard_core lives; a caller puts it on sys.path
@@ -632,7 +632,6 @@ def agent_searches(path):
 
 
 PRIOR_USE_MARK, PRIOR_RESULT_MARK = (PRIOR_FLAG + "").encode(), b"sources searched:"  # the bytes a line holds before it is parsed
-PRIOR_UNMARKED_MAX = 200  # the unparsed lines kept after the read point, to find the result of a call that a pipe cut
 
 
 def _session_head(handle):
@@ -670,39 +669,21 @@ def _in_session(rec, session, start):
     return not (start is not None and when is not None and when < start)
 
 
-def _result_record(lines, tool_id, session, start):
-    """The record among the raw transcript `lines` that holds the result of the call `tool_id`, else None."""
-    mark = tool_id.encode()
-    for line in lines:
-        if mark not in line:
-            continue
-        try:
-            rec = json.loads(line)
-        except ValueError:
-            continue
-        if (isinstance(rec, dict) and _in_session(rec, session, start)
-                and any(block.get("tool_use_id") == tool_id for block in tool_results(rec))):
-            return rec
-    return None
-
-
 def prior_run_searches(path, session=""):
     """Yield the Search of each --prior-work run in the transcript at `path`, newest first. A run counts only when its record is
     of the session (`session`, else the id the file's head holds) and no older than the file's first timestamp: a run older than the
     session, or run by another session, backs nothing. The file is read from its end in
     chunks, and a line is parsed only when it holds the flag (a call) or the sources line (a result), so a large transcript costs
     its bytes and no more; a caller that finds a backing run stops reading by ending the loop. A call pairs with its result by
-    the tool_use id; a call with no result in the file backs nothing. A result that a pipe cut may hold neither mark, so a call
-    with no marked result has its result line parsed too, from the PRIOR_UNMARKED_MAX lines that follow it, and a cut run
-    is yielded as its mark."""
+    the tool_use id; a call with no result in the file backs nothing. A result that a pipe cut may hold neither mark, so a piped
+    call with no parsed result is yielded as its cut mark, read from the command alone."""
     from _transcript import lines_backwards_of  # the one reader of a transcript's lines, last first
     with open(path, "rb") as handle:  # one open serves the head read and the backward read
         head_session, start = _session_head(handle)
         session = session or head_session
-        uses, results, unmarked = {}, {}, deque(maxlen=PRIOR_UNMARKED_MAX)
+        uses, results = {}, {}
         for line in lines_backwards_of(handle):
             if PRIOR_USE_MARK not in line and PRIOR_RESULT_MARK not in line:
-                unmarked.append(line)
                 continue
             try:
                 rec = json.loads(line)
@@ -717,10 +698,8 @@ def prior_run_searches(path, session=""):
                         and ITEM_TOOL in data["command"] and PRIOR_FLAG in data["command"] and isinstance(use.get("id"), str)):
                     uses[use["id"]] = rec
                     fresh.append(use["id"])
-                    if use["id"] not in results:
-                        held = _result_record(unmarked, use["id"], session, start)
-                        if held is not None:
-                            results[use["id"]] = held
+                    if use["id"] not in results:  # its result holds no sources line: a piped run is cut
+                        yield from _item_searches(data["command"], "")
             for block in tool_results(rec):
                 if isinstance(block.get("tool_use_id"), str):
                     results[block["tool_use_id"]] = rec
@@ -975,7 +954,7 @@ def _naming_cut(gap, found):
     pipe = next((s.cut for s in found if s.cut), None)
     if pipe is None:
         return gap
-    return "%s. A `--prior-work` run was piped into `%s`, which cut its sources line or its last line: run it with no pipe" % (
+    return "%s. A `--prior-work` run was piped into `%s`, and no sources line with a last line came back: run it with no pipe" % (
         gap, pipe)
 
 
