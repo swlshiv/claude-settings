@@ -123,8 +123,8 @@ class FileCases(unittest.TestCase):
             with self.subTest(term=term):
                 self.assertIn(term, expr, "the move job's if: has no `%s` term, so a green run of that event never reaches the mover" % term)
         self.assertIn("||", expr, "the push and schedule terms must be one or-clause, not two that both must hold")
-        self.assertEqual(set(re.findall(r"workflow_run\.event\s*==\s*'([^']*)'", expr)), {"push", "schedule"},
-                         "the move job's if: admits an event other than push and schedule, so a run of that event can move stable")
+        self.assertEqual(set(re.findall(r"workflow_run\.event\s*(==|!=)\s*'([^']*)'", expr)), {("==", "push"), ("==", "schedule")},
+                         "the move job's if: has a workflow_run.event term other than `== push` and `== schedule`, so the runs it passes are not exactly push and schedule")
         self.assertNotIn("||", re.sub(r"\([^()]*\)", "", expr),
                          "the push and schedule terms are not one parenthesised or-clause, so a green push run of any branch can move stable")
 
