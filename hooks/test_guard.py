@@ -235,6 +235,7 @@ FAMILIES = {
     "rework-off-page": "the page writer: an item whose text says being reworked is not written unless its status is closed, and a str_replace that adds the phrase is refused",
     "item-field-rendered": "the page writer: a write names only item fields the page renders (the itemFields block of page.html)",
     "page-item-design": "the page writer: a design picture that misses its focus, its state or its height is refused at write, and an allowed publish of the waiting page records the published file",
+    "page-writer-only": "the page writer: an item write of the waiting page is refused unless the session holds lease/triage, an agent of the holder passes, and a lease that cannot be read refuses",
     "rule9": "rule 9, the agent model floor",
     "role-model": "agent-role-model: a spawn's model against its role's row in the decision table, the missing-model default, and the fail-open read; a builder, test-author, record-writer or designer spawn with no `Prior work:` line is refused (rule spawn-searches-existing-builds), and a reviewer, Explore, refuter or design-reviewer spawn passes",
     "mask-script": "mask_script lexemes",
