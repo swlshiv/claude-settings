@@ -2446,9 +2446,10 @@ class UnstartedItemsTests(unittest.TestCase):
             # Catches: "not before" waits on the PR after it, and names no file, so the turn passes.
             (self.DONE + "> **Next** Unstarted: lint-stub, red not before PR #809 merges",
              "a negated before waits on the PR after it"),
-            # Catches: "not exist before" waits on the merge after it, and names no file, so the turn passes.
-            (self.DONE + "> **Next** Unstarted: lint-stub must not exist before merge",
-             "a negated before waits on the merge after it"),
+            # Catches: "not exist before" waits on a named lane's merge, and names no file, so the turn passes. A bare
+            # "before merge" is the lane's own merge, so it is no wait on another lane.
+            (self.DONE + "> **Next** Unstarted: lint-stub must not exist before the stamp lane merges",
+             "a negated before waits on the stamp lane's merge"),
         ])
 
     def test_un_red_pr_wait_worded_blocks_or_blocker_or_batch_first_blocks(self):
