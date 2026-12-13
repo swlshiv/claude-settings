@@ -4994,6 +4994,9 @@ def case_kindless_update_with_a_why_yours_line_is_a_task():
          entry_of({"context": task.replace("Goal:", "  Goal:")}), None)
     page("a kindless update with a Goal line and no Why yours line is refused, naming Problem", "update",
          entry_of({"context": "Goal: g\nSteps: s"}), (FORM_RULE, "Problem"))
+    # The page reads the plain Goal label only, so a bold one is no Goal line: the same context is a task's and passes.
+    page("a kindless update whose context opens with a bold Goal label and no Why yours line stays a task and passes",
+         "update", entry_of({"context": "**Goal:** g\nSteps: s"}), None)
     page("a kindless update with a Goal line, no Why yours line and no Waiting on line is refused, naming Waiting on",
          "update", entry_of({"context": form_text(waiting=None)}), (FORM_RULE, "Waiting on"))
 
