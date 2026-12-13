@@ -3736,7 +3736,7 @@ MUTATIONS = [
     ("compaction-audit: a background agent's terminal notice with no reply does not open the hold",
      'if seen["noticed"] or (seen["answered"] and not seen["agent"]):',
      "if False:",
-     "guard", "compaction-audit hold: a background agent's terminal notice with no reply opens the hold"),
+     "guard", "compaction-audit hold: a background agent's completed notice with no reply opens the hold"),
     # A sent audit is the hold's to judge: owing it here makes Stop block while the audit agent runs.
     ("compaction-audit: Stop blocks while a sent audit's agent runs, so the hold does not keep the session quiet",
      "if os.path.isfile(ph.reread_flag_path(sid)) or audit_flag_state(sid) == AUDIT_SENT:",
