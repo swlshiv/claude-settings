@@ -1339,6 +1339,12 @@ def run_reorient(payload):
 
 
 def _run_reorient(payload):
+    try:
+        from reread_check import from_agent
+        if from_agent(payload):   # an agent shares its parent's session_id: its handoff is not the parent's to rewrite
+            return 0
+    except Exception as e:
+        sys.stderr.write("swlshiv_precompaction: could not tell an agent from the main session: %s\n" % e)
     if payload.get("source") in ("clear", "fork"):
         return run_reorient_cleared(payload)
     session_id = payload.get("session_id", "")

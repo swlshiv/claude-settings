@@ -23,8 +23,9 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        and a disk cleanup is refused with COMPACTION_AUDIT_HELD_REASON, which says to end the turn and names
                        the Central time the hold opens by itself. The hold opens, and the rewrite flag is set, on the
                        reports (or end notices) of both audits, a spawn older than reread_check.AUDIT_HOLD_CAP_SECONDS,
-                       an unreadable transcript, or no spawn after the last compact_boundary; a denied spawn, or one kind
-                       never sent, owes the audit again. A payload with `agent_id` passes and marks nothing. An override lifts it and keeps the
+                       or no spawn after the last compact_boundary; a denied spawn, or one kind never sent, owes the
+                       audit again. An unreadable transcript is unknown, not open: the call passes, the flag stays `sent`
+                       for the next readable call (the cap ends it then), and the rewrite flag is set. A payload with `agent_id` passes and marks nothing. An override lifts it and keeps the
                        flag. A failed import allows.
                        While the handoff is unread, handoff-unread speaks first. Cost: two flag-file
                        reads on a call with no flag; one transcript read per call while the flag reads `sent`;

@@ -349,12 +349,8 @@ def audit_spawn(payload, spawn_tools):
         return False
 
 
-def audit_clear(payload):
-    """Drop the session's audit flag and set its rewrite flag: the next Stop judges the rewritten handoff. Never raises."""
-    try:
-        os.remove(ph.audit_flag_path(payload["session_id"]))
-    except Exception:
-        pass
+def rewrite_flag_set(payload):
+    """Set the session's rewrite flag: the next Stop judges the rewritten handoff against its baseline. Never raises."""
     try:
         flag = ph.rewrite_flag_path(payload["session_id"])
         os.makedirs(os.path.dirname(flag), exist_ok=True)
@@ -362,6 +358,15 @@ def audit_clear(payload):
             f.write("1")
     except Exception:
         pass
+
+
+def audit_clear(payload):
+    """Drop the session's audit flag and set its rewrite flag: the next Stop judges the rewritten handoff. Never raises."""
+    try:
+        os.remove(ph.audit_flag_path(payload["session_id"]))
+    except Exception:
+        pass
+    rewrite_flag_set(payload)
 
 
 def audit_mark_sent(payload):
@@ -384,7 +389,10 @@ def audit_held(payload):
     transcript once (audit_state) and acts on the outcome:
       reported or gone (a reply, the agent's own end notice, a spawn older than AUDIT_HOLD_CAP_SECONDS, or no spawn after
         the last compact_boundary): audit_clear, and ("", "", None);
-      unknown (the transcript cannot be read): the flag stays `sent`, one line on stderr, and ("", "", None);
+      unknown (the transcript cannot be read; a failed read is never clear): this call passes, since a hold cannot be judged
+        unread. The audit flag stays `sent`, so the next call that can read the transcript judges the hold, and its cap
+        (AUDIT_HOLD_CAP_SECONDS) ends it as for any hold. The rewrite flag is set now, so the Stop's baseline check still
+        runs once the transcript reads. One line on stderr, and ("", "", None);
       denied (the spawn's own result is an error): the flag is written back as owed, and ("owed", path, None);
       running: ("held", path, the spawn time plus the cap). `opens at` is a timezone-aware datetime.
     An agent's call, a bad payload and any other flag text give ("", "", None) before any transcript open. Never raises."""
@@ -398,7 +406,9 @@ def audit_held(payload):
         path = payload.get("transcript_path")
         outcome, spawned = audit_state(path) if isinstance(path, str) and path else ("gone", None)
         if outcome == "unknown":
-            sys.stderr.write("reread_check: the transcript cannot be read, so the audit hold is unknown and its flag stays\n")
+            sys.stderr.write("reread_check: the transcript cannot be read, so the audit hold is unknown: its flag stays "
+                             "and the rewrite flag is set\n")
+            rewrite_flag_set(payload)
             return none
         if outcome == "denied":
             with open(ph.audit_flag_path(sid), "w", encoding="utf-8") as f:
