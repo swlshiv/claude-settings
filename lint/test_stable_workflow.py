@@ -246,17 +246,7 @@ class WithReaderCases(unittest.TestCase):
 def job_permissions(block):
     """The job's own `permissions:` map as {scope: value}: its 6-space keys under the 4-space header, read to the next 4-space
     key. A comment line is text, and an inline comment comes off a value. A body sits deeper, so it is no key."""
-    found, inside = {}, False
-    for line in block.split("\n"):
-        if line.strip().startswith("#"):
-            continue
-        if re.match(r"^    permissions:[ \t]*(#.*)?$", line):
-            inside = True
-        elif inside and (m := re.match(r"^      ([\w-]+):[ \t]*(.*?)[ \t]*$", line)):
-            found[m.group(1)] = drop_comment(m.group(2))
-        elif inside and line.strip() and not line.startswith("      "):
-            inside = False
-    return found
+    return job_map(block, "permissions")
 
 
 class CallerNoRunJobs(unittest.TestCase):
