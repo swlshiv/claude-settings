@@ -2710,6 +2710,29 @@ def case_past_ruling_cite_of_a_record_cut_from_the_block_is_bogus():
           "%s is cut from the block, but the cite is accepted as a valid one" % cut[0])
 
 
+def case_judge_call_unknown_row_raises():
+    # judge_call sends each row it knows to its model call, and raises for a row it does not know: no model call is made for it.
+    import call_judge
+    calls = []
+
+    def fake_invoke(prompt, **kwargs):
+        calls.append(kwargs.get("row"))
+        return {"ok": True}, None
+
+    with mock.patch.object(call_judge, "invoke_model", fake_invoke):
+        raised = None
+        try:
+            call_judge.judge_call("no such row", "prompt", 5, "log")
+        except ValueError as exc:
+            raised = exc
+        unknown_calls = list(calls)
+        calls.clear()
+        call_judge.judge_call(call_judge.QUESTION_ROW, "prompt", 5, "log")
+    check("judge_call: a row the table does not hold raises, and makes no model call",
+          raised is not None and unknown_calls == [], "raised %r, model calls %r" % (raised, unknown_calls))
+    check("judge_call: the question row reaches its own model call", calls == [call_judge.QUESTION_ROW], calls)
+
+
 def main():
     for case in (case_agent_refusal, case_spawn_prompt_bars_a_lane_waiting_page_write, case_agent_override, case_explore_row_is_vetoed,
                  case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
@@ -2775,7 +2798,7 @@ def main():
                  case_item_eight_float_without_a_listed_id_holds_no_judge_words,
                  case_item_float_two_keeps_the_judge_reason,
                  case_item_true_is_no_mark_keeps_the_judge_reason,
-                 case_item_true_leaves_the_opener_to_decide):
+                 case_item_true_leaves_the_opener_to_decide, case_judge_call_unknown_row_raises):
         try:
             case()
         except Exception as exc:
