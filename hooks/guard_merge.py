@@ -2624,7 +2624,8 @@ def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
             try:  # cost: one transcript read, only on a lane's role-flag call
                 from override import remote_session_id
                 own_id = remote_session_id()
-                tags, _tagged_after, record = own_session.own_record(transcript, own_id) if own_id and transcript else (None, False, None)
+                record, _stale = own_session.session_record(transcript, own_id) if own_id and transcript else (None, False)
+                tags = record.get("tags") if record else None
                 step = role_step_of(segment)
                 if step and _record_proves_step(record, step):
                     continue
