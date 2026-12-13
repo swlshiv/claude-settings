@@ -107,6 +107,8 @@ class FileCases(unittest.TestCase):
             with self.subTest(term=term):
                 self.assertIn(term, expr, "the move job's if: has no `%s` term, so a green run of that event never reaches the mover" % term)
         self.assertIn("||", expr, "the push and schedule terms must be one or-clause, not two that both must hold")
+        self.assertEqual(set(re.findall(r"workflow_run\.event\s*==\s*'([^']*)'", expr)), {"push", "schedule"},
+                         "the move job's if: admits an event other than push and schedule, so a run of that event can move stable")
 
     def test_concurrency_is_not_at_workflow_level(self):
         text = self.workflow_text()
