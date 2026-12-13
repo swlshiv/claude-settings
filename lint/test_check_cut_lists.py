@@ -69,6 +69,13 @@ class FlagTests(unittest.TestCase):
         ("a comprehension over the cut, joined by a text separator", 'words = []\nprint(", ".join(w[0] for w in words[:3]))\n', 2),
         ("a join by the empty string of lines that end in newlines", 'rows = []\nprint("".join(f"- {r}\\n" for r in rows[:5]))\n', 2),
         ("a name joined before a later rebinding", 'rows = []\nlines = rows[:20]\nprint(", ".join(lines))\nlines = []\n', 2),
+        ("a name rebound from itself by a list comprehension, then joined", 'rows = []\nshown = rows[:5]\nshown = [str(r) for r in shown]\nprint(", ".join(shown))\n', 2),
+        ("a name rebound from itself by sorted(), then joined", 'rows = []\nshown = rows[:5]\nshown = sorted(shown)\nprint(", ".join(shown))\n', 2),
+        ("a name rebound from itself by list(map(str, ...)), then joined", 'rows = []\nshown = rows[:5]\nshown = list(map(str, shown))\nprint(", ".join(shown))\n', 2),
+        ("a name rebound from itself by a newline join, then printed on the same line", 'out = []\nout = out[:5]; out = "\\n".join(out); print(out)\n', 2),
+        ("a cut in one branch and the whole list in the other, then one join", 'rows = []\nn = 1\nif n:\n    shown = rows[:5]\nelse:\n    shown = rows\nprint(", ".join(shown))\n', 4),
+        ("a join by the empty string of f-string pieces that end in a comma and a space", 'rows = []\nprint("".join(f"{r}, " for r in rows[:5]))\n', 2),
+        ("a name rebound in one branch only, so the cut still reaches the join", 'rows = []\nn = 1\nshown = rows[:5]\nif n:\n    shown = []\nprint(", ".join(shown))\n', 3),
     ]
 
     # A hand-written count of the rows left out, in any of the forms the check reads.
