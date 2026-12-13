@@ -728,7 +728,7 @@ def main():
             if code_rule:
                 reason = "%s (%s)" % (question_form.CHAT_REASONS[code_rule], matched)
                 return refuse(payload, tool, args, code_rule, reason)
-            if not payload.get("agent_id"):  # a subagent's box is not this session's question
+            if not payload.get("agent_id"):  # an agent's box is not this session's question
                 why = _box_route_refusal(payload)
                 if why:
                     return refuse(payload, tool, args, QUESTION_RULE, why)
