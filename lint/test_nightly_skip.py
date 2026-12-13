@@ -618,6 +618,34 @@ class QueueProven(unittest.TestCase):
         self.assertEqual(queued, "true", "mutation-report ran no step on the queue, which it never does, so queue_proven=true: %s"
                          % got["text"][-300:])
 
+    # Named failure: a judged job whose steps list is missing or null shows no step of it ran, so the daily cannot skip on the run. The
+    # shape of a job's steps is not a proof in itself: no list, or a null one, is no step that ran.
+    def test_a_judged_job_with_no_steps_list_gives_queue_proven_false(self):
+        words = {"missing": "no steps list", "null": "a null steps list"}
+        for shape in ("missing", "null"):
+            with self.subTest(steps=shape):
+                rows = queue_jobs()
+                for row in rows:
+                    if row["name"] == "checks-rest":
+                        if shape == "missing":
+                            del row["steps"]
+                        else:
+                            row["steps"] = None
+                queued, got, urls = self.queued([run("merge_group", created=LATE, id_=QUEUE_RUN, branch=QUEUE_BRANCH)], jobs={QUEUE_RUN: rows})
+                self.assert_queue_read(urls)
+                self.assertEqual(queued, "false", "checks-rest is judged by the daily with %s, so no step of it is proven to have run: "
+                                 "queue_proven=false: %s" % (words[shape], got["text"][-300:]))
+
+    # Control, green: a lint job the daily does not judge may end success on the runner's steps alone, and mutation-report may skip its steps.
+    # A queue run with both, the real shape, still proves the daily.
+    def test_a_lint_job_on_the_runner_steps_alone_with_mutation_report_skipped_keeps_queue_proven_true(self):
+        rows = queue_jobs({"checks-debt-retire": ("success", [step("Set up job"), step("Complete job")]),
+                           "mutation-report": ("success", [step("Run", "skipped")])})
+        queued, got, urls = self.queued([run("merge_group", created=LATE, id_=QUEUE_RUN, branch=QUEUE_BRANCH)], jobs={QUEUE_RUN: rows})
+        self.assert_queue_read(urls)
+        self.assertEqual(queued, "true", "checks-debt-retire is a lint job the daily does not judge, and mutation-report never runs its steps "
+                         "on a queue, so queue_proven=true: %s" % got["text"][-300:])
+
     def test_a_cancelled_queue_run_gives_queue_proven_false(self):
         queued, got, urls = self.queued([run("merge_group", created=LATE, id_=QUEUE_RUN, conclusion="cancelled", branch=QUEUE_BRANCH)],
                                         jobs={QUEUE_RUN: queue_jobs()})
