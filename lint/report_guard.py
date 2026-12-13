@@ -206,7 +206,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
     ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, one_time_checkin, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, replied_after, tool_verb, undelivered_tool_use_ids,
-    read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
+    read_transcript, records_after_last_human, send_targets, tool_results, tool_uses, queued_prompt, _block_text)
 import layout  # noqa: E402
 import _clause  # noqa: E402
 import search_claims  # noqa: E402  the Sheet check parser and search matcher (one home)
@@ -1350,12 +1350,27 @@ class Spawned(dict):
     finished = frozenset()
 
 
-def spawn_models(records):
-    """Map each named role spawned in `records` to the set of model families it ran on.
+def _named_spawn(call):
+    """(role, model family) of the tool call `call` when it spawns a named role, else None.
 
     A spawn's model is its call's `model` field, else its agent file's pin, else
     CLAUDE_CODE_SUBAGENT_MODEL; Claude Code reads them in that order. A spawn none of them
-    resolve adds '' (unknown), which never counts as a mismatch.
+    resolve gives '' (unknown).
+    """
+    if call.get("name") not in SPAWN_TOOLS:
+        return None
+    inp = call.get("input") or {}
+    role = str(inp.get("subagent_type") or "").lower().rsplit(":", 1)[-1].strip()  # "cs-build:builder" is a builder
+    if role not in NAMED_ROLES:
+        return None
+    return role, model_family(inp.get("model")) or model_family(agent_pin(role)) or \
+        model_family(os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL"))
+
+
+def spawn_models(records):
+    """Map each named role spawned in `records` to the set of model families it ran on.
+
+    A spawn's model is _named_spawn's. An unknown one adds '', which never counts as a mismatch.
 
     A running spawn has no result yet, or only a background-launch result. It joins the map
     but not `finished`.
@@ -1379,18 +1394,48 @@ def spawn_models(records):
     found, finished = Spawned(), set()
     for rec in records:
         for b in tool_uses(rec):
-            if b.get("name") not in SPAWN_TOOLS or b.get("id") in failed:
+            spawn = None if b.get("id") in failed else _named_spawn(b)
+            if spawn is None:
                 continue
-            inp = b.get("input") or {}
-            role = str(inp.get("subagent_type") or "").lower().rsplit(":", 1)[-1].strip()  # "cs-build:builder" is a builder
-            if role not in NAMED_ROLES:
-                continue
-            model = model_family(inp.get("model")) or model_family(agent_pin(role)) or \
-                model_family(os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL"))
+            role, model = spawn
             found.setdefault(role, set()).add(model)
             if not b.get("id") or b.get("id") in answered:  # no id: no result to wait for
                 finished.add(role)
     found.finished = frozenset(finished)
+    return found
+
+
+def window_models(records, window):
+    """spawn_models of the report window that done_models_problem judges: the spawns made in `window` (the records
+    since the previous report), and each spawn of `records` whose agent has a completion notice in `window`. That
+    second kind is an agent started before the report and reported after it, a resumed agent's later run included.
+    Only the role map is widened: `finished` stays the window's own spawns."""
+    found = spawn_models(window)
+    done = set()
+    for rec in window:
+        # A notice is a record's own message. A tool result, a compaction summary or a subagent's record only quotes one.
+        if rec.get("type") != "user":
+            text = queued_prompt(rec)
+        elif rec.get("isSidechain") or rec.get("isCompactSummary"):
+            continue
+        else:
+            text = _block_text((rec.get("message") or {}).get("content"))
+        if text and TASK_NOTIFICATION_TAG in text:
+            done.update(_closed_by_notice(text))
+    if not done:
+        return found
+    # The notice names the agent id; the spawn call's result carries that id, foreground or background.
+    calls = set()
+    for rec in records:
+        result = rec.get("toolUseResult")
+        agent = result.get("agentId") if isinstance(result, dict) else None
+        if isinstance(agent, str) and agent in done:
+            calls.update(b.get("tool_use_id") for b in tool_results(rec))
+    for rec in records:
+        for b in tool_uses(rec):
+            spawn = _named_spawn(b) if b.get("id") in calls else None
+            if spawn:
+                found.setdefault(spawn[0], set()).add(spawn[1])
     return found
 
 
@@ -1435,8 +1480,8 @@ def done_models_problem(text, spawned, every=None, window=None):
     """Name what Done gets wrong about the spawned roles' models, else ''.
 
     `spawned` is the turn's spawns and sets which roles Done must name. `every` is the whole transcript's
-    spawns, a compaction included. `window` is the spawns made since the session's previous report (the whole
-    transcript with none). Two checks judge each model Done names for a role:
+    spawns, a compaction included. `window` is window_models' map: the spawns made since the session's previous
+    report (the whole transcript with none), and the agents whose completion landed since it. Two checks judge each model Done names for a role:
     - it must be one that role ran in the turn or anywhere in the transcript; a spawn whose model is unknown ''
       in the turn lets any name pass, and an unknown earlier spawn is no model;
     - when the role has spawns in the window and all are resolved, at least one model named for it must be one
@@ -3949,7 +3994,7 @@ def rewrite_problems(hook):
         text = last_reply(hook)
         spawned = spawn_models(records[idx + 1:])
         reasons = []
-        models = done_models_problem(text, spawned, spawn_models(records), spawn_models(records_since_report(records, text)))
+        models = done_models_problem(text, spawned, spawn_models(records), window_models(records, records_since_report(records, text)))
         if kind == NAMES_MARKER:  # the correction of a wrong-name refusal: only the wrong name is judged again
             return [MODELS_REASON % models] if WRONG_NAME_MARK in models else []
         if models:
@@ -4736,7 +4781,7 @@ def _stop_hook():
             "a Done line does not say BUILT, RECORDED or OTHER, or says BUILT or RECORDED with no PR or commit: "
             + repr(item)))
     spawned = spawn_models(after)
-    models = (done_models_problem(text, spawned, spawn_models(records), spawn_models(records_since_report(records, text)))
+    models = (done_models_problem(text, spawned, spawn_models(records), window_models(records, records_since_report(records, text)))
               if shape_ok else "")
     if models:
         reasons.append(MODELS_REASON % models)
