@@ -5,17 +5,23 @@ name: cancel-on-close
 # flag and the draft state never cancels the ready state; on converted_to_draft this workflow cancels the checks runs
 # created before that event, and never lane-touched-tests, which draft starts. It is not in checks.yml and not a required check. The script is read from the default branch, never from
 # the PR, so a PR cannot change the script. A same-repo PR author can already write to the repo, and a fork's token is
-# read-only. The script re-reads the PR state and cancels nothing unless the PR is closed or an open draft.
+# read-only. On a pull_request event the script re-reads the PR state and cancels nothing unless the PR is closed or an
+# open draft.
+# GitHub does not cancel a queue run whose group the queue replaced, and no merge_group type reports it. So a new group
+# (checks_requested) cancels the older unfinished checks runs of the same pull request.
 on:
   pull_request:
     types: [closed, converted_to_draft]
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
 
-# One cancel per PR at a time; a second close waits instead of cancelling a cancel in progress.
+# One cancel per PR at a time; a second close waits instead of cancelling a cancel in progress. A merge_group event has no
+# PR number, so each takes its own group by run id: GitHub keeps one pending run per group and would drop the others.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -35,9 +41,18 @@ jobs:
           persist-credentials: false
 
       - name: Cancel the PR's unfinished runs
+        if: github.event_name == 'pull_request'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: python3 .github/scripts/cancel_closed_pr_runs.py "$PR_NUMBER" "$REPO"
+
+      - name: Cancel the queue runs this group replaced
+        if: github.event_name == 'merge_group'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: python3 .github/scripts/cancel_closed_pr_runs.py --replaced-queue "$REPO"
