@@ -714,7 +714,7 @@ CUT_REFS = 11
 CUT_REF = "lint/test_ruled_store.py::case_" + "x" * 70  # 101 characters: shown as REF_CUT characters and "..."
 CUT_AT = "2026-11-%02dT09:00:00-06:00"
 PRINTED = "p" * 2100  # text the session start printed before this block, as its ss_seen holds it
-POINTER = re.compile(r"^\[(\d+) more not shown: the command below\]$")
+POINTER = re.compile(r"^showing (\d+) of (\d+): the command below$")  # the cut block's last list line: shown of total
 
 
 class SessionLineCapTests(RepoCase):
@@ -753,8 +753,9 @@ class SessionLineCapTests(RepoCase):
         kept = [line.split()[0] for line in lines[1:-2]]
         self.assertGreaterEqual(len(kept), 1, "%s: no entry line was kept: %r" % (cause, lines))
         self.assertEqual(kept, newest[:len(kept)], "%s: the kept entries are not the newest ones, first: %r" % (cause, kept))
-        self.assertEqual(len(kept) + int(found.group(1)), ruled_store.SESSION_ENTRIES,
-                         "%s: the kept and not-shown entries do not add up to the five the block shows" % cause)
+        self.assertEqual(len(kept), int(found.group(1)), "%s: the pointer does not count the entries kept" % cause)
+        self.assertEqual(int(found.group(2)), ruled_store.SESSION_ENTRIES,
+                         "%s: the pointer does not give the five entries the block shows as its total" % cause)
 
     def test_a_block_over_its_room_is_cut_and_keeps_the_first_entries(self):
         repo = self.make_repo("cut", store=fixture.ruling_files({
@@ -789,7 +790,7 @@ class SessionLineCapTests(RepoCase):
         self.assertEqual(len(lines), 4, "control: two entries did not print whole: %r" % lines)
         self.assertEqual([line.split()[0] for line in lines[1:3]], ["pair-2", "pair-1"],
                          "control: the two entries are not newest first: %r" % lines)
-        self.assertFalse(any("more not shown" in line for line in lines), "control: a pointer line printed: %r" % lines)
+        self.assertFalse(any(POINTER.match(line) for line in lines), "control: a pointer line printed: %r" % lines)
 
 
 def step_file(slug, status):
