@@ -14,7 +14,8 @@ store: cloud sessions share no `~/.claude`, so a file under it would not reach t
 
 Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (skill `project-ops`). Whether it stays the place for rulings is open. See decision `outbox-ruling-home-check`.
 
-- **Capture.** The UserPromptSubmit hook appends each owner message verbatim, with its Central time,
+- **Capture.** The UserPromptSubmit hook appends each owner message verbatim, less any app block ahead of
+  the typed words, with its Central time,
   to `~/.claude/handoffs/<session_id>.inbox.md`. The file is outside git. A note typed on a
   waiting-page card is captured the same way. A PostToolUse
   hook on `ArtifactData` (`local_time.py --page-note`) acts on a `get` of `answers` only: the routing
@@ -33,7 +34,12 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   quoted in owner words, or owner words beside a record, keep the whole prompt. A session's own
   cron-fired check-in is not saved either (see Notices).
 - **Notices.** A message that starts with a tag in `shared_names.MACHINE_TAGS` is agent or system
-  text. It is never captured, and it does not count toward a burst. Hand-backs and the
+  text. It is never captured, and it does not count toward a burst. An app block ahead of the typed
+  words is the one exception: capture saves the words without the block (`override._typed`) and without
+  the artifact view element after it (`_transcript.strip_view_note`). It saves nothing when none are left
+  or they start with a head in `shared_names.BEHIND_BLOCK_HEADS`: a notice tag, an app frame, a reminder
+  with attributes, or the brief a host writes for a started session (`Background` or `Task` head). The Stop
+  check reads owner records the same way. Hand-backs and the
   `<cross-session-message` frame are skipped. That skip is a bandaid (owner ruling 2026-11-01
   04:29 CST, covering this skip only; debt `inbox-saves-other-notices`, which tracks other notices
   the inbox saves). Other peer messages are skipped by a tag, or by their own transcript record
@@ -77,7 +83,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   (30 records). Without this rule, 44 of 68 saved inbox blocks of that session were its own check-in
   prompts. Each made the Stop check demand a filing item: a chore, not a false grant.
   Cost: at most one transcript tail read per prompt, in `capture`. A prompt that starts with a
-  MACHINE_TAGS entry, or is a bash-input echo, reads none. An ordinary typed prompt opens the transcript once,
+  MACHINE_TAGS entry, or is a bash-input echo, reads none. An app-led prompt is judged by the words behind its
+  block, so one with typed words that pass those skips reads at most once. An ordinary typed prompt opens the transcript once,
   and a tag or echo skip opens none: `case_early_skips_read_no_transcript` in `hooks/test_feedback_inbox.py` pins both.
   The read is `override._tail_scan`, which opens the file at most once and reads its last 1 MiB. It gives the prompt
   records and the offset of the last `user` or `assistant` record. `override._tail_prompts` returns the first of
@@ -86,9 +93,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   same read and adds a `type` field check per record; its timing is unmeasured. The read is not shared with the
   grant reader, which reads only after a word gate. No new file, process or timer.
   Pre-existing, not new: on main, `override._typed` already loads guard_core, through `_transcript_module`,
-  on every prompt, because `grant()` calls it in the same hook process. So the comment on the MACHINE_TAGS
-  import in `capture` (`hooks/local_time.py`), which says the hook loads no guard module, is stale; no test pins that comment.
-  `case_local_time_loads_no_guard_module` (`hooks/test_shared_names.py`) is named for that claim, but its `python -c`
+  on every prompt, because `grant()` calls it in the same hook process.
+  `case_local_time_loads_no_guard_module` (`hooks/test_shared_names.py`) is named for the hook loading no guard module, but its `python -c`
   probe cannot import `override` from the repo root, so the grant path, which loads guard_core, never runs.
   The new check adds a second caller of that load, not a new load.
   Measured 2026-12-06 in one session transcript, over 69 scheduled-prompt records: in 68 of 69, the records
@@ -97,10 +103,6 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   Not measured: whether the own record is on disk when the hook starts or ends. When it is not yet on disk, a
   recurring check-in with identical text matches an older check-in that has assistant records after it, so it is
   saved, and the skip does nothing there. Also unmeasured: whether the hook payload carries an origin field.
-  Open, not ruled: the tag test is a text prefix. A prompt that starts with an app block is dropped
-  whatever its record says, so owner words after the block are not saved. The test author shows this
-  in a fixture; whether the real payload carries the block is unmeasured. Step
-  inbox-capture-app-block-drop holds it, routed to triage.
 - **Burst.** A turn's messages are the ones captured since the last Stop. They are a burst when there
   are two or more, or when one message has three or more non-blank lines or two or more bullet lines.
   Only a burst's messages need items. A lone message of one or two plain lines never triggers the guard,
@@ -117,6 +119,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   Known limits: a record not on disk when the hook runs leaves no key, and the message is judged as before.
   A typed message that opens a turn and stands alone is still a lone message (Departs from: the owner named
   mid-turn messages only).
+  Owner, 16:02 CST Dec 12: "i think just hte logging needs to get fixed". At 18:00 CST Dec 12 he approved merging that fix ahead of the parked messaging change (PR #4442): "Approved".
   The guard keeps its turn count in `<session_id>.inbox.turns`, beside the inbox. A missing or damaged
   count makes every saved message this turn's, so it fails toward asking.
 - **Jot, not solve.** For each burst message, the session writes one or more items: an id, one kind,

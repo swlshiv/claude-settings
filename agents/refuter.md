@@ -38,7 +38,7 @@ Give one verdict:
 - `revise`: a premise fails, or a gap or a simpler route changes the acts. Name each.
 - `refuted`: the plan does not reach the task's outcome.
 
-For a plan, the orchestrator records your verdict on the plan record's `Refuter:` line.
+For a plan, the orchestrator records your verdict on the plan record's `Refuter:` line, with your agent id: `Refuter: refuter <model>, <date>, <verdict> (run <agent id>)` (decision `plan-needs-refuter`).
 
 You cannot spawn agents. Before the final report, stop every Monitor and background task you started
 with `TaskStop`, and start none after it.
