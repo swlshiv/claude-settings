@@ -1415,7 +1415,10 @@ class RosterLocalIdTests(unittest.TestCase):
 class RosterRenderCapTests(unittest.TestCase):
     """roster_session_lines fits its rows to the stdout cap at its source (hooks/own_session.py, through hooks/hook_text.py).
     The fixture tree (testing/capped_tree.py) caps stdout at ROSTER_CAP characters, so the live limits file is never read.
-    The render keeps the first rows and ends with the more-not-shown line; three rows print whole under the same cap."""
+    The render keeps the first rows and ends with the showing line; three rows print whole under the same cap."""
+
+    # The cut roster's last line: how many rows show, of how many, then the pointer to list_sessions.
+    POINTER = re.compile(r"^showing (\d+) of (\d+): run list_sessions")
 
     def setUp(self):
         self.tree = capped_tree.make_tree(RUN_FOLDER, [capped_tree.stdout_row(ROSTER_CAP)], self.addCleanup)
@@ -1428,7 +1431,7 @@ class RosterRenderCapTests(unittest.TestCase):
         with mock.patch.object(self.own, "roster_record", return_value=roster_record(rows)):
             return self.own.roster_session_lines(self.tree)
 
-    def test_forty_rows_are_cut_to_the_cap_and_the_render_ends_with_the_more_line(self):
+    def test_forty_rows_are_cut_to_the_cap_and_the_render_ends_with_the_showing_line(self):
         count = 40
         ids = [ROSTER_CAP_ID % number for number in range(count)]
         bullets = "\n".join(roster_row("Batch runner", "batch runner %d" % number, sid) for number, sid in enumerate(ids))
@@ -1442,7 +1445,7 @@ class RosterRenderCapTests(unittest.TestCase):
         self.assertEqual(kept, ids[:len(kept)], "the roster render keeps rows that are not the first rows, in order")
         self.assertLess(len(kept), count, "the cap left out no roster row")
         # The cut roster ends with its total: "showing K of N" says how many rows show, and of how many.
-        found = re.search(r"^showing (\d+) of (\d+): run list_sessions", lines[-1])
+        found = self.POINTER.match(lines[-1])
         self.assertIsNotNone(found, "the roster render does not end with the showing line: %r" % lines[-1])
         self.assertEqual(len(kept), int(found.group(1)), "the showing line does not count the rows kept")
         self.assertEqual(int(found.group(2)), count, "the showing line does not give the total of rows")
@@ -1451,11 +1454,13 @@ class RosterRenderCapTests(unittest.TestCase):
         ids = [ROSTER_CAP_ID % number for number in range(3)]
         bullets = "\n".join(roster_row("Batch runner", "batch runner %d" % number, sid) for number, sid in enumerate(ids))
         self.assertLess(len(bullets), ROSTER_CAP, "scope: three fixture rows are not under the cap")
-        text = "\n".join(self.render(3))
+        lines = self.render(3)
+        text = "\n".join(lines)
+        self.assertFalse(any(self.POINTER.match(line) for line in lines),
+                         "control: a three-row roster prints a showing line: %r" % lines)
         self.assertLessEqual(len(text), ROSTER_CAP, "control: a three-row roster render is over the cap")
         for sid in ids:
             self.assertIn(sid, text, "control: a three-row roster does not print row %s whole" % sid)
-        self.assertNotIn("more not shown", text, "control: a three-row roster prints a more-not-shown line")
 
 
 class SessionStartLivePinNoticeTests(SessionStartAgentWorktreeNoticeTests):

@@ -617,11 +617,10 @@ def audit_stop_line_first():
     later = [item for item in items[kept + 1:] if item in context]
     if later:
         return False, "the context keeps a reason after one it left out: %r" % later[0][:30]
-    omitted = total - kept
-    if not re.search(r"\b%d more\b" % omitted, context):
-        return False, "the context does not say it left out %d more" % omitted
+    if not re.search(r"\bshowing %d of %d\b" % (kept, total), context):
+        return False, "the context does not say it shows %d of %d" % (kept, total)
     return True, ("the stop line leads, the text is %d characters within the cap of %d, and it keeps the first %d reasons "
-                  "and says %d more" % (len(context), cap, kept, omitted))
+                  "and says showing %d of %d" % (len(context), cap, kept, kept, total))
 
 
 for _label, _check in (
@@ -671,7 +670,7 @@ for _label, _check in (
          audit_opus_lane_scoped_timed_silent),
         ("control: a live scoped timed grant for another rule lifts no Opus lane start, and the start is flagged",
          audit_opus_lane_other_rule_flags),
-        ("stop_line_first: a long reason list leads with the stop line, keeps the first reasons and says how many it left out",
+        ("stop_line_first: a long reason list leads with the stop line, keeps the first reasons and says showing K of N",
          audit_stop_line_first)):
     LOG_CHECKS_EXTRA.append(("start-session: " + _label, _check))
     FIXTURELESS_CHECKS.add(_check)
