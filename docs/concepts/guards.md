@@ -12,6 +12,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - record: cite-by-id-refuses-unread-file
 - record: commit-hook-bypass-refused
 - record: commit-refuses-conflict-markers
+- record: cut-lists-end-with-total
 - record: detached-launch-refused
 - record: env-file-stays-unread
 - record: frozen-path-resolves-shell-vars

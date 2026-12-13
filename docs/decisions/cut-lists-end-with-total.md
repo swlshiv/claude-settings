@@ -36,12 +36,13 @@ Risk kind: incident, per `building-guard-needs-incident`: the five of 20 finding
 - A hand-written count in other words (`5 more hits`, `(N others)`, `[N more threads not listed`) passes: the tree holds machine-read lines of that shape (below).
 - The mail wake output (`hooks/mail.py`) prints its total line only when the list is cut: a waiting session reads one wake line per new message, so a total line on a whole list would count as a message. The cut line starts `mail wait:`, never `mail: new`, which a waiting session reads as a message.
 - A line the tool emits for a machine reader, such as `(N more hits not shown)` in `lint/search_claims.py` (read back by `MORE_HITS_RE`), is outside this record until that reader moves.
+- A cut inside a comprehension that is kept under a name passes: `lines = [f(r) for r in rows[:5]]`, joined or printed later, is missed. It is live at `hooks/reply_judge.py` (`lines`) and `lint/ruled_store.py` (`entries`). Debt `comprehension-cut-kept-by-name` (a comprehension cut kept under a name) holds the fix.
 
 ## CI step
 
 The check runs as its own step in `.github/workflows/checks.yml`, "Cut list check": `python3 lint/check_cut_lists.py`, no argument. Its suite, `lint/test_check_cut_lists.py`, runs as "Cut list check fixture suite".
 
-Cost: CI only, one Python process for the check, which reads each Python file on the disk once with `ast` and `tokenize` (241 files at this change; unmeasured in time). `hooks/cut_list.py` has no import and no work at import, so each hook that imports it adds one small file read per start (unmeasured); `hooks/test_cut_list.py` and `lint/test_check_cut_lists.py` pin their files.
+Cost: CI only, one Python process for the check, which reads each Python file on the disk once with `ast` and `tokenize` (unmeasured in time). `hooks/cut_list.py` has no import and no work at import, so each hook that imports it adds one small file read per start (unmeasured); `hooks/test_cut_list.py` and `lint/test_check_cut_lists.py` pin their files.
 
 Kind: process
 Home: hooks/cut_list.py
