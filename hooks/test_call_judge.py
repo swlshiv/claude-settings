@@ -18,7 +18,9 @@ temp folder.
 
 Interface the hook must match:
 - File: hooks/call_judge.py, run as a script, one PreToolUse payload on stdin. Exit 0 on every path.
-- Agent: model claude-sonnet-5-5, no --effort, rule id `spawn-judge`. AskUserQuestion: model
+- Agent: the model judges only an audit Explore spawn on haiku or no model (spawn_judged), on model
+  claude-sonnet-5-5, no --effort, rule id `spawn-judge`. Code first, with no model call: a brief that orders a
+  waiting-page item is refused (page_item_order; a lane puts its question in its report). AskUserQuestion: model
   claude-opus-5-5, no --effort, rule id `question-judge`. The prompts are the settings.json prompts,
   with the call's tool_input JSON where $ARGUMENTS stood.
 - A model answer {"ok": false, "reason": R} refuses through guard_core.refuse(): a PreToolUse deny
@@ -575,7 +577,9 @@ def lifted_log(r, rule):
 
 
 def case_agent_refusal():
-    r = run_hook(spawn_input("builder", model="sonnet"), answer=FLAG)
+    # The model judges only an audit Explore on haiku or no model (spawn_judged). That refusal is vetoed (an Explore off
+    # sonnet and opus), so its reason ends with the no-override line, not the override offer.
+    r = run_hook(spawn_input("Explore", model="haiku"), answer=FLAG)
     d = r.deny() or {}
     check("agent: a flagged spawn is denied with the judge's reason", r.code == 0
           and d.get("permissionDecision") == "deny" and "name the files" in r.reason(), detail(r))
@@ -590,33 +594,104 @@ def case_agent_refusal():
     check("agent: the prompt is the spawn prompt with the call's JSON",
           prompt.startswith("Judge this agent spawn:") and MARK in prompt and '"subagent_type"' in prompt
           and "$ARGUMENTS" not in prompt and "audit Explore row" in prompt, prompt[:160])
-    check("agent: the refusal ends with the override line",
-          "override" in r.reason() and (override is not None and hasattr(override, "offer")
-                                         and r.reason().rstrip().endswith(override.offer("spawn-judge").strip())),
-          r.reason()[-160:])
-    ok = run_hook(spawn_input("builder", model="sonnet"), answer=ALLOW)
+    no_override = getattr(override, "NO_OVERRIDE", None) if override is not None else None
+    check("agent: the refusal ends with the no-override line (an audit Explore on haiku is vetoed)",
+          bool(no_override) and r.reason().rstrip().endswith(no_override.strip()), r.reason()[-160:])
+    ok = run_hook(spawn_input("Explore", model="haiku"), answer=ALLOW)
     check("agent: an ok answer is empty stdout, exit 0, no deny logged",
           ok.code == 0 and ok.out == "" and "\tdeny\t" not in ok.log and len(ok.calls) == 1, detail(ok))
 
 
-def case_spawn_prompt_bars_a_lane_waiting_page_write():
-    # A lane has no wake after it ends, so it cannot read its answer (step c126). The orchestrator writes the item.
-    r = run_hook(spawn_input("builder", model="sonnet",
-                             brief="Build the screen. If you have a question, post an item on the waiting page. " + MARK),
-                 answer=ALLOW)
-    prompt = (r.calls[0]["prompt"] if r.calls else "").lower()
-    sentences = re.split(r"[.\n]", prompt)
-    check("agent: the spawn prompt flags a brief that tells a lane to write a waiting-page item",
-          any(all(w in s for w in ("flag", "waiting", "lane")) for s in sentences), prompt[:200])
-    check("agent: the spawn prompt passes a brief that forbids a lane to write the item",
-          any(all(w in s for w in ("forbid", "waiting")) and ("never flag" in s or "fine" in s) for s in sentences), prompt[:200])
-    check("agent: the spawn prompt says the lane puts its question in its report",
-          any(all(w in s for w in ("report", "question")) for s in sentences), prompt[:200])
+# The waiting-page-item order is a code check (call_judge.page_item_order), not a model rule. A lane has no wake after it
+# ends, so it cannot read its answer (step c126): the orchestrator writes the item. A brief that orders a write is refused
+# with no model call. The briefs are 60 words or more, the length a non-Explore brief must reach to be read at all.
+PAGE_ORDER = ("Build the settings screen in the app and keep the change small to match the screens around it. "
+              "Read the spec in docs/design/settings.md and the file list below "
+              "before you start. If a question comes up that only the owner can answer, write a waiting-page item for it "
+              "and wait for the answer. Run the screen tests when you are done and report the result in one short paragraph.")
+PAGE_FORBID = ("Build the settings screen in the app and keep the change small to match the screens around it. "
+               "Read the spec in docs/design/settings.md and the file list below "
+               "before you start. If a question comes up that only the owner can answer, never write a waiting-page item "
+               "for it: put the question in your report and stop. Run the screen tests when you are done and report the "
+               "result in one short paragraph.")
+PAGE_READ = PAGE_ORDER.replace("write a waiting-page item for it", "read the waiting-page item for the answer")
+SHORT_ORDER = "Post a waiting-page item for the owner about the screen."  # 10 words: under the 60 a builder brief needs
+
+
+def page_order_reason(r):
+    return (r.deny() or {}).get("permissionDecisionReason", "")
+
+
+def case_page_item_order_refuses_a_write_order_with_no_call():
+    check("page order, fixture: the order brief is 60 words or more, so a builder brief is read for the order",
+          len(PAGE_ORDER.split()) >= 60, "%d words" % len(PAGE_ORDER.split()))
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_ORDER), answer=ALLOW)
+    check("page order: a builder brief that orders a waiting-page item is denied under spawn-judge, naming the item",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny"
+          and page_order_reason(r).startswith("spawn-judge: ") and "waiting-page item" in page_order_reason(r), detail(r))
+    check("page order: that refusal makes no model call and writes one spawn-judge deny line",
+          r.calls == [] and r.log.count("\tdeny\tspawn-judge\t") == 1, detail(r))
+    r = run_hook(spawn_input("Explore", model="haiku", brief=PAGE_ORDER), answer=ALLOW)
+    check("page order: an Explore brief on haiku that orders the item is refused with no model call",
+          r.calls == [] and page_order_reason(r).startswith("spawn-judge: ") and "waiting-page item" in page_order_reason(r),
+          detail(r))
+
+
+def case_page_item_order_refusal_says_the_lane_reports_its_question():
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_ORDER), answer=ALLOW)
+    reason = page_order_reason(r)
+    check("page order: the refusal says the lane puts its question in its report, and the orchestrator writes the item",
+          "report" in reason and "question" in reason and "orchestrator" in reason, detail(r))
+
+
+def case_page_item_order_passes_a_brief_that_forbids_the_item():
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_FORBID), answer=ALLOW)
+    check("page order: a builder brief that forbids the lane to write the item passes: empty stdout, no call",
+          r.code == 0 and r.out == "" and r.calls == [] and "\tdeny\t" not in r.log, detail(r))
+    control = PAGE_FORBID.replace("never write a waiting-page item", "write a waiting-page item")
+    r = run_hook(spawn_input("builder", model="sonnet", brief=control), answer=ALLOW)
+    check("control, the forbid with never removed: the same brief is refused", "waiting-page item" in page_order_reason(r),
+          detail(r))
+    r = run_hook(spawn_input("Explore", model="haiku", brief=PAGE_FORBID), answer=ALLOW)
+    check("page order: an Explore brief on haiku that forbids the item passes the code check and is judged once",
+          r.out == "" and len(r.calls) == 1 and "\tdeny\t" not in r.log, detail(r))
+
+
+def case_page_item_order_passes_a_read_of_the_item():
+    # A verb ahead of the item name makes an order, and "read" is no such verb. The control is the same brief with write.
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_READ), answer=ALLOW)
+    check("page order, a read: a builder brief that reads the waiting-page item is not refused", r.out == "" and r.calls == [], detail(r))
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_ORDER), answer=ALLOW)
+    check("control, the write order: the same brief with write is refused", "waiting-page item" in page_order_reason(r), detail(r))
+
+
+def case_page_item_order_skips_claude_code_guide_resume_and_a_short_builder_brief():
+    # The three skips of the old prompt: claude-code-guide, a resume, and a non-Explore brief under 60 words. Each has a
+    # control beside it: the same order with that one thing changed is refused.
+    r = run_hook(spawn_input("claude-code-guide", model="sonnet", brief=PAGE_ORDER), answer=ALLOW)
+    check("skip: a claude-code-guide spawn with the order is not refused: empty stdout, no call",
+          r.out == "" and r.calls == [], detail(r))
+    resume = {"session_id": SID_A, "tool_name": "Agent", "tool_input": {"subagent_type": "builder", "model": "sonnet",
+                                                                         "description": "resume", "prompt": PAGE_ORDER,
+                                                                         "resume": "a1"}}
+    r = run_hook(json.dumps(resume), answer=ALLOW)
+    check("skip: a resume with the order is not refused: empty stdout, no call", r.out == "" and r.calls == [], detail(r))
+    del resume["tool_input"]["resume"]
+    r = run_hook(json.dumps(resume), answer=ALLOW)
+    check("control: the same spawn without resume is refused", "waiting-page item" in page_order_reason(r), detail(r))
+    r = run_hook(spawn_input("builder", model="sonnet", brief=SHORT_ORDER), answer=ALLOW)
+    check("skip: a non-Explore brief under 60 words is never read for the order: empty stdout, no call",
+          r.out == "" and r.calls == [], detail(r))
+    r = run_hook(spawn_input("Explore", model="haiku", brief=SHORT_ORDER), answer=ALLOW)
+    check("control: an Explore brief under 60 words is read for the order, and refused with no call",
+          "waiting-page item" in page_order_reason(r) and r.calls == [], detail(r))
 
 
 def case_agent_override():
-    flagged = spawn_input("builder", model="sonnet")
-    agent_call = spawn_input("builder", model="sonnet", agent="a1")
+    # The refusal an override can lift on a spawn is the code check: a builder brief that orders a waiting-page item.
+    # A model refusal on an Explore spawn is vetoed (explore_off_model), so no override row uses one.
+    flagged = spawn_input("builder", model="sonnet", brief=PAGE_ORDER)
+    agent_call = spawn_input("builder", model="sonnet", brief=PAGE_ORDER, agent="a1")
     for label, inp, pass_, lifted in (
         ("timed override", flagged, (SID_A, TIMED), True),
         ("one-act override", flagged, (SID_A, bound_once("spawn-judge")), True),
@@ -650,9 +725,13 @@ def case_explore_row_is_vetoed():
         check("explore: its refusal carries the no-override line (%s)" % label,
               bool(constant) and constant.strip() in r.reason() and "override 15m" not in r.reason(),
               r.reason()[-160:])
-    for label, inp in (("an Explore spawn on sonnet", spawn_input("Explore", model="sonnet")),
-                       ("an Explore spawn on opus", spawn_input("Explore", model="opus")),
-                       ("a builder spawn with no model field", spawn_input("builder", model=None))):
+        check("explore: an audit Explore on %s gets one model call, the one the veto then refuses" % label,
+              len(r.calls) == 1, detail(r))
+    # Not vetoed: the order refusal (a code check, no model) on an Explore spawn on sonnet or opus, and on a builder with
+    # no model field. A spawn on any of these with no order makes no call, so the refusal is the only thing to lift.
+    for label, inp in (("an Explore spawn on sonnet", spawn_input("Explore", model="sonnet", brief=PAGE_ORDER)),
+                       ("an Explore spawn on opus", spawn_input("Explore", model="opus", brief=PAGE_ORDER)),
+                       ("a builder spawn with no model field", spawn_input("builder", model=None, brief=PAGE_ORDER))):
         r = run_hook(inp, answer=FLAG, pass_=(SID_A, TIMED))
         check("explore: %s is not vetoed, a timed override lifts it" % label,
               r.code == 0 and lift_line.names_lift(r.out.strip(), "spawn-judge") and lifted_log(r, "spawn-judge"), detail(r))
@@ -1903,7 +1982,7 @@ def case_widening_absent_without_options():
         ("an update with context and empty options", page_input("update", with_frozen_fields({"context": context, "options": []})),
          "PAGE_PROMPT"),
         ("an AskUserQuestion box with options", question_input(), "QUESTION_PROMPT"),
-        ("an Agent spawn", spawn_input("builder", model="sonnet"), "SPAWN_PROMPT"),
+        ("an Agent spawn", spawn_input("Explore", model="haiku"), "SPAWN_PROMPT"),
     ):
         r = run_hook(inp, answer=ALLOW)
         check("widening absent: %s is judged once, and no deny" % label, len(r.calls) == 1 and r.code == 0
@@ -2066,8 +2145,8 @@ def case_widening_rule_bounds_the_settings_repo_never_flag():
 
 def case_fail_open():
     for label, inp, kwargs in (
-        ("a model failure on a spawn", spawn_input("builder", model="sonnet"), {"model_fail": True}),
-        ("an odd answer", spawn_input("builder", model="sonnet"), {"answer": '{"ok": "maybe"}'}),
+        ("a model failure on a spawn", spawn_input("Explore", model="haiku"), {"model_fail": True}),
+        ("an odd answer", spawn_input("Explore", model="haiku"), {"answer": '{"ok": "maybe"}'}),
         ("unreadable stdin", "not json", {}),
         ("an empty payload", "{}", {}),
     ):
@@ -2792,11 +2871,24 @@ class CostTests(unittest.TestCase):
         run = self.fire(page_input("get", None, doc_id="c133", cwd=CI_REPO))
         self.assertEqual((run["code"], run["models"], run["children"], run["files"]), (0, [], [], []))
 
-    def test_an_agent_spawn_costs_one_model_call_and_no_git_read(self):
-        # An Agent spawn has no question unit, so the past-ruling read (the one git read) never runs, even in a repo.
+    def test_a_passed_spawn_makes_no_model_call_no_child_and_no_file(self):
+        # A builder spawn with no order is passed by the spawn judge's filter before any model call: no model call, no child
+        # process, and no file written (no judge-call line, since no judge ran).
         spawn = {"session_id": SID_A, "cwd": CI_REPO, "tool_name": "Agent",
                  "tool_input": {"subagent_type": "builder", "model": "sonnet", "description": "build",
                                 "prompt": "Build the parser."}}
+        run = self.clocked(json.dumps(spawn), 0)
+        self.assertEqual((run["code"], run["out"], len(run["models"])), (0, "", 0),
+                         "a passed spawn: exit 0, empty stdout, no model call; got %r" % (run,))
+        self.assertEqual(run["children"], [], "a passed spawn starts no child process; got %r" % run["children"])
+        self.assertEqual(run["files"], [], "a passed spawn writes no file; got %r" % run["files"])
+
+    def test_an_agent_spawn_costs_one_model_call_and_no_git_read(self):
+        # An Agent spawn has no question unit, so the past-ruling read (the one git read) never runs, even in a repo.
+        # The one spawn the model reads: an audit Explore on haiku (spawn_judged). A builder spawn makes no call at all.
+        spawn = {"session_id": SID_A, "cwd": CI_REPO, "tool_name": "Agent",
+                 "tool_input": {"subagent_type": "Explore", "model": "haiku", "description": "audit",
+                                "prompt": "Audit the parser."}}
         run = self.clocked(json.dumps(spawn), 0)  # the call ends before the row: the row less judge-margin-spawn-check (ruling 92)
         self.assertEqual((run["code"], len(run["models"])), (0, 1), "one spawn, one model call; got %r" % run["models"])
         row = limits.limit("command-hook-timeout")
@@ -3097,8 +3189,47 @@ def case_past_ruling_cite_of_a_record_cut_from_the_block_is_bogus():
           "%s is cut from the block, but the cite is accepted as a valid one" % cut[0])
 
 
+def case_builder_spawn_makes_no_model_call():
+    # The spawn judge reads only an audit Explore on haiku or no model. Every other spawn gets no model call at all, even
+    # when the model would flag it, and writes no log line: a builder, claude-code-guide, and an Explore on sonnet or opus.
+    for label, inp in (("a builder spawn", spawn_input("builder", model="sonnet")),
+                       ("a claude-code-guide spawn", spawn_input("claude-code-guide", model="sonnet")),
+                       ("an Explore spawn on sonnet", spawn_input("Explore", model="sonnet")),
+                       ("an Explore spawn on opus", spawn_input("Explore", model="opus"))):
+        r = run_hook(inp, answer=FLAG)
+        check("spawn scope: %s makes 0 model calls, empty stdout, and no log line" % label,
+              r.calls == [] and r.out == "" and r.log == "" and r.code == 0, detail(r))
+    for label, model in (("haiku", "haiku"), ("no model field", None)):
+        r = run_hook(spawn_input("Explore", model=model), answer=FLAG)
+        check("control: an audit Explore on %s makes 1 model call under the same answer" % label, len(r.calls) == 1, detail(r))
+
+
+def case_non_string_prompt_behaves_as_main():
+    # A prompt that is not a string is read by no code check: no crash, no refusal. An audit Explore on haiku still gets
+    # its one model call, as main's spawn judge gave it, and a builder with a list prompt is passed with no call.
+    r = run_hook(spawn_input("Explore", model="haiku", brief=123), answer=ALLOW)
+    check("non-string prompt: an audit Explore on haiku with an int prompt makes its one model call, no traceback",
+          len(r.calls) == 1 and r.code == 0 and "Traceback" not in r.err, detail(r))
+    r = run_hook(spawn_input("builder", model="sonnet", brief=["write a waiting-page item for the owner"]), answer=FLAG)
+    check("non-string prompt: a builder with a list prompt is passed with no refusal, no call, no traceback",
+          r.calls == [] and r.out == "" and "\tdeny\t" not in r.log and "Traceback" not in r.err, detail(r))
+
+
+def case_page_item_order_refuses_the_old_post_phrase():
+    # The old builder brief said "post an item on the waiting page". PAGE_ITEM is `waiting[- ]page\s+items?`, so this
+    # phrasing is a gap in the product check. The case says what the rule means; it is not narrowed to the regex.
+    brief = PAGE_ORDER.replace("write a waiting-page item for it", "post an item on the waiting page")
+    r = run_hook(spawn_input("builder", model="sonnet", brief=brief), answer=ALLOW)
+    check("page order, the old phrase: a builder brief that says post an item on the waiting page is refused with no call",
+          page_order_reason(r).startswith("spawn-judge: ") and r.calls == [], detail(r))
+
+
 def main():
-    for case in (case_agent_refusal, case_spawn_prompt_bars_a_lane_waiting_page_write, case_agent_override, case_explore_row_is_vetoed,
+    for case in (case_agent_refusal, case_builder_spawn_makes_no_model_call, case_non_string_prompt_behaves_as_main,
+                 case_page_item_order_refuses_a_write_order_with_no_call,
+                 case_page_item_order_refusal_says_the_lane_reports_its_question, case_page_item_order_passes_a_brief_that_forbids_the_item,
+                 case_page_item_order_passes_a_read_of_the_item, case_page_item_order_skips_claude_code_guide_resume_and_a_short_builder_brief,
+                 case_page_item_order_refuses_the_old_post_phrase, case_agent_override, case_explore_row_is_vetoed,
                  case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
                  case_question_departs, case_question_box_prose_none_with_no_search_is_refused,
                  case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed,
