@@ -73,7 +73,8 @@
       "label": "Retire everywhere and change the cloud guards in the same step"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Do session tags retire on Desktop only, stay everywhere, or retire everywhere with the cloud guards changed?",
-  "why": "The lane's pick and the Coordinator's lean: it removes the false promise with no guard change."
+  "why": "The lane's pick and the Coordinator's lean: it removes the false promise with no guard change.",
+  "closed": "2026-12-13T14:58:46-06:00"
 }
