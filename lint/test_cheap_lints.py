@@ -16,8 +16,9 @@ bin/cheap-lints runs the repo's merge.readyChecks (.github/stamp.json) through m
 - A check that FAILs on the checkout names its base read in its row: `passes on <sha9>: this change broke it`,
   `also fails on <sha9>`, or `base not read: <reason>`. The row stays `fail` and the run exits 1. A passing check reads no base.
   Class BaseRun holds these cases; its base is the merge base of HEAD and origin/main in the case's own repo, the commit the change started from.
-- `--diff <base>` runs only the rows of merge.readyDiffChecks, through the same path as the plain form. With no such key it is
-  unknown; with no base it is a usage error. Class DiffFlag holds these cases.
+- `--diff <base>` runs the readyChecks rows that merge.readyDiffSkip does not name, through the same path as the plain form. A
+  malformed skip map is refused by the shape check; with no base it is a usage error; over the CPU limit it runs no row and exits 2.
+  Class DiffFlag holds these cases.
 - A row CI's scope job skips (`skip NAME`) counts as a pass, as the ready pass counts it: a run whose rows pass or skip exits 0.
   Beside a fail it exits 1, and beside an unknown it exits 2. Class TimePinnedReady holds these cases, on a docs-only lane.
 
@@ -110,15 +111,22 @@ def verdicts(lines):
     return [(m.group(1), m.group(2)) for m in (VERDICT.match(line) for line in lines) if m]
 
 
-NO_KEY = object()  # config_text's `diff` default: the stamp has no merge.readyDiffChecks key
+NO_KEY = object()  # config_text's default for `diff` and `skip`: the stamp has no merge.readyDiffSkip key
+DIFF_SKIP_REASON = "a fixture row the --diff run leaves out"  # the reason config_text gives each row a `diff` list leaves out
 
 
-def config_text(checks, diff=NO_KEY):
-    """The text of a .github/stamp.json whose merge.readyChecks is `checks`. `diff`, when given, is merge.readyDiffChecks as it
-    is: a list, or a raw value a case makes malformed. Left out, the key is absent."""
+def config_text(checks, diff=NO_KEY, skip=NO_KEY):
+    """The text of a .github/stamp.json whose merge.readyChecks is `checks`. `diff`, when given, is the list of rows the --diff run
+    runs: each other row of `checks` goes in merge.readyDiffSkip with DIFF_SKIP_REASON, and no skip map is written when none is left.
+    `skip`, when given, is merge.readyDiffSkip as it is: a dict, or a raw value a case makes malformed. Left out, the key is absent,
+    and --diff runs every readyChecks row."""
     merge = {"readyChecks": checks}
     if diff is not NO_KEY:
-        merge["readyDiffChecks"] = diff
+        skipped = {c: DIFF_SKIP_REASON for c in checks if c not in diff}
+        if skipped:
+            merge["readyDiffSkip"] = skipped
+    if skip is not NO_KEY:
+        merge["readyDiffSkip"] = skip
     return json.dumps({"merge": merge}) + "\n"
 
 
@@ -165,6 +173,10 @@ def run_in(case, text, script, args=(), body=None, pr=None):
 # THE PR READ, STOOD IN TOO: the description of the open PR of HEAD (merge.Host.open_pr_of_head, one gh read) never reaches the network
 # from a case. CHEAP_PR_READ picks the answer: `none` (the default: no open PR), `stop` (a failed read, a merge.Stop) or `body` (an open PR
 # whose description is CHEAP_PR_BODY). Each read appends its sha to the file CHEAP_PR_LOG, when that is set, so a case counts the reads.
+LOAD_STAND_IN = (
+    "mock.patch.object(guard_load_brake, 'read_load_per_cpu', lambda: float(os.environ.get('CHEAP_LOAD', '0.5'))).start()\n"
+    "mock.patch.object(guard_load_brake, 'cpu_limit', lambda platform=None, mode=None: 4.0).start()\n"  # the darwin Busy row, on every platform
+)  # the load a --diff run reads: CHEAP_LOAD per CPU (quiet unless a case sets it), and one limit on every platform
 CPU_DISK_STAND_IN = (
     "import os, runpy, sys\n"
     "from unittest import mock\n"
@@ -172,6 +184,7 @@ CPU_DISK_STAND_IN = (
     "    sys.path.insert(0, _p)\n"
     "import cpu_wait, guard_load_brake, merge\n"
     "mock.patch.object(guard_load_brake, 'wait_for_cpu', cpu_wait.Recorder()).start()\n"
+    + LOAD_STAND_IN +
     "mock.patch.object(merge, 'refuse_full_disk', lambda *args, **kwargs: None).start()\n"
     "def _open_pr_of_head(self, sha):\n"
     "    if os.environ.get('CHEAP_PR_LOG'):\n"
@@ -385,19 +398,19 @@ class CheapLints(unittest.TestCase):
 
 
 DIFF_READY = ["Pass one", "Pass two", "Fail one", "other:Other pass"]  # merge.readyChecks of the diff cases; Fail one is the row --diff must skip
-DIFF_ROWS = ["Pass two", "other:Other pass"]  # merge.readyDiffChecks of the same cases: passing rows, a subset of DIFF_READY
+DIFF_ROWS = ["Pass two", "other:Other pass"]  # the rows --diff runs in the same cases (the rest of DIFF_READY is its readyDiffSkip): passing rows
 
 
 class DiffFlag(unittest.TestCase):
-    """`bin/cheap-lints --diff <base>` runs only merge.readyDiffChecks, through the same pre_ready_rows path as the plain form.
+    """`bin/cheap-lints --diff <base>` runs the readyChecks rows that merge.readyDiffSkip does not name, through the same pre_ready_rows path as the plain form.
     The cases check which rows a diff run executes, its exit code and its unknown lines: a run of zero rows is unknown, a name
     outside readyChecks is refused, and a named row that fails exits 1. The plain-form control runs every readyChecks row. A plain
     run whose only row is scoped out is unknown too."""
 
     @staticmethod
     def rows_ran(lines):
-        """-> the verdicts of named checks. The run's own `unknown cheap-lints:` line is no check, so it is left out."""
-        return [v for v in verdicts(lines) if v[1] != "cheap-lints"]
+        """-> the verdicts of named checks. The run's own `unknown cheap-lints` lines (`cheap-lints:`, `cheap-lints --diff:`) are no check, so they are left out."""
+        return [v for v in verdicts(lines) if not v[1].startswith("cheap-lints")]
 
     def test_diff_runs_exactly_the_named_rows(self):
         case = new_case()
@@ -407,19 +420,19 @@ class DiffFlag(unittest.TestCase):
                       "premise: the plain form does not run Fail one, so a pass under --diff proves nothing: %r" % plain_lines)
         rc, lines = run_repo(repo, case, CHEAP, args=["--diff", "main"])
         self.assertEqual(sorted(verdicts(lines)), sorted(("pass", name) for name in DIFF_ROWS),
-                         "--diff main did not run exactly the readyDiffChecks rows: %r" % lines)
-        self.assertEqual(rc, 0, "exit %d for --diff main with only passing rows, want 0: a row outside readyDiffChecks ran" % rc)
+                         "--diff main did not run exactly the --diff rows: %r" % lines)
+        self.assertEqual(rc, 0, "exit %d for --diff main with only passing rows, want 0: a row the skip map names ran" % rc)
         self.assertIn("cheap-lints --diff: 2 of 2 checks pass against origin/main", lines, "no --diff summary line: %r" % lines)
 
-    def test_diff_runs_every_readyDiffChecks_row_of_the_repo_and_holds_the_new_checks(self):
-        """The rows of a --diff run are the repo's own stamp readyDiffChecks, read at test time. The stamp holds the new checks.
+    def test_diff_runs_every_diff_row_of_the_repo_and_holds_the_new_checks(self):
+        """The rows of a --diff run are the repo's own: merge.ready_diff_rows of its stamp, read at test time. The stamp holds the new checks.
         A fixture workflow holds each row as a step in the job its prefix names (`checks-3:` is job checks-3,
         a row with no prefix is job checks), each passing (the records step needs the PR body), so the run names each row it
         reads and no other. Red on a stamp that drops one of the new rows: the premise fails, named."""
         new_rows = ("Glossary homes and avoided names", "Cost line pins", CODE_CHECK, RECORDS_STEP, "Decisions on a concept page", TIME_PINNED)
-        rows = real_ready_checks("readyDiffChecks")
+        rows = real_diff_rows()
         for name in new_rows:
-            self.assertIn(name, rows, "the stamp's readyDiffChecks does not hold %r: a --diff run cannot run that check" % name)
+            self.assertIn(name, rows, "the stamp's --diff rows (readyChecks less readyDiffSkip) do not hold %r: a --diff run cannot run that check" % name)
         jobs = {}
         for name in rows:
             job, sep, bare = name.partition(":")
@@ -430,25 +443,26 @@ class DiffFlag(unittest.TestCase):
         workflow = "name: diff rows fixture\non: push\njobs:\n" + "".join(
             "  %s:\n    runs-on: ubuntu-latest\n    steps:\n%s" % (job, steps) for job, steps in jobs.items())
         case = new_case()
-        repo = make_fixture(case, config_text(rows, diff=rows), workflow=workflow)
+        repo = make_fixture(case, config_text(rows), workflow=workflow)
         rc, lines = run_repo(repo, case, CHEAP, args=["--diff", "main"], body="Rules checked: a-record - no change\n")
         self.assertEqual(sorted(self.rows_ran(lines)), sorted(("pass", name) for name in rows),
-                         "--diff main did not run exactly the stamp's readyDiffChecks rows, each passing: %r" % lines)
+                         "--diff main did not run exactly the stamp's --diff rows, each passing: %r" % lines)
         self.assertEqual(rc, 0, "exit %d for --diff main with every stamp row passing, want 0" % rc)
 
-    def test_diff_with_no_readyDiffChecks_is_unknown_and_exits_two(self):
-        with self.subTest(case="no readyDiffChecks key"):
+    def test_diff_with_no_readyDiffSkip_runs_every_readyChecks_row_and_a_full_skip_map_is_unknown(self):
+        """No merge.readyDiffSkip: the --diff run is every readyChecks row, Fail one included, so it exits 1. A skip map that names
+        every row leaves no row to run: unknown, exit 2, never a pass."""
+        with self.subTest(case="no readyDiffSkip key"):
             rc, lines = run_cheap(config_text(DIFF_READY), args=["--diff", "main"])
-            self.assertEqual(rc, 2, "exit %d for --diff with no readyDiffChecks key, want 2: a run with no list proves nothing" % rc)
-            self.assertTrue(any(line.startswith("unknown cheap-lints: no merge.readyDiffChecks declared") for line in lines),
-                            "no `unknown cheap-lints: no merge.readyDiffChecks declared` line: %r" % lines)
-            self.assertEqual(self.rows_ran(lines), [], "--diff with no key ran rows: %r" % lines)
-        with self.subTest(case="an empty readyDiffChecks"):
+            self.assertEqual(sorted(self.rows_ran(lines)), sorted([("pass", "Pass one"), ("pass", "Pass two"), ("fail", "Fail one"), ("pass", "other:Other pass")]),
+                             "--diff with no skip key did not run every readyChecks row: %r" % lines)
+            self.assertEqual(rc, 1, "exit %d for --diff with no skip key and Fail one, want 1" % rc)
+        with self.subTest(case="a skip map naming every row"):
             rc, lines = run_cheap(config_text(DIFF_READY, diff=[]), args=["--diff", "main"])
-            self.assertEqual(rc, 2, "exit %d for --diff with an empty readyDiffChecks, want 2: a run with no list proves nothing" % rc)
-            self.assertTrue(any(line.startswith("unknown cheap-lints:") and "readyDiffChecks" in line for line in lines),
-                            "no `unknown cheap-lints:` line naming readyDiffChecks: %r" % lines)
-            self.assertEqual(self.rows_ran(lines), [], "--diff with an empty list ran rows: %r" % lines)
+            self.assertEqual(rc, 2, "exit %d for --diff with every row skipped, want 2: a run with no row proves nothing" % rc)
+            self.assertTrue(any(line.startswith("unknown cheap-lints: no row left to run") for line in lines),
+                            "no `unknown cheap-lints: no row left to run` line: %r" % lines)
+            self.assertEqual(self.rows_ran(lines), [], "--diff with every row skipped ran rows: %r" % lines)
 
     def test_diff_without_a_base_is_a_usage_error(self):
         rc, lines = run_cheap(config_text(["Pass one", "Pass two"], diff=["Pass two"]), args=["--diff"])
@@ -457,37 +471,36 @@ class DiffFlag(unittest.TestCase):
                         "no usage line naming `--diff <base>`: %r" % lines)
         self.assertEqual(self.rows_ran(lines), [], "--diff with no base ran rows: %r" % lines)
 
-    def test_malformed_readyDiffChecks_is_refused_by_the_shape_check(self):
-        for label, diff in (("a string, not a list", "Pass two"), ("a list holding a number", [1]), ("a list holding a blank name", [" "])):
+    def test_malformed_readyDiffSkip_is_refused_by_the_shape_check(self):
+        for label, skip in (("a string, not a map", "Pass two"), ("a list, not a map", ["Pass two"]), ("an empty map", {}),
+                            ("a reason that is blank", {"Pass two": " "}), ("a reason that is not a string", {"Pass two": 1})):
             with self.subTest(case=label):
-                rc, lines = run_cheap(config_text(DIFF_READY, diff=diff), args=["--diff", "main"])
-                self.assertEqual(rc, 2, "exit %d for a readyDiffChecks that is %s, want 2: the shape check refuses it, which is unknown" % (rc, label))
-                self.assertTrue(any(line.startswith("unknown cheap-lints:") and "merge.readyDiffChecks is not valid" in line for line in lines),
+                rc, lines = run_cheap(config_text(DIFF_READY, skip=skip), args=["--diff", "main"])
+                self.assertEqual(rc, 2, "exit %d for a readyDiffSkip that is %s, want 2: the shape check refuses it, which is unknown" % (rc, label))
+                self.assertTrue(any(line.startswith("unknown cheap-lints:") and "merge.readyDiffSkip is not valid" in line for line in lines),
                                 "no `unknown cheap-lints:` line with the shape check's refusal for %s: %r" % (label, lines))
                 self.assertEqual(self.rows_ran(lines), [], "%s ran rows: %r" % (label, lines))
                 self.assertFalse(any("Traceback" in line for line in lines), "%s prints a traceback: %r" % (label, lines))
 
     def test_diff_that_runs_zero_rows_is_unknown_and_never_passes(self):
-        """readyChecks lists the records step alone, and readyDiffChecks names only that row. PR_BODY is unset, so the records step
-        is scoped out and no row is left: the run is unknown, never a pass. The membership check passes first, because the row is
-        listed, so the empty-row refusal is what stops the run."""
-        rc, lines = run_cheap(config_text([RECORDS_STEP], diff=[RECORDS_STEP]), args=["--diff", "main"])
-        self.assertTrue(any(RECORDS_STEP in line and "not run" in line and "PR body" in line for line in lines),
-                        "premise: no `not run` line for the records step, so the scoped-out path did not run: %r" % lines)
-        self.assertFalse(any("merge.readyDiffChecks is not valid" in line for line in lines),
-                         "the shape check refused readyDiffChecks, so the empty-row refusal never ran: %r" % lines)
-        self.assertEqual(rc, 2, "exit %d for --diff with every named row scoped out, want 2: zero rows read as a pass" % rc)
+        """readyChecks lists the records step alone, and readyDiffSkip names that row. With every row skipped and no PR body, no row is
+        left: the run is unknown, never a pass. The shape check passes first, because the row is listed, so the empty-row refusal
+        is what stops the run."""
+        rc, lines = run_cheap(config_text([RECORDS_STEP], skip={RECORDS_STEP: DIFF_SKIP_REASON}), args=["--diff", "main"])
+        self.assertFalse(any("merge.readyDiffSkip is not valid" in line for line in lines),
+                         "the shape check refused readyDiffSkip, so the empty-row refusal never ran: %r" % lines)
+        self.assertEqual(rc, 2, "exit %d for --diff with every row skipped, want 2: zero rows read as a pass" % rc)
         self.assertTrue(any(line.startswith("unknown cheap-lints: no row left to run") for line in lines),
                         "no `unknown cheap-lints: no row left to run` line: %r" % lines)
-        self.assertEqual(self.rows_ran(lines), [], "--diff with every named row scoped out ran rows: %r" % lines)
+        self.assertEqual(self.rows_ran(lines), [], "--diff with every row skipped ran rows: %r" % lines)
         self.assertFalse(any(" 0 of 0 checks pass" in line for line in lines), "--diff with zero rows printed a pass summary: %r" % lines)
 
-    def test_diff_refuses_a_readyDiffChecks_name_that_readyChecks_does_not_list(self):
-        """Pass two is a step of the workflow but no readyChecks row, so --diff refuses the list and runs no row."""
-        rc, lines = run_cheap(config_text(["Pass one", "Fail one", "other:Other pass"], diff=["Pass two"]), args=["--diff", "main"])
-        self.assertEqual(rc, 2, "exit %d for a readyDiffChecks name that readyChecks does not list, want 2: the shape check refuses it, which is unknown" % rc)
-        self.assertTrue(any(line.startswith("unknown cheap-lints:") and "readyDiffChecks" in line for line in lines),
-                        "no `unknown cheap-lints:` line naming readyDiffChecks: %r" % lines)
+    def test_diff_refuses_a_readyDiffSkip_name_that_readyChecks_does_not_list(self):
+        """Pass two is a step of the workflow but no readyChecks row, so --diff refuses the skip map and runs no row."""
+        rc, lines = run_cheap(config_text(["Pass one", "Fail one", "other:Other pass"], skip={"Pass two": DIFF_SKIP_REASON}), args=["--diff", "main"])
+        self.assertEqual(rc, 2, "exit %d for a readyDiffSkip name that readyChecks does not list, want 2: the shape check refuses it, which is unknown" % rc)
+        self.assertTrue(any(line.startswith("unknown cheap-lints:") and "readyDiffSkip" in line for line in lines),
+                        "no `unknown cheap-lints:` line naming readyDiffSkip: %r" % lines)
         self.assertEqual(self.rows_ran(lines), [], "--diff ran a row that readyChecks does not list: %r" % lines)
 
     def test_diff_exits_one_when_a_named_row_fails(self):
@@ -495,7 +508,26 @@ class DiffFlag(unittest.TestCase):
         self.assertIn(("fail", "Fail one"), verdicts(lines), "--diff did not run the named failing row as a fail: %r" % lines)
         self.assertEqual(rc, 1, "exit %d for --diff with a named row that fails, want 1" % rc)
 
-    def test_plain_form_still_runs_every_readyChecks_row(self):  # control: the plain form ignores readyDiffChecks
+    def test_diff_over_the_cpu_limit_runs_no_row_and_exits_two(self):
+        """The brake's own reading: at or over the CPU limit, --diff runs no row, prints its unknown line and exits 2, since the draft
+        run on GitHub runs the rows. The load stand-in reads 5.0 per CPU against a limit of 4.0."""
+        case = new_case()
+        repo = make_fixture(case, config_text(DIFF_READY, diff=DIFF_ROWS))
+        rc, lines = run_repo(repo, case, CHEAP, args=["--diff", "main"], pr={"CHEAP_LOAD": "5.0"})
+        self.assertEqual(rc, 2, "exit %d for --diff over the CPU limit, want 2: a busy machine must not read as a pass" % rc)
+        self.assertEqual(self.rows_ran(lines), [], "--diff over the CPU limit ran rows: %r" % lines)
+        self.assertTrue(any(line.startswith("unknown cheap-lints --diff: the CPU is over") for line in lines),
+                        "no `unknown cheap-lints --diff: the CPU is over` line: %r" % lines)
+
+    def test_diff_under_the_cpu_limit_runs_its_rows(self):  # the control: the same fixture at a quiet load runs its rows
+        case = new_case()
+        repo = make_fixture(case, config_text(DIFF_READY, diff=DIFF_ROWS))
+        rc, lines = run_repo(repo, case, CHEAP, args=["--diff", "main"], pr={"CHEAP_LOAD": "0.5"})
+        self.assertEqual(sorted(self.rows_ran(lines)), sorted(("pass", name) for name in DIFF_ROWS),
+                         "--diff under the CPU limit did not run its rows: %r" % lines)
+        self.assertEqual(rc, 0, "exit %d for --diff under the CPU limit with only passing rows, want 0" % rc)
+
+    def test_plain_form_still_runs_every_readyChecks_row(self):  # control: the plain form ignores readyDiffSkip
         rc, lines = run_cheap(config_text(DIFF_READY, diff=DIFF_ROWS))
         self.assertEqual(sorted(verdicts(lines)), sorted([("pass", "Pass one"), ("pass", "Pass two"), ("fail", "Fail one"), ("pass", "other:Other pass")]),
                          "the plain form did not run every readyChecks row: %r" % lines)
@@ -534,7 +566,7 @@ def write_files(repo, names):
 
 
 def make_change(case, checks, breaking=True, origin=True, base_files=(), tip=None, head_files=(), diff=NO_KEY):
-    """A repo at <case>/repo: a base commit holding PROBE_WORKFLOW, the stamp for `checks` (and `diff`, when given, as readyDiffChecks) and `base_files`, then a head commit on it. The head
+    """A repo at <case>/repo: a base commit holding PROBE_WORKFLOW, the stamp for `checks` (and `diff`, when given, as the rows --diff runs) and `base_files`, then a head commit on it. The head
     writes `head_files` (as base_files does) and adds BROKEN when `breaking`, else note.txt, so its tree differs from the base's. With `origin`,
     origin/main names the base commit: a ref of this repo, with no remote. `tip` = (remove, add) makes origin/main name a commit T cut from the
     base instead: T removes and adds those files, so the checkout is behind the tip and the merge base of HEAD and origin/main is the base commit.
@@ -572,7 +604,7 @@ def owed_files(record_text, cites):
 
 def owed_repo(case, head_files=(), diff=NO_KEY):
     """The repo at <case>/repo of an owed case: origin/main holds the base texts of owed_files, and the head commit on it writes `head_files`.
-    `diff` is the readyDiffChecks list, for a --diff run. -> the repo's path."""
+    `diff` is the list of rows a --diff run runs (config_text). -> the repo's path."""
     return make_change(case, ["Pass one", RECORDS_STEP], breaking=False, base_files=owed_files(OWED_RECORD, OWED_CITES), head_files=head_files,
                        diff=diff)[0]
 
@@ -627,7 +659,7 @@ BASE_NOT_READ = r"base not read: .+?\): .+"
 # row runs. The launcher records each wait and each pre_ready_rows call into a file, and each floor read too, so a case reads what the
 # command did without running any real check. The floor's stand-in is `clear` (it returns) or `full` (it raises a refusal).
 CHEAP_LAUNCHER = (
-    "import runpy, sys\n"
+    "import os, runpy, sys\n"
     "from unittest import mock\n"
     "for _p in (%r, %r, %r):\n"
     "    sys.path.insert(0, _p)\n"
@@ -646,6 +678,7 @@ CHEAP_LAUNCHER = (
     "    _log(%r, 'refuse_full_disk')\n"
     "    %s\n"
     "mock.patch.object(guard_load_brake, 'wait_for_cpu', _Rec()).start()\n"
+    + LOAD_STAND_IN +
     "mock.patch.object(merge, 'pre_ready_rows', _rows).start()\n"
     "mock.patch.object(merge, 'refuse_full_disk', _floor).start()\n"
     "sys.argv = sys.argv[1:]\n"
@@ -936,10 +969,15 @@ def records_stub():
 
 
 def real_ready_checks(key="readyChecks"):
-    """merge.<key> of the repo's own .github/stamp.json: readyChecks, the list the ready run reads on this checkout, or readyDiffChecks,
-    the list `--diff` reads."""
+    """merge.<key> of the repo's own .github/stamp.json: readyChecks, the list the ready run reads on this checkout."""
     with open(REAL_CONFIG, encoding="utf-8") as f:
         return json.load(f).get("merge", {}).get(key) or []
+
+
+def real_diff_rows():
+    """The rows `--diff` runs on this checkout: merge.ready_diff_rows of the repo's own stamp merge block, never a copy of the rule."""
+    with open(REAL_CONFIG, encoding="utf-8") as f:
+        return merge.ready_diff_rows(json.load(f).get("merge", {})) or []
 
 
 def write_file(repo, rel, text):
