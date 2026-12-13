@@ -9538,6 +9538,21 @@ class HeadConfigOnConfirm(Env):
         self.assertTrue(seen, "the workflow listing at the head never ran, so the stub probed nothing: " + out + err)
         self.assert_unknown_and_nothing_claimed(rc, out, err, claims_before)
 
+def stamp(ready_checks):
+    """A head's .github/stamp.json whose merge.readyChecks is `ready_checks` (any JSON value, so a case can hand in a wrong type)."""
+    return json.dumps({"merge": {"readyChecks": ready_checks}})
+
+def ready_workflow(job, *steps):
+    """One workflow file that holds `job` with a step per name in `steps`, in the layout checks.yml keeps: the job at 2 spaces, each step at 6."""
+    lines = [f"name: {job}", "on: pull_request", "jobs:", f"  {job}:", "    runs-on: ubuntu-latest", "    steps:"]
+    for s in steps:
+        lines += [f"      - name: {s}", '        run: "true"']
+    return "\n".join(lines) + "\n"
+
+def run_steps(calls):
+    """-> [(job, step)] that the ci-job calls run: each call's job (argv[2]) with each step its --step names, in argv order."""
+    return [(c[2], c[i + 1]) for c in calls for i, a in enumerate(c) if a == "--step"]
+
 class ReadyChecksRun(unittest.TestCase):
     """The draft step's ready checks run through ci-job with --pinned: a child's pin names a claude-settings commit, so the
     check runs that commit's harness, never the local copy's. The argv keeps its step names and base as before."""
@@ -9548,27 +9563,96 @@ class ReadyChecksRun(unittest.TestCase):
         cls.run_dir = _test_temp.run_folder()  # test-temp-standard: the plain repo below is made in this run's folder
         cls.addClassCleanup(shutil.rmtree, cls.run_dir, True)
 
-    def ci_job_calls(self, checks, events=None):
+    def ci_job_calls(self, checks, events=None, head=None, workflows=None):
         """Runs run_ready_checks on a plain repo, with ci-job stubbed to a pass. -> the argv of each ci-job call. `events`, when given,
-        takes "ci-job" at each ci-job call and ("wait", caller) at each CPU wait, in the order they happen."""
+        takes "ci-job" at each ci-job call and ("wait", caller) at each CPU wait, in the order they happen. `head` is the head's
+        .github/stamp.json (text, or a dict to dump), and `workflows` maps each file name under .github/workflows to its text or bytes;
+        None writes none. What run_ready_checks prints is kept in self.printed."""
         events = [] if events is None else events
         wt = tempfile.mkdtemp(dir=self.run_dir)
         sh(wt, "git", "init", "-q")
         sh(wt, "git", "checkout", "-q", "-B", "main")
-        put(os.path.join(wt, "a.txt"), "a\n"); sh(wt, "git", "add", "-A"); sh(wt, "git", "commit", "-qm", "a")
+        put(os.path.join(wt, "a.txt"), "a\n")
+        if head is not None:
+            put(os.path.join(wt, ".github", "stamp.json"), head if isinstance(head, str) else json.dumps(head))
+        for name, text in (workflows or {}).items():
+            put(os.path.join(wt, ".github", "workflows", name), text)
+        sh(wt, "git", "add", "-A"); sh(wt, "git", "commit", "-qm", "a")
         calls, real = [], merge.sh
         def stub(args, *a, **k):
             if args[1:2] == [merge.CI_JOB]:
                 calls.append(list(args))
                 events.append("ci-job")
-                return 0, "\n".join("PASS " + c for c in checks)  # a step with no line reads unknown (step_verdicts)
+                steps = [args[i + 1] for i, a in enumerate(args) if a == "--step"]  # ci-job reports each step it was asked for, by its bare name
+                return 0, "\n".join("PASS " + s for s in steps)  # a step with no line reads unknown (step_verdicts)
             return real(args, *a, **k)
-        with unittest.mock.patch.object(merge, "sh", stub), cpu_wait.patched(cpu_wait.Recorder(events)):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), unittest.mock.patch.object(merge, "sh", stub), cpu_wait.patched(cpu_wait.Recorder(events)):
             try:
                 merge.run_ready_checks(wt, 7, "main", checks)
             except merge.Stop as e:  # a refusal fails the case with its text, as an assert, never as an error with a traceback
                 self.fail("run_ready_checks refused before its checks ran: %s" % e)
+        self.printed = out.getvalue()
         return calls
+
+    def test_a_retired_name_is_not_passed_as_a_step(self):
+        """A name the head's merge.readyChecks drops, when no workflow of the head holds a step of that name, is not run (ready_list_at_head)."""
+        calls = self.ci_job_calls(["check invariants", "retired step"], head=stamp(["check invariants"]),
+                                  workflows={"checks.yml": ready_workflow("checks", "check invariants")})
+        self.assertEqual(run_steps(calls), [("checks", "check invariants")], "the retired step was passed to ci-job as --step: %s" % (calls,))
+
+    def test_a_retired_name_prints_one_left_out_line(self):
+        """The retired name prints one `left out ready check NAME` line (ready_list_at_head)."""
+        self.ci_job_calls(["check invariants", "retired step"], head=stamp(["check invariants"]),
+                          workflows={"checks.yml": ready_workflow("checks", "check invariants")})
+        left = [line for line in self.printed.splitlines() if "left out ready check" in line]
+        self.assertEqual(len(left), 1, "the left-out lines are not one for the one retired name: %r" % (left,))
+        self.assertTrue(left[0].startswith("merge: left out ready check retired step: "), "the left-out line does not name the retired step: %r" % (left[0],))
+
+    def test_a_dropped_name_whose_step_still_stands_is_passed(self):
+        """A name the head's merge.readyChecks drops still runs while a workflow of the head holds its step: in checks.yml, or in
+        another workflow file, where a `<job>:<step>` entry runs on its own job. The step may quote its name, end it with a comment, write
+        a flow mapping or space out its dash; its job may end with a comment or sit at 4 spaces; a name may hold a `#` or a lone quote
+        (ready_list_at_head)."""
+        job_top = ready_workflow("checks")  # the file up to its first step: the job line and its `steps:` key
+        rows = (
+            ("in checks.yml", ["check invariants", "records page"],
+             {"checks.yml": ready_workflow("checks", "check invariants", "records page")},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("in another workflow file", ["check invariants", "docs:debt retire"],
+             {"checks.yml": ready_workflow("checks", "check invariants"), "docs.yml": ready_workflow("docs", "debt retire")},
+             [("checks", "check invariants"), ("docs", "debt retire")]),
+            ("a quoted name", ["check invariants", "records page"],
+             {"checks.yml": job_top + '      - name: "records page"\n        run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("a comment after the name", ["check invariants", "records page"],
+             {"checks.yml": job_top + '      - name: records page  # note\n        run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("a flow mapping", ["check invariants", "records page"],
+             {"checks.yml": job_top + "      - {name: records page, run: true}\n"},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("a dash with spaces after it", ["check invariants", "records page"],
+             {"checks.yml": job_top + '      -   name: records page\n        run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("a job key with a comment", ["check invariants", "records page"],
+             {"checks.yml": "name: checks\non: pull_request\njobs:\n  checks:  # note\n    runs-on: ubuntu-latest\n    steps:\n"
+                            '      - name: records page\n        run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("jobs indented by 4", ["check invariants", "records page"],
+             {"checks.yml": "name: checks\non: pull_request\njobs:\n    checks:\n        runs-on: ubuntu-latest\n        steps:\n"
+                            '            - name: records page\n              run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("a name with a #", ["check invariants", "records # page"],
+             {"checks.yml": job_top + '      - name: "records # page"\n        run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records # page")]),
+            ("a name with a lone quote", ["check invariants", "Don't merge check"],
+             {"checks.yml": job_top + "      - name: Don't merge check\n        run: \"true\"\n"},
+             [("checks", "check invariants"), ("checks", "Don't merge check")]),
+        )
+        for where, checks, workflows, want in rows:
+            with self.subTest(where=where):
+                calls = self.ci_job_calls(checks, head=stamp(["check invariants"]), workflows=workflows)
+                self.assertEqual(run_steps(calls), want, "a dropped name whose step still stands was not run (%s): %s" % (where, calls))
 
     def test_the_ready_checks_run_ci_job_with_pinned(self):
         calls = self.ci_job_calls(["check invariants"])
@@ -9590,6 +9674,29 @@ class ReadyChecksRun(unittest.TestCase):
         self.assertEqual(len(calls), 1, calls)
         argv = [a for a in calls[0][2:] if a != "--pinned"]
         self.assertEqual(argv, ["checks", "--step", "check invariants", "--step", "records page", "--base", "origin/main", "--scoped"], calls[0])
+
+    def test_a_head_that_cannot_say_what_it_retires_drops_nothing(self):
+        """A head whose stamp has no readyChecks, a readyChecks of the wrong type, or a workflow it cannot read drops no name:
+        every name of main's list still runs (ready_list_at_head)."""
+        checks = ["check invariants", "records page"]
+        rows = (
+            ("no readyChecks", json.dumps({"merge": {}}), {"checks.yml": ready_workflow("checks", "check invariants")}),
+            ("a readyChecks of the wrong type", stamp("check invariants"), {"checks.yml": ready_workflow("checks", "check invariants")}),
+            ("an unreadable workflow", stamp(["check invariants"]),
+             {"checks.yml": ready_workflow("checks", "check invariants", "records page").encode() + b"\xff\xfe\n"}),
+        )
+        for where, head, workflows in rows:
+            with self.subTest(where=where):
+                calls = self.ci_job_calls(checks, head=head, workflows=workflows)
+                self.assertEqual(run_steps(calls), [("checks", "check invariants"), ("checks", "records page")],
+                                 "a name was dropped (%s): %s" % (where, calls))
+
+    def test_a_list_where_every_name_is_retired_drops_none(self):
+        """A head that retires every name of main's list drops none, so the run keeps them all and is never empty (ready_list_at_head)."""
+        calls = self.ci_job_calls(["records page", "debt retire"], head=stamp(["check invariants"]),
+                                  workflows={"checks.yml": ready_workflow("checks", "check invariants")})
+        self.assertEqual(run_steps(calls), [("checks", "records page"), ("checks", "debt retire")],
+                         "a list that retires every name ran fewer names than it holds: %s" % (calls,))
 
 class ReadyRecordCites(Env):
     """`merge <pr> --ready` runs the records-and-rules check before the ready mark: the cites action's checks.yml step, named in the base's
@@ -30190,6 +30297,7 @@ BACKING = "src/widget.py"
 BACKING_TEXT = "a = 1\nb = 2\nc = 3\nd = 4\n"
 CAP_NAME = "PROSE_JUDGE_MAX_CALLS"
 PROSE_CAP = 2
+GONE_DOC = "# Cloud notes\n\nCloud sessions cannot push to main (read src/gone.py:4).\n"  # the cite is on line 3, and src/gone.py is not at head
 
 
 class ReviewFixSonnet(ReviewEnv):
@@ -30448,6 +30556,20 @@ def prose_unknown_lines(out):
     return [line for line in out.splitlines() if "prose judge" in line and "UNKNOWN" in line]
 
 
+TOTAL_PREFIX = "merge: #7 prose judge total"  # opens the judge's last report line, which prints only when a line is stale, unbacked or unknown
+TOTAL_LINE = re.compile(r"^merge: #7 prose judge total: (\d+) stale, (\d+) unbacked, (\d+) unknown, (\d+) not judged$")
+
+
+def prose_report(out):
+    """The prose judge's report lines, in print order: each line that opens `merge: #7 prose judge`. Other steps print no such line."""
+    return [line for line in out.splitlines() if line.startswith("merge: #7 prose judge")]
+
+
+def judged_row(out, path, number):
+    """The report lines of line `number` of `path`: its finding row or its unknown row. The trailing space keeps line 3 from matching line 30."""
+    return [line for line in out.splitlines() if line.startswith("merge: #7 prose judge, %s:%d " % (path, number))]
+
+
 def timed_out(prompt):
     return None, "model subprocess timed out"
 
@@ -30514,11 +30636,12 @@ def setUpModule():
 class ProseJudgeFixture(Env):
     """The prose judge's fixtures: the merge run with a faked judge call, and the UNKNOWN count assertions. No test lives here: ProseJudge and
     ProseJudgeVerdicts each take this one home."""
-    def setup_range(self, main_files, feat_files, links=None, later=None, renames=None):
+    def setup_range(self, main_files, feat_files, links=None, later=None, renames=None, removes=()):
         """main gains `main_files` ({path: text}), so their lines are in no added line. Then feat removes the pending record
         (second.md, governed prose with no cite) and changes `feat_files`, and makes each `links` ({path: target}) a symlink to
-        target. Feat then takes main's base, and `later` ({path: text}) is one more feat commit after that: the lines it adds to
-        a prose file are selected through the diff base, and a cited line through the backing file it cites. `renames` ({old: new})
+        target. `removes` is a tuple of paths feat deletes too, each one main keeps, so the change deletes it. Feat then takes main's
+        base, and `later` ({path: text}) is one more feat commit after that: the lines it adds to a prose file are selected through
+        the diff base, and a cited line through the backing file it cites. `renames` ({old: new})
         is one more feat commit after the base too: a git mv of each old path to its new one."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
@@ -30528,6 +30651,8 @@ class ProseJudgeFixture(Env):
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "prose on main"); sh(o, "git", "push", "-q", "origin", "main")
         sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
         sh(o, "git", "rm", "-q", "docs/decisions/second.md")
+        for path in removes:
+            sh(o, "git", "rm", "-q", path)
         for path, text in feat_files.items():
             put(os.path.join(o, path), text)
         for path, target in (links or {}).items():
@@ -30583,6 +30708,18 @@ class ProseJudgeFixture(Env):
         self.assertEqual(int(found_k.group(1)), k, "lines not judged: %s, want %d: %r" % (found_k.group(1), k, lines[0]))
         buckets = [int(n) for n, _ in re.findall(r"(\d+) (%s)\b" % "|".join(UNKNOWN_CAUSES), lines[0])]
         self.assertEqual(sum(buckets), k, "the causes in the UNKNOWN line add to %d, want %d: %r" % (sum(buckets), k, lines[0]))
+
+    def assert_total(self, out, stale=None, unbacked=None, unknown=None, not_judged=None):
+        """The judge's last report line is the total, `merge: #7 prose judge total: S stale, U unbacked, K unknown, N not judged`: the counts over
+        every line the judge selected, past the finding cap too. A count given as None is not pinned."""
+        lines = prose_report(out)
+        self.assertTrue(lines, "the merge printed no prose-judge line\n" + out)
+        found = TOTAL_LINE.match(lines[-1])
+        self.assertIsNotNone(found, "the judge's report does not end with the total line; its last line is %r\n%s" % (lines[-1], out))
+        names = ("stale", "unbacked", "unknown", "not judged")
+        for name, have, want in zip(names, map(int, found.groups()), (stale, unbacked, unknown, not_judged)):
+            if want is not None:
+                self.assertEqual(have, want, "the total line counts %d %s, want %d: %r\n%s" % (have, name, want, lines[-1], out))
 
     def real_judge(self, reply=None, claude=None, isolation=None):
         """The merge through the real invoke_model and its parse. Each `claude` start is answered in this process: by `claude(args)` when
@@ -30681,14 +30818,16 @@ class ProseJudge(ProseJudgeFixture):
         self.assertEqual(rc, 0, out)
 
     def test_two_files_with_the_same_line_number_each_get_their_own_verdict(self):
-        # Packed: line 3 of LANE_A and line 3 of LANE_B share one call. Each verdict reads for its own file: A's line 3 is stale, B's is unbacked.
-        self.setup_range({"docs/notes/base.md": PLAIN_DOC}, {LANE_A: CITE_DOC, LANE_B: CITE_DOC, BACKING: BACKING_TEXT})
+        # Packed: line 3 of LANE_A and line 3 of LANE_B share one call. Each verdict reads for its own file: A's line 3 is stale. B's line 3 cites
+        # src/gone.py, which is not at head: a dead cite, not a source the tool left out, so B's unbacked verdict stays unbacked.
+        self.setup_range({"docs/notes/base.md": PLAIN_DOC}, {LANE_A: CITE_DOC, LANE_B: GONE_DOC, BACKING: BACKING_TEXT})
         by_file = {LANE_A: ("stale", "the cited file says otherwise"), LANE_B: ("unbacked", "no cited file backs it")}
         stub, rc, out = self.judge(answering(lambda path, number: by_file[path] if number == 3 else None), cap=None)
         self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the two files share one call (%s)" % (len(stub.prompts), PACK_PICK))
         lines = out.splitlines()
         self.assertIn("merge: #7 prose judge, %s:3 stale: the cited file says otherwise" % LANE_A, lines, "A's line 3 does not carry its own verdict\n" + out)
-        self.assertIn("merge: #7 prose judge, %s:3 unbacked: no cited file backs it" % LANE_B, lines, "B's line 3 does not carry its own verdict\n" + out)
+        self.assertEqual(judged_row(out, LANE_B, 3), ["merge: #7 prose judge, %s:3 unbacked: no cited file backs it" % LANE_B],
+                         "B's line 3 does not stay unbacked for the cited file that is not at head\n" + out)
         self.assertEqual(rc, 0, out)
 
     def test_a_file_past_one_call_budget_splits_across_two_calls_with_each_line_once(self):
@@ -30906,10 +31045,13 @@ class ProseJudge(ProseJudgeFixture):
         self.assertTrue(judge_lines(out, "%s:3" % PROSE, "stale"), "the report names no stale line at %s:3" % PROSE)
 
     def test_an_unbacked_verdict_names_the_file_and_line(self):
+        # Control: the cited src/widget.py is shown, so the tool left nothing out and the verdict reads unbacked. The model's why says a file was
+        # skipped for size. The tool decides from what it left out, never from the why, so the line still reads unbacked.
         self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(verdict_for(3, "unbacked"))
+        stub, rc, out = self.judge(verdict_for(3, "unbacked", "merge/merge.py was skipped for size"))
         self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assertTrue(judge_lines(out, "%s:3" % PROSE, "unbacked"), "the report names no unbacked line at %s:3" % PROSE)
+        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unbacked: merge/merge.py was skipped for size" % PROSE],
+                         "the report does not name %s:3 as unbacked, or reads it some other way\n%s" % (PROSE, out))
 
     def test_a_holds_verdict_is_not_named(self):
         self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
@@ -30917,6 +31059,7 @@ class ProseJudge(ProseJudgeFixture):
         self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
         self.assertFalse([line for line in out.splitlines() if "%s:3" % PROSE in line], "the report names %s:3, which the model held" % PROSE)
         self.assertEqual(prose_unknown_lines(out), [], "a held line added an UNKNOWN line: the merge has no unjudged line")
+        self.assertEqual([line for line in out.splitlines() if line.startswith(TOTAL_PREFIX)], [], "a merge with no stale, unbacked or unknown line printed a total line")
 
     def test_a_stale_verdict_never_refuses_the_merge(self):
         self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
@@ -30924,6 +31067,50 @@ class ProseJudge(ProseJudgeFixture):
         self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
         self.assertEqual(rc, 0, out)
         self.assertTrue(getattr(self.host, "merged", False), "the merge did not land after a stale verdict")
+
+    def test_an_unbacked_line_naming_a_file_skipped_for_size_reads_unknown(self):
+        # Two lines name hooks/x.py, a file over 256 KB, so the tool skips its excerpt. The model says unbacked for each. Neither reads unbacked:
+        # each reads unknown, with the reason the tool recorded. The second line's prompt piece is a note that the same lines are shown under the
+        # first line, not the skip text, so both lines must read the tool's record of what it left out.
+        same = "The runner is `%s` `run_all` and returns 3.\n" % NAMED
+        self.setup_range({SIDE_PROSE: PLAIN_DOC}, {PROSE: "# Named notes\n\n" + same + same, NAMED: "run_all " + "y" * (256 * 1024)})
+        stub, rc, out = self.judge(answering(lambda path, number: ("unbacked", "no cited file backs the line") if number in (3, 4) else None))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the two lines of one file are one call" % len(stub.prompts))
+        self.assertIn("named path: %s skipped for size" % NAMED, stub.prompts[0], "scope: the prompt does not say %s was skipped for size" % NAMED)
+        reason = "the named file %s skipped for size (over 256 KB)" % NAMED
+        for number in (3, 4):
+            self.assertEqual(judged_row(out, PROSE, number), ["merge: #7 prose judge, %s:%d unknown: %s" % (PROSE, number, reason)],
+                             "line %d of %s does not read unknown for the skipped file\n%s" % (number, PROSE, out))
+        self.assert_total(out, stale=0, unbacked=0, unknown=2)
+        self.assertEqual(rc, 0, out)
+
+    def test_a_stale_verdict_stays_stale_when_a_named_file_was_skipped_for_size(self):
+        # Control: the line cites src/widget.py, which is shown, and names hooks/x.py, which the tool skips for size. A stale verdict is not made
+        # unknown by a source the tool left out. Only an unbacked verdict is.
+        line = "Cloud sessions cannot push to main (read %s:4), and `%s` `run_all` returns 3." % (BACKING, NAMED)
+        self.setup_range({SIDE_PROSE: PLAIN_DOC}, {PROSE: "# Cloud notes\n\n" + line + "\n", BACKING: BACKING_TEXT, NAMED: "run_all " + "y" * (256 * 1024)})
+        stub, rc, out = self.judge(verdict_for(3, "stale"))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
+        self.assertIn("named path: %s skipped for size" % NAMED, stub.prompts[0], "scope: the prompt does not say %s was skipped for size" % NAMED)
+        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 stale: the cited file says otherwise" % PROSE],
+                         "the stale line does not stay stale when a named file was skipped\n" + out)
+        self.assertEqual(prose_unknown_lines(out), [], "a line that names a skipped file added an UNKNOWN line\n" + out)
+        self.assertEqual(rc, 0, out)
+
+    def test_an_unbacked_line_whose_fourth_cited_file_is_over_the_call_budget_reads_unknown(self):
+        # One line cites four changed files, each excerpt 40 rows of 300-character lines. Together they are over one call's budget, so the line is
+        # cut to fit and the fourth cited file is left out of the call. The model says unbacked. The line reads unknown, with the reason the tool recorded.
+        backs = {"src/b%d.py" % n: "".join("b%d-r%02d %s\n" % (n, r, "x" * 300) for r in range(1, 61)) for n in range(1, 5)}
+        cites = " ".join("(read src/b%d.py:1-40)" % n for n in range(1, 5))
+        self.setup_range({SIDE_PROSE: PLAIN_DOC}, {PROSE: "# Cloud notes\n\nCloud sessions cannot push to main %s.\n" % cites, **backs})
+        stub, rc, out = self.judge(verdict_for(3, "unbacked", "no cited file backs the line"))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the one line is one call" % len(stub.prompts))
+        self.assertIn("row cut at", stub.prompts[0], "scope: the line was not cut to fit one call's budget")
+        self.assertNotIn("cited text of src/b4.py", stub.prompts[0], "scope: the call holds the fourth cited file, so nothing was left out of the call")
+        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file src/b4.py is over the call budget" % PROSE],
+                         "the line does not read unknown for the cited file the budget left out\n" + out)
+        self.assert_total(out, stale=0, unbacked=0, unknown=1)
+        self.assertEqual(rc, 0, out)
 
     def test_a_raised_error_reads_unknown(self):
         self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
@@ -31088,12 +31275,15 @@ class ProseJudge(ProseJudgeFixture):
         # and feat adds line 5. The old line on main is in no added line, so the call must not carry it.
         old = "# Cloud notes\n\nAn old line on main.\n"
         self.setup_range({PROSE: old}, {}, later={PROSE: old + "\nCloud sessions run in a container.\n"})
-        stub, rc, out = self.judge(verdict_for(5, "unbacked", "no cited file backs the line"))
+        # Control: the line names no source at all, so the tool leaves nothing out. Its why says a file was skipped for size, which the tool
+        # never reads: the line reads unbacked.
+        stub, rc, out = self.judge(verdict_for(5, "unbacked", "merge/merge.py was skipped for size"))
         self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the range adds one prose line with no cite" % len(stub.prompts))
         self.assertIn(PROSE, stub.prompts[0], "the call does not name %s" % PROSE)
         self.assertIn("Line 5: Cloud sessions run in a container.", stub.prompts[0], "the call does not carry the line the range adds, at line 5")
         self.assertNotIn("An old line on main", stub.prompts[0], "the call carries a line that main holds, not one the range adds")
-        self.assertTrue(judge_lines(out, "%s:5" % PROSE, "unbacked"), "the report names no unbacked line at %s:5" % PROSE)
+        self.assertEqual(judged_row(out, PROSE, 5), ["merge: #7 prose judge, %s:5 unbacked: merge/merge.py was skipped for size" % PROSE],
+                         "the report does not name %s:5 as unbacked\n%s" % (PROSE, out))
         self.assertEqual(rc, 0, out)
 
     def test_an_unreadable_base_reads_unknown_and_never_holds_the_merge(self):
@@ -31200,8 +31390,9 @@ class ProseJudge(ProseJudgeFixture):
         calls, rc, out = self.malformed_reply(bad)
         self.assertEqual(calls, 1, "model calls: %d for two files, want 1: the files share one call (%s)" % (calls, PACK_PICK))
         self.assert_unknown_count(out, 3, [(3, "no readable verdict")])
-        self.assertFalse([line for line in out.splitlines() if "prose judge" in line and "UNKNOWN" not in line],
+        self.assertFalse([line for line in out.splitlines() if "prose judge" in line and "UNKNOWN" not in line and not line.startswith(TOTAL_PREFIX)],
                          "a verdict printed from a malformed reply\n" + out)
+        self.assert_total(out, stale=0, unbacked=0, unknown=0, not_judged=3)  # the three unjudged lines count in the total
         self.assertEqual(rc, 0, out)
 
     def test_a_reply_whose_verdicts_are_not_a_list_reads_unknown(self):
@@ -31226,10 +31417,25 @@ class ProseJudge(ProseJudgeFixture):
         except (OSError, NotImplementedError) as e:
             self.skipTest("this host cannot make a symlink: %s" % e)
         self.setup_range({PROSE: CITE_DOC}, {}, links={BACKING: outside})
-        stub, rc, out = self.judge(verdict_for(3, "holds"))
+        stub, rc, out = self.judge(verdict_for(3, "unbacked", "no cited file backs the line"))
         self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the line cites the changed %s" % (len(stub.prompts), BACKING))
         self.assertIn("cited text of %s" % BACKING, stub.prompts[0], "scope: the prompt has no cited-text section for %s" % BACKING)
         self.assertNotIn(marker, stub.prompts[0], "the prompt carries text read through the symlink %s to a file outside the repo" % BACKING)
+        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file %s cannot be read" % (PROSE, BACKING)],
+                         "the unbacked line over the symlinked %s does not read unknown with the reason the tool recorded\n%s" % (BACKING, out))
+
+    def test_a_cite_to_a_file_this_change_deletes_stays_unbacked(self):
+        # The change deletes docs/decisions/first.md, which main keeps, and this line cites it: a dead cite, not a source the prompt left out. Its
+        # unbacked verdict stays unbacked, where the symlinked file above, which is there but unread, reads unknown.
+        deleted = "docs/decisions/first.md"
+        self.setup_range({PROSE: "# Cloud notes\n\nCloud sessions cannot push to main (read %s:3).\n" % deleted}, {BACKING: BACKING_TEXT}, removes=(deleted,))
+        stub, rc, out = self.judge(verdict_for(3, "unbacked", "no cited file backs the line"))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the line cites the file this change deletes" % len(stub.prompts))
+        self.assertIn("cited text of %s" % deleted, stub.prompts[0], "scope: the prompt has no cited-text section for the deleted file")
+        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unbacked: no cited file backs the line" % PROSE],
+                         "the unbacked line that cites a deleted file does not stay unbacked\n" + out)
+        self.assertEqual(prose_unknown_lines(out), [], "a dead cite added an UNKNOWN line\n" + out)
+        self.assertEqual(rc, 0, out)
 
     def test_a_control_character_in_the_prose_line_is_not_sent(self):
         prose = "# Cloud notes\n\nCloud sessions\x1b[31m cannot push to main (read src/widget.py:4).\n"
@@ -31315,6 +31521,7 @@ class ProseJudge(ProseJudgeFixture):
         for finding in findings:
             self.assertIn(finding, lines, "the finding is not printed in full: %r\n%s" % (finding, out))
         self.assert_unknown_count(out, timed + past + 1, [(timed, "timed out"), (past, "past the call cap"), (1, "skipped by the reply")])
+        self.assert_total(out, stale=1, unbacked=1, unknown=0, not_judged=timed + past + 1)  # the total counts the unjudged lines too: N is the UNKNOWN count
         self.assertLess(max(lines.index(f) for f in findings), lines.index(prose_unknown_lines(out)[0]), "a finding prints after the UNKNOWN line\n" + out)
         self.assertEqual(rc, 0, out)
         self.assertTrue(getattr(self.host, "merged", False), "the merge did not land")
@@ -31335,9 +31542,37 @@ class ProseJudge(ProseJudgeFixture):
         unknown = prose_unknown_lines(out)[0]
         self.assertLess(lines.index(findings[-1]), lines.index(counts[0]), "the count line does not follow the last finding\n" + out)
         self.assertLess(lines.index(counts[0]), lines.index(unknown), "the count line does not come before the UNKNOWN line\n" + out)
+        self.assert_total(out, stale=21, unbacked=0, unknown=0, not_judged=1)  # the 21 stale lines all count, the 20 printed and the one past the cap; the skipped line is not judged
         self.assertEqual(rc, 0, out)
 
-    def test_unknown_lines_never_take_a_finding_slot(self):
+    def test_past_the_cap_the_unknown_row_drops_and_the_unbacked_row_stays(self):
+        # The cap drops an unknown row before an unbacked one. LANE_A's line names hooks/x.py, which is over 256 KB, so the tool leaves that file
+        # out, and the line's unbacked verdict reads unknown. LANE_A sorts first. LANE_C's line cites the shown src/widget.py, so its unbacked
+        # verdict stays unbacked, and LANE_C sorts last. The 19 stale lines of LANE_B fill 19 of the 20 finding slots: 21 rows, one over the cap.
+        same = "The runner is `%s` `run_all` and returns 3.\n" % NAMED
+        self.setup_range({"docs/notes/base.md": PLAIN_DOC},
+                         {LANE_A: "# Named notes\n\n" + same, LANE_B: cited_lines(19), LANE_C: CITE_DOC, BACKING: BACKING_TEXT,
+                          NAMED: "run_all " + "y" * (256 * 1024)})
+
+        def reply(path, number):
+            if path == LANE_B:
+                return ("stale", "the cited file says otherwise")
+            return ("unbacked", "no cited file backs it")
+        stub, rc, out = self.judge(answering(reply), cap=None)
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the three files pack into one call (%s)" % (len(stub.prompts), PACK_PICK))
+        self.assertIn("named path: %s skipped for size" % NAMED, stub.prompts[0], "scope: the prompt does not say %s was skipped for size" % NAMED)
+        lines = out.splitlines()
+        stale = [line for line in lines if line.startswith("merge: #7 prose judge, %s:" % LANE_B)]
+        self.assertEqual(len(stale), 19, "stale finding lines: %d, want all 19: a row past the cap took a slot ahead of a stale line\n%s" % (len(stale), out))
+        self.assertEqual(judged_row(out, LANE_C, 3), ["merge: #7 prose judge, %s:3 unbacked: no cited file backs it" % LANE_C],
+                         "the unbacked row is cut, so the cap did not drop the unknown row first, or the row reads some other way\n" + out)
+        self.assertEqual(judged_row(out, LANE_A, 3), [], "the unknown row is printed beside an unbacked row the cap should keep\n" + out)
+        counts = [line for line in lines if re.match(r"^merge: #7 prose judge: \d+ more lines not shown$", line)]
+        self.assertEqual(counts, ["merge: #7 prose judge: 1 more lines not shown"], "the cap does not cut exactly one row\n" + out)
+        self.assert_total(out, stale=19, unbacked=1, unknown=1, not_judged=0)  # the cut unknown row still counts
+        self.assertEqual(rc, 0, out)
+
+    def test_a_line_not_judged_never_takes_a_finding_slot(self):
         # Re-pointed by the packing pick (PACK_PICK): 20 stale lines of LANE_A and one line of LANE_B share one call, and LANE_B's line is left
         # out of the reply. All 20 findings print, no count line for findings appears, and the UNKNOWN line prints.
         self.setup_range({"docs/notes/base.md": PLAIN_DOC}, {LANE_A: cited_lines(20), LANE_B: CITE_DOC, BACKING: BACKING_TEXT})
