@@ -41,7 +41,8 @@ Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per 
       opens (audit_clear drops the flag and sets the rewrite flag, <sid>.rewrite), re-owes a denied spawn, or holds the
       call until the agent's report or its `completed` notice. It pauses (the flag reads `paused`) when the agent is silent
       for AUDIT_SILENCE_SECONDS, a TaskStop of it is in the transcript, its notice ends failed, killed or stopped with no
-      report, the transcript cannot be read, or the flag refuses a write. No path ends a pause: the owner's override lifts
+      report, the transcript cannot be read, or the flag refuses a write. A later `Audit:` spawn undoes no stop and no
+      such end. No path ends a pause: the owner's override lifts
       one refusal and the flag stays `paused`. A Stop while it holds prints nothing; while paused it prints a systemMessage.
   --stop (Stop), with the audit flag cleared and the rewrite flag set: judges the rewritten handoff (rewrite_check).
       Required: each `#N`, `fb-`, `step:` and `lane:` id the handoff held at PreCompact (the baseline in the state file),
@@ -577,7 +578,7 @@ def parse_audit(text):
 
 def _new_scan(tu=None, spawned=None):
     return {"tu": tu, "agent": None, "texts": [], "spawned": spawned, "error": False, "answered": False,
-            "noticed": False, "lost": False, "stops": set(), "stopped": False}
+            "noticed": False, "lost": False, "agents": set(), "stops": set(), "stopped": False}
 
 
 def _parse_time(value):
@@ -591,11 +592,13 @@ def _parse_time(value):
 
 def _scan_audit(transcript, by_path):
     """One pass over `transcript`: the facts about the session's newest audit spawn after the last compact_boundary.
-    {tu, agent, texts, spawned, error, answered, noticed, lost, stops, stopped}: the spawn's tool_use id, the background
-    agent's id (None for a foreground spawn), the reply texts, the spawn record's time, whether its own result is an
-    error, whether a result arrived, whether the agent's own first terminal notice reads `completed` (noticed) or not
-    (lost; stall_watch.closed_by_notice), the session's TaskStop call ids since the spawn, and whether one of them
-    stopped the agent (stall_watch.stopped_ids). stall_watch is loaded by name, only once a line names the agent.
+    {tu, agent, texts, spawned, error, answered, noticed, lost, agents, stops, stopped}: the spawn's tool_use id, the
+    background agent's id (None for a foreground spawn), the reply texts, the spawn record's time, whether its own
+    result is an error, whether a result arrived, and whether the agent's own first terminal notice reads `completed`
+    (noticed) or not (lost; stall_watch.closed_by_notice). The last three span every audit spawn since that boundary, so
+    a later spawn erases none: the background agent ids, the session's TaskStop call ids, and `stopped`, true once a
+    TaskStop stopped one of those agents (stall_watch.stopped_ids) or a spawn that a later one replaced had ended lost
+    with no reply. stall_watch is loaded by name, only once a line names an agent.
     `by_path` keeps audit_spawn's path test; off, the marker alone finds the spawn. None when the transcript cannot be
     read. Never raises."""
     seen = _new_scan()
@@ -603,10 +606,10 @@ def _scan_audit(transcript, by_path):
     try:
         with open(transcript, "rb") as f:
             for line in f:
-                tu, agent = seen["tu"], seen["agent"]
+                tu = seen["tu"]
                 call = b"tool_use" in line and any(b'"%s"' % name.encode() in line for name in SPAWN_NAMES)
                 if not call and b"compact_boundary" not in line \
-                        and not (tu and (tu.encode() in line or (agent and agent.encode() in line))):
+                        and not (tu and (tu.encode() in line or any(a.encode() in line for a in seen["agents"]))):
                     continue
                 try:
                     rec = json.loads(line)
@@ -624,13 +627,16 @@ def _scan_audit(transcript, by_path):
                     if b.get("type") == "tool_use" and audit_spawn(
                             {"tool_name": b.get("name"), "tool_input": b.get("input"),
                              "transcript_path": transcript if by_path else None}, SPAWN_NAMES):
+                        earlier = seen
                         seen = _new_scan(b.get("id"), _parse_time(rec.get("timestamp")))
-                    elif seen["agent"] and b.get("type") == "tool_use" and b.get("name") == "TaskStop":
+                        seen["agents"], seen["stops"] = earlier["agents"], earlier["stops"]
+                        seen["stopped"] = earlier["stopped"] or (earlier["lost"] and not _parsed_reply(earlier["texts"]))
+                    elif seen["agents"] and b.get("type") == "tool_use" and b.get("name") == "TaskStop":
                         seen["stops"].add(b.get("id"))
-                    elif seen["agent"] and b.get("type") == "tool_result" and b.get("tool_use_id") in seen["stops"]:
+                    elif b.get("type") == "tool_result" and b.get("tool_use_id") in seen["stops"]:
                         # Only the result says the stop worked. By name, as below.
                         stall = stall or importlib.import_module("stall_watch")
-                        if seen["agent"] in stall.stopped_ids(b.get("content")):
+                        if seen["agents"].intersection(stall.stopped_ids(b.get("content"))):
                             seen["stopped"] = True
                     elif seen["tu"] and b.get("type") == "tool_result" and b.get("tool_use_id") == seen["tu"]:
                         answered = True
@@ -641,6 +647,7 @@ def _scan_audit(transcript, by_path):
                         if isinstance(result, dict) and result.get("isAsync") is True \
                                 and isinstance(result.get("agentId"), str):
                             seen["agent"] = result["agentId"]
+                            seen["agents"].add(result["agentId"])
                 agent = seen["agent"]
                 if agent and not answered and agent.encode() in line:   # the background agent's own report
                     note = rec.get("attachment")
@@ -679,8 +686,8 @@ def audit_state(transcript):
     """(outcome, spawn time, agent id) for the hold, from one read of `transcript`: its newest `Audit:` spawn after the
     last compact_boundary, found by the marker alone. Outcomes:
       denied     the spawn's own result is an error;
-      lost       a TaskStop stopped the agent, whatever follows it; or its end notice reads failed, killed or stopped
-                 and no reply parses;
+      lost       a TaskStop stopped an audit agent, whatever follows it, a later spawn too; or an end notice reads
+                 failed, killed or stopped and no reply parses, a later spawn after it too;
       reported   the reply parses;
       gone       the agent's `completed` notice arrived, a foreground spawn ended with no report, or no spawn follows
                  the boundary;
@@ -693,10 +700,10 @@ def audit_state(transcript):
         return "unreadable", None, None
     if not seen["tu"]:
         return "gone", None, None
-    if seen["error"]:
-        return "denied", seen["spawned"], seen["agent"]
     if seen["stopped"]:
         return "lost", seen["spawned"], seen["agent"]
+    if seen["error"]:
+        return "denied", seen["spawned"], seen["agent"]
     if _parsed_reply(seen["texts"]):
         return "reported", seen["spawned"], seen["agent"]
     if seen["lost"]:

@@ -1,0 +1,1 @@
+- audit-held-recreates-flag: `audit_held` can recreate a flag cleared during the transcript read, since the `denied` write and `audit_pause` open with "w"; it fails closed.
