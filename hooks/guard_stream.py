@@ -734,7 +734,7 @@ def _unwrap_runner(tokens, index: int):
 
 
 def _full_lint_stage(segment: str) -> str:
-    """The command word when one segment runs a full local check, else ''. `cheap-lints --diff <base>` and a `ci-job --step ... --scoped` run are the narrow forms and are no hit."""
+    """The command word when one segment runs a full local check, else ''. `cheap-lints --diff <base>` and a `ci-job --step ... --scoped` run are the fast forms and are no hit: `--diff` runs the ready rows minus merge.readyDiffSkip and never waits for the CPU, and `--scoped` skips each step whose scope flag reads false."""
     tokens = segment_tokens(segment)
     index = resolve_command(tokens) if tokens else None
     if index is None:
