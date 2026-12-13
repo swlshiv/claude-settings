@@ -87,9 +87,9 @@ Records and prose covers how written records and prose are shaped, placed, cited
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 91a0185390b33f9b4e825dd0ccb71c9a6618c963
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit d2afad2b333b5e1bc2ba6071b28ff4db49b47ebe
+Built from records commit 3f0108a7b0f1c29b0c96ae7a0c98181fc2fb9b07
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
@@ -145,7 +145,7 @@ Built from records commit d2afad2b333b5e1bc2ba6071b28ff4db49b47ebe
 - record, no date: Files that many lanes edit hold one entry per line, ruling text: `The owner's words are quoted below.` — lists-one-line-per-item, no step
 - record, no date: One shared parser, not four claim tools, ruling text: `One shared parser in claude-settings numbers every repo's records, in two shapes: the number in frontmatter, or in frontmatter and the filename.` — one-shared-record-stamp, no step
 - record, 2026-11-06: A debt close runs its Retire check, ruling text: `` A PR closes a debt when it deletes the debt file, or renames it out of `docs/debts/`. `` — debt-close-runs-retire, no step
-- record, 2026-11-02: The STE lint is a plain-prose lint, ruling text: `The STE lint is a plain-prose lint.` — plain-prose-lint, no step
+- record, 2026-12-12: The STE lint is a plain-prose lint, ruling text: `The STE lint is a plain-prose lint.` — plain-prose-lint, no step
 - record, 2026-10-22: No STE hook runs on a write; CI carries the lint, ruling text: `` Owner, 2026-10-22 10:10 CDT: `settings.json` wires no STE write guard (`ste_gate.py`) and no markdown sweep (`md_sweep.py`). `` — ste-guard-fixes-not-nags, no step
 - record, no date: The new source-prose mode ships dark, ruling text: `` The comment-and-docstring mode of `ste_lint.py` stays off by default (`--source-prose` and `check_source`). `` — source-prose-lint-ships-dark, no step
 - record, 2026-11-01: The glossary meets the owner halfway, ruling text: `Owner, 2026-11-01 18:46 CST: a session reads what the owner types by meaning, and the glossary keeps one name per thing.` — glossary-meets-owner-halfway, no step
