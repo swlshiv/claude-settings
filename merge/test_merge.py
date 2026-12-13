@@ -28452,8 +28452,8 @@ class PageOnlyRecordCarry(ReviewEnv, RecordsEnv):
 
 class ReviewKindMisfits(unittest.TestCase):
     """merge.kind_misfits(kind, files): the sorted paths that break the kind, over the (path, status, additions) triples of the diff. docs-only:
-    each path that is not a doc, a .md under docs/ or the root README.md (merge.is_doc). Any other root .md, CLAUDE.md included, is no doc.
-    normal and no kind: none."""
+    each path that is not a doc, a .md under docs/ or the root README.md (merge.is_doc), and the model record, which is a doc the kind still
+    excludes. Any other root .md, CLAUDE.md included, is no doc. normal and no kind: none."""
 
     def test_normal_owes_no_kind_check(self):
         self.assertEqual(review_fn(self, "kind_misfits")("normal", [("hooks/a.py", "modified", 4), ("x.py", "removed", 0)]), [])
@@ -28467,6 +28467,15 @@ class ReviewKindMisfits(unittest.TestCase):
         kind_misfits = review_fn(self, "kind_misfits")
         self.assertEqual(kind_misfits("docs-only", [("docs/a.md", "modified", 1), ("docs/b.md", "added", 3)]), [])
         self.assertEqual(kind_misfits("docs-only", []), [])
+
+    def test_the_model_record_is_a_misfit_for_docs_only(self):
+        # The model record is a .md under docs/, so is_doc reads it as a doc. Its round rows set each reviewer's model and its review row the done rule,
+        # so a docs-only change that edits it breaks the kind. Scope first: the file is at its path, and is_doc reads it as a doc, so only the record's own rule can name it.
+        record = "docs/decisions/agent-model-cap.md"
+        self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(HERE), *record.split("/"))), f"{record} is not a file of this repo")
+        self.assertTrue(review_fn(self, "is_doc")(record), f"{record} is not a doc by is_doc, so the case proves nothing about the model record")
+        self.assertEqual(review_fn(self, "kind_misfits")("docs-only", [(record, "modified", 2), ("docs/a.md", "modified", 1)]), [record],
+                         f"{record} is the model record, which a docs-only change must not edit: it is a misfit for the kind")
 
 class ReviewKindEnv(ReviewEnv):
     """The docs-only cases' one home: the record's argv at the feature branch's head (the fake host reports it as live), and the refusal's shape."""
