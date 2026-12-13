@@ -793,8 +793,8 @@ def _ah_held_refusal_says_alone():
 def ah_unwritable_flag_holds(folder, cfg, where, flag):
     """A silent agent whose pause cannot write the flag. The flag is made read-only, so the pause's write is refused (a full
     or locked disk refuses it the same way) and the flag stays `sent`. The hold still fails closed: a late report does not
-    release it. The folder stays writable, so removing the flag is still allowed; the mode is put back after. Red on the
-    head, whose audit_pause swallows the refused write, so the late report clears the hold. -> why."""
+    release it. The folder stays writable, so removing the flag is still allowed; the mode is put back after. A pause that
+    swallows the refused write lets the late report clear the hold. -> why."""
     mode = os.stat(flag).st_mode & 0o777
     os.chmod(flag, 0o444)
     try:
@@ -833,7 +833,8 @@ def _ah_silent_agent_pauses():
     from its spawn, which is older still) pauses the hold: the flag reads paused, the next call and an Audit: respawn are
     refused, and Stop names the override. A late report does not end the pause. The same silent agent with a flag that
     cannot be written still holds after a late report (ah_unwritable_flag_holds). Red on the old code, which holds the
-    session until its 20-minute cap; the unwritable leg is red on the head, where a refused pause write is swallowed."""
+    session until its 20-minute cap. The unwritable leg fails where a refused pause write is swallowed: audit_pause drops
+    the error, so a late report clears the hold."""
     folder, cfg, where, flag, why = ah_agent_setup("silent", AH_SILENT, AH_SILENT)
     if why:
         return False, why
