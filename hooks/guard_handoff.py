@@ -45,7 +45,7 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        content (the `handoff-shell-write` entry below): a rewrite agent put a handoff there with
                        `cp`, and these rules ran on Write and Edit only.
                        An override lifts it. Cost: reads on demand inside this call, one small read of the
-                       prompt file and, for an edit, of the handoff; no new log, hook, file or process start.
+                       prompt file and, for an edit, of the handoff; no new log, hook or process start.
                        (precompact-handoff, item 14)
   handoff-too-big      deny. A Write, Edit or MultiEdit to a session handoff, from the session or an agent, whose resulting text
                        estimates over HANDOFF_MAX_TOKENS (reread_check.py; ceil(UTF-8 bytes / 3.5)), unless the result is
@@ -53,7 +53,8 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        (history, then past review rounds, then mid-run CI reads). An edit that cannot be applied allows.
                        A Bash call that puts content on the session handoff is judged too (see handoff-sections).
                        An override lifts it. Cost: a path compare for any other file; the handoff on
-                       disk is read for an Edit (as handoff-sections does) and statted for a Write whose text is over the limit.
+                       disk is statted for a Write whose text is over the limit. A write that passes reads it (record_handoff_cuts,
+                       described after this index).
                        (precompact-handoff, "Every handoff and compaction check", rule 1)
   handoff-checked-stamp
                        deny. A Write, Edit or MultiEdit to a session handoff (as handoff-sections judges it)
@@ -95,11 +96,18 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        An override lifts it. Cost: a substring test for a call that never says `handoffs`; for one
                        that does, the readers' parse and a read of the source file.
                        (precompact-handoff, "a Bash write onto the handoff is judged too")
+
+A handoff write the rules pass stores each line it removes (record_handoff_cuts), so the next compaction audits it. It
+refuses nothing. Cost: the handoff on disk is read once for a Write or `>`; one file per session,
+state/handoff/<handoff file name>.cuts, is appended only by a write that removes a line, and by inherit_handoff's copy after /clear or a fork; no process,
+timer or gh call.
+(precompact-handoff, item 22)
 """
 import importlib
 import json
 import os
 import re
+import sys
 
 import guard_core
 import reread_check
@@ -413,7 +421,8 @@ def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False,
     gathers the drop proofs for Stop (reread_check.gather_proofs) and queues its warnings (HANDOFF_WARNINGS). `result` is
     the (before, after) pair of texts the write leaves, as handoff_sections_result gives it; False asks that function
     (a Write, Edit or MultiEdit), and a Bash write passes the pair it built (`handoff_shell_judge`). Cost: a path
-    compare for any other file; the stat of the handoff on disk only for a Write whose text is over the limit."""
+    compare for any other file; for a handoff, the stat for a Write whose text is over the limit, and one read for a
+    Write or `>` that passes (record_handoff_cuts)."""
     if result is False:
         result = handoff_sections_result(tool, tool_input, target, cwd)
     dropped = handoff_sections_hit(tool, tool_input, target, cwd, result)
@@ -431,8 +440,22 @@ def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False,
         bare = handoff_item_desc_hit(result, cwd)
         if bare:
             refuse(tool, "deny", "handoff-item-desc", HANDOFF_ITEM_DESC_REASON, cap_safe(bare, 100))
+        record_handoff_cuts(result, handoff_target_path(target, cwd))
         if session_id and isinstance(result[1], str):
             HANDOFF_WARNINGS.extend(reread_check.gather_proofs(session_id, result[1], cwd))
+
+
+def record_handoff_cuts(result, path):
+    """Store the lines a write the handoff rules passed removes from the handoff at `path`, for the next compaction's
+    audit (swlshiv_precompaction.record_cuts). A Write or `>` carries no before text, so the file is read once; a
+    missing one removes nothing. Never refuses and never raises. Cost: that read, and an append only when a line goes."""
+    try:
+        import swlshiv_precompaction
+        before = result[0] if isinstance(result[0], str) else _read_text(path)
+        if before is not None:
+            swlshiv_precompaction.record_cuts(path, before, result[1])
+    except Exception as e:
+        sys.stderr.write("guard: could not record the cut handoff lines: %s\n" % e)
 
 
 # Warnings a write that passed carries (a merged `#N` kept under the stand section). audit_flag_clear_after_allow prints

@@ -163,8 +163,8 @@ MUTATIONS = [
     ("pointer-edit: no write is ever judged",
      '    pointer = pointer_checkout()\n    if not pointer:\n        return ""\n    git_dir',
      '    return ""\n    pointer = pointer_checkout()\n    if not pointer:\n        return ""\n    git_dir', "guard", 'pointer-edit: Write of a tracked file in the pointer checkout is refused'),
-    # The gate is WRITE_TOOLS. Artifact and ArtifactData carry a file_path too, and both allow cases go red when it drops.
-    ("pointer-edit: the write-tool gate is dropped, so Artifact and ArtifactData are judged like writes",
+    # The guard is WRITE_TOOLS. Artifact and ArtifactData carry a file_path too, and both allow cases go red when it drops.
+    ("pointer-edit: the write-tool guard is dropped, so Artifact and ArtifactData are judged like writes",
      '    pointer_hit = pointer_edit_hit(write_targets(tool_input), cwd) if tool in WRITE_TOOLS else ""',
      '    pointer_hit = pointer_edit_hit(write_targets(tool_input), cwd)', "guard", 'with a pointer file as file_path is not a write and is allowed'),
     ("pointer-head: lose the exemption for a move to main",
@@ -2279,7 +2279,7 @@ MUTATIONS = [
      '            or (parts[:2] == [".claude", "tmp"] and len(parts) > 2))',
      "            or False)",
      "guard", "agent-tree-scratch: an agent's Write under .claude/tmp/ is refused"),
-    ("agent-tree-scratch: the text gate lets a .tmp path of a shell call skip the judge",
+    ("agent-tree-scratch: the text guard lets a .tmp path of a shell call skip the judge",
      'SCRATCH_MARKS = ("pr-body", "tmp")',
      'SCRATCH_MARKS = ("pr-body",)',
      "guard", "agent-tree-scratch: an agent's cat > redirect to .tmp/x in its worktree is refused"),
@@ -2798,7 +2798,7 @@ MUTATIONS = [
      'after = list(pipelines[at + 1:])',
      'after = list(pipelines)',
      "guard", 'a commit before a lint piped to tail is allowed'),
-    # The lint-then-commit gate reads the exit, so any later stage masks it, a redirect word before the
+    # The lint-then-commit guard reads the exit, so any later stage masks it, a redirect word before the
     # command and a substitution in the script path still count, and a `$(...)` is read as its own text.
     ('check-tail lint: only tail and head mask the lint exit',
      'if any_later or ((word.removesuffix(".exe") not in FILE_WRITER_STAGES) if any_filter',
@@ -3234,6 +3234,66 @@ MUTATIONS = [
      'row="question reviewer", log_as=log_as)',
      'row="agent spawn judge", log_as=log_as)',
      "calljudge", 'question: one model call, claude-opus-5-5'),
+    # THE SPAWN FILTER (hooks/call_judge.py names_page and spawn_judged, and the two guards in main that call them).
+    # One mutant per clause: the three skips of names_page (claude-code-guide, resume, non-string), its 60-word floor
+    # and the Explore exemption from it, its page guard (the words and the export script's name), the Explore-only,
+    # haiku and no-model clauses of spawn_judged, and the two guards in main.
+    ("call judge spawn filter: the claude-code-guide skip is dropped, so its brief is read for the page",
+     ' or kind == "claude-code-guide":',
+     ':',
+     "calljudge", "skip: a claude-code-guide spawn with the order is not refused"),
+    ("call judge spawn filter: the resume skip is dropped, so a resumed brief is read for the page",
+     ' or args.get("resume")',
+     '',
+     "calljudge", "skip: a resume with the order is not refused"),
+    ("call judge spawn filter: the non-string guard is dropped, so a prompt that is not a string is read",
+     'if not isinstance(brief, str) or',
+     'if',
+     "calljudge", "non-string prompt: an audit Explore on haiku with an int prompt"),
+    ("call judge spawn filter: the 60-word floor is dropped, so a short non-Explore brief is read for the page",
+     'len(brief.split()) < BRIEF_WORDS_MIN:',
+     'len(brief.split()) < 0:',
+     "calljudge", "a non-Explore brief under 60 words is never read"),
+    ("call judge spawn filter: the Explore exemption from the floor is dropped, so a short Explore brief is skipped",
+     'if kind != "explore" and len(brief.split()) < BRIEF_WORDS_MIN:',
+     'if len(brief.split()) < BRIEF_WORDS_MIN:',
+     "calljudge", "control: an Explore brief under 60 words reaches the model"),
+    ("call judge spawn filter: the page guard is dropped, so a brief that names no page is read for the page",
+     'return bool(NAMES_PAGE.search(brief))',
+     'return True',
+     "calljudge", "a builder brief of 60 words that names no page"),
+    ("call judge spawn filter: the waiting-page words are dropped from the guard, so a brief that orders the item is not read",
+     'r"waiting[- ]?page|export_page"',
+     'r"export_page"',
+     "calljudge", "page order: a builder brief that orders a waiting-page item is denied under spawn-judge"),
+    ("call judge spawn filter: the export script's name is dropped from the guard, so a brief about it is not read",
+     'r"waiting[- ]?page|export_page"',
+     'r"waiting[- ]?page"',
+     "calljudge", "a builder brief that names export_page.py reaches the model"),
+    ("call judge spawn filter: the Explore-only clause of spawn_judged is dropped, so a builder with no model field is judged",
+     '    if str(args.get("subagent_type")).strip().lower() != "explore":\n        return False\n    model = str(args.get("model")',
+     '    if False:\n        return False\n    model = str(args.get("model")',
+     "calljudge", "a builder spawn with no model field makes 0 model calls"),
+    ("call judge spawn filter: an Explore on sonnet is judged, so it makes a model call",
+     '    return not model or "haiku" in model',
+     '    return True',
+     "calljudge", "spawn scope: an Explore spawn on sonnet makes 0 model calls"),
+    ("call judge spawn filter: an audit Explore on haiku is not judged",
+     '    return not model or "haiku" in model',
+     '    return not model',
+     "calljudge", "an audit Explore on haiku makes 1 model call"),
+    ("call judge spawn filter: an Explore with no model field is not judged",
+     '    return not model or "haiku" in model',
+     '    return "haiku" in model',
+     "calljudge", "an audit Explore on no model field"),
+    ("call judge spawn filter: the page guard in main is dropped, so an order brief is not sent to the model",
+     'page_named = tool == "Agent" and names_page(args)',
+     'page_named = False',
+     "calljudge", "page order: a builder brief that orders a waiting-page item is denied under spawn-judge"),
+    ("call judge spawn filter: the main judge guard is dropped, so every Agent spawn is judged",
+     'if tool == "Agent" and not (page_named or spawn_judged(args)):',
+     'if False:',
+     "calljudge", "spawn scope: a builder spawn makes 0 model calls"),
 
     # ---- lane-repo-tag. Each mutant breaks one clause of the lane repo tag check, or of git_reads.github_repo and
     # origin_slug, the reading of a checkout's GitHub repo that the rule shares with the roadmap build.
@@ -3511,7 +3571,7 @@ MUTATIONS = [
      '            lane = tags is not None and LANE_TAG in tags',
      '            lane = tags is not None', "guard",
      "roadmap-one-writer handoff: a coordinator's push of a handoff is refused"),
-    ("roadmap-one-writer handoff: the lane-or-local gate reads any tag as a lane, so a coordinator's push may hand off a lane's slug",
+    ("roadmap-one-writer handoff: the lane-or-local guard reads any tag as a lane, so a coordinator's push may hand off a lane's slug",
      '            if ((lane or local) and len(destinations) == 1 and root',
      '            if ((tags is not None or local) and len(destinations) == 1 and root', "guard",
      "roadmap-one-writer handoff: a coordinator's push of a handoff is refused"),
@@ -3656,8 +3716,8 @@ MUTATIONS = [
      '        sid = payload.get("session_id")\n'
      '        if not sid or not isinstance(sid, str) or not os.path.isfile(ph.reread_flag_path(sid)):',
      "guard", "handoff-unread: a payload that carries agent_id is allowed"),
-    # agent_rewrite's window gate (decision precompact-handoff, rule 3): an agent's handoff write outside the post-compaction
-    # window owes no read. The anchor is agent_rewrite's one in_window call; the mutant opens the gate, so the write sets the
+    # agent_rewrite's window guard (decision precompact-handoff, rule 3): an agent's handoff write outside the post-compaction
+    # window owes no read. The anchor is agent_rewrite's one in_window call; the mutant opens the guard, so the write sets the
     # read flag outside the window. Target "audit": its case is test_handoff_wave2.py's.
     ("handoff-unread: an agent's handoff write outside the post-compaction window sets the read flag",
      "            if in_window(sid):",
