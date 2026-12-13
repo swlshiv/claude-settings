@@ -5240,7 +5240,8 @@ class SpotCheckRow(UpkeepFixture):
         _, out = self.build_from_main()
         count, detail = self.row(out, self.ROW)
         self.assertEqual(count, 1, out)
-        self.assertTrue(detail.startswith("due (no last run"), "a missing stamp is not due:\n" + out)
+        self.assertTrue(detail.startswith("due (no last run"), "a missing last-run file is not due:\n" + out)
+        self.assertIn("--since 816aaff2d7 ", detail, "a missing last-run file does not print the command from the seed:\n" + out)
 
     def test_malformed_last_run_does_not_stop_the_build_and_reads_unknown(self):
         self.plants_file()
