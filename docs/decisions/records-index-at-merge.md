@@ -3,7 +3,7 @@
 ## Ruling
 
 Each repo that keeps records has one generated index page, `docs/records.md`. It lists each decision and
-debt with a one-line gist. Only the generator rebuilds the page: the merge tool runs it before ready, and once PR 4719 (the CI pages writer) lands, CI runs it after each push to main and writes the page to the branch `pages` (owner, 15:13 CST Dec 12, 2026). A branch never edits the page by hand.
+debt with a one-line gist. Only the generator rebuilds the page: the merge tool runs it before ready, and CI runs it after each push to main and writes the page to the branch `pages` (owner, 15:13 CST Dec 12, 2026). A branch never edits the page by hand.
 
 Claude-settings lists the page in `.gitignore`, so the page is not tracked there (ruling 111c, the generated pages leave main, Dec 4, 2026). The tool still runs the generator in its worktree, but `git add -A` never stages the page, so the tree hash does not change: no records commit and no records push happens. The catalog generator does not run either, because the catalog is untracked too (`tracked_pages`). `ready_page_state` then reads current. The rules in this record about a stale page (the commit, push, heal, repair, refusal and clash checks) cover a repo that tracks its page. The concept pages are rebuilt and committed in every repo.
 
