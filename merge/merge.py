@@ -1430,12 +1430,12 @@ def mint_app_token(app_id, installation_id, key_path):
     now = int(time.time())
     claims = {"iat": now - 60, "exp": now + 540, "iss": str(app_id)}  # GitHub refuses a JWT that lives over 10 minutes; iat is back 60 s for clock drift
     signed = part(json.dumps({"alg": "RS256", "typ": "JWT"}).encode()) + b"." + part(json.dumps(claims).encode())
-    c, signature = sh(["openssl", "dgst", "-sha256", "-sign", key_path], input=signed, raw=True, timeout=30)
+    c, signature = sh(["openssl", "dgst", "-sha256", "-sign", key_path], input=signed, raw=True)
     if c:
         raise RuntimeError("openssl could not sign with the App key")
     headers = {"Authorization": "Bearer " + (signed + b"." + part(signature)).decode(), "Accept": "application/vnd.github+json", "User-Agent": "claude-merge"}
     request = urllib.request.Request(f"https://api.github.com/app/installations/{int(installation_id)}/access_tokens", method="POST", headers=headers)
-    with urllib.request.urlopen(request, timeout=30) as reply:
+    with urllib.request.urlopen(request) as reply:
         made = json.load(reply)
     return made["token"], calendar.timegm(time.strptime(made["expires_at"], "%Y-%m-%dT%H:%M:%SZ"))
 
