@@ -69,7 +69,7 @@ Text: `UNSTARTED_REASON`. It applies when the turn ran a builder and Next holds 
 - Next holds an "Unstarted:" line. Name each queued item with every question answered that you left unstarted, with its reason.
 - If none, write "Unstarted: none".
 
-Text: `UNSTARTED_FILE_REASON`. It applies in every turn, builder or not, that has an "Unstarted:" line (owner, 14:43 CST Dec 12, 2026: the guard reads every report that lists waiting work). It applies when an Unstarted item waits on another lane's merge, PR or landing and names neither a code need nor a measured conflict. A shared file alone is no reason to wait.
+Text: `UNSTARTED_FILE_REASON`. It applies in every landed turn, builder or not, that has an "Unstarted:" line. The owner check below runs in every reporting turn. It applies when an Unstarted item waits on another lane's merge, PR or landing and names neither a code need nor a measured conflict. A shared file alone is no reason to wait.
 
 - Start the lane now. It settles a conflict at its merge of main. This is the consultant's reading, not the owner's words (see Source below).
 - A bare "Unstarted:" line owns the bullets under it, and each top-level bullet is one item.

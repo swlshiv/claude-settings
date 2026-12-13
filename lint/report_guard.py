@@ -36,7 +36,7 @@ an id with no short gloss (a record id, `#N` or a session ref; `speak-cite-id-pl
 (`output-bring-decisions-as-question`), or when a builder, reviewer,
 test-author or record-writer spawned since the last human message goes unnamed in Done, or a
 named "role model" pair matches no spawn of that role (`reports-done-names-models`), or when
-a turn that spawned a builder reports with no `Unstarted:` line, or any turn's `Unstarted:` line parks an item
+a turn that spawned a builder reports with no `Unstarted:` line, or any landed turn's `Unstarted:` line parks an item
 behind another lane's merge with no checkable reason (`reports-name-unstarted-items`).
 A reply with the report shape is also blocked when its `Unstarted:` line waits on the owner with no ask shown, in every
 turn that reports, landed or not (owner, 14:43 CST Dec 12, 2026; decision guard-remedy-not-to-owner, Owner check).
@@ -442,7 +442,7 @@ UNSTARTED_FILE_REASON = owner_line(
 
 UNSTARTED_OWNER_REASON = owner_line(
     "Unstarted guard", "an Unstarted item waits on the owner, and this report does not show that he was asked. Start "
-    "the work now, or ask him in Input Needed (or name the page item, fb id or time where you asked him). If he gave "
+    "the work now, or ask him in Input Needed (or name where you asked him: the page item, the fb id, or a time with \"asked\", such as \"asked at 14:05 CST\"). If he gave "
     "the hold, write his word with its time, such as \"owner, 14:28 CST\"")
 
 
@@ -1248,7 +1248,7 @@ def done_models_problem(text, spawned, every=None, window=None):
 
 
 # reports-name-unstarted-items: a builder spawn marks an orchestrator's turn. Its report holds an
-# `Unstarted:` line, which is judged in every turn but owed only after a builder. It sits inline after Next,
+# `Unstarted:` line, which is judged in every landed turn but owed only after a builder. It sits inline after Next,
 # after a `;` or `.`, on its own line, or as an indented sub-bullet,
 # in any case. It lists the ready items or says none. A bold `**Unstarted:**` is an unknown label, which the
 # shape check refuses.
