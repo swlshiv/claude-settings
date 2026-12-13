@@ -930,7 +930,7 @@ class BoxProblemTests(PickFixture, unittest.TestCase):
         refusal = trg.RG.box_problem(records, hook)
         self.assertEqual(refusal, "", "the page writer's box after its items write to the page in the turn was refused: %s" % refusal)
 
-    def test_bx_green_box_in_a_repo_with_no_waiting_page_passes(self):
+    def test_bx_green_box_in_a_repo_with_no_page_passes(self):
         # Catches: a box refused in a repo with no waiting page, where the box is the route.
         root = self.page_repo("box_bare", page=False)
         self.assertFalse(str(layout.waiting_page(root)).startswith("https://"),

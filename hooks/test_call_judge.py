@@ -1015,10 +1015,10 @@ def case_box_route_sent_box_reaches_the_model_judge():
           r.code == 0 and not r.deny() and len(r.calls) == 1, detail(r))
 
 
-def case_box_route_skips_a_subagent_box():
-    # Control: a subagent's box (agent_id set) is not this session's question, so the route check does not run on it.
+def case_box_route_skips_an_agent_box():
+    # Control: an agent's box (agent_id set) is not this session's question, so the route check does not run on it.
     r = run_hook(question_input(agent="agent_route1", transcript=ROUTE_NO_SEND), answer=ALLOW)
-    check("question box: a subagent's box with no send to the page writer is not refused by the route check",
+    check("question box: an agent's box with no send to the page writer is not refused by the route check",
           r.code == 0 and not r.deny(), detail(r))
 
 
@@ -3455,7 +3455,7 @@ def main():
                  case_question_box_prose_none_beside_a_backed_sheet_check_none_is_refused,
                  case_question_box_three_hits_back_no_none, case_question_box_incident_none_naming_the_sheet_is_refused,
                  case_box_route_refuses_a_main_box_with_no_send_to_the_writer, case_box_route_sent_box_reaches_the_model_judge,
-                 case_box_route_skips_a_subagent_box, case_box_route_skips_a_box_with_no_transcript,
+                 case_box_route_skips_an_agent_box, case_box_route_skips_a_box_with_no_transcript,
                  case_page_fixture_passes_the_form, case_page_reject_and_accept,
                  case_page_no_model_call, case_page_batch_one_call, case_page_override,
                  case_page_model_failure_fails_open, case_page_str_replace_judged,
