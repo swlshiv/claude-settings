@@ -179,6 +179,10 @@ TMP = tempfile.mkdtemp(prefix="ci-wake-test-")
 atexit.register(shutil.rmtree, TMP, True)
 BIN = os.path.join(TMP, "bin")
 os.makedirs(BIN)
+# The origin here is a bare folder, a local-path remote. Git for Windows runs that remote's upload-pack through sh and
+# looks sh up on PATH, so the stub PATH needs Git's own sh folder. It goes after BIN, so each stub still answers first.
+# Off Windows git runs /bin/sh by its full path, so no folder is added there.
+GIT_SH_DIR = os.path.dirname(shutil.which("sh") or "") if os.name == "nt" else ""
 
 STUB_SRC = r'''
 import json, os, socket, sys, time
@@ -1084,12 +1088,18 @@ def new_case(scen, checkout=CHECKOUT_DEFINES, stamp=None):
     return case, fixture_path, log
 
 
+def case_path(search):
+    """The PATH a case runs with: `search`, and on Windows the stub folder (BIN) also gets Git's sh folder after it (GIT_SH_DIR).
+    The empty folder of path "missing" gets none, so that case still has no git."""
+    return search + os.pathsep + GIT_SH_DIR if GIT_SH_DIR and search == BIN else search
+
+
 def base_env(search, fixture_path, log, lock, extra):
     # Drop every spelling of PATH first: on Windows os.environ keys are case-insensitive.
     # Drop CI_WAKE_* from the caller's shell too, so only the case sets the seams.
     env = {k: v for k, v in os.environ.items()
            if k.upper() != "PATH" and not k.startswith("CI_WAKE_") and k.upper() != "GH_REPO"}
-    env.update(PATH=search, GH_STUB_FIXTURE=fixture_path, GH_STUB_LOG=log, CI_WAKE_LOCK_DIR=lock)
+    env.update(PATH=case_path(search), GH_STUB_FIXTURE=fixture_path, GH_STUB_LOG=log, CI_WAKE_LOCK_DIR=lock)
     env.update(extra or {})
     return env
 
