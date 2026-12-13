@@ -8666,11 +8666,25 @@ CREATE_AT = "2026-12-12T20:02:00Z"  # 14:02 CST, this session opens pull request
 BG_OUTPUT = "/fixture/tasks/bq12.output"  # the output file that a background merge run names
 OTHER_FILE = "/fixture/notes/merge-log.txt"  # a file that holds the queue's line but is no background run's output
 QUEUE_LINE_12 = "merge: #12 was merged by the queue as 1a2b3c4d5. Running the after-merge steps only."
+MERGED_AS_LINE_12 = "merge: #12 merged as 1a2b3c4d5."  # the merge tool's merged-as line
+
+
+def read_tool_shows(text):
+    """What the Read tool's result shows for a one-line file: the line number padded to six, a tab, then the line (`cat -n`)."""
+    return "%6d\t%s" % (1, text)
+
+
 READS_OF_OUTPUT = (
-    ("tail", "Bash", {"command": "tail -n 20 %s" % BG_OUTPUT}),
-    ("cat", "Bash", {"command": "cat %s" % BG_OUTPUT}),
-    ("grep", "Bash", {"command": "grep merged %s" % BG_OUTPUT}),
-    ("the Read tool", "Read", {"file_path": BG_OUTPUT}),
+    # (label, the tool, its input, what the call's result shows)
+    ("tail", "Bash", {"command": "tail -n 20 %s" % BG_OUTPUT}, QUEUE_LINE_12),
+    ("cat", "Bash", {"command": "cat %s" % BG_OUTPUT}, QUEUE_LINE_12),
+    ("grep", "Bash", {"command": "grep merged %s" % BG_OUTPUT}, QUEUE_LINE_12),
+    ("grep -Hn, its file:N: prefix", "Bash", {"command": "grep -Hn merged %s" % BG_OUTPUT},
+     "%s:1:%s" % (BG_OUTPUT, QUEUE_LINE_12)),
+    ("cd into its folder, then tail by the bare name", "Bash",
+     {"command": "cd %s && tail -n 20 %s" % (os.path.dirname(BG_OUTPUT), os.path.basename(BG_OUTPUT))}, QUEUE_LINE_12),
+    ("the Read tool, queue line", "Read", {"file_path": BG_OUTPUT}, read_tool_shows(QUEUE_LINE_12)),
+    ("the Read tool, merged-as line", "Read", {"file_path": BG_OUTPUT}, read_tool_shows(MERGED_AS_LINE_12)),
 )
 
 
@@ -8683,9 +8697,9 @@ def background_history():
             + tool_call("Bash", {"command": "merge 12 --confirm", "run_in_background": True}, started, ENQUEUE_AT, "tu_bg"))
 
 
-def file_read_turn(notice, name, input_, reply, at=MERGED_AT, reply_at=REPLY_AT):
-    """A turn a notice begins: one call (`name` is Bash or Read) reads a file that holds QUEUE_LINE_12, then the reply."""
-    return [notice] + tool_call(name, input_, QUEUE_LINE_12, at, "tu_read") + [dated(assistant_text(reply), reply_at)]
+def file_read_turn(notice, name, input_, reply, at=MERGED_AT, reply_at=REPLY_AT, shown=QUEUE_LINE_12):
+    """A turn a notice begins: one call (`name` is Bash or Read) reads a file, its result shows `shown`, then the reply."""
+    return [notice] + tool_call(name, input_, shown, at, "tu_read") + [dated(assistant_text(reply), reply_at)]
 
 
 class QueueMergeTurnTests(unittest.TestCase):
@@ -8818,9 +8832,10 @@ class QueueMergeTurnTests(unittest.TestCase):
                     self.assert_passes(history + later + [dated(assistant_text(ONE_LINE), REPLY_LATER_AT)],
                                        label + ", one line")
     def test_ql_red_background_output_read_lands_the_turn(self):
-        # Catches: a turn that reads the output file of a background merge run, with tail, cat, grep or the
-        # Read tool, shows the merge. The turn is read as tracking anyway, so its full report is refused for its length and a
-        # one-line reply passes with no report asked for.
+        # Catches: a turn that reads the output file of a background merge run shows the merge when the read's result carries
+        # the line in a form the product reads: a tail, cat or grep result, a grep result prefixed `file:N:`, a Read result
+        # numbered by the Read tool, or a file named by its bare name after a cd into its folder. Otherwise the turn is read as
+        # tracking, so its full report is refused for its length and a one-line reply passes with no report asked for.
         # Scope first: the background run is this session's own merge of pull request 12 and names its output file, and the read
         # is in a turn a notice begins, after the run.
         notice = side_notice("Background merge of pull request 12 finished.", NOTICE_AT)
@@ -8829,11 +8844,13 @@ class QueueMergeTurnTests(unittest.TestCase):
                       "scope: this session ran the merge tool on pull request 12")
         self.assertIn(BG_OUTPUT, json.dumps(background_history()), "scope: the background run names its output file")
         self.assertGreater(NOTICE_AT, ENQUEUE_AT, "scope: the read comes after the background run")
-        for label, name, input_ in READS_OF_OUTPUT:
+        for label, name, input_, shown in READS_OF_OUTPUT:
             with self.subTest(read=label):
                 history = background_history()
-                self.assert_passes(history + file_read_turn(notice, name, input_, REPORT_LANDED), "%s, full report" % label)
-                self.assert_asks_for_report(history + file_read_turn(notice, name, input_, ONE_LINE), "%s, one line" % label)
+                self.assert_passes(history + file_read_turn(notice, name, input_, REPORT_LANDED, shown=shown),
+                                   "%s, full report" % label)
+                self.assert_asks_for_report(history + file_read_turn(notice, name, input_, ONE_LINE, shown=shown),
+                                            "%s, one line" % label)
 
     def test_ql_green_background_run_does_not_land_another_file(self):
         # Green on the old code. Catches: a read of a file that is not a background run's output lands the merge line it
