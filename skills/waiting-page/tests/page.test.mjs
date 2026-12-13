@@ -4360,12 +4360,14 @@ test("reopen: a question answer with a newer reply, on an item that waits on a C
 
 // A filed answer is one line in the Answered section, and a reply newer than it does not move it, for a question with a note or a pick. A comment
 // alone is the exception: its filing and a newer reply return it to its tier (owner, 20:34 CST Dec 11, 2026: open items sat under the sent section
-// with only a comment). The pick and the None of these are the controls: the same filing and reply still sink them.
-test("reopen: a filed answer with a newer reply stays in the Answered section, except a comment alone, which returns to its tier", async (t) => {
+// with only a comment). The None of these and a pick saved before the followup mark are the controls: the same filing and reply still sink them.
+// A pick with a note marked as a follow-up returns too (owner, Dec 13 CST: "that shouldn't be necessray if i've already picked an answer").
+test("reopen: a filed answer with a newer reply stays in the Answered section, except a comment alone and a marked follow-up, which return to their tier", async (t) => {
   const FILED_AT = "2026-10-27T00:00:00Z";
   const shapes = [
     ["none", "a None of these with a note", "none", { note: "Which shade?" }, "tier-answered"],
-    ["pick", "a pick with a note", "a", { note: "Kept it." }, "tier-answered"],
+    ["pick", "a pick with a note saved before the followup mark", "a", { note: "Kept it." }, "tier-answered"],
+    ["pick-followup", "a pick with a note marked as a follow-up", "a", { note: "Kept it.", followup: true }, null],
     ["comment", "a comment alone", "none", { note: "Can we keep the old rail?", commentOnly: true, label: "comment" }, null],
   ];
   for (const [slug, label, choice, over, stays] of shapes) {
@@ -4375,7 +4377,7 @@ test("reopen: a filed answer with a newer reply stays in the Answered section, e
       const page = await open(st, { items: [other, it], answers: answerOf(it, choice, over), receipts: { [it.id]: { filed: FILED_AT } }, clock: LOAD_AT }); if (!page) return;
       const group = await groupOf(page, it);
       if (stays) assert.equal(group, stays, `No. ${it.n}, ${label} that was filed and then replied to, is in ${group}, not ${stays}`);
-      else assert.ok(["tier-holds", "tier-due", "tier-calm"].includes(group), `No. ${it.n}, ${label} that was filed and then replied to, is in ${group} (the Answered section), though its reply is newer than the comment: it should return to its tier`);
+      else assert.ok(["tier-holds", "tier-due", "tier-calm"].includes(group), `No. ${it.n}, ${label} that was filed and then replied to, is in ${group} (the Answered section), though its reply is newer than its answer: it should return to its tier`);
     });
   }
 });
@@ -4388,16 +4390,56 @@ test("reopen: an arbiter ruling with a newer reply stays in the Arbiter rulings 
   assert.equal(await sectionOf(page, it), "tier-ruled", `No. ${it.n} is not in the Arbiter rulings section, though it is a ruling`);
 });
 
-// A reply to an answer that asks nothing is no question, so the card stays in the Answered section: an option pick with a note, and a
-// plain option pick with no note (the owner's answer asks nothing back in either).
-test("reopen: a reply to an option pick that asks nothing leaves the card in the Answered section, with or without a note", async (t) => {
-  for (const [label, over] of [["with a note", { note: "Kept the red one." }], ["plain, no note", {}]]) {
+// A reply to an option pick with no follow-up mark is no question, so the card stays in the Answered section: a plain pick, and a pick with a note
+// saved before the mark (its old reading, as note old-comment-reads-none keeps). A pick with a note marked as a follow-up is a question he still
+// owes an answer on after his pick, so its reply returns the card to its tier (owner, Dec 13 CST: "that shouldn't be necessray if i've already
+// picked an answer").
+test("reopen: a reply to an option pick with no follow-up mark stays in the Answered section, and a marked follow-up returns to its tier", async (t) => {
+  for (const [label, over, want] of [
+    ["plain, no note", {}, "tier-answered"],
+    ["with a note saved before the mark", { note: "Kept the red one." }, "tier-answered"],
+    ["with a note marked as a follow-up", { note: "Kept the red one.", followup: true }, "returns"],
+  ]) {
     await t.test(label, async (st) => {
       const it = mk("reopen-noask", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("reopen-noask-o", 2, { added: NEW_ADDED });
       const page = await open(st, { items: [it, other], answers: answerOf(it, "a", over), clock: LOAD_AT }); if (!page) return;
-      assert.equal(await sectionOf(page, it), "tier-answered", `No. ${it.n} left the Answered section, though its answer (a pick, ${label}) asks nothing`);
+      const section = await sectionOf(page, it);
+      if (want === "returns") assert.ok(["tier-holds", "tier-due", "tier-calm"].includes(section), `No. ${it.n} is in ${section}, though its pick (a pick, ${label}) is marked as a follow-up and its reply is newer: it should return to its tier`);
+      else assert.equal(section, want, `No. ${it.n} left the Answered section, though its answer (a pick, ${label}) asks nothing`);
     });
   }
+});
+
+// Owner, Dec 13 CST: "that shouldn't be necessray if i've already picked an answer". A kept pick that a reply returns is drawn with its pick as made:
+// the band reads "Your pick stands", and no option row or None of these comes back for the owner to press again.
+test("reopen: a kept pick that a reply returns shows its pick as made, with no option rows and no None of these", async (t) => {
+  const it = mk("reopen-kept-band", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("reopen-kept-band-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: answerOf(it, "a", { note: "Kept it.", followup: true }), clock: LOAD_AT }); if (!page) return;
+  await need(card(page, it), `No. ${it.n} is not on the page`);
+  assert.match(flat(await card(page, it).textContent()), /Your pick stands/, `No. ${it.n}, a kept pick the reply returned, shows no "Your pick stands" band`);
+  assert.equal(await card(page, it).locator("label.opt").count(), 0, `No. ${it.n}, a kept pick the reply returned, draws its option rows again`);
+  assert.equal(await page.locator(`#b-none-${it.id}`).count(), 0, `No. ${it.n}, a kept pick the reply returned, draws None of these again`);
+});
+
+// Owner, 13:05 CST Dec 13: closed items leave the page whether read or not. A record with act close (That answers it) takes its card and its rail
+// chip off the page, before the writer has set the item closed.
+test("closed by That answers it: a record with act close takes the card and its rail chip off the page, read or not", async (t) => {
+  const it = mk("closed-kept", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("closed-kept-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: answerOf(it, "a", { note: "Kept it.", followup: true, act: "close" }), clock: LOAD_AT }); if (!page) return;
+  await need(card(page, other), `No. ${other.n} is not on the page, so the closed item is not read against it`);
+  assert.equal(await page.locator(`#item-${it.id}`).count(), 0, `No. ${it.n}, closed by That answers it, is still on the page`);
+  assert.equal(await page.locator(`#c-${it.id}`).count(), 0, `No. ${it.n}, closed by That answers it, still has a rail chip`);
+  assert.equal(await page.locator('[id^="rsb-"]', { hasText: it.title }).count(), 0, `No. ${it.n}, closed by That answers it, still has a strip row`);
+});
+
+// Owner, Dec 13 CST: the closing press reads That answers it and writes act close on the answer. Only the question closes; the pick stands.
+test("reopen: That answers it on a kept pick writes act close on its answer", async (t) => {
+  const it = mk("kept-close-press", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("kept-close-press-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: answerOf(it, "a", { note: "Kept it.", followup: true }), clock: LOAD_AT }); if (!page) return;
+  const press = card(page, it).getByRole("button", { name: "That answers it", exact: true });
+  await need(press, `No. ${it.n}, a kept pick the reply returned, has no That answers it button`);
+  await press.click();
+  assert.ok(await holds(page, (id) => (window.__answers()[id] || {}).act === "close", it.id), `That answers it on No. ${it.n} did not write act close on its answer`);
 });
 
 // A task's note with no `done` asks back, so a reply newer than the note takes its card out of the Answered section into its tier.
@@ -4506,23 +4548,44 @@ test("triage group: questions that asked back with no newer reply draw one line 
 });
 
 // Ruling 6 (Dec 9, 2026 CST): a comment sent with no pick leaves its tier for Waiting on triage at once, in the same render. Its card does not say
-// "None of these.": the comment is marked commentOnly, so only a real None of these draws that words.
-test("triage group: a comment sent with no pick moves its card into Waiting on triage at once, draws no 'None of these.', and leaves the rail's sent count alone", async (t) => {
-  const it = mk("tg-comment", 1, { added: at(5) }), other = mk("tg-comment-o", 2, { added: NEW_ADDED });
-  const page = await open(t, { items: [it, other], clock: LOAD_AT }); if (!page) return;
-  await need(page.locator(`#n-${it.id}`), `No. ${it.n} has no note box`);
-  await page.fill(`#n-${it.id}`, "Can we keep the old rail?");
-  assert.equal(await page.locator("#send").isDisabled(), false, `Send is shut on a comment alone on No. ${it.n}`);
+// "None of these.": the comment is marked commentOnly, so only a real None of these draws that words. Owner, Dec 13 CST: any text beside a pick is a
+// follow-up, so a pick sent with a note leaves its tier the same way, and its record carries the followup mark. The rail counts a kept pick as sent.
+test("triage group: a comment or a pick with a note sent moves its card into Waiting on triage at once, and the rail's sent count follows", async (t) => {
+  for (const [slug, label, pick, count] of [["tg-comment", "a comment with no pick", null, "0of2sent"], ["tg-pick", "a pick with a note", "b", "1of2sent"]]) {
+    await t.test(label, async (st) => {
+      const it = mk(slug, 1, { added: at(5) }), other = mk(slug + "-o", 2, { added: NEW_ADDED });
+      const page = await open(st, { items: [it, other], clock: LOAD_AT }); if (!page) return;
+      if (pick) await choose(page, it, pick);
+      await need(page.locator(`#n-${it.id}`), `No. ${it.n} has no note box`);
+      await page.fill(`#n-${it.id}`, "Can we keep the old rail?");
+      assert.equal(await page.locator("#send").isDisabled(), false, `Send is shut on ${label} on No. ${it.n}`);
+      await send(page);
+      await page.waitForFunction((id) => !!window.__answers()[id], it.id);
+      assert.equal(await sectionOf(page, it), "tier-wait", `No. ${it.n}, ${label}, did not leave its tier for Waiting on triage after it was sent`);
+      if (pick) assert.equal((await answers(page))[it.id].followup, true, `No. ${it.n}, ${label}, was saved with no followup mark on its record`);
+      // The card is a collapsed line here, so its words are read only once the line is open.
+      await need(page.locator(`#wl-${it.id}`), `No. ${it.n} has no line in Waiting on triage to open`);
+      await page.locator(`#wl-${it.id}`).click();
+      assert.match(await card(page, it).textContent(), /Can we keep the old rail\?/, `No. ${it.n}'s open line does not show its note`);
+      assert.ok(!(await card(page, it).textContent()).includes("None of these."), `No. ${it.n}'s card draws "None of these." for ${label}`);
+      // The rail's sent figure is read last, after the card's own checks above.
+      assert.equal((await page.locator("#rail .ov-prog .big").textContent()).replace(/\s+/g, ""), count, `the rail's sent count for ${label} is not ${count}`);
+    });
+  }
+});
+
+// Owner, Dec 13 CST: Mark done with a note is a follow-up too. Its card leaves its tier for Waiting on triage, and its record carries done and the mark.
+// Covers no case today: the note-only task case above has no done, and no case sends a task marked done with text.
+test("triage group: a task marked done with a note is sent as a follow-up, with done and the mark on its record, and its card moves to Waiting on triage", async (t) => {
+  const page = await open(t); if (!page) return;
+  await page.locator(`#b-done-${TASK.id}`).click();
+  await addNote(page, TASK, "Which cable?");
+  assert.equal(await page.locator("#send").isDisabled(), false, "Send is shut on a task marked done with a note");
   await send(page);
-  await page.waitForFunction((id) => !!window.__answers()[id], it.id);
-  assert.equal(await sectionOf(page, it), "tier-wait", `No. ${it.n} did not leave its tier for Waiting on triage after its comment was sent`);
-  // The card is a collapsed line here, so its words are read only once the line is open.
-  await need(page.locator(`#wl-${it.id}`), `No. ${it.n} has no line in Waiting on triage to open`);
-  await page.locator(`#wl-${it.id}`).click();
-  assert.match(await card(page, it).textContent(), /Can we keep the old rail\?/, `No. ${it.n}'s open line does not show its comment`);
-  assert.ok(!(await card(page, it).textContent()).includes("None of these."), `No. ${it.n}'s card draws "None of these." for a comment with no pick`);
-  // The rail's sent figure is read last, after the card's own checks above.
-  assert.equal((await page.locator("#rail .ov-prog .big").textContent()).replace(/\s+/g, ""), "0of2sent", "the rail counts the comment as a sent answer");
+  await page.waitForFunction((id) => !!window.__answers()[id], TASK.id);
+  assert.equal(await groupOf(page, TASK), "tier-wait", `No. ${TASK.n}, marked done with a note, did not move to Waiting on triage after it was sent`);
+  const a = (await answers(page))[TASK.id];
+  assert.deepEqual([a.done, a.followup, a.note], [true, true, "Which cable?"], `No. ${TASK.n}'s record is not done, with the followup mark and its note: ${JSON.stringify(a)}`);
 });
 
 // The rail's "N of M sent" figure, read from its rendered text with the spaces removed. A comment-only Send is not a sent answer (its card sits in
