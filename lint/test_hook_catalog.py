@@ -3806,6 +3806,14 @@ class GeneratedPageSet(unittest.TestCase):
         pages = getattr(hook_catalog, "GENERATED_PAGES", None)
         self.assertIsNotNone(pages, "lint/hook_catalog.py has no GENERATED_PAGES constant, so the page-only set has no home")
         self.assertEqual(set(pages), {"docs/records.md", "docs/catalog.md"}, "GENERATED_PAGES does not list exactly the records and catalog pages")
+        # hooks/guard_merge.py keeps its own literal copy of this list (IGNORED_PAGES), so a page added here must reach the guard too.
+        hooks = os.path.join(ROOT, "hooks")
+        sys.path.insert(0, hooks)
+        try:
+            from guard_merge import IGNORED_PAGES
+        finally:
+            sys.path.remove(hooks)
+        self.assertEqual(set(IGNORED_PAGES), set(pages), "hooks/guard_merge.py IGNORED_PAGES is not GENERATED_PAGES: the guard keeps a different page off main")
 
     def test_is_generated_page_accepts_the_two_pages_and_each_concept_page_and_no_other_path(self):
         predicate = getattr(hook_catalog, "is_generated_page", None)
