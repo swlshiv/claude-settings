@@ -12,9 +12,9 @@ as an empty one. A lane that only stale drafts hold prints one `joint (` line in
 among the lanes to archive. A lane whose pull closed as replaced (a closed landedPulls row with replacedBy) is listed as
 superseded whatever its step status; a pull closed with no replacement is not.
 
-A lane tagged cs-archive-ready:<slug> is printed with a HOLD marker when its handoff, roadmap/outbox/<slug>-handoff.md,
-is not on the record branch, and the summary counts the held lanes. A slug that is empty or has a `/` or `..` reads the
-lane unknown, never clear. The record branch is read from origin/roadmap, as a merge run from main reads it.
+A lane is printed with a HOLD marker when its handoff, roadmap/outbox/<step>-handoff.md (<step> is its title's slug), is
+not on the record branch, and the summary counts the held lanes. A title whose slug is empty or has a `/` or `..` names no
+lane, so its row prints no line. The record branch is read from origin/roadmap, as a merge run from main reads it.
 
 Each case runs merge.py as a subprocess in a roadmap fixture checkout, the way bin/merge runs it. The fixture is the
 roadmap suite's make_repo (skills/roadmap/test_build.py), imported and not copied.
@@ -77,22 +77,16 @@ def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
 
-def lane(sid, step, bucket=roadmap.BUCKET_COMPLETED, status="SESSION_STATUS_IDLE", tags=()):
-    """A lane row of this repo: its title opens `Lane <step>:` and its session_context names this repo. `tags` is only
-    for the archive-ready case, which still names its retired tag."""
-    return roadmap.session_row(sid, status, *tags, title=roadmap.shared_names.lane_title(step, ""), sources=[SLUG],
+def lane(sid, step, bucket=roadmap.BUCKET_COMPLETED, status="SESSION_STATUS_IDLE"):
+    """A lane row of this repo: its title opens `Lane <step>:` and its session_context names this repo."""
+    return roadmap.session_row(sid, status, title=roadmap.shared_names.lane_title(step, ""), sources=[SLUG],
                                status_bucket=bucket)
 
 
-def archived(sid, step, slug):
-    """A completed lane whose tags carry cs-archive-ready:<slug>."""
-    return lane(sid, step, tags=("cs-archive-ready:" + slug,))
-
-
-def stale_lane(sid, step, tags=()):
+def stale_lane(sid, step):
     """A lane on `step` idle 13 h at the live read, with no unarchived commit: the kind of lane a stale draft can hold.
-    readAt is five minutes old by default, so the idle time is counted from that read. `tags` go on the row as lane tags."""
-    row = lane(sid, step, tags=tags)
+    readAt is five minutes old by default, so the idle time is counted from that read."""
+    row = lane(sid, step)
     row["idle_since"] = roadmap.iso_ago(5 + 13 * 60)
     row["unarchived_epoch"] = 0
     return row
@@ -108,6 +102,8 @@ class IdleLanesCli(unittest.TestCase):
                                                             "c2": dict(roadmap.STEP, order=2, **done),
                                                             "c3": dict(roadmap.STEP, order=3, **done)})
         roadmap.git(self.repo, "remote", "add", "origin", "git@github.com:owner/fixture.git")
+        self.record_from_origin(record=[HANDOFF % slug for slug in ("c1", "c2", "c3")])  # every listed lane's handoff is on the record branch
+        roadmap.git(self.repo, "checkout", "-q", "roadmap")  # the record branch is HEAD, as make_repo leaves it
         self.live = pathlib.Path(self.tmp.name) / "live.json"
 
     def tearDown(self):
@@ -326,68 +322,75 @@ class IdleLanesCli(unittest.TestCase):
         clear = [line for line in out.splitlines() if line.startswith(sid + " ") and "unknown (" not in line]
         self.assertEqual(clear, [], "%s reads clear: out: %r" % (sid, out))
 
-    def test_tagged_lane_whose_handoff_is_not_on_the_record_branch_is_marked_held(self):
-        self.publish([archived("session_t", "c1", "alpha"), lane("session_u", "c2")])
+    def test_lane_whose_handoff_is_not_on_the_record_branch_is_marked_held(self):
+        self.land_steps(["c4"])  # c4 is done on the record branch, and its handoff is not
+        self.publish([lane("session_t", "c4"), lane("session_u", "c2")])
         self.record_from_origin()
         out = self.run_idle()
-        self.assertIn(HOLD % "alpha", self.lane_line(out, "session_t"), out)
+        self.assertIn(HOLD % "c4", self.lane_line(out, "session_t"), out)
         self.assertEqual(self.lane_line(out, "session_u"), "session_u (c2; topic -)", out)
         self.assertEqual(out.splitlines()[-1:], [HANDOFF_HELD_ONE], out)
 
-    def test_tagged_lane_whose_handoff_is_on_the_record_branch_is_listed_clean(self):
-        # The held lane keeps this case red on the current code: a fixture with no held lane reads the same there.
-        self.publish([archived("session_f", "c1", "beta"), archived("session_t", "c2", "gamma")])
-        self.record_from_origin(record=[HANDOFF % "beta"])
+    def test_lane_whose_handoff_is_on_the_record_branch_is_listed_clean(self):
+        self.land_steps(["c4"])
+        self.publish([lane("session_f", "c1"), lane("session_t", "c4")])
+        self.record_from_origin()  # c1's handoff is on the record branch from setUp, c4's is not
         out = self.run_idle()
         self.assertEqual(self.lane_line(out, "session_f"), "session_f (c1; topic -)", out)
-        self.assertIn(HOLD % "gamma", self.lane_line(out, "session_t"), out)
+        self.assertIn(HOLD % "c4", self.lane_line(out, "session_t"), out)
         self.assertEqual(out.splitlines()[-1:], [HANDOFF_HELD_ONE], out)
 
     def test_untagged_lane_is_listed_with_no_marker_beside_a_held_lane(self):
-        # The held lane keeps this case red on the current code: a fixture with no held lane reads the same there.
-        self.publish([lane("session_u", "c1"), archived("session_t", "c2", "delta")])
+        self.land_steps(["c4"])
+        self.publish([lane("session_u", "c1"), lane("session_t", "c4")])
         self.record_from_origin()
         out = self.run_idle()
         self.assertEqual(self.lane_line(out, "session_u"), "session_u (c1; topic -)", out)
-        self.assertIn(HOLD % "delta", self.lane_line(out, "session_t"), out)
+        self.assertIn(HOLD % "c4", self.lane_line(out, "session_t"), out)
         self.assertEqual(out.splitlines()[-1:], [HANDOFF_HELD_ONE], out)
 
     def test_handoff_committed_only_on_main_is_not_on_the_record_branch(self):
         # The file is on main's disk, so a check of the checkout's files reads the lane clean. Only the record branch
         # counts.
-        self.publish([archived("session_t", "c1", "alpha"), lane("session_u", "c2")])
-        self.record_from_origin(main=[HANDOFF % "alpha"])
+        self.land_steps(["c4"])
+        self.publish([lane("session_t", "c4"), lane("session_u", "c2")])
+        self.record_from_origin(main=[HANDOFF % "c4"])
         out = self.run_idle()
-        self.assertIn(HOLD % "alpha", self.lane_line(out, "session_t"), out)
+        self.assertIn(HOLD % "c4", self.lane_line(out, "session_t"), out)
         self.assertEqual(self.lane_line(out, "session_u"), "session_u (c2; topic -)", out)
         self.assertEqual(out.splitlines()[-1:], [HANDOFF_HELD_ONE], out)
 
     def test_every_listed_lane_held_counts_them_all(self):
-        self.publish([archived("session_a", "c1", "alpha"), archived("session_b", "c2", "beta")])
+        self.land_steps(["c4", "c5"])
+        self.publish([lane("session_a", "c4"), lane("session_b", "c5")])
         self.record_from_origin()
         out = self.run_idle()
-        self.assertIn(HOLD % "alpha", self.lane_line(out, "session_a"), out)
-        self.assertIn(HOLD % "beta", self.lane_line(out, "session_b"), out)
+        self.assertIn(HOLD % "c4", self.lane_line(out, "session_a"), out)
+        self.assertIn(HOLD % "c5", self.lane_line(out, "session_b"), out)
         self.assertEqual(out.splitlines()[-1:], [HANDOFF_HELD_ALL], out)
 
-    def test_bad_archive_slug_flags_its_lane_unknown_never_clear(self):
-        # Each bad slug's naive path is on the record branch, so a builder that joins the slug unchecked reads it clean.
-        # The flag may sit on the lane's line or be an unknown entry that names the lane.
+    def test_bad_title_slug_names_no_lane_and_the_control_is_listed(self):
+        # A title whose slug fails the lane pattern names no lane, so its row prints no line, not even an unknown one. Each
+        # slug's naive handoff path is on the record branch, so a reader that skipped the slug check would list the lane clean.
         self.record_from_origin(record=[path for _, path in BAD_SLUGS])
         for slug, _ in BAD_SLUGS:
             with self.subTest(slug=slug):
-                self.publish([archived("session_x", "c1", slug), lane("session_u", "c2")])
-                _, out, err = self.run_merge("--idle-lanes", "--live", str(self.live))
-                self.assert_unknown_never_clear(out, "session_x")
+                row = roadmap.session_row("session_x", "SESSION_STATUS_IDLE", title="Lane %s:" % slug, sources=[SLUG],
+                                          status_bucket=roadmap.BUCKET_COMPLETED)
+                self.publish([row, lane("session_u", "c2")])
+                code, out, err = self.run_merge("--idle-lanes", "--live", str(self.live))
+                self.assertEqual(code, 0, err)
+                self.assertFalse(any("session_x" in line for line in out.splitlines()), "a bad title slug named a lane: %r" % out)
                 self.assertEqual(self.lane_line(out, "session_u"), "session_u (c2; topic -)", out)
 
     def test_unreadable_record_branch_after_a_held_lane_reads_unknown_exit_1_no_summary(self):
         # A pin of today's whole-list unknown: an unreadable record branch exits 1 and prints no summary. The HOLD check
         # first shows the lane was read from the record branch, so the unknown comes from the branch going missing.
-        self.publish([archived("session_t", "c1", "alpha")])
+        self.land_steps(["c4"])
+        self.publish([lane("session_t", "c4")])
         self.record_from_origin()
         out = self.run_idle()
-        self.assertIn(HOLD % "alpha", self.lane_line(out, "session_t"), out)
+        self.assertIn(HOLD % "c4", self.lane_line(out, "session_t"), out)
         roadmap.git(self.repo, "update-ref", "-d", "refs/remotes/origin/roadmap")
         roadmap.git(self.repo, "branch", "-m", "roadmap", "roadmap-gone")
         code, out, err = self.run_merge("--idle-lanes", "--live", str(self.live))
@@ -400,42 +403,48 @@ class IdleLanesCli(unittest.TestCase):
         # The three clear lanes are the control: they list exactly as today, so the summary is what this case reads.
         self.land_steps(["c3", "c4"])
         self.publish([lane("session_a", "c1"), lane("session_b", "c2"), lane("session_c", "c3"),
-                      archived("session_t", "c4", "alpha")])
+                      lane("session_t", "c4")])
         self.record_from_origin()
         out = self.run_idle()
         for sid, step in (("session_a", "c1"), ("session_b", "c2"), ("session_c", "c3")):
             self.assertEqual(self.lane_line(out, sid), "%s (%s; topic -)" % (sid, step), out)
-        self.assertIn(HOLD % "alpha", self.lane_line(out, "session_t"), out)
+        self.assertIn(HOLD % "c4", self.lane_line(out, "session_t"), out)
         self.assertEqual(out.splitlines()[-1:], [HANDOFF_MIXED], out)
 
     def test_handoff_stored_as_a_tree_at_its_path_reads_held_not_clean(self):
         # A directory sits where the handoff file belongs, with a file under it: the handoff is not on the record branch.
-        self.publish([archived("session_t", "c1", "alpha"), lane("session_u", "c2")])
-        self.record_from_origin(record=[(HANDOFF % "alpha") + "/notes.md"])
+        self.land_steps(["c4"])
+        self.publish([lane("session_t", "c4"), lane("session_u", "c2")])
+        self.record_from_origin(record=[(HANDOFF % "c4") + "/notes.md"])
         out = self.run_idle()
-        self.assertIn(HOLD % "alpha", self.lane_line(out, "session_t"), out)
+        self.assertIn(HOLD % "c4", self.lane_line(out, "session_t"), out)
         self.assertEqual(self.lane_line(out, "session_u"), "session_u (c2; topic -)", out)
 
-    def test_nul_bearing_slugs_read_their_lanes_unknown_never_clear(self):
-        # A slug with a NUL byte cannot be sent to git, so its handoff read fails: each lane reads unknown. The clear
-        # control shows the list was read.
+    def test_nul_bearing_titles_name_no_lane_and_the_control_is_listed(self):
+        # A title with a NUL byte names no lane, so its rows print no line. The clear control shows the list was read.
         self.land_steps(["c3"])
         self.record_from_origin()
-        self.publish([archived("session_n1", "c1", "al\x00pha"), archived("session_n2", "c2", "be\x00ta"),
+        self.publish([roadmap.session_row("session_n1", "SESSION_STATUS_IDLE", title="Lane al\x00pha:", sources=[SLUG],
+                                          status_bucket=roadmap.BUCKET_COMPLETED),
+                      roadmap.session_row("session_n2", "SESSION_STATUS_IDLE", title="Lane be\x00ta:", sources=[SLUG],
+                                          status_bucket=roadmap.BUCKET_COMPLETED),
                       lane("session_u", "c3")])
-        _, out, err = self.run_merge("--idle-lanes", "--live", str(self.live))
-        self.assert_unknown_never_clear(out, "session_n1")
-        self.assert_unknown_never_clear(out, "session_n2")
+        code, out, err = self.run_merge("--idle-lanes", "--live", str(self.live))
+        self.assertEqual(code, 0, err)
+        for sid in ("session_n1", "session_n2"):
+            self.assertFalse(any(sid in line for line in out.splitlines()), "a NUL title named a lane: %r" % out)
         self.assertEqual(self.lane_line(out, "session_u"), "session_u (c3; topic -)", out)
 
-    def test_nul_slug_reads_unknown_even_when_the_path_cut_at_the_nul_is_on_the_record_branch(self):
-        # "al" is the slug cut at its NUL. The record branch holds that cut slug's handoff, so a reader that cuts the
-        # slug reads the lane clear. The slug is refused, so it reads unknown.
+    def test_nul_title_names_no_lane_even_when_its_cut_slug_is_on_the_record_branch(self):
+        # "al" is the title's slug cut at its NUL. The record branch holds that cut slug's handoff, so a reader that cut the
+        # slug at the NUL would list the lane clean. The title names no lane, so its row prints no line.
         self.land_steps(["c3"])
         self.record_from_origin(record=[HANDOFF % "al"])
-        self.publish([archived("session_x", "c1", "al\x00pha"), lane("session_u", "c3")])
-        _, out, err = self.run_merge("--idle-lanes", "--live", str(self.live))
-        self.assert_unknown_never_clear(out, "session_x")
+        self.publish([roadmap.session_row("session_x", "SESSION_STATUS_IDLE", title="Lane al\x00pha:", sources=[SLUG],
+                                          status_bucket=roadmap.BUCKET_COMPLETED), lane("session_u", "c3")])
+        code, out, err = self.run_merge("--idle-lanes", "--live", str(self.live))
+        self.assertEqual(code, 0, err)
+        self.assertFalse(any("session_x" in line for line in out.splitlines()), "a NUL title named a lane: %r" % out)
         self.assertEqual(self.lane_line(out, "session_u"), "session_u (c3; topic -)", out)
 
     def test_a_doing_step_under_a_completed_lane_prints_a_hold_line_and_counts_it_held(self):
@@ -530,18 +539,18 @@ class IdleLanesCli(unittest.TestCase):
                 self.assertNotRegex(out, SUMMARY_LINE, "a malformed keepSessions printed a summary: %r" % out)
                 self.assertEqual(code, 1, "a malformed keepSessions exits %d, so a caller reads the list as read: %s" % (code, err))
 
-    def test_joint_lane_tagged_archive_ready_with_no_handoff_is_held_and_the_summary_takes_the_long_tail(self):
-        # The joint line of an archive-ready lane takes the handoff check like a plain entry. Its handoff is not on the
-        # record branch, so the line ends with the HOLD flag, no hold line prints, and the summary counts one held lane
-        # with the long tail. record_from_origin reads the record branch; without it the lane reads unknown.
-        self.publish([stale_lane("session_a", "c1", tags=("cs-archive-ready:alpha",))],
-                     pulls=[self.stale_draft(101, "lane/c1")])
+    def test_joint_lane_with_no_handoff_is_held_and_the_summary_takes_the_long_tail(self):
+        # The joint line of a lane takes the handoff check like a plain entry. Its handoff is not on the record branch, so
+        # the line ends with the HOLD flag, no hold line prints, and the summary counts one held lane with the long tail.
+        # record_from_origin reads the record branch; without it the lane reads unknown.
+        self.land_steps(["c4"])
+        self.publish([stale_lane("session_a", "c4")], pulls=[self.stale_draft(101, "lane/c4")])
         self.record_from_origin()
         code, out, err = self.run_merge("--idle-lanes", "--live", str(self.live))
         self.assertEqual(code, 0, err)
         lines = out.splitlines()
-        self.assertEqual(lines[:-1], [JOINT % (101, "lane/c1", "session_a") + " " + HOLD % "alpha"],
-                         "the held archive-ready joint lane did not print its joint line with the HOLD flag: %r" % out)
+        self.assertEqual(lines[:-1], [JOINT % (101, "lane/c4", "session_a") + " " + HOLD % "c4"],
+                         "the held joint lane did not print its joint line with the HOLD flag: %r" % out)
         self.assertEqual(lines[-1:], [HELD_ONE],
                          "a held joint line got the short tail, which names it archivable: %r" % out)
 
@@ -563,6 +572,7 @@ class IdleLanesCli(unittest.TestCase):
         # link (#8) can list the lane. Its replacement is merged, or open on a branch that is no lane head. The stranded
         # test below is the same closed row with no link and no replacement.
         self.land_steps(["c4"], status="todo")
+        self.record_from_origin(record=[HANDOFF % "c4"])
         head = self.record_tip()
         closed = self.closed_row(7, "lane/c4", head, replacedBy=8)
         open_replacement = [{"number": 8, "title": "batch 7", "branch": "batch-7", "draft": False, "head": head}]
@@ -711,10 +721,6 @@ class IdleLanesCli(unittest.TestCase):
             ("a lane's status bucket is not an enum name", lambda repo, live: write(live, readable(
                 sessions=[lane("session_a", "c1", bucket="BOGUS")]))),
             ("the repo has no GitHub name", lambda repo, live: (unlink_origin(repo), write(live, readable()))),
-            ("an archive slug holds a slash", lambda repo, live: write(live, readable(
-                sessions=[archived("session_x", "c1", "a/b")]))),
-            ("an archive slug holds a NUL", lambda repo, live: write(live, readable(
-                sessions=[archived("session_n", "c1", "a\x00b")]))),
             ("the record branch has no steps", lambda repo, live: (empty_record(repo), write(live, readable()))),
             ("main is renamed away", lambda repo, live: (main_renamed(repo), write(live, readable()))),
             ("the record branch is missing", lambda repo, live: (roadmap.git(repo, "checkout", "-q", "main"),
