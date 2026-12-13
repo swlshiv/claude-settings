@@ -33,7 +33,9 @@ import tokenize
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
+sys.path.insert(0, HERE)
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
+import find_copies  # noqa: E402  the one home of the folders a tree walk skips (lint/find_copies.py, SKIP_DIRS)
 
 MARKER = re.compile(r"#\s*cut-ok:(.*)$")
 # "and 5 more", "and %d more", "and {n} more", "and {len(x) - 5} more" (an f-string's placeholder is read as `{}`).
@@ -42,7 +44,8 @@ ROOT = os.path.dirname(HERE)
 # A folder walk skips these files and says so. Each holds cut lists that move to cut_list.render in a later change;
 # take its entry out then (the debt `cut-lists-lack-totals` closes). A file named on the command line is always read.
 EXEMPT = {"merge/merge.py": "its hand-cut lists are a debt (cut-lists-lack-totals) and move to cut_list.render in a change to that file"}
-SKIP_FOLDERS = {".git", "node_modules", "__pycache__", ".claude", ".venv", "venv"}
+# .claude holds other sessions' worktrees, never repository content.
+SKIP_FOLDERS = find_copies.SKIP_DIRS | {".claude"}
 TEST_FOLDERS = {"tests"}
 # A join by one of these builds a command line, not a list for a reader.
 PHRASE_SEPARATORS = {" ", " && "}
