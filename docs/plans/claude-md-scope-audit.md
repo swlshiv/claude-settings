@@ -185,7 +185,7 @@ Each id takes the plain name of its group. Words per id follow the id.
 
 ## Related
 
-- Child dedupe step `child-claude-md-dedupe`: "Child repos: drop STE and the repeated text from their CLAUDE.md files". STE means Simplified Technical English. Phase `records`, status `ready`, order 532. Its lane sits with the child repos coordinator (roadmap note, 2026-11-10 11:28 CST). Proposal: run it after the step 2 sign-off, from the signed results.
+- Child dedupe step `child-claude-md-dedupe`: "Child repos: drop STE and the repeated text from their CLAUDE.md files". STE means Simplified Technical English. The step drops the child repos' copies only: the global rule now names STE as a nudge. Phase `records`, status `ready`, order 532. Its lane sits with the child repos coordinator (roadmap note, 2026-11-10 11:28 CST). Proposal: run it after the step 2 sign-off, from the signed results.
 - Prose wave (owner item 521, 20:24 CST Nov 11): the first wave of prose work. It touches the Speak plainly groups. Check overlap before a move.
 - Output style rules (`output-styles/shiv-stylisms.md`, 23 rules): in the owner's review (restart plan line 734). This record does not audit them.
 

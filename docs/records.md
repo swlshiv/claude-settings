@@ -97,7 +97,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `speak-never-explain-in-paragraph` | Never explain a rule in a paragraph. | [`CLAUDE.md`](../CLAUDE.md) |
 | `speak-rewrite-superseded-in-place` | Rewrite superseded text in place. | [`CLAUDE.md`](../CLAUDE.md) |
 | `speak-rule-reads-one-way` | Write each rule sentence to read one way, so a first read needs no other context. | [`CLAUDE.md`](../CLAUDE.md) |
-| `output-write-in-ste` | Write plainly: short sentences, one term per meaning, no filler. | [`CLAUDE.md`](../CLAUDE.md) |
+| `output-write-in-ste` | Write plainly, in the spirit of ASD-STE100: one idea per sentence, short sentences, everyday words, one term per meaning, no filler. | [`CLAUDE.md`](../CLAUDE.md) |
 | `output-never-paste-passing-output` | Rules for replies to me, and not to agents, live in the `shiv-stylisms` output style. | [`CLAUDE.md`](../CLAUDE.md) |
 | `output-bring-decisions-as-question` | Bring my choices as a question with options and a recommendation. | [`CLAUDE.md`](../CLAUDE.md) |
 | `output-answer-has-a-home` | An answer to a question I bring is a ruling. | [`CLAUDE.md`](../CLAUDE.md) |
@@ -493,6 +493,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `cost-pins-time-noun-missing` | `COST_NOUN` has `times` but not `time`, so a count before the singular noun passes unflagged. | [`docs/debts/cost-pins-time-noun-missing.md`](../docs/debts/cost-pins-time-noun-missing.md) |
 | `cost-pins-verb-past-tense` | `WORK_VERB` has no past tense, so a count after a past verb passes unflagged. | [`docs/debts/cost-pins-verb-past-tense.md`](../docs/debts/cost-pins-verb-past-tense.md) |
 | `crash-texts-not-compared` | The guard holds the guard-crash refusal text twice, by the owner's go. | [`docs/debts/crash-texts-not-compared.md`](../docs/debts/crash-texts-not-compared.md) |
+| `cut-lists-lack-totals` | Some tools print part of a list, then stop, or print "and N more". | [`docs/debts/cut-lists-lack-totals.md`](../docs/debts/cut-lists-lack-totals.md) |
 | `decision-claims-unchecked` | A decision can say what `merge/merge.py` does ("enforces", "refuses", "prints") with no check that runs the named function. | [`docs/debts/decision-claims-unchecked.md`](../docs/debts/decision-claims-unchecked.md) |
 | `departs-word-list-limits` | `question-departs` reads a no-change word in the first clause of the change side. | [`docs/debts/departs-word-list-limits.md`](../docs/debts/departs-word-list-limits.md) |
 | `design-branch-deleted-unmerged` | An unmerged design branch was deleted, and its mockup is on no ref. | [`docs/debts/design-branch-deleted-unmerged.md`](../docs/debts/design-branch-deleted-unmerged.md) |
@@ -512,6 +513,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `fix-verifier-needs-prior-record` | `merge --review-record --fix-check` refuses (exit 2) unless HEAD is the Head of the newest earlier review log comment on the pull request. | [`docs/debts/fix-verifier-needs-prior-record.md`](../docs/debts/fix-verifier-needs-prior-record.md) |
 | `fix-verifier-takes-sibling-merge` | `merge <pr> --review-record --fix-check` accepts a fix head that is a merge of two lane commits. | [`docs/debts/fix-verifier-takes-sibling-merge.md`](../docs/debts/fix-verifier-takes-sibling-merge.md) |
 | `fixed-number-scan-misses-forms` | The fixed-number scan in `lint/find_time_pinned.py` does not flag these forms of a default number: `timeout = timeout if timeout is not None else 30`, `timeout = x or 30`, `{"timeout": 30}`, `add_argument("--timeout", default=30)`, `t.join(30)`, `wait_for(c, 30)`, `max_wait=30` as a keyword, `timedelta(hours=1)` and `timeout += 30`. | [`docs/debts/fixed-number-scan-misses-forms.md`](../docs/debts/fixed-number-scan-misses-forms.md) |
+| `floor-cache-purged-on-mac` | On a Mac, the Python 3.9 floor check exits 2 and prints "cannot check". | [`docs/debts/floor-cache-purged-on-mac.md`](../docs/debts/floor-cache-purged-on-mac.md) |
 | `floor-check-drop-rules-unpinned` | The `IntMemberReceiver` case pins only what stays dropped. | [`docs/debts/floor-check-drop-rules-unpinned.md`](../docs/debts/floor-check-drop-rules-unpinned.md) |
 | `fork-actions-setting-unchecked` | The Mac runner is safe from fork code only while the repository's Actions setting for fork pull request workflows is `all_external_contributors` (read by REST at 14:05 CST Nov 25 2026). | [`docs/debts/fork-actions-setting-unchecked.md`](../docs/debts/fork-actions-setting-unchecked.md) |
 | `fork-step-grants-read-roadmap` | In a fork worktree, the Opus step-grant lookup reads `origin/roadmap`, main's record branch. | [`docs/debts/fork-step-grants-read-roadmap.md`](../docs/debts/fork-step-grants-read-roadmap.md) |
@@ -612,6 +614,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `opus-ask-scheduled-text` | A plain model ask is refused when the UserPromptSubmit payload's `source` names a non-owner origin, such as `loop_wakeup`. | [`docs/debts/opus-ask-scheduled-text.md`](../docs/debts/opus-ask-scheduled-text.md) |
 | `other-checkout-cwd-outside` | `other_checkout_hit` returns `""` when the call's `cwd` is in no checkout of the clone. | [`docs/debts/other-checkout-cwd-outside.md`](../docs/debts/other-checkout-cwd-outside.md) |
 | `other-clone-unread-writers` | Into a separate clone, as into another checkout, these forms pass the write scan: `touch`, `mkdir`, `rsync -a src/ <dir>/`, `curl -o`, `tar -C`, `make -C`, `env -C`, `bash -c 'cd X && touch f'`, and `cd $HOME/...`. | [`docs/debts/other-clone-unread-writers.md`](../docs/debts/other-clone-unread-writers.md) |
+| `owner-ask-has-no-tracked-home` | An owner ask is something the owner asks for in chat that is neither an answer to a question nor a grant. | [`docs/debts/owner-ask-has-no-tracked-home.md`](../docs/debts/owner-ask-has-no-tracked-home.md) |
 | `p5-real-clock-verdicts` | Six guard verdicts read the real clock, date or time-zone offset, so a run can pass or fail on timing or on the day it runs. | [`docs/debts/p5-real-clock-verdicts.md`](../docs/debts/p5-real-clock-verdicts.md) |
 | `page-answer-second-click` | One waiting-page answer needed a second approval. | [`docs/debts/page-answer-second-click.md`](../docs/debts/page-answer-second-click.md) |
 | `page-copy-lags-the-page` | A waiting-page item or answer that a lane or the owner writes lands in the page's database at once. | [`docs/debts/page-copy-lags-the-page.md`](../docs/debts/page-copy-lags-the-page.md) |
