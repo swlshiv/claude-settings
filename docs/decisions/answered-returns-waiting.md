@@ -69,8 +69,12 @@ never named.
   receipt with `read`, and delete `answers/<id>` (pinned). Put all three in one `batch` call.
 
 `stale_pages.py` reads the same test (`asks_back`) for `--unread` (`answer-needs-reply`) and for
-`--close-batch`, which requires a reply only for a `choice: "none"` answer that asks back. A task note
-that is not done closes with no reply.
+`--close-batch`. The close does not use that test: it requires a reply for every answer that holds a
+note (not the legacy note, not a park), for every pick and for a task done or not. A reply already on the
+item does not count, since a wait that ends moves `replied`, so the writer passes the reply text again. Owner, 13:09 CST
+Dec 13: "My problem was that on questions I'd pick an answer and answer the question but in the comments
+area i'd have a follow up comment/question id want answered to and we'd end up losing it, that's the
+whole gripe".
 
 Layer 2, the page. `skills/waiting-page/page.html`:
 
