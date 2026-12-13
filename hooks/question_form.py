@@ -2831,7 +2831,7 @@ def _read_steps(root):
 BOOKKEEPING_PHRASE = re.compile(r"\b(?:lane:\s*|waiting\s+on\s+(?:the\s+)?)owner(?![\w-])", re.I)
 SLUG_OR_PATH = re.compile(r"[\w.~/\\-]+")  # a token; it is a slug or a path when it holds "-", "/" or "\"
 NOT_SLUGS = frozenset(("owner-typed", "owner-approved", "owner-ruled", "owner-picked"))
-OWN_RULING_ID = re.compile(r"(?<![\w-])own-\w", re.I)  # an owner ruling's id, alone or in its file's path
+OWN_RULING_ID = re.compile(r"(?<![\w-])own-\w", re.I)  # an `own-` id, alone or in a file path: it cites a ruling
 
 
 def _drop_slug_or_path(match) -> str:
