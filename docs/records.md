@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 527f94f7bcd200281ebe564504f61a43cb550adc
+Built from commit 9be3faaaa2f5505de3a9d6e325d97133a010cc11
 
 This page lists every record in this repo: the rules in `CLAUDE.md`, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -726,6 +726,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `start-fetch-leaves-refs-stale` | The session start fetches only origin's main and its HEAD target, so refs such as `origin/roadmap` age until a session runs `git fetch origin <branch>`. | [`docs/debts/start-fetch-leaves-refs-stale.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-fetch-leaves-refs-stale.md) |
 | `start-session-checks-after` | Handoff-unread no longer refuses a `start_session` call. | [`docs/debts/start-session-checks-after.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-session-checks-after.md) |
 | `start-session-load-unbraked` | Status: open. | [`docs/debts/start-session-load-unbraked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-session-load-unbraked.md) |
+| `state-claim-misses-bare-forms` | `STATE_CLAIM` matches only three phrases: "no stored" followed by a word, "cannot say anything true" (the contracted form also matches) and "says nothing true". | [`docs/debts/state-claim-misses-bare-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/state-claim-misses-bare-forms.md) |
 | `stops-holds-reword-gap` | `stops_hit` judges a `set` and an `update` that carry `stops`, and passes an update or a `str_replace` that carries `holds` alone, since the stored `stops` is unseen. | [`docs/debts/stops-holds-reword-gap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stops-holds-reword-gap.md) |
 | `suite-cap-default-slow-pc` | The stamp suite hits its 180 s default cap on this PC: the 2026-12-04 01:40 CST mutant run hit it, and the control took 204 s. | [`docs/debts/suite-cap-default-slow-pc.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/suite-cap-default-slow-pc.md) |
 | `sweep-reaps-local-stable` | The sweep reaps a local `stable` on main, because its work is on the base. | [`docs/debts/sweep-reaps-local-stable.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/sweep-reaps-local-stable.md) |
