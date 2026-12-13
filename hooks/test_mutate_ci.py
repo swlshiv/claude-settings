@@ -44,7 +44,8 @@ The modes, as the builder implements them. This file is their interface.
 - `--lint-suites BASE`. It prints each suite that tests a file of `git diff BASE...HEAD`, and each changed suite. A suite
   reaches a changed file through a module it loads, followed through the imports of that module (LintSuitesChainTests).
 - `MUTATE_SINCE=<full sha>`, an env word beside MUTATE_ONLY. It runs only the MUTATIONS rows that the commit lacks, or lists
-  with another replacement (MutateSinceTests). An unreadable commit is an error, never no new rows.
+  with another replacement (MutateSinceTests). An unreadable commit is an error, never no new rows. With no such row, it
+  prints `0 mutations added since <sha>` and exits 0.
 
 Each mode is dispatched from main() in hooks/mutate_guard.py and has an entry point beside `report_main` and
 `replay_main`: `changed_main`, `known_defects_main`, `tests_for_main`, `lint_suites_main`. A case checks for its entry point first and
@@ -3163,14 +3164,15 @@ def mutate_since_repo():
         put(repo, {PROBE_PATH: probe_text(PROBE_FIRST)})
         first = commit(repo, "probe row, first replacement")
         put(repo, {PROBE_PATH: probe_text(PROBE_SECOND)})
-        commit(repo, "probe row, second replacement")
-        CACHE["mutate_since"] = {"repo": repo, "no_probe": no_probe, "first": first}
+        head = commit(repo, "probe row, second replacement")
+        CACHE["mutate_since"] = {"repo": repo, "no_probe": no_probe, "first": first, "head": head}
     return CACHE["mutate_since"]
 
 
-def probe_run(repo, **words):
+def probe_child(repo, **words):
     """`mutate_guard.main()` in a child on `repo`'s guard tree, with the env words given (MUTATE_SINCE or MUTATE_ONLY).
-    Return the child's exit code and the labels of the rows its run_mutants call received, which it records and never runs."""
+    Return the child's exit code, the labels of the rows its run_mutants call received (it records them and never runs them),
+    and the child's stdout."""
     env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "GUARD_", "MUTATE_"))}
     env.update(words, PYTHONDONTWRITEBYTECODE="1", TMPDIR=fresh())
     done = subprocess.run([PY, "-c", PROBE_DRIVER, os.path.join(repo, "hooks")], cwd=repo, env=env,
@@ -3179,11 +3181,18 @@ def probe_run(repo, **words):
     if len(lines) != 1:
         raise AssertionError("the probe child printed no result line:\n" + done.stdout + done.stderr)
     probe = json.loads(lines[0][len("PROBE "):])
-    return probe["code"], [label for call in probe["calls"] for label in call]
+    return probe["code"], [label for call in probe["calls"] for label in call], done.stdout
+
+
+def probe_run(repo, **words):
+    """The exit code and the row labels that probe_child returns, without its stdout."""
+    code, ran, _ = probe_child(repo, **words)
+    return code, ran
 
 
 class MutateSinceTests(unittest.TestCase):
-    """`MUTATE_SINCE=<full sha>` runs only the rows a base lacks or lists with another replacement, and an unreadable base is an error.
+    """`MUTATE_SINCE=<full sha>` runs only the rows a base lacks or lists with another replacement, an unreadable base is an error,
+    and a base with no such row prints `0 mutations added since <sha>` and exits 0.
     The control is MUTATE_ONLY, which main already has: it runs the one row it names, so the harness is shown to work on main."""
 
     def test_a_row_the_base_lacks_is_the_one_row_run(self):
@@ -3203,6 +3212,14 @@ class MutateSinceTests(unittest.TestCase):
         code, ran = probe_run(fixture["repo"], MUTATE_SINCE=ABSENT_SHA)
         self.assertNotEqual(code, 0, "MUTATE_SINCE with a base that cannot be read exited 0, which reads as no new mutant")
         self.assertEqual(len(ran), 0, "MUTATE_SINCE with a base that cannot be read ran %d rows" % len(ran))
+
+    def test_a_base_with_every_row_runs_none_and_exits_zero(self):
+        fixture = mutate_since_repo()
+        code, ran, out = probe_child(fixture["repo"], MUTATE_SINCE=fixture["head"])
+        self.assertEqual(ran, [], "MUTATE_SINCE, with a base that holds every row the tree has, ran %d rows, not none" % len(ran))
+        self.assertIn("0 mutations added since %s" % fixture["head"], out,
+                      "MUTATE_SINCE, with no new row, did not print `0 mutations added since <sha>`")
+        self.assertEqual(code, 0, "MUTATE_SINCE, with no new row, exited %r, not 0" % (code,))
 
     def test_mutate_only_runs_the_one_row_it_names(self):  # the control: MUTATE_ONLY is the filter that main has, so the harness is checked against it
         fixture = mutate_since_repo()
