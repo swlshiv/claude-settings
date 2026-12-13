@@ -484,17 +484,28 @@ class RulingLines(BriefCase):
                       out.splitlines(), "a statement over CUT_NEAR is not cut at a sentence end and marked")
         self.assertNotIn(statement, out, "the whole statement over CUT_NEAR prints")
 
-    def test_statement_at_the_cut_bound_prints_whole_with_no_cut_mark(self):
+    def test_statement_that_needs_no_cut_prints_whole_with_no_cut_mark_or_pointer(self):
         near = tool_const(self, "CUT_NEAR")
         statement = exact_statement(near)
+        ends_at_last = exact_statement(near + near // 4)  # one sentence end, at its last character, past the bound
         self.assertEqual(len(statement), near, "control: the statement is not exactly the cut bound long")
+        self.assertGreater(len(ends_at_last), near, "control: the statement is not over the cut bound")
+        self.assertLessEqual(len(ends_at_last), near * 3 // 2, "control: the statement's end is past the cut reach")
         repo = self.make_repo(step=step_doc(), rulings={
-            "bound-one": fixture.entry("bound-one", step=SLUG, ruling=statement, at=AT_BOUND, source=SRC_BOUND)})
+            "bound-one": fixture.entry("bound-one", step=SLUG, ruling=statement, at=AT_BOUND, source=SRC_BOUND),
+            "end-one": fixture.entry("end-one", step=SLUG, ruling=ends_at_last, at=AT_CUT, source=SRC_CUT)})
         self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
         out = self.build(repo)
-        self.assertIn("- bound-one: %s (%s, %s)" % (statement, AT_BOUND, SRC_BOUND), out.splitlines(),
-                      "a statement of exactly CUT_NEAR characters is not printed whole on its ruling line")
-        self.assertNotIn(tool_const(self, "CUT_MARK"), out, "a statement at the cut bound is marked [cut]")
+        lines = out.splitlines()
+        with self.subTest(case="statement at the cut bound"):
+            self.assertIn("- bound-one: %s (%s, %s)" % (statement, AT_BOUND, SRC_BOUND), lines,
+                          "a statement of exactly CUT_NEAR characters is not printed whole on its ruling line")
+        with self.subTest(case="sentence end at the last character"):
+            self.assertIn("- end-one: %s (%s, %s)" % (ends_at_last, AT_CUT, SRC_CUT), lines,
+                          "a statement whose only sentence end past the bound is its last character is not printed "
+                          "whole and unmarked")
+        self.assertNotIn(tool_const(self, "CUT_MARK"), out, "a statement that needs no cut is marked [cut]")
+        self.assertNotIn("the whole text is", out, "a statement that needs no cut still prints the cut pointer")
 
     def test_grant_with_quote_prints_his_words_and_whole_source_with_no_cut(self):
         near = tool_const(self, "CUT_NEAR")
