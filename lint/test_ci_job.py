@@ -83,7 +83,7 @@ from _test_standin import program_named, write_standin  # noqa: E402  the one ho
 sys.path.append(os.path.join(HERE, "..", "testing"))  # append: the signal-test helpers (testing/proc_fixture.py)
 import proc_fixture  # noqa: E402  the one home of the signal-test helpers; this module's wait_for is the rendezvous helper, so call proc_fixture's qualified
 from workflow_steps import job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
-from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, drop_condition, unwrap  # noqa: E402  the one home of the guard shards (SHARD_COUNTS), of the records-only skip's form, and of the debt job's name
+from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, drop_condition, eval_value, unwrap, yaml_scalar  # noqa: E402  the one home of the guard shards (SHARD_COUNTS), of the records-only skip's form, of the debt job's name, and of the if: reader
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the pin note's names (hooks/pin_note.py)
 from pin_note import ENV as PIN_NOTE_ENV  # noqa: E402  the one home of the pin note's variable (hooks/pin_note.py)
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
@@ -5501,9 +5501,6 @@ class ScopeLint(Job):
     # scope-skip text, wrapped by its --step line as an unknown, and the run exits 2. Each case names its steps with one probe each.
     SCOPE_SKIP_TEXT = "CI's scope job skips it for this diff (.github/scripts/ci-scope.sh)"  # if_held's text; merge.py reads the same words
     SCOPE_SKIP_LINE = "--step named it, but it did not run (skipped): " + SCOPE_SKIP_TEXT
-    ALWAYS_ROWS = ("Rules and records move together", "Silent undo check", "Code check")  # gated on the event or on !cancelled(): no scope flag
-    SCOPE_SKIPPED_ROWS = ("Comment narration check", "Windows split guard", "Mutant anchor census", "project-ops skill scaffold suite",
-                          "Red-run trailer", "Time-pinned new-finding check")  # bare step names, as ready_by_job gives them (the entry's job is dropped)
 
     def scoped(self, names, *steps):
         """ci-job with --step NAME for each of `names`, --scoped and --base main: the ready pass's run of those steps on the lane's diff."""
@@ -5528,6 +5525,30 @@ class ScopeLint(Job):
             job, name = (m.group(1), m.group(2)) if m else ("checks", entry)
             groups.setdefault(job, []).append((entry, name))
         return groups
+
+    def scope_rows(self, flags):
+        """(skipped, always) as (job, step name) pairs, over the real stamp's ready rows: `skipped` holds each row whose own `if:` in
+        checks.yml reads false with these scope flags, `always` each row whose `if:` reads no scope output. The `if:` is read from the
+        workflow and evaluated by eval_value, the test-side reader; the planner under test is not consulted."""
+        with open(CHECKS, encoding="utf-8") as f:
+            text = f.read()
+        skipped, always = [], []
+        for job, rows in self.ready_by_job().items():
+            block = job_block(text, job)
+            steps = step_blocks(block) if block else []
+            for _entry, name in rows:
+                hits = [st for st in steps if step_key(st, "name") is not None and yaml_scalar(step_key(st, "name")) == name]
+                self.assertEqual(len(hits), 1, "scope: the ready row %r is not one step of job %s in checks.yml" % (name, job))
+                expr = unwrap(step_key(hits[0], "if"))
+                reads = re.findall(r"needs\.scope\.outputs\.(\w+)", expr or "")
+                if not reads:
+                    always.append((job, name))
+                    continue
+                unknown = [f for f in reads if f not in flags]
+                self.assertEqual(unknown, [], "scope: the script gives no value for %s, which the if: of %r reads" % (unknown, name))
+                if not eval_value(expr, "pull_request", "false", results={}, values=flags):
+                    skipped.append((job, name))
+        return skipped, always
 
     def test_step_scoped_prints_the_scope_skip_on_a_docs_only_diff(self):
         self.commit_base(self.real_script())
@@ -5613,7 +5634,9 @@ class ScopeLint(Job):
     def test_a_docs_decisions_diff_skips_exactly_the_scope_skipped_ready_rows(self):  # the real checks.yml: the rows a docs-only PR skips
         self.commit_base(self.real_script())
         self.lane({"docs/decisions/x.md": "a decision\n"})
-        self.assertEqual(self.flags_of_script()["code"], "false", "scope: the script sets code true for a docs/decisions diff")
+        flags = self.flags_of_script()
+        self.assertEqual(flags["code"], "false", "scope: the script sets code true for a docs/decisions diff")
+        want, _always = self.scope_rows(flags)
         skipped, missing = [], []
         for job, rows in self.ready_by_job().items():
             lines, text = self.plan_ready([name for _, name in rows], job)
@@ -5622,19 +5645,25 @@ class ScopeLint(Job):
                 if not line:
                     missing.append(entry)
                 elif self.SCOPE_SKIP_LINE in line:
-                    skipped.append(name)
+                    skipped.append((job, name))
         self.assertEqual(missing, [], "scope: the ready pass's plan printed no line for these rows\n" + text)
-        self.assertEqual(sorted(skipped), sorted(self.SCOPE_SKIPPED_ROWS),
-                         "scope: a docs/decisions diff skips other ready rows than SCOPE_SKIPPED_ROWS\n" + text)
+        self.assertTrue(want, "precondition: no ready row's if: is false for this diff, so the case checks nothing")
+        self.assertTrue(skipped, "precondition: the ready pass skips no ready row for this diff, so the case checks nothing")
+        self.assertEqual(sorted(skipped), sorted(want),
+                         "scope: a docs/decisions diff skips other ready rows than the if: lines of checks.yml say\n" + text)
 
     def test_the_always_rows_of_the_real_checks_yml_read_no_scope_flag(self):
         self.commit_base(self.real_script())
         self.lane({"docs/decisions/x.md": "a decision\n"})
-        lines, text = self.plan_ready(list(self.ALWAYS_ROWS), "checks")
-        for name in self.ALWAYS_ROWS:
-            line = line_named(lines, name)
-            self.assertTrue(line, "scope: the ready pass's plan printed no line for %r\n%s" % (name, text))
-            self.assertNotIn(self.SCOPE_SKIP_LINE, line, "scope: a row with no scope flag reads the scope skip on a docs-only diff\n" + text)
+        _skipped, always = self.scope_rows(self.flags_of_script())
+        self.assertTrue(always, "precondition: every ready row's if: reads a scope flag, so the case checks nothing")
+        for job in sorted({j for j, _ in always}):
+            names = [name for j, name in always if j == job]
+            lines, text = self.plan_ready(names, job)
+            for name in names:
+                line = line_named(lines, name)
+                self.assertTrue(line, "scope: the ready pass's plan printed no line for %r\n%s" % (name, text))
+                self.assertNotIn(self.SCOPE_SKIP_LINE, line, "scope: a row with no scope flag reads the scope skip on a docs-only diff\n" + text)
 
     # A suite step lint cannot select runs under --lint when the selector picks it for the change or the change touches its file, and
     # a picked or touched suite that fails makes lint FAIL. Any other reached suite that lint cannot run prints one `not run` line that
