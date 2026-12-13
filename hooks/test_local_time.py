@@ -5123,8 +5123,9 @@ def case_mail_list_of_three_and_none_print_whole():
     shown = [line.split()[1] for line in proc.stdout.splitlines() if line.startswith("mail: m-")]
     check("mail cut control: all three messages print", shown == ["m-0001", "m-0002", "m-0003"],
           "printed %r" % (shown,))
-    check("mail cut control: no line says messages are not shown", "more not shown" not in proc.stdout,
-          "stdout=%r" % proc.stdout[-200:])
+    showing_lines = [line for line in proc.stdout.splitlines() if line.startswith("showing ")]
+    check("mail cut control: an uncut list prints no showing line", not showing_lines,
+          "showing line=%r" % (showing_lines,))
     none = mail_cut_run(0)
     if none is None:
         check("mail cut control: the empty run finishes within 30 s", False, "timed out after 30 s")
