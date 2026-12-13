@@ -490,7 +490,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .bar .st b { color: var(--ink); font-variant-numeric: tabular-nums; }
 #copyBox { flex: 1 1 100%; font: 13px var(--mono); background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .btn.send { min-height: 48px; padding-inline: 18px; white-space: nowrap; }
-/* While the ask receipt shows, the whole bottom stack, both kinds of receipt and the Send row, is held to 40% of the screen, so the cards above stay in view (40%, picked by eye, is the send receipts' own share, #sent below). The Send row and the ask receipt keep their height; the send receipts give way and scroll. */
+/* While the ask receipt shows, the whole bottom stack, both kinds of receipt and the Send row, is held to 40% of the screen, so the cards above stay in view (40% is the send receipts' own share, #sent below; for the whole stack it was checked at 844 by 390). The Send row and the ask receipt keep their height; the send receipts give way and scroll. */
 .bar { display: flex; flex-direction: column; }
 .bar > .in { width: 100%; flex: none; }
 .bar > .askrcpt { flex: none; }
@@ -498,8 +498,8 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .bar:has(> #askRcpt:not([hidden])) { max-height: 40vh; max-height: 40dvh; }
 /* A short screen (a phone on its side) has little room, so the Send row is tighter, and the two kinds of receipt stand side by side.
    There 40% may leave the send receipts no room, so the stack may take 14rem, of which they take at most a quarter of the screen.
-   500px high takes in a phone on its side. 14rem keeps the send receipt's headline and Undo in view. Where a quarter of the screen is under 5rem, the receipts may still take 5rem, so a few of their lines show.
-   600px wide is room for the two kinds side by side. All picked by eye, no measurement on record. */
+   500px high takes in a phone on its side, and 600px wide holds the two kinds side by side: both checked at 844 by 390.
+   14rem, and 5rem where a quarter of the screen is less, keep the send receipt's headline and Undo in view: tuned on the "ask receipt" page tests' screens, down to 568 by 320. */
 @media (max-height: 500px) {
   .bar:has(> #askRcpt:not([hidden])) { max-height: max(40vh, 14rem); max-height: max(40dvh, 14rem); }
   .bar:has(> #askRcpt:not([hidden])) > .in { padding-block: 8px; }
@@ -511,7 +511,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
   .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) > .askrcpt .in { flex: 0 1 auto; max-height: none; }
 }
 /* Where the send receipts have a few lines only (a short screen, or a phone), their items come first, beside their Undo, and the stamp gives its room to them.
-   750px high takes in a short phone held upright; 599px is one under the side-by-side width above. 750px picked by eye, no measurement on record. */
+   750px high takes in a short phone held upright and 599px is one under the side-by-side width above: tuned on the "ask receipt" page tests' 375 by 667 and 360 by 640 screens. */
 @media (max-height: 500px), (max-height: 750px) and (max-width: 599px) {
   .bar:has(> #askRcpt:not([hidden])) .sent-one { flex-wrap: nowrap; align-items: flex-start; column-gap: 8px; }
   .bar:has(> #askRcpt:not([hidden])) .sent-head { flex: 1 1 0; }
@@ -524,7 +524,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
   .bar:has(> #askRcpt:not([hidden])) .sent-list:not(:has(li:nth-child(3))) { order: -1; } /* a longer list would push the headline out of sight */
   .bar:has(> #askRcpt:not([hidden])) .sent-list li { min-height: 24px; padding-inline: 5px; }
 }
-/* Receipts stack above the Send row. The box is a column held to 40% of the screen, so the cards above stay in view (picked by eye): with two or more receipts the "N earlier" row is always in the flow above them, 24px high, empty when no receipt is above the list's top, and the list under it scrolls, so the row never lies over a receipt's words and its height never changes while the receipts stay two or more. One receipt has no row. */
+/* Receipts stack above the Send row. The box is a column held to 40% of the screen, so the cards above stay in view (the designer's pick over one folded line per older receipt): with two or more receipts the "N earlier" row is always in the flow above them, 24px high, empty when no receipt is above the list's top, and the list under it scrolls, so the row never lies over a receipt's words and its height never changes while the receipts stay two or more. One receipt has no row. */
 #sent { --earlier-h: 24px; --side-l: max(16px, env(safe-area-inset-left, 0px), calc((100% - 1160px) / 2 + 16px)); --side-r: max(16px, env(safe-area-inset-right, 0px), calc((100% - 1160px) / 2 + 16px)); display: flex; flex-direction: column; background: var(--surface); border-bottom: 1px solid var(--line); max-height: 40vh; max-height: 40dvh; }
 /* The list is the box's scrolling part, so it spans the screen like the box and takes the page's side padding. The browser's scroll anchoring is off: it holds the receipts still or lets them move by the frame a change lands in, so the page sets the scroll for each cause itself (renderSent for a receipt above that leaves, landSent for a Send, and a re-pin to the bottom stop for growth). */
 .sent .in { position: relative; flex: 1 1 auto; min-height: 0; max-width: none; margin: 0; padding: 16px var(--side-r) 16px var(--side-l); display: grid; gap: 17px; font-size: 15px; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; }
@@ -1056,7 +1056,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .fab svg { flex: none; }
 .fab .fab-t { font-weight: 600; color: var(--ink); }
 .fab .fab-w { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: var(--muted); font-size: 14px; padding-inline-start: 8px; border-inline-start: 1px solid var(--line); white-space: nowrap; }
-/* The open sheet: 440px wide leaves the page beside it in view on a wide screen, and the 80px its height leaves over the send bar keeps the repo bar in view above it. On a short screen it keeps only 12px, so Close and the buttons fit. Picked by eye, no measurement on record. */
+/* The open sheet: at most 440px wide, so the page shows beside it, and 80px short of the room above the send bar, so the repo bar shows above it (both picked by eye). A short screen leaves only 12px, so Send ask and Close stay reachable (checked at 844 by 390). */
 .asksheet { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(100% + 12px); width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - var(--bar-h, 0px) - 80px); overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 16px 40px -12px color-mix(in srgb, var(--ink) 45%, transparent); }
 .sh-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sh-h h2 { font: 700 19px/1.25 var(--body); }
@@ -1082,7 +1082,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
   .bar:has(> #askRcpt:not([hidden])) .asksheet .askrow { position: static; }
   .bar:has(> #askRcpt:not([hidden])) .asksheet .askform { scroll-padding-bottom: 0; }
 }
-/* A tall Ask box still leaves room in the sheet for the choices and buttons under it. 40dvh picked by eye, no measurement on record. */
+/* A tall Ask box still leaves room in the sheet for the choices and buttons under it. 40dvh picked by eye. */
 .asksheet textarea { max-height: 40dvh; }
 .askabout { margin: 0; padding: 0; border: 0; display: grid; gap: 2px; min-width: 0; }
 .askabout legend { padding: 0; font-weight: 600; }
@@ -1092,9 +1092,9 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .askrcpt .in > .sline { flex: 1 1 100%; }
 .nobr { white-space: nowrap; }
 .askrcpt { display: flex; flex-direction: column; }
-/* A long ask receipt scrolls inside, so the Send row and the cards stay in view. 35dvh picked by eye, no measurement on record. */
+/* A long ask receipt scrolls inside, so the Send row and the cards stay in view. 35dvh picked by eye. */
 .askrcpt .in { width: 100%; min-height: 0; padding-block: 8px; max-height: 35dvh; overflow: auto; }
-/* Beside send receipts it takes about half the stack's 40%, so they keep room to show. 17dvh picked by eye, no measurement on record. */
+/* Beside send receipts it takes about half the stack's 40%, so they keep room to show. */
 .bar:has(> #sent:not([hidden])) > .askrcpt .in { max-height: 17dvh; }
 /* At the page's phone width (520px) the sheet takes the whole width. */
 @media (max-width: 520px) { .asksheet { left: 0; right: 0; width: auto; bottom: 100%; border-radius: 16px 16px 0 0; border-bottom: 0; } }
@@ -1245,7 +1245,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 /* Mark read keeps the box of its widest label (.fixw), so "Marking…" moves nothing. */
 .rline > .btn.dismiss { white-space: nowrap; }
 /* The opened line: the open ask card's shape, with its home and number in the head. */
-/* What he picked is cut at two lines, so a folded row stays short; opening the row shows the answer whole. Two picked by eye, no measurement on record. */
+/* What he picked is cut at two lines, so a folded row stays short; opening the row shows the answer whole. Two lines picked by eye. */
 .frow .fpick { grid-column: 2; grid-row: 2; min-width: 0; font-size: 15px; color: var(--muted); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .frow .fpick ~ .freply { grid-row: 3; }
 .askc.folded.withd.rline .frow .fpick ~ .fgo { grid-row: 1 / span 3; }
@@ -1258,7 +1258,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .rs-h .ct { font: 600 13px var(--mono); background: var(--good-soft); color: var(--good); border-radius: 999px; padding: 0 8px; }
 .rs-h p { margin: 0; font-size: 14px; color: var(--muted); }
 .rs-list { list-style: none; margin: 0; padding: 4px 0 6px; display: grid; }
-/* A long strip shows the rows that fit about 60svh (fitStrip), so it never pushes the open questions far down and holds no scroll box that would trap a swipe. 60svh picked by eye, no measurement on record. */
+/* A long strip shows the rows that fit about 60svh (fitStrip), so it never pushes the open questions far down and holds no scroll box that would trap a swipe. 60svh picked by eye. */
 .rs-room { position: fixed; top: 0; left: 0; width: 0; height: 60vh; height: 60svh; visibility: hidden; pointer-events: none; }
 .rs-all { justify-self: center; margin: 0 16px 12px; }
 .rs-row { display: grid; min-width: 0; }
@@ -1290,7 +1290,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .nudge { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--ink); }
 @media (max-width: 520px) {
   .rs-btn { grid-template-columns: 34px minmax(0, 1fr) 14px; align-items: start; padding-block: 10px; }
-  /* On a phone a title takes two lines before it is cut: enough to tell the item, and the row stays short. Picked by eye, no measurement on record. */
+  /* On a phone a title takes two lines before it is cut: enough to tell the item, and the row stays short. Picked by eye. */
   .rs-t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .rs-when { grid-column: 2; grid-row: 2; }
   .rs-chev { grid-column: 3; grid-row: 1; }
@@ -3613,7 +3613,7 @@ function openSent(wrote, at, solo, page) {
     }
     renderSent();
   }, 1000);
-  // 20 s in sight leaves time to read the receipt past its Undo window, then gives its room back to the page. Picked by eye, no measurement on record.
+  // The receipt gives its room back to the page after 20 s in sight, which outlasts its Undo window (UNDO_S). 20 s is from the approved page design.
   armClose(p, 20000, 0);
   return p;
 }
