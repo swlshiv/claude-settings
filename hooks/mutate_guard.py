@@ -4256,8 +4256,8 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_pointer.py": ["pointer"],
     "hooks/guard_rm_var.py": ["rm-var"],
     "hooks/guard_shared_tree.py": ["shared-tree"],
-    # hooks/guard_stream.py holds the agent-full-lint rule: its hit, its reason and the HEAVY suite list. guard.py keeps only the
-    # refuse call, so its row leaves the family out.
+    # hooks/guard_stream.py holds the agent-full-lint rule: its hit, its reason, the HEAVY suite list and the LONG suite table
+    # (suite-seconds.json, read by _long_suites). guard.py keeps only the refuse call, so its row leaves the family out.
     "hooks/guard_stream.py": ["stream", "agent-full-lint"],
     "hooks/guard_push_delete.py": ["push-delete"],
     "hooks/guard_branch_worktree.py": ["branch-worktree"],
@@ -5673,7 +5673,11 @@ GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "mer
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),
-                    os.path.join("settings.json"))
+                    os.path.join("settings.json"),
+                    # The LONG table and the selector it is checked against: hooks/guard_stream.py reads both from the clone beside its
+                    # hooks folder, so a copy with neither reads the pointer clone's and its long suites come out wrong.
+                    os.path.join(".github", "scripts", "suite-seconds.json"),
+                    os.path.join(".github", "scripts", "touched-tests.py"))
 # The folder the suites read from the checkout and no copy holds: test_guard.py reads its section files from tests/guard.
 # lay_out copies no folder of it. The saved-verdict key digests it, so an edit to it misses the saved verdicts.
 KEY_ONLY_FOLDERS = ("tests/guard",)
@@ -5686,7 +5690,7 @@ def lay_out_guard_reads(root: str) -> None:
     from the callers, through `tracked_tree.copy_tracked` (git's own list, so no file is hand-picked). The simulator
     refusal imports janitor/sweep.py and fails open without it.
     A guard copy gets its own `root`. The override copies sit one folder below `work`, so `main` calls this
-    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, six files (about 949 KB), and
+    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, eight files (about 1014 KB), and
     `main` makes one more under `work`. The folders copy_tracked lays out add git's list (253 files, about 5.4 MB,
     at this commit) to each copy. They stay until the run ends, when `work` is removed. Without these, arms that
     read them fail on every mutant alike, and the clean-layout control (`run_controls`) reads red."""
