@@ -583,14 +583,14 @@ def read_record_stamp(root):
     return blob.strip() if isinstance(blob, str) and re.fullmatch(r"[0-9a-f]{40}", blob.strip()) else None
 
 
-def session_line(root, main_checkout=None, blob=None):
+def session_line(root, main_checkout=None, blob=None, url=None):
     """One line about the repo's page, or "". A repo with no page in its extras gives "". No stamp at all gives the freshness-unknown
     line (FRESHNESS_UNKNOWN_LINE): an unread state is named, never reported as behind and never silent. Either stamp (the page-built stamp on origin/roadmap, the local stamp) equal to main's blob gives
     "". Otherwise the behind line. A missing or unreadable page-built stamp leaves the local stamp alone (decision
     page-stale-publish). With stamps but main unreadable, "" too. `blob` is main's blob sha when the caller already read it
-    ("" for unreadable); None reads it here."""
+    ("" for unreadable); None reads it here. `url` is layout.waiting_page(root) when the caller already read it."""
     import layout
-    url = layout.waiting_page(root)
+    url = url or layout.waiting_page(root)
     if url == "unknown":
         return ""
     stamps = [x for x in (read_record_stamp(root), read_stamp(root)) if x]
@@ -610,14 +610,16 @@ TURN_ORDER = " The page writer republishes this page first, before other work. A
 
 
 def turn_line(root, url, base):
-    """session_line plus TURN_ORDER, once per session per version of main's page.html, else "". `base` is the session's file
-    stem. git runs only when a file in `watched` changed since this session's last check, which <base>.pagecheck records.
-    <base>.pageshown is the mark: one line per version already printed. packed-refs is watched because a packed ref has no
-    file of its own."""
+    """session_line plus TURN_ORDER, once per session per version of main's page.html, else "". `url` is the page the
+    root's own extras file names, or None for a root with no extras file, whose default branch's file then names it. `base`
+    is the session's file stem. git runs only when `url` or a file in `watched` changed since this session's last check,
+    which <base>.pagecheck records. <base>.pageshown is the mark: one line per version already printed. packed-refs is
+    watched because a packed ref has no file of its own."""
     checkout = checkout_of(HERE) or pointer_checkout()
     watched = [url]
     for top, names in ((checkout, ("refs/remotes/origin/main", "packed-refs", "FETCH_HEAD")),
-                       (root, ("refs/remotes/" + RECORD_REF, "packed-refs", STAMP))):  # glossary-ok: STAMP is this file's constant for the page stamp
+                       (root, ("refs/remotes/" + RECORD_REF, "refs/remotes/origin/HEAD", "refs/remotes/origin/main",
+                               "packed-refs", STAMP))):  # glossary-ok: STAMP is this file's constant for the page stamp
         common = common_git_dir(top) if top else None
         for name in names if common else ():
             try:
@@ -632,20 +634,31 @@ def turn_line(root, url, base):
                 return ""
     except OSError:
         pass
-    blob = main_blob(checkout) or ""
-    line = session_line(root, checkout, blob=blob)
+    if url is None:
+        import layout
+        url = layout.waiting_page(root)
+    line = ""
+    if url != "unknown":
+        blob = main_blob(checkout) or ""
+        line = session_line(root, checkout, blob=blob, url=url)
     os.makedirs(os.path.dirname(base), exist_ok=True)
-    with open(base + ".pagecheck", "w", encoding="utf-8") as f:
-        f.write(state)
-    if not line:
-        return ""
-    version = "%s %s" % (url, blob)
-    with open(base + ".pageshown", "a+", encoding="utf-8") as f:
-        f.seek(0)
-        if version in f.read().splitlines():
-            return ""
-        f.write(version + "\n")
-    return line + TURN_ORDER
+    if line:
+        version = "%s %s" % (url, blob)
+        try:
+            with open(base + ".pageshown", "a+", encoding="utf-8") as f:
+                f.seek(0)
+                if version in f.read().splitlines():
+                    line = ""
+                else:
+                    f.write(version + "\n")
+        except OSError:
+            return line + TURN_ORDER  # no mark, so no check file either: the next turn reads again
+    try:
+        with open(base + ".pagecheck", "w", encoding="utf-8") as f:
+            f.write(state)
+    except OSError:
+        pass  # the next turn reads again; the line above is not lost
+    return line + TURN_ORDER if line else ""
 
 
 def load_docs(path, what="items", keyed=False):

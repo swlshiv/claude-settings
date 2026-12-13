@@ -61,12 +61,15 @@ per ArtifactData call. Files are written only when a read of `answers` returns a
 and the pagenotes file.
 
 Each UserPromptSubmit in a repo with a waiting page also prints the page-behind or freshness-unknown line, once per session
-per version of main's page.html (decision page-stale-publish; stale_pages.turn_line). Cost per prompt: a repo with no extras
-file takes a walk up to `.git` and one file check, with no git, no file read and no import of the page tool. A
-page's repo with nothing changed takes a few stats and no git. git runs only when the settings clone's origin/main ref or
-FETCH_HEAD, the repo's origin/roadmap ref, a packed-refs file or the local page stamp changed since the session's last
-check: then 2 read-only git starts, and <session_id>.pagecheck is rewritten. <session_id>.pageshown, the mark, gets one line
-when the line prints. No fetch, no timer. 2 is the measured count, and the test's bound (TURN_GIT_BOUND).
+per version of main's page.html (decision page-stale-publish; stale_pages.turn_line). A checkout with no extras file reads the
+default branch's file. Cost per prompt, git starts measured: a repo with no extras file and no origin/HEAD ref, origin/main ref
+or packed-refs takes a walk up to `.git` and a few file checks, with no git and no import of the page tool. A repo whose extras
+file names no page returns after that file read. Any other repo with nothing changed imports the page tool and takes a few stats, with no git. git runs, read-only, only when the session first
+checks or the settings clone's origin/main ref or FETCH_HEAD, the repo's origin/roadmap, origin/HEAD or origin/main ref, a
+packed-refs file, the local page stamp or the url in the repo's extras file changed since: 2 starts with an extras file that
+names a page (TURN_GIT_BOUND, the test's bound), 3 with no extras file and origin/HEAD set, 4 with no origin/HEAD, at most 2
+in a repo whose default branch names no page. <session_id>.pagecheck is then rewritten. <session_id>.pageshown, the mark, gets
+one line when the line prints; if the mark cannot be written, the line prints and no check file is written. No fetch, no timer.
 """
 import json
 import os
@@ -585,29 +588,40 @@ def mail_lines(raw, printed=""):
     print(text)
 
 
+def _has_default_branch(root):
+    """True when the files of `root` can name a remote default branch, whose extras file can name a page. No process."""
+    import git_reads  # its file-only reader: a linked worktree's refs sit in the common git dir
+    common = git_reads._common_dir_from_files(root)
+    return common is not None and any(os.path.exists(os.path.join(common, name))
+                                      for name in ("refs/remotes/origin/HEAD", "refs/remotes/origin/main", "packed-refs"))
+
+
 def page_behind_line(raw):
     """Prints the page-behind line of the repo the payload's cwd is in (stale_pages.turn_line); the module docstring states
     the cost. The page tool and lint/layout.py load from this hook's own path, with no realpath, so an install's own
     folders are read. A copy of the hooks folder alone, a payload with no session id, or a repo with no page prints
-    nothing."""
+    nothing. A checkout with no extras file prints from the default branch's extras."""
     saved = list(sys.path)
     try:
         hook = json.loads(raw.decode("utf-8"))
         cwd, base = hook.get("cwd"), _session_base(hook.get("session_id"))
         root = repo_root(cwd) if base and isinstance(cwd, str) and cwd else None
-        # The one check a repo with no page costs, the pre-filter session_start.sh makes. It also keeps waiting_page from
-        # reading the default branch's extras file through git.
-        if root is None or not os.path.isfile(os.path.join(root, ".claude", "layout-extras.json")):
+        if root is None:
+            return
+        own = os.path.isfile(os.path.join(root, ".claude", "layout-extras.json"))
+        if not own and not _has_default_branch(root):
             return
         top = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         lint, tool = os.path.join(top, "lint"), os.path.join(top, "skills", "waiting-page")
         if not (os.path.isfile(os.path.join(lint, "layout.py")) and os.path.isfile(os.path.join(tool, "stale_pages.py"))):
             return
         sys.path.insert(0, lint)
-        import layout
-        url = layout.waiting_page(root)
-        if url == "unknown":
-            return
+        url = None  # no extras file: turn_line reads the default branch's, which runs git, only after a watched file changed
+        if own:
+            import layout
+            url = layout.waiting_page(root)
+            if url == "unknown":
+                return
         sys.path.insert(0, tool)  # stale_pages imports splice from its own folder
         import stale_pages
         text = stale_pages.turn_line(root, url, base)
