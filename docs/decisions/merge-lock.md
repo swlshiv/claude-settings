@@ -4,9 +4,9 @@
 
 One lock holds each base branch while a merge run works on it. The run takes the lock before it claims
 record numbers, waits on checks or merges. It releases the lock when it ends. Two runs cannot hold the
-lock for one base at once. Code: `confirm` in `merge/merge.py`. Under a merge queue an enqueue holds it only
-around its record-number claim and push, and the after-merge run of a pull request the merge queue already merged
-takes no merge lock (see the two bullets under the merge queue below).
+lock for one base at once. Code: `confirm` in `merge/merge.py`. Under a merge queue the lock covers only the
+record-number claim, its push and the enqueue call (see the queue bullet below). The after-merge run of a pull request
+the merge queue already merged takes no merge lock (see the two queue bullets below).
 
 - **Holder.** The lock is the ref `refs/heads/merge-lock/<base>`. Its commit message holds `expires`, an
   `owner` id, and the holder: `pr`, `branch`, `host`, `platform`, `pid`, `started`, `boot` (only when
@@ -29,22 +29,22 @@ takes no merge lock (see the two bullets under the merge queue below).
   `refuse_or_take_over`, `refuse_old_lock`.
 - **Backends.** `GitLock` runs when `CLAUDE_CODE_REMOTE` is `true`. It takes and swaps the lock with leased
   pushes. `GhLock` runs otherwise. It takes and swaps the lock with the GitHub API. Code: `default_lock`.
-- **Under a merge queue (2026-12-12).** owner, 2026-12-12 17:00 CST: under a queue, an enqueue holds the merge
-  lock only for the second or two it takes to enqueue. So it holds the lock only around its record-number claim
-  and its push, and releases it at once when it claimed nothing. Before this change, an enqueue held the lock
+- **Under a merge queue (2026-12-12).** owner, 2026-12-12 17:00 CST, said: the lock should cover only the seconds it takes to enqueue. The rule that
+  follows: under a queue, an enqueue holds the lock from its record-number claim through its push and the enqueue
+  call. A run that claimed nothing releases it at once. The prove phase and the waits run unlocked. Before this change, an enqueue held the lock
   15 to 21 s by its phase lines (five runs of 2026-12-12: take 3 to 4 s, main-run 0 s, head-checks 4 to 6 s,
   prove 6 to 12 s). A live lock is waited for at most `ENQUEUE_LOCK_WAIT_SECONDS` (60 s, in tries of
   `ENQUEUE_LOCK_POLL_SECONDS`, 5 s, through the lock's own pause) before the claim, then the run stops with
   `Held` as before. The wait ends at a monotonic deadline of that many seconds or at that many tries, whichever
   comes first: each try makes two remote reads, so the tries alone would run past the minute, and the tries are
-  what end a test lock whose pause sleeps nothing. The prove phase and the enqueue run unlocked. Before the
-  enqueue, the tool merge-trees the head against the head of each queue entry ahead (`queue_clash`) and refuses
+  what end a test lock whose pause sleeps nothing. Before the enqueue, the tool merge-trees the head against the head of each queue entry ahead (`queue_clash`) and refuses
   on a conflict, naming the entry and its files. A conflict only in generated pages still refuses, and the
   message says those pages are rebuilt. If the queue cannot be read, or a head is missing after one fetch, or a
-  merge-tree gives no answer, the tool prints UNKNOWN and enqueues. A refused enqueue reverts the claim this run
+  merge-tree gives no answer, the enqueue refuses. A refused enqueue reverts the claim this run
   pushed. A PUT merge holds the lock for minutes and never waits. Code: `take_merge_lock` with `patient`, which
-  `confirm` sets from the base's merge_queue rule, read before the take. Open question, owner, 2026-12-12 21:00
-  CST: whether to drop the lock concept in general. No ruling yet.
+  `confirm` sets from the base's merge_queue rule, read before the take. Not yet built on this branch: `confirm` releases the lock after the claim's push, before
+  the enqueue, and `queue_clash` prints UNKNOWN and returns no clash, so the enqueue goes on. Open question: owner,
+  2026-12-12 21:00 CST, asked whether to drop the lock concept in general. No ruling yet.
 - **A pull request the queue already merged (2026-12-12).** `confirm_merged` takes no merge lock. It claims and
   pushes nothing and reads no record of the base, and the queue orders the merges. Two such runs must not move
   this clone's local base and run afterMerge at once, so `after_landed` holds the clone's after-merge lock around
@@ -81,7 +81,7 @@ Why: a claim, a check wait and a merge must not race another run on the same bas
 the lock (`records-index-at-merge`, the records index rebuilt at merge time). Under a queue, the queue serializes
 the merges, and the entry-clash read covers what the lock did for queued pull requests.
 
-Known gaps, all in `docs/debts/notes.md`:
+Known gaps. Four are in `docs/debts/notes.md`:
 
 - `merge-lock-expired-delete-race`: `GhLock` deletes an expired lock with no compare-and-swap, so a live
   lock taken in the gap can be removed.
@@ -91,10 +91,13 @@ Known gaps, all in `docs/debts/notes.md`:
 - `lock-read-error-never-expires`: `GhLock.read` gives an infinite expiry when the lock commit cannot be
   read for a reason other than the network, so that lock never expires.
 
+Known gap under a queue: two queued runs can still claim one record number, because the claim reads main's tip.
+The merge group's record check (`lint/check_record_slugs.py`, run by the checks workflow on a merge group) catches it.
+
 Risk: likely risk (`building-guard-needs-incident`: a guard or check needs a mistake Claude has made or is
 likely to make in normal work). Two runs on one base would race, and batches often run while another batch merges
 (`merge-needs-current-base`). Under a queue, the entry-clash read, not the lock, guards queued pull requests against
-each other, and an enqueue goes on as UNKNOWN when the queue cannot be read. Landed 2026-09-30, the first merge lock in `merge/merge.py`.
+each other, and an enqueue refuses when the queue cannot be read (rule in the queue bullet; not yet built). Landed 2026-09-30, the first merge lock in `merge/merge.py`.
 
 Kind: process
 Home: merge/merge.py
