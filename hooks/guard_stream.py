@@ -745,9 +745,9 @@ def _full_lint_stage(segment: str) -> str:
 # in. A glob member (the section files under tests/guard) names files that cannot run alone, so it is judged by no one.
 HEAVY_SELECTOR_TAIL = (".github", "scripts", "touched-tests.py")
 SUITE_SECONDS_TAIL = (".github", "scripts", "suite-seconds.json")
-# The bound, in seconds of one whole run on a CI runner (the table's `s`): over it the guard refuses a whole-file run. Chosen from the table's measure:
-# the 38 files over 60 s hold 81 % of the seconds of the 241 files measured, and a busy Mac takes a multiple of a runner's time
-# (hooks/test_wrappers.py: 52 s on Linux, 284 s on macOS). A file at or under it runs whole in the time it takes to wait for CPU. Move it and the list follows.
+# The bound, in seconds of one whole run on a CI runner (the table's `s`): over it the guard refuses a whole-file run. A busy Mac takes a multiple of a runner's
+# time (hooks/test_wrappers.py: 52 s on Linux, 284 s on macOS), so a file over it holds a lane for minutes, while a file at or under it runs whole in the time it
+# takes to wait for CPU. Move it and the list follows.
 LONG_SUITE_SECONDS = 60
 # A GUARD_FAMILY whose whole run is over the bound, so naming it narrows nothing. fixtureless (the opt-in family): 517 to 557 s on a runner (checks-fixtureless,
 # three merge-queue runs), 1036 s on a Mac. Its time is its fixtures, so MUTATE_ONLY=<case text> beside it is the narrowing. Every other family
@@ -758,22 +758,35 @@ GUARD_NARROWING = re.compile(
 SHELL_INTERPRETER = re.compile(r"(?:ba|da|z)?sh$")
 NO_EXEC_FLAG = re.compile(r"-[A-Za-z]*n[A-Za-z]*")
 FULL_LINT_WORDS = ("cheap-lints", "ci-job", "merge")
-_HEAVY_SUITES = []   # one entry once read: (HEAVY, GUARD_SUITE, LONG), or None when the list cannot be read
+_HEAVY_SUITES = []   # one entry once read: (HEAVY, GUARD_SUITE, LONG, the table's unread line), or None when the list cannot be read
 
 
-def _long_suites(root: str) -> dict:
-    """{path: its table row, plus the table's `measured` date} for each file of the table under `root` (SUITE_SECONDS_TAIL) whose `s` is over LONG_SUITE_SECONDS. An
-    unreadable or malformed table gives {}: the HEAVY refusal still holds and no long suite is refused."""
+TABLE_UNREAD = ("The long-file table (.github/scripts/suite-seconds.json) could not be read in full, so a long file may be missing from this check.")
+
+
+def _usable_row(row) -> bool:
+    """True for a table row this reader can judge: a mapping with a number `s`, a boolean `cases` when it has one, and a list of words in `flags` when it has one."""
+    return (isinstance(row, dict) and isinstance(row.get("s"), (int, float)) and not isinstance(row.get("s"), bool)
+            and isinstance(row.get("cases", True), bool)
+            and isinstance(row.get("flags", []), list) and all(isinstance(flag, str) for flag in row.get("flags", [])))
+
+
+def _long_suites(root: str):
+    """({path: its row, plus the table's `measured` date} for each file of the table under `root` (SUITE_SECONDS_TAIL) whose `s` is over LONG_SUITE_SECONDS,
+    TABLE_UNREAD or ''). A row that cannot be judged is skipped alone and the rest stand. A table that cannot be read gives {}: the HEAVY refusal still holds
+    and no long suite is refused. Either way the second item is the one line a refusal carries (`agent_full_lint_reason`)."""
     try:
         with open(os.path.join(root, *SUITE_SECONDS_TAIL), encoding="utf-8") as f:
             table = json.load(f)
-        return {path: dict(row, measured=table["measured"]) for path, row in table["files"].items() if row["s"] > LONG_SUITE_SECONDS}
+        measured, listed = str(table.get("measured") or "an unknown date"), list(table["files"].items())
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return {}
+        return {}, TABLE_UNREAD
+    rows = {path: dict(row, measured=measured) for path, row in listed if isinstance(path, str) and _usable_row(row)}
+    return {path: row for path, row in rows.items() if row["s"] > LONG_SUITE_SECONDS}, TABLE_UNREAD if len(rows) < len(listed) else ""
 
 
 def _heavy_suites():
-    """(HEAVY, GUARD_SUITE, LONG) read from touched-tests.py and the table beside it, in the clone beside this file, else the clone
+    """(HEAVY, GUARD_SUITE, LONG, the table's unread line) read from touched-tests.py and the table beside it, in the clone beside this file, else the clone
     the global rules file points at. None when neither loads: an unread list refuses nothing, as check-timeout does for its bound. Loaded
     on first use, so a call that runs no test pays nothing. The load leaves no bytecode file in the clone."""
     if _HEAVY_SUITES:
@@ -791,7 +804,7 @@ def _heavy_suites():
             spec = importlib.util.spec_from_file_location("heavy_suites_selector", path)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-            found = (dict(module.HEAVY), module.GUARD_SUITE, _long_suites(root))
+            found = (dict(module.HEAVY), module.GUARD_SUITE) + _long_suites(root)
             break
         except (Exception, SystemExit):   # a selector that exits at import is unloadable too
             continue
@@ -801,12 +814,79 @@ def _heavy_suites():
     return found
 
 
-def _suite_narrowed(tokens, at: int, guard: bool, exported: bool = False) -> bool:
+RUNNER_MODULES = {"unittest.py": "unittest", "pytest.py": "pytest"}   # what `_script_operand` reads `-m unittest` and `-m pytest` as
+RUNNER_VALUE_FLAGS = ("-k", "-m", "-p", "-c", "-o", "-n", "-s", "-t", "--deselect", "--ignore", "--rootdir", "--maxfail", "--junitxml", "--durations")
+RUNNER_NO_CASE_FLAGS = ("--collect-only", "--co", "-h", "--help")   # a run of the runner that runs no case
+NODE_VALUE_FLAGS = ("-r", "--require", "--import", "--loader", "--experimental-loader", "--test-name-pattern")
+
+
+def _node_script(tokens, index: int) -> str:
+    """The file `node [flags] <file>` runs, else '' (`-e` and `-p` run code, no file)."""
+    at = index + 1
+    while at < len(tokens):
+        token = tokens[at]
+        if token in ("-e", "-p", "--eval", "--print"):
+            return ""
+        if not token.startswith("-"):
+            return token
+        at += 2 if token in NODE_VALUE_FLAGS else 1
+    return ""
+
+
+def _suite_runs(tokens, index: int, word: str, script: str):
+    """[(file path, the token that names it, by_word)] for the test files the command at `index` runs. by_word is None for a script run, whose words after
+    the file are read for a narrowing; for `python3 -m unittest <module or file>` and `pytest <file>` the form itself says it: True when it names a class, a test,
+    `-k` or no case, False for a whole file. A dotted unittest operand reads as each file a prefix of it names (`lint.test_x.Steps` is `lint/test_x.py`,
+    narrowed). `python3 -m unittest` with no operand discovers in the folder and is not read."""
+    runner = "pytest" if word == "pytest" else RUNNER_MODULES.get(script, "")
+    if not runner:
+        spelled = (script, script.removesuffix(".py").replace("/", "."))   # `-m a.b` runs a/b.py
+        at = next((at for at in range(index, len(tokens)) if tokens[at] in spelled), index)
+        return [(script.replace("\\", "/"), at, None)]
+    start = index if word == "pytest" else next((at for at in range(index + 1, len(tokens)) if tokens[at] == runner), None)
+    if start is None:
+        return []
+    narrowed, operands, at = False, [], start + 1
+    while at < len(tokens):
+        token = tokens[at]
+        width = redirect_width(tokens, at)
+        if width:
+            at += width
+        elif token.startswith("-"):
+            narrowed = narrowed or token.startswith("-k") or token in RUNNER_NO_CASE_FLAGS
+            at += 2 if token in RUNNER_VALUE_FLAGS else 1
+        else:
+            if token != "discover":
+                operands.append((token.replace("\\", "/"), at))
+            at += 1
+    runs = []
+    for text, where in operands:
+        if "::" in text:
+            runs.append((text.split("::")[0], where, True))
+        elif "/" in text or text.endswith(".py"):
+            runs.append((text, where, narrowed))
+        else:
+            parts = text.split(".")
+            runs.extend(("/".join(parts[:k]) + ".py", where, narrowed or k < len(parts)) for k in range(len(parts), 0, -1))
+    return runs
+
+
+def _suite_narrowed(tokens, at: int, guard: bool, exported: bool = False, row=None, by_word=None, path: str = "") -> bool:
     """True when the segment names a narrowing for the suite whose script sits at `at`: for the guard suite an env word
     before the script, or `exported` (an earlier segment exported one), else a word after it that is no flag and no
-    redirect, or `--list`."""
+    redirect, or `--list`, or `--help` of a .py file. `row` is the suite's table row. Its `flags` are the words that
+    run less than the file whole, read in any place of the segment (`node --test-name-pattern=x file`), `--name=x` as `--name x`. A row with
+    `cases` False takes no class or case name, so a word after the file narrows nothing, and nor does `--list`
+    or `--help`. `by_word`, when not None, is the answer a runner's own form gave (`_suite_runs`)."""
     if guard:
         return exported or any(GUARD_NARROWING.match(token) for token in tokens[:at])
+    flags = (row or {}).get("flags", ())
+    if any(token == flag or token.startswith(flag + "=") for token in tokens for flag in flags):
+        return True
+    if not (row or {}).get("cases", True):
+        return False
+    if by_word is not None:
+        return by_word
     cursor = at + 1
     while cursor < len(tokens):
         width = redirect_width(tokens, cursor)
@@ -814,6 +894,8 @@ def _suite_narrowed(tokens, at: int, guard: bool, exported: bool = False) -> boo
             cursor += width
             continue
         if tokens[cursor] == "--list" or not tokens[cursor].startswith("-"):
+            return True
+        if tokens[cursor] in ("-h", "--help") and path.endswith(".py"):
             return True
         cursor += 1
     return False
@@ -852,10 +934,23 @@ def _segment_folders(segments, cwd: str, ends):
     return folders
 
 
+def _elsewhere(path: str, folder, member: str) -> bool:
+    """True when the file `path` (read from `folder`) hangs from a folder that holds no suite table: another repo's file of the same name, which the rule
+    leaves alone. A path that cannot be made absolute reads as this repo's, so the run is judged."""
+    if not os.path.isabs(path):
+        if not folder:
+            return False
+        path = os.path.join(folder, path)
+    path = os.path.normpath(path).replace("\\", "/")
+    if not path.endswith(member):
+        return False
+    return not os.path.isfile(os.path.join(path[:-len(member)] or ".", *SUITE_SECONDS_TAIL))
+
+
 def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -> str:
     """The HEAVY or LONG member (its path in HEAVY or in the table) when one segment runs that suite as a whole file, else ''. `folder_of` reads
     the folder the segment runs in, only when the script names a test: a bare name is judged as that folder's file.
-    `exported` is True when an earlier segment exported a narrowing."""
+    `exported` is True when an earlier segment exported a narrowing. A run through `red-run <commit> ... -- <cmd>` is the run of its `<cmd>`."""
     tokens = segment_tokens(segment)
     index = resolve_command(tokens) if tokens else None
     if index is None:
@@ -866,6 +961,12 @@ def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -
     spots = backgrounding_amp_spots(segment, tokens, index)
     if spots:   # the words after a job's `&` (`& echo $!`) belong to another command, never to this run's narrowing
         tokens = spots[0][2]
+    if basename(tokens[index]) == "red-run" and "--" in tokens[index:]:
+        tokens = tokens[tokens.index("--", index) + 1:]
+        index = resolve_command(tokens) if tokens else None
+        index = _skip_uv_run(tokens, index) if index is not None else len(tokens)
+        if index >= len(tokens):
+            return ""
     word = basename(tokens[index]).removesuffix(".exe")
     script = _script_run(tokens, index)
     if not script and SHELL_INTERPRETER.match(word):
@@ -874,22 +975,30 @@ def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -
         script = _script_operand(tokens, index)
     if not script and word.endswith(".sh"):
         script = tokens[index]
+    if not script and word in ("node", "nodejs"):
+        script = _node_script(tokens, index)
+    if not script and word == "pytest":
+        script = "pytest.py"
     path = script.replace("\\", "/")
     if "test" not in path.lower():   # every HEAVY and LONG member is a test file; a call that runs no test never loads the list
         return ""
     loaded = _heavy_suites()
     if loaded is None:
         return ""
-    heavy, guard_suite, long = loaded
+    heavy, guard_suite, long = loaded[:3]
     folder = folder_of()
-    named = [path]
-    if folder and not os.path.isabs(path):
-        named.append(os.path.normpath(os.path.join(folder, path)).replace("\\", "/"))
-    for member in list(heavy) + [name for name in long if name not in heavy]:
-        if "*" in member or not any(name == member or name.endswith("/" + member) for name in named):
-            continue
-        at = tokens.index(script, index) if script in tokens[index:] else index
-        return "" if _suite_narrowed(tokens, at, member == guard_suite, exported) else member
+    members = [member for member in list(heavy) + list(long) if "*" not in member]
+    for file, at, by_word in _suite_runs(tokens, index, word, script):
+        named = [file]
+        if folder and not os.path.isabs(file):
+            named.append(os.path.normpath(os.path.join(folder, file)).replace("\\", "/"))
+        for member in members:
+            if not any(name == member or name.endswith("/" + member) for name in named):
+                continue
+            if member not in heavy and _elsewhere(file, folder, member):
+                continue
+            if not _suite_narrowed(tokens, at, member == guard_suite, exported, long.get(member), by_word, member):
+                return member
     return ""
 
 
@@ -926,7 +1035,7 @@ AGENT_FULL_LINT_REASON = (
 SUITE_LINT_REASON = (
     "a whole-file run of a heavy suite takes minutes while the lanes wait on it, and the batch's CI shard jobs run it in full "
     "(decision lanes-run-no-full-ci-job). A draft pull request's run proves at most part of it: the merge queue's full run proves the rest. "
-    "Remedy: %s Run it in the background through `verdict`."
+    "Remedy: %s Then run the narrowed command in the background through `verdict`."
 )
 SUITE_NARROWINGS = (
     "set an env word in the same command that names one family or one case, as `GUARD_FAMILY=<family>` or `MUTATE_ONLY=<case text>`. "
@@ -941,24 +1050,41 @@ LONG_SUITE_REASON = (
     "a whole-file run of %s takes about %d s on a CI runner (measured %s), more on a busy Mac while the lanes wait for CPU "
     "(decision lanes-run-no-full-ci-job). Remedy: run the cases you add or change by name, with their red run on the old code: "
     "`<Class>` or `<Class>.<test>` after the file for a unittest file, a case name or `--list` for a file with its own runner "
-    "(its header says which). %s Run it in the background through `verdict`."
+    "(its header says which). %s Then run the named cases in the background through `verdict`."
 )
-LONG_SUITE_DRAFT = "The draft pull request's run runs the whole file for a change that reaches it, so push and let that run prove the rest."
+# A row whose `cases` is false is a file that takes no case name: any run of it is the whole file.
+LONG_SUITE_WHOLE_REASON = (
+    "a run of %s is a whole-file run: the file takes no class or case name, so a word after it narrows nothing. The whole file takes about %d s on a CI runner "
+    "(measured %s), more on a busy Mac while the lanes wait for CPU (decision lanes-run-no-full-ci-job).%s Remedy: run nothing of it here. %s"
+)
+LONG_SUITE_FLAGS = " Only %s runs less than the whole file."
+LONG_SUITE_DRAFT = ("The draft pull request's run runs the whole file for a change that reaches it, so push and let that run prove the rest. "
+                    "A lane with no draft pull request open opens its own first.")
 LONG_SUITE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
                     "only the merge queue's full run does, so the cases you run by name are your proof until then.")
+LONG_SUITE_WHOLE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
+                          "only the merge queue's full run does.")
 
 
 def agent_full_lint_reason(matched: str) -> str:
-    """The refusal text for `matched`, a word from FULL_LINT_WORDS, a HEAVY member or a LONG member: the narrowing the suite takes."""
+    """The refusal text for `matched`, a word from FULL_LINT_WORDS, a HEAVY member or a LONG member: the narrowing the suite takes, and the table's
+    unread line when the table was read in part (`_long_suites`)."""
     if matched in FULL_LINT_WORDS:
         return AGENT_FULL_LINT_REASON
     loaded = _heavy_suites()
     if loaded is not None and matched == loaded[1]:
-        return SUITE_LINT_REASON % SUITE_NARROWINGS[0]
-    if loaded is not None and matched not in loaded[0] and matched in loaded[2]:
+        text = SUITE_LINT_REASON % SUITE_NARROWINGS[0]
+    elif loaded is not None and matched not in loaded[0] and matched in loaded[2]:
         row = loaded[2][matched]
-        return LONG_SUITE_REASON % (matched, row["s"], row["measured"], LONG_SUITE_DRAFT if row.get("draft") else LONG_SUITE_QUEUE)
-    return SUITE_LINT_REASON % SUITE_NARROWINGS[2 if matched.endswith(".sh") else 1]
+        if row.get("cases", True):
+            text = LONG_SUITE_REASON % (matched, row["s"], row["measured"], LONG_SUITE_DRAFT if row.get("draft") else LONG_SUITE_QUEUE)
+        else:
+            flags = LONG_SUITE_FLAGS % " or ".join("`%s`" % flag for flag in row["flags"]) if row.get("flags") else ""
+            text = LONG_SUITE_WHOLE_REASON % (matched, row["s"], row["measured"], flags,
+                                              LONG_SUITE_DRAFT if row.get("draft") else LONG_SUITE_WHOLE_QUEUE)
+    else:
+        text = SUITE_LINT_REASON % SUITE_NARROWINGS[2 if matched.endswith(".sh") else 1]
+    return text + " " + loaded[3] if loaded is not None and loaded[3] else text
 
 
 # A PIPE OUT OF `verdict`. A pipeline's exit is its last stage's, so `verdict CMD | tail` returns
