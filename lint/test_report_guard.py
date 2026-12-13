@@ -153,16 +153,35 @@ def background_agent_launch(spawn, n=0):
     return [use, result]
 
 
-def background_agent_done(n, status="completed"):
+def background_agent_done(n, status="completed", summary=None):
     """The completion notice of background spawn n: a queued_command attachment whose prompt is a task
-    notification. Its tool-use-id is the spawn's own id, and its status is terminal."""
+    notification. Its tool-use-id is the spawn's own id, and its status is terminal. `summary` is the notice's own
+    summary text; unset, it is the status's default, so a case that names none reads the same notice as before."""
     cid = "toolu_bg%d" % n
     aid = "a%016x" % (0x51a7e0000 + n)
+    if summary is None:
+        summary = 'Agent "review" %s' % status
     prompt = ("<task-notification>\n<task-id>%s</task-id>\n<tool-use-id>%s</tool-use-id>\n"
-              "<status>%s</status>\n<summary>Agent \"review\" %s</summary>\n</task-notification>"
-              % (aid, cid, status, status))
+              "<status>%s</status>\n<summary>%s</summary>\n</task-notification>"
+              % (aid, cid, status, summary))
     return {"type": "attachment", "isSidechain": False,
             "attachment": {"type": "queued_command", "prompt": prompt}}
+
+
+def background_agent_resume(launch):
+    """A SendMessage that resumes the background agent that `launch` (background_agent_launch) started, and its result,
+    whose toolUseResult names that agent as resumedAgentId: the shape hooks/stall_watch.py reads. It is written here,
+    not imported from resume_records in hooks/test_stall_watch_stop.py, because importing that suite runs its module
+    setup (an atexit run-folder removal and a clock read)."""
+    aid = launch[1]["toolUseResult"]["agentId"]
+    cid = "toolu_resume_" + aid[-6:]
+    use = {"type": "assistant", "isSidechain": False, "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": cid, "name": "SendMessage",
+         "input": {"to": aid, "summary": "Continue the review", "message": "Continue and report again."}}]}}
+    body = {"success": True, "message": "Resuming agent %s" % aid[:7], "resumedAgentId": aid}
+    result = {"type": "user", "isSidechain": False, "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": cid, "content": json.dumps(body)}]}, "toolUseResult": body}
+    return [use, result]
 
 
 def keyed_spawn(spawn, n=0):
@@ -1770,6 +1789,144 @@ class DoneNamesModelsTests(unittest.TestCase):
         out = self.stop(records, "> **Done** BUILT the guard, PR #5 (builder sonnet, fix check sonnet)\n"
                                  "> **Next** Unstarted: none")
         self.assertIsNone(out, out and out["reason"])
+
+    # A background round-1 reviewer on haiku, launched before the session's last report. Its completion lands in the
+    # window after that report, beside the sonnet fix check the session then spawns. Done names the reviewer on haiku.
+    LATE_HAIKU_DONE = "> **Done** BUILT the guard, PR #5 (reviewer haiku)\n> **Next** Unstarted: none"
+
+    @staticmethod
+    def notice_record(n, shape, summary=None):
+        """Background spawn n's completion notice in `shape`: "attachment" is the queued command a turn holds mid-turn;
+        "user" is the same notice text as a user record, which starts a turn; "peer" is the same text inside a peer
+        note, the way a lane's message carries it."""
+        notice = background_agent_done(n, summary=summary)
+        if shape == "attachment":
+            return notice
+        if shape == "peer":
+            return peer_msg(notice["attachment"]["prompt"])
+        return {"type": "user", "isSidechain": False,
+                "message": {"role": "user", "content": [{"type": "text", "text": notice["attachment"]["prompt"]}]}}
+
+    def late_turn(self, shape, notice_first=False, repeat=None):
+        """The owner's turn: a background reviewer on haiku is launched, then the session's last report, then the
+        reviewer's completion (before the report when `notice_first`), then a sonnet fix check. `repeat`, with
+        `notice_first`, is the same notice block again after the report, in that shape: a repeat of a notice that
+        landed before the report. Returns the records and the records the scope check reads by identity."""
+        launch = background_agent_launch(self.REVIEWER_HAIKU_ROUND1, 0)
+        report = assistant_text(self.PRIOR_BUILDER_REPORT)
+        first = self.notice_record(0, shape)
+        fix = keyed_spawn(self.REVIEWER_FIX_VERIFIER_MARKER, 1)
+        again = self.notice_record(0, repeat) if repeat else None
+        before = [first, report] if notice_first else [report, first]
+        records = [human("do the task")] + launch + before + ([again] if again else []) + fix
+        return records, {"launch": launch[0], "first": first, "report": report, "fix": fix[0], "again": again}
+
+    def assert_window(self, records, report, inside, outside):
+        """The fixture's own scope, read before the verdict (P7). The window is the records after `report`, the session's
+        last report. Each record in `inside` must sit after it, and each in `outside` before it, by identity."""
+        at = next(i for i, rec in enumerate(records) if rec is report)
+        window = records[at + 1:]
+        for rec in inside:
+            self.assertTrue(any(rec is w for w in window),
+                            "fixture error: a record meant for the window sits before it")
+        for rec in outside:
+            self.assertFalse(any(rec is w for w in window),
+                             "fixture error: a record meant before the report sits in the window")
+
+    def test_dm_green_background_completion_after_report_counts_passes(self):
+        # Red on the old code: the window holds the sonnet fix check, but not the haiku reviewer that ran in it. Its
+        # completion lands in the window, so its haiku counts there and Done's "reviewer haiku" passes. Both notice
+        # shapes are judged, so a fix that reads one shape only fails the other.
+        for shape in ("attachment", "user"):
+            with self.subTest(shape=shape):
+                records, m = self.late_turn(shape)
+                self.assert_window(records, m["report"], inside=[m["first"], m["fix"]], outside=[m["launch"]])
+                out = self.stop(records, self.LATE_HAIKU_DONE)
+                reason = (out or {}).get("reason", "")
+                self.assertNotIn(RG.WRONG_NAME_MARK, reason,
+                                 "a background reviewer's completion lands in the window, so its haiku counts for it, "
+                                 "yet Done's reviewer haiku is refused (%s notice): %r" % (shape, reason))
+                self.assertIsNone(out, "Done's reviewer haiku is refused on a %s notice: %r" % (shape, reason))
+
+    def test_dm_green_resumed_agent_second_completion_counts_passes(self):
+        # Pin: the agent's first notice is its interim one, whose summary ends with the waiting text, and it lands before
+        # the report. The resume's run then completes in the window with a summary of its own: a later notice with
+        # different text, which counts. The window holds the resumed haiku run beside the sonnet fix check, so Done's
+        # "reviewer haiku" passes. The mutant that stops every window notice from counting refuses it.
+        from shared_names import AGENT_WAITING_TEXT  # noqa: E402  the one home of the waiting notice's text (hooks/shared_names.py)
+        self.assertTrue(AGENT_WAITING_TEXT, "fixture error: the waiting text is unset")
+        launch = background_agent_launch(self.REVIEWER_HAIKU_ROUND1, 0)
+        first = background_agent_done(0, summary='Agent "review" ' + AGENT_WAITING_TEXT)
+        report = assistant_text(self.PRIOR_BUILDER_REPORT)
+        resume = background_agent_resume(launch)
+        second = background_agent_done(0, summary='Agent "review" resumed and completed')
+        fix = keyed_spawn(self.REVIEWER_FIX_VERIFIER_MARKER, 1)
+        records = [human("do the task")] + launch + [first, report] + resume + [second] + fix
+        self.assert_window(records, report, inside=[resume[0], second, fix[0]], outside=[launch[0], first])
+        out = self.stop(records, self.LATE_HAIKU_DONE)
+        reason = (out or {}).get("reason", "")
+        self.assertNotIn(RG.WRONG_NAME_MARK, reason,
+                         "the resumed reviewer's second completion lands in the window, so its haiku counts for it, "
+                         "yet Done's reviewer haiku is refused: %r" % reason)
+        self.assertIsNone(out, "Done's reviewer haiku is refused after the resume's completion: %r" % reason)
+
+    def test_dm_red_background_agent_finished_before_report_blocks(self):
+        # Pin: a background reviewer whose completion lands before the report is no spawn of the window. Done's "reviewer
+        # haiku" stays refused beside the window's sonnet check. This is the case above with its notice moved before the
+        # report (P2 control). The mutant that makes the whole transcript the window passes it, so it is red there.
+        for shape in ("attachment", "user"):
+            with self.subTest(shape=shape):
+                records, m = self.late_turn(shape, notice_first=True)
+                self.assert_window(records, m["report"], inside=[m["fix"]], outside=[m["launch"], m["first"]])
+                out = self.stop(records, self.LATE_HAIKU_DONE)
+                self.assertIsNotNone(out, "Done named reviewer haiku, which no window reviewer ran, and passed "
+                                          "(%s notice)" % shape)
+                self.assertIn("'reviewer haiku' matches no reviewer spawn, which ran sonnet", out["reason"],
+                              "the refusal names another cause (%s notice): %r" % (shape, out["reason"]))
+        # A repeat of that notice in the window counts for nothing either. The same block arrives again after the report,
+        # as a queued command, a user record or a peer note, beside the window's sonnet fix check. Done's "reviewer haiku"
+        # is refused as on the old code: the window's models come from its own notices and spawns only.
+        for repeat in ("attachment", "user", "peer"):
+            with self.subTest(repeat=repeat):
+                records, m = self.late_turn("attachment", notice_first=True, repeat=repeat)
+                self.assert_window(records, m["report"], inside=[m["again"], m["fix"]],
+                                   outside=[m["launch"], m["first"]])
+                out = self.stop(records, self.LATE_HAIKU_DONE)
+                self.assertIsNotNone(out, "a repeat of a notice that landed before the report counted for the window, "
+                                          "so Done's reviewer haiku passed beside the window's sonnet (%s repeat)" % repeat)
+                self.assertIn("'reviewer haiku' matches no reviewer spawn, which ran sonnet", out["reason"],
+                              "the refusal names another cause (%s repeat): %r" % (repeat, out["reason"]))
+
+    LATE_SONNET_DONE = "> **Done** BUILT the guard, PR #5 (reviewer sonnet)\n> **Next** Unstarted: none"
+
+    def unspawned_late_turn(self, shape):
+        """Turn 1 ran a reviewer sonnet, launched a reviewer haiku in the background, then reported. The owner's next
+        message starts turn 2, which spawns nothing: the haiku's completion lands there, so the window holds no reviewer
+        spawn. Returns the records and the records the scope checks read by identity."""
+        early = keyed_spawn(self.REVIEWER_SONNET_EARLY, 1)
+        launch = background_agent_launch(self.REVIEWER_HAIKU_ROUND1, 0)
+        report = assistant_text(self.PRIOR_BUILDER_REPORT)
+        owner = human("the owner's next message")
+        late = self.notice_record(0, shape)
+        records = [human("do the task")] + early + launch + [report, owner, late]
+        return records, {"early": early[0], "launch": launch[0], "report": report, "owner": owner, "late": late}
+
+    def test_dm_red_late_completion_does_not_judge_an_unspawned_role(self):
+        # Red on the old code: the haiku reviewer's completion lands in a window with no reviewer spawn. The window's
+        # map then counts the reviewer as a role that ran haiku, and Done's "reviewer sonnet", which the turn's earlier
+        # reviewer ran, is refused. A late completion may only widen a role the window spawned, so the old code's
+        # window, which holds no reviewer, judges none and passes the name. Both notice shapes are judged.
+        for shape in ("attachment", "user"):
+            with self.subTest(shape=shape):
+                records, m = self.unspawned_late_turn(shape)
+                self.assert_window(records, m["report"], inside=[m["owner"], m["late"]],
+                                   outside=[m["early"], m["launch"]])
+                at_owner = next(i for i, rec in enumerate(records) if rec is m["owner"])
+                self.assertEqual(RG.spawn_models(records[at_owner + 1:]), {}, "fixture error: the turn holds a spawn")
+                self.assertEqual(self.window_models(records), {}, "fixture error: the window holds a reviewer spawn")
+                out = self.stop(records, self.LATE_SONNET_DONE)
+                self.assertIsNone(out, "a late haiku completion made the window judge the reviewer role, so Done's "
+                                       "reviewer sonnet was refused (%s notice): %r" % (shape, (out or {}).get("reason")))
 
 
 # The turns an Unstarted row is judged in: a builder turn, then the turns that spawned no builder. Each turn is
