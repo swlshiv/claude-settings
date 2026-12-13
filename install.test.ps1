@@ -1428,6 +1428,72 @@ if (-not $IsWin) {
     }
 }
 
+# ---- nestwin1 / nestwinprune1: install.ps1 lands a file in a subfolder of a landed folder, and prunes it once main drops it ----
+# lint is the landed folder, copy mode. nestwinprune1 seeds the config folder with a copy of a file main then drops, as an
+# earlier install would leave it, with a person's own file and folder beside it. Run 1 lands and records the subfolder file,
+# so the seed does not decide the verdict. Run 2 must prune the dropped file and keep the person's own file and folder.
+if ($IsWin) {
+try {
+    $NwUtf8 = [Text.UTF8Encoding]::new($false)
+    $NwRoot = Join-Path ([IO.Path]::GetTempPath()) ('claude-settings-nestwin-' + [guid]::NewGuid().ToString('N'))
+    $NwCo   = Join-Path $NwRoot 'clone'
+    $NwCfg  = Join-Path $NwRoot 'claude'
+    New-Item -ItemType Directory -Force -Path (Join-Path $NwCo 'lint\sub') | Out-Null
+    New-Item -ItemType Directory -Force -Path $NwCfg | Out-Null
+    Copy-Item -LiteralPath (Join-Path $Here 'install.ps1') -Destination (Join-Path $NwCo 'install.ps1')
+    [IO.File]::WriteAllText((Join-Path $NwCo 'CLAUDE.md'), "# nestwin content`n", $NwUtf8)
+    [IO.File]::WriteAllText((Join-Path $NwCo 'settings.json'), "{}`n", $NwUtf8)
+    [IO.File]::WriteAllText((Join-Path $NwCo 'landed-dirs.txt'), "lint`n", $NwUtf8)
+    [IO.File]::WriteAllText((Join-Path $NwCo 'lint\sub\nested_probe.py'), "# nested probe`n", $NwUtf8)
+
+    $NwRc  = Invoke-CopyModeInstall $NwCo $NwCfg (Join-Path $NwRoot 'run1.out')
+    $NwGot = Join-Path $NwCfg 'lint\sub\nested_probe.py'
+    $NwHas = Test-Path -LiteralPath $NwGot -PathType Leaf
+    Check "nestwin1: install.ps1 exits 0 with a file in a subfolder of a landed folder" ($NwRc -eq 0)
+    Check "nestwin1: install.ps1 lands lint\sub\nested_probe.py under the config folder" $NwHas
+    if ($NwHas) {
+        Check "nestwin1: lint\sub\nested_probe.py is a copy that holds the repo's text" ((-not (Test-ReparsePoint $NwGot)) -and ([IO.File]::ReadAllText($NwGot) -ceq [IO.File]::ReadAllText((Join-Path $NwCo 'lint\sub\nested_probe.py'))))
+    }
+} finally {
+    Remove-Item -Recurse -Force $NwRoot -ErrorAction SilentlyContinue
+}
+
+try {
+    $PrUtf8 = [Text.UTF8Encoding]::new($false)
+    $PrRoot = Join-Path ([IO.Path]::GetTempPath()) ('claude-settings-nestwinprune-' + [guid]::NewGuid().ToString('N'))
+    $PrCo   = Join-Path $PrRoot 'clone'
+    $PrCfg  = Join-Path $PrRoot 'claude'
+    New-Item -ItemType Directory -Force -Path (Join-Path $PrCo 'lint\sub') | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $PrCfg 'lint\sub\mine') | Out-Null
+    Copy-Item -LiteralPath (Join-Path $Here 'install.ps1') -Destination (Join-Path $PrCo 'install.ps1')
+    [IO.File]::WriteAllText((Join-Path $PrCo 'CLAUDE.md'), "# nestwinprune content`n", $PrUtf8)
+    [IO.File]::WriteAllText((Join-Path $PrCo 'settings.json'), "{}`n", $PrUtf8)
+    [IO.File]::WriteAllText((Join-Path $PrCo 'landed-dirs.txt'), "lint`n", $PrUtf8)
+    $PrSrc = Join-Path $PrCo 'lint\sub\gone_probe.py'
+    [IO.File]::WriteAllText($PrSrc, "# gone probe`n", $PrUtf8)
+    # The config folder as an earlier install left it: a copy of the file main drops, the install marker (so this is a
+    # repeat install and makes no .bak), and a person's own file and folder beside it.
+    [IO.File]::WriteAllText((Join-Path $PrCfg 'lint\sub\gone_probe.py'), "# gone probe`n", $PrUtf8)
+    [IO.File]::WriteAllText((Join-Path $PrCfg '.claude-settings-installed'), '', $PrUtf8)
+    [IO.File]::WriteAllText((Join-Path $PrCfg 'lint\sub\manual_probe.py'), "a person wrote this`n", $PrUtf8)
+    [IO.File]::WriteAllText((Join-Path $PrCfg 'lint\sub\mine\notes.txt'), "a person wrote this too`n", $PrUtf8)
+
+    $PrRc1 = Invoke-CopyModeInstall $PrCo $PrCfg (Join-Path $PrRoot 'run1.out')
+    Remove-Item -LiteralPath $PrSrc -Force
+    $PrRc2 = Invoke-CopyModeInstall $PrCo $PrCfg (Join-Path $PrRoot 'run2.out')
+    $PrManual = Join-Path $PrCfg 'lint\sub\manual_probe.py'
+    $PrNotes  = Join-Path $PrCfg 'lint\sub\mine\notes.txt'
+    Check "nestwinprune1: both runs exit 0" (($PrRc1 -eq 0) -and ($PrRc2 -eq 0))
+    Check "nestwinprune1: run 2 removes lint\sub\gone_probe.py, which main dropped" (-not (Test-Path -LiteralPath (Join-Path $PrCfg 'lint\sub\gone_probe.py')))
+    Check "nestwinprune1: a person's own file lint\sub\manual_probe.py is kept with its text" ((Test-Path -LiteralPath $PrManual -PathType Leaf) -and ([IO.File]::ReadAllText($PrManual) -ceq "a person wrote this`n"))
+    Check "nestwinprune1: a person's own folder lint\sub\mine\notes.txt is kept with its text" ((Test-Path -LiteralPath $PrNotes -PathType Leaf) -and ([IO.File]::ReadAllText($PrNotes) -ceq "a person wrote this too`n"))
+} finally {
+    Remove-Item -Recurse -Force $PrRoot -ErrorAction SilentlyContinue
+}
+} else {
+    Write-Host 'SKIP: nestwin1, nestwinprune1 (Windows only)'
+}
+
 # ---- gap: the embedded post-merge hook body (install.ps1's Install-PostMergeHook) is not --
 # covered here. It is a heredoc written into .git\hooks\post-merge and run by `git` itself on
 # a real `git pull`, under `sh` inside Git Bash, not by any PowerShell function this file can
