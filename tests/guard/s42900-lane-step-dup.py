@@ -289,9 +289,12 @@ stepdup_create("a create_session titled for a lane on dup-step-a is allowed when
 # a parent id and no tag, the shape a standing session has; the parent id alone would make it a lane.
 STEPDUP_TRIAGE_CLONE = lt_lease_clone("stepdup-triage", holder=ROLE_OTHER)
 # Refused: a brief to a triage target with no whole list read is refused as unproved.
+# The lease read runs git, so the PATH the case gets holds git as well as the fake gh (a PATH with the fake gh alone reads no lease).
+STEPDUP_TRIAGE_PATH = STEPDUP_NO_OPEN_PR + os.pathsep + GIT_PATH
 stepdup_send("a lane brief for dup-step-a to a triage lease holder is refused with no whole list_sessions read, as unproved",
              "deny", role_path("step-triage"), STEPDUP_BRIEF, target=ROLE_OTHER, carries="does not prove",
-             cwd=STEPDUP_TRIAGE_CLONE)
+             cwd=STEPDUP_TRIAGE_CLONE, env_path=STEPDUP_TRIAGE_PATH)
 # Allowed: the same brief to the same triage target passes once a whole read shows no carrier.
 stepdup_send("a lane brief for dup-step-a to a triage lease holder is allowed with a whole list_sessions read that shows no carrier",
-             "allow", role_path("step-triage-listed"), STEPDUP_BRIEF, target=ROLE_OTHER, cwd=STEPDUP_TRIAGE_CLONE)
+             "allow", role_path("step-triage-listed"), STEPDUP_BRIEF, target=ROLE_OTHER, cwd=STEPDUP_TRIAGE_CLONE,
+             env_path=STEPDUP_TRIAGE_PATH)

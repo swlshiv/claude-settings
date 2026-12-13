@@ -57,9 +57,10 @@ step_refuse("a brief after two blank lines is judged: the marker is the first no
 step_refuse("a brief to a lane whose title is not the lane form is refused: its topic cannot be read",
             role_path("title-no-form-lane"), "Lane brief: icon-c. Topic: icons.")
 # Allowed: a record that carries a lane tag and nothing else is no lane. No parent id and no lane-form title make it so,
-# whatever its tags say (no guard reads a session tag), so the brief passes unjudged, though its topic is icons.
+# whatever its tags say (no guard reads a session tag), so the brief passes unjudged, though its topic is icons. The brief
+# names step icon-a, which the record does not hold, so the transcript also holds a whole list read with no live carrier.
 step_allow("a brief for topic colors to a record that carries only a lane tag, with no parent and no lane title, is allowed",
-           role_path("tag-only-record"), "Lane brief: icon-a. Topic: colors.")
+           role_path("tag-only-listed"), "Lane brief: icon-a. Topic: colors.")
 # Refused, and a lane with a lane-form title and no parent id is still a lane: its title's topic decides the brief.
 step_refuse("a lane title with no parent id still makes a lane: a brief for topic colors to topic icons is refused",
             role_path("title-topic-no-parent"), "Lane brief: icon-a. Topic: colors.",

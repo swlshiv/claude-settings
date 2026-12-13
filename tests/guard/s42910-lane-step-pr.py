@@ -79,7 +79,7 @@ def steppr_create(name, expected, env_path, prompt=LANE_PROMPT, slug=STEPPR_SLUG
     `transcript` is the session's records (the empty step-dup read when None). An allow must print nothing."""
     add(prefix + name, expected, rule=None if expected == "allow" else rule, tool=CREATE_SESSION,
         cwd=NOGIT, transcript=transcript or role_path("stepdup-create-empty"), env=ROLE_ENV, silent=expected == "allow",
-        carries=carries, env_path=env_path, title="Lane %s: do the step" % slug, prompt=prompt,
+        carries=carries, env_path=env_path, title="Lane %s: do-the-step" % slug, prompt=prompt,
         effort=effort, model="sonnet", source_url=LANE_SOURCE_URL)
 
 
