@@ -5207,8 +5207,9 @@ def plain_text(text):
 
 def tracked_as_symlink(wt, path):
     """True when git's index at `wt` records `path` as a symlink (mode 120000). A checkout that cannot make symlinks (Git for Windows with core.symlinks off)
-    writes such a path as a plain file holding the target text, so only the index tells it from a regular file. False when git cannot say."""
-    c, out = git(wt, "ls-files", "-s", "--", path)
+    writes such a path as a plain file holding the target text, so only the index tells it from a regular file. False when git cannot say.
+    Cost: one `git ls-files` start per call; read_backing calls it once per cited file, and prose_judge_body keeps each file's text once per build."""
+    c, out = git(wt, "--literal-pathspecs", "ls-files", "-s", "--", path)
     return not c and out.startswith("120000 ")
 
 def read_backing(wt, backing):
