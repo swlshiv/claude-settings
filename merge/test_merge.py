@@ -1300,12 +1300,14 @@ class ConfirmHead(Env):
         # through the enqueue and releases it, and leaves the after-merge tail to the queued merge's own confirm.
         # Rows: the merge lock is free; another run holds it and lets go after two pauses, inside the bound, so the enqueue waits and then
         # enqueues; another run holds it past the bound, so the enqueue refuses with Held after the last pause. The bound is set here
-        # (15 s in 5 s pauses, three tries), so no row sleeps.
+        # (15 s in 5 s pauses, three tries), so no row sleeps. The last row's clock moves 10 s per pause (each try costs its reads as much
+        # as its pause), so the 15 s deadline ends the wait after two pauses, before the third try: the deadline ends it, not the count.
         bound, poll = 15, 5
-        rows = (("the merge lock is free", False, None),
-                ("another run holds it and frees it within the bound", True, 2),
-                ("another run holds it past the bound", True, None))
-        for i, (name, rival_holds, release_after) in enumerate(rows):
+        rows = (("the merge lock is free", False, None, 0, []),
+                ("another run holds it and frees it within the bound", True, 2, 0, [poll] * 2),
+                ("another run holds it past the bound", True, None, 0, [poll] * 3),
+                ("another run holds it past the deadline, before the third try", True, None, 2, [poll] * 2))
+        for i, (name, rival_holds, release_after, clock_scale, want) in enumerate(rows):
             with self.subTest(lock=name), unittest.mock.patch.object(merge, "ENQUEUE_LOCK_WAIT_SECONDS", bound, create=True), \
                     unittest.mock.patch.object(merge, "ENQUEUE_LOCK_POLL_SECONDS", poll, create=True):
                 if i:
@@ -1316,15 +1318,16 @@ class ConfirmHead(Env):
                 head = self.head()
                 lock_seen = []
                 self.host.on_enqueue = lambda: lock_seen.append(self.lock_ref())  # read from origin inside the call, while the confirm holds the lock
-                rival, rival_ref, pauses = merge.GitLock(self.other, now=lambda: self.now), None, []
+                rival, rival_ref, clock = merge.GitLock(self.other, now=lambda: self.now), None, MovingClock(scale=clock_scale)
                 if rival_holds:
                     rival_ref = rival.acquire("main", 600)
-                def pause(seconds):  # the take's pause, counted; the rival run lets go after `release_after` pauses
-                    pauses.append(seconds)
-                    if release_after is not None and len(pauses) == release_after:
+                def pause(seconds):  # the take's pause, counted and moved by the clock; the rival run lets go after `release_after` pauses
+                    clock.pause(seconds)
+                    if release_after is not None and len(clock.pauses) == release_after:
                         rival.release("main", rival_ref)
                 self.lock.pause = pause
-                rc, out, err = self.run_args("7", "--confirm", "--head", head)
+                with unittest.mock.patch.object(merge, "time", clock):
+                    rc, out, err = self.run_args("7", "--confirm", "--head", head)
                 self.assertFalse(getattr(self.host, "merged", False), "the PUT was sent under a merge_queue rule:\n" + out + err)
                 if rival_holds and release_after is None:
                     self.assertEqual(rc, 1, "the enqueue met a lock held past the bound and was not refused:\n" + out + err)
@@ -1341,8 +1344,7 @@ class ConfirmHead(Env):
                     self.assertIn(line, out + err, "the queued confirm did not print QUEUED_LINE")
                     self.assertTrue(self.head(), "the queued confirm cut the branch: the after-merge tail ran before the group merged")
                     self.assertFalse(os.path.exists(os.path.join(self.co, "after.txt")), "the afterMerge tail ran on the enqueue run")
-                expected = [] if not rival_holds else [poll] * (release_after if release_after is not None else bound // poll)
-                self.assertEqual(pauses, expected, "the enqueue waited the wrong number of pauses for the merge lock")
+                self.assertEqual(clock.pauses, want, "the enqueue waited the wrong number of pauses for the merge lock")
 
     def test_a_fast_only_green_proof_is_refused_on_the_put_path(self):
         # build D's fast PR run skips the suite jobs, so the rollup is green over a fast-only proof. With no queue the PUT path is the one that
