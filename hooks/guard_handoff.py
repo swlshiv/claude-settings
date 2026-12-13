@@ -486,7 +486,7 @@ def _spawn_prompt(transcript, agent_id):
 
 def agent_brief_text(payload):
     """The brief of the agent this payload comes from, or None when it cannot be read. `transcript_path` is the
-    parent's; the agent's own file sits under its subagents folder, a workflow agent's one run folder deeper."""
+    parent's; the agent's own file sits in own_session.agent_transcript_dir, a workflow agent's one run folder deeper."""
     agent, transcript = payload.get("agent_id"), payload.get("transcript_path")
     if not isinstance(agent, str) or not isinstance(transcript, str) or not transcript:
         return None
