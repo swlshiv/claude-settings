@@ -1899,6 +1899,22 @@ class UnstartedItemsTests(unittest.TestCase):
             # Catches: a "waits" verb reaches a PR inside the parenthesis after it, so the wait is refused.
             (self.DONE + "> **Next** Unstarted: lint-stub, flaky-test waits (a debt in PR #3679)",
              "a wait verb reaches the PR in a parenthesis after it"),
+            # Catches: a "none - " lead-in on a PR wait names no file, so the turn passes.
+            (self.DONE + "> **Input Needed** None.\n"
+             "> **Next** Unstarted: none - lint-stub waits on PR #3679 to merge",
+             "none with a dash, then a PR wait"),
+            # Catches: "nothing is ready and" before a PR wait names no file, so the turn passes.
+            (self.DONE + "> **Input Needed** None.\n"
+             "> **Next** Unstarted: nothing is ready and lint-stub waits on PR #3679",
+             "nothing is ready, then a PR wait"),
+            # Catches: a PR wait as a sub-bullet under "none" names no file, so the turn passes.
+            (self.DONE + "> **Input Needed** None.\n"
+             "> **Next** Unstarted: none\n>   - lint-stub waits on PR #3679 to merge",
+             "a PR wait as a sub-bullet under none"),
+            # Catches: a PR wait as a flat bullet after "- Unstarted:" names no file, so the turn passes.
+            (self.DONE + "> **Input Needed** None.\n"
+             "> **Next**\n> - Unstarted:\n> - lint-stub waits on PR #3679 to merge",
+             "a PR wait as a flat bullet after Unstarted"),
         ], turns=ALL_TURNS)
 
     def test_un_red_shared_file_only_wait_blocks(self):
