@@ -134,6 +134,22 @@ def queue_reads(jobs=None, runs=None):
             "actions/runs": {"workflow_runs": runs}, "actions/runs/8/jobs": {"jobs": jobs}}
 
 
+def repo_queue_jobs(changes=None):
+    """The jobs of a green merge queue group of this repo's checks.yml (the pinned copy), split as the daily splits them: every job the
+    queue starts passed with one step that ran, and the jobs that never run on a pull request skipped with no steps. `changes` maps a
+    job to its conclusion, or to a (conclusion, steps) pair."""
+    sys.path.insert(0, os.path.join(pin, "lint"))
+    import all_jobs_passed_rules
+    import test_windows_split
+    with open(os.path.join(pin, ".github", "workflows", "checks.yml"), encoding="utf-8") as handle:
+        text = handle.read()
+    off = set(all_jobs_passed_rules.split_jobs(text)[1])
+    rows = {name: ("skipped", []) if name in off else ("success", [step("Run")]) for name in sorted(test_windows_split.all_jobs(text))}
+    for name, change in (changes or {}).items():
+        rows[name] = change if isinstance(change, tuple) else (change, [] if change == "skipped" else [step("Run", change)])
+    return [{"name": name, "status": "completed", "conclusion": conclusion, "steps": steps} for name, (conclusion, steps) in rows.items()]
+
+
 def caller_jobs():
     """Every job of the calling workflow, and which of them are macOS jobs, read by the pinned copy's own reader (lint/test_windows_split.py)."""
     sys.path.insert(0, os.path.join(pin, "lint"))
@@ -183,6 +199,11 @@ CASES["queue_green"] = (queue_reads(), {})
 CASES["queue_records_only"] = (queue_reads([job(ROLLUP), job("scope"), job("lint", "skipped", steps=[]), job("test-mac", "skipped", steps=[])]), {})
 CASES["queue_scope_skipped"] = (queue_reads([job(ROLLUP), job("scope"), job("lint", "skipped", steps=[]), job("test-mac")]), {})
 CASES["queue_no_run"] = (queue_reads(runs=[]), {})
+# A suite job that ended success with every step skipped ran nothing: the daily refuses it, the push path does not. mutation-report is
+# the one job whose steps a queue run never runs, so its empty steps leave a full repo queue run proven (the control).
+CASES["queue_lint_steps_skipped"] = (queue_reads([job(ROLLUP), job("scope"), job("lint", steps=[step("Run", "skipped")]), job("test-mac")]), {})
+CASES["queue_repo_green"] = (queue_reads(repo_queue_jobs()), {})
+CASES["queue_repo_mutation_steps_skipped"] = (queue_reads(repo_queue_jobs({"mutation-report": ("success", [step("Run", "skipped")])})), {})
 routes, extra = CASES[case]
 
 
@@ -251,5 +272,9 @@ queued queue_scope_skipped false "$mapped"
 queued queue_no_run false
 pinned queue_records_only true
 pinned queue_scope_skipped true "$mapped"
+queued queue_lint_steps_skipped false
+pinned queue_lint_steps_skipped true
+queued queue_repo_green true "$macos_caller"
+queued queue_repo_mutation_steps_skipped true "$macos_caller"
 
 exit "$bad"
