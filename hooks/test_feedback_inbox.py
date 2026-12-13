@@ -1174,9 +1174,13 @@ def app_owner_rec(text):
     return owner_content_rec(app_owner_content(text))
 
 
-# A started session's seed: the brief the host writes as that session's first prompt. SPAWN_SEED_HEAD opens it.
+# A started session's seed: the brief the host writes as that session's first prompt. The host opens it with one of two
+# heads, Background or Task. Each head is cased below, so a head the guard misses fails its own check.
 SEED_BRIEF = ("Background (from the session that started this one):\n"
               "Run the page check on the open item, then reply with the result.")
+TASK_SEED_BRIEF = ("Task (from the session that started this one):\n"
+                   "Run the page check on the open item, then reply with the result.")
+SEED_BRIEFS = (("background head", SEED_BRIEF), ("task head", TASK_SEED_BRIEF))
 
 
 def seed_app_rec(text):
@@ -1704,13 +1708,14 @@ def expect_seed_anchors_nothing(name, p, item_id):
 
 
 def case_app_led_seed_anchors_no_page_item():
-    """A started session's seed behind an app block is the session that started it speaking, not the owner. An inbox
-    block with the seed's text anchors no item: its record is on disk, and the page check reads it as no owner message.
-    Control: the owner's own prompt that an app block leads, with no send, still blocks."""
+    """A started session's seed behind an app block is the session that started it speaking, not the owner, under either
+    head. An inbox block with the seed's text anchors no item: its record is on disk, and the page check reads it as no
+    owner message. Control: the owner's own prompt that an app block leads, with no send, still blocks."""
     p = page_run(new_cfg(), "page-seed-control", [("98: a", (PAGE_ITEM,))], [app_owner_rec("98: a")])
     expect_send_missing("page: control, an owner prompt an app block leads, with no send, blocks", p, "fb-0958-7", "98")
-    p = page_run(new_cfg(), "page-seed", [(SEED_BRIEF, (PAGE_ITEM,))], [seed_app_rec(SEED_BRIEF)])
-    expect_seed_anchors_nothing("page: a seed behind an app block anchors no item", p, "fb-0958-7")
+    for head, brief in SEED_BRIEFS:
+        p = page_run(new_cfg(), "page-seed-" + head.split()[0], [(brief, (PAGE_ITEM,))], [seed_app_rec(brief)])
+        expect_seed_anchors_nothing("page: a %s seed behind an app block anchors no item" % head, p, "fb-0958-7")
 
 
 # --------------------------------------------------------------------------- page filing (the waiting copy)
@@ -4870,14 +4875,16 @@ def case_typed_check_in_words_are_saved():
 
 
 def case_app_led_seed_is_not_saved():
-    """A started session's seed behind an app block is no typed word. With no transcript record on disk to read, capture
-    saves nothing. Control: the owner's typed words behind an app block, with no record, are saved once."""
-    for label, transcript in (("no transcript path", None), ("an empty transcript", "empty")):
-        cfg, sid = new_cfg(), "seed-capture"
-        path = None if transcript is None else transcript_lines(cfg)
-        p = capture_from(cfg, sid, app_prompt(SEED_BRIEF), path)
-        check("app-led seed, %s: hook ran" % label, ran_central(p), p.desc())
-        check("app-led seed, %s: not saved" % label, captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    """A started session's seed behind an app block is no typed word, under either head. With no transcript record on disk
+    to read, capture saves nothing. Control: the owner's typed words behind an app block, with no record, are saved once."""
+    for head, brief in SEED_BRIEFS:
+        for label, transcript in (("no transcript path", None), ("an empty transcript", "empty")):
+            cfg, sid = new_cfg(), "seed-capture"
+            path = None if transcript is None else transcript_lines(cfg)
+            p = capture_from(cfg, sid, app_prompt(brief), path)
+            check("app-led seed, %s, %s: hook ran" % (head, label), ran_central(p), p.desc())
+            check("app-led seed, %s, %s: not saved" % (head, label), captured_texts(cfg, sid) == [],
+                  captured_texts(cfg, sid))
     cfg, sid = new_cfg(), "seed-capture-control"
     p = capture_from(cfg, sid, app_prompt(TYPED_NOTE))
     check("app-led typed words, no record: hook ran", ran_central(p), p.desc())
