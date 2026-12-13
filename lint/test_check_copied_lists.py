@@ -422,7 +422,9 @@ class TestFiles(unittest.TestCase):
         # flag the test only. Row 5: a new product list passes when the change edits its older test. Row 6: a new list in a product
         # file that already holds another list is refused. Row 7: the base file's list shares 2 of 12 strings, under SHARE, so the
         # new list is still new and its older test is its home. Row 8: `--all` keeps two files whose markers name each other apart.
+        # Row 9: a product list whose only other holder is a `_test_*` helper passes, since a helper is no home.
         pin = "lint/test_pinned.py"
+        helper = "lint/_test_pinned.py"
         product = "hooks/copy_flags.py"
         test_home = "move the list to one non-test file, and import it in both."
         other_list = ["own-flag-%02d" % n for n in range(1, 13)]  # no string of TWELVE
@@ -450,6 +452,8 @@ class TestFiles(unittest.TestCase):
              {mark_a: "# copy-of: %s: the reader keeps its own copy\n" % mark_b + py_list("UV_FLAGS", TWELVE),
               mark_b: "# copy-of: %s: the reader keeps its own copy\n" % mark_a + py_list("UV_FLAGS", TWELVE)},
              None, None, None, [mark_a, mark_b], True),
+            ("product list whose only other holder is a _test_ helper", {helper: py_list("PINNED", TWELVE)},
+             {product: py_list("UV_FLAGS", TWELVE)}, None, None, [product], False),
         ]
         for kind, base_files, head, flag, text, clear, tree in shapes:
             with self.subTest(kind=kind):
@@ -802,6 +806,13 @@ VALUE_HOME = (
     'NEG_LIMIT_VALUE = -5\n'
     'LONG_TEXT = "cpl-long-part-one cpl-long-part-two"\n'
     'SPECIAL_TEXT = "cpl#01 // cpl/*03 don\'t edit"\n'
+    'CHAIN_ONE = CHAIN_TWO = "page-chain"\n'  # a chain: each name of it is a constant
+    'REBOUND_TEXT = "cpl-old-bound-one"\n'  # a name bound twice: only the last binding is the home's value
+    'REBOUND_TEXT = "cpl-new-bound-two"\n'
+    'AUG_TEXT = "cpl-aug-bound-one"\n'  # a name last bound by += is no constant
+    'AUG_TEXT += "-tail"\n'
+    'CALL_TEXT = "cpl-call-bound-one"\n'  # a name last bound by a call is no constant
+    'CALL_TEXT = str("cpl-call-bound-two")\n'
 )
 
 
@@ -823,23 +834,29 @@ def value_refusals(out):
 class ValuesRefused(unittest.TestCase):
     """Behaviour 1 and 2: a constant a range adds is refused when a home holds its value under the same name, when the name says
     enough (2 words for a string, 3 for a number), or, for a string of 12 characters or more, under any name (`as NAME`). The line
-    names the copy's file and line, the home and its line, and the fix."""
+    names the copy's file and line, the home and its line, and the fix. Every name of a chain (`A = B = "x"`) is a home, and a name
+    bound twice reads its last binding, so its line is the last one."""
 
     def test_copy_is_refused_under_the_same_name_or_a_long_string_under_any_name(self):
+        # The optional sixth field is the home line's text when `home_name = ` does not find it (a name bound twice).
         rows = [
             ("same name, short string", "DEFAULT_BRANCH", "trunk-main", "DEFAULT_BRANCH", None),
             ("same name, 3-word number", "GIT_TIMEOUT_LIMIT", 300, "GIT_TIMEOUT_LIMIT", None),
             ("12 characters, another name", "OTHER_TEXT", AT_LONG, "FLAG_TEXT", "FLAG_TEXT"),
+            ("second name of a chain, same name", "CHAIN_TWO", "page-chain", "CHAIN_TWO", None),
+            ("bound twice, the last value", "OTHER_BOUND", "cpl-new-bound-two", "REBOUND_TEXT", "REBOUND_TEXT",
+             'REBOUND_TEXT = "cpl-new-bound-two"'),
         ]
-        for kind, name, value, home_name, as_name in rows:
+        for row in rows:
+            kind, name, value, home_name, as_name = row[:5]
+            needle = row[5] if len(row) > 5 else home_name + " = "
             with self.subTest(kind=kind):
                 head = {"hooks/copy_consts.py": "import os\n" + const_text(name, value)}
                 root, base = make_repo("refused-" + kind.replace(" ", "-").replace(",", ""), base={VALUE_HOME_PATH: VALUE_HOME},
                                        head=head)
                 rc, out = check_range(root, base, kept={})
                 self.assertEqual(rc, 1, out)
-                want = value_line("hooks/copy_consts.py", 2, name, value, VALUE_HOME_PATH, line_of(VALUE_HOME, home_name + " = "),
-                                  as_name)
+                want = value_line("hooks/copy_consts.py", 2, name, value, VALUE_HOME_PATH, line_of(VALUE_HOME, needle), as_name)
                 self.assertEqual(value_refusals(out), [want], out)
 
 
@@ -898,17 +915,21 @@ class ValuesPassing(unittest.TestCase):
                 self.assert_only_the_control_refused(root, base_sha)
 
     def test_test_file_constant_passes_beside_a_refused_control(self):
-        # A test file is neither judged nor a home: its DEFAULT_BRANCH holds the product's value and is not named.
-        root, base_sha = make_repo("pass-test-file", base={VALUE_HOME_PATH: VALUE_HOME},
-                                   head=with_control({"lint/test_copy.py": "import os\n" + BRANCH_LINE}))
-        self.assert_only_the_control_refused(root, base_sha)
+        # A test file or a `_test_*` helper is neither judged nor a home: its DEFAULT_BRANCH holds the product's value and is not named.
+        for path in ("lint/test_copy.py", "lint/_test_copy.py"):
+            with self.subTest(path=path):
+                root, base_sha = make_repo("pass-" + path.split("/")[-1][:-3], base={VALUE_HOME_PATH: VALUE_HOME},
+                                           head=with_control({path: "import os\n" + BRANCH_LINE}))
+                self.assert_only_the_control_refused(root, base_sha)
 
     def test_product_constant_held_only_by_a_test_passes_beside_a_refused_control(self):
-        # The only other holder is a test file, which is no home, so the product constant is not refused.
-        base = {VALUE_HOME_PATH: VALUE_HOME, "lint/test_held.py": 'HELD_TEXT = "cpl-held-by-test"\n'}
-        root, base_sha = make_repo("pass-held-by-test", base=base,
-                                   head=with_control({"lint/product_held.py": 'PRODUCT_HELD = "cpl-held-by-test"\n'}))
-        self.assert_only_the_control_refused(root, base_sha)
+        # The only other holder is a test file or a `_test_*` helper, and neither is a home, so the product constant is not refused.
+        for holder in ("lint/test_held.py", "lint/_test_held.py"):
+            with self.subTest(holder=holder):
+                base = {VALUE_HOME_PATH: VALUE_HOME, holder: 'HELD_TEXT = "cpl-held-by-test"\n'}
+                root, base_sha = make_repo("pass-held-by-" + holder.split("/")[-1][:-3], base=base,
+                                           head=with_control({"lint/product_held.py": 'PRODUCT_HELD = "cpl-held-by-test"\n'}))
+                self.assert_only_the_control_refused(root, base_sha)
 
     def test_marker_with_a_reason_and_an_equal_value_passes_beside_a_refused_control(self):
         root, base_sha = make_repo("pass-marked", base={VALUE_HOME_PATH: VALUE_HOME},
@@ -924,11 +945,16 @@ class ValuesPassing(unittest.TestCase):
 
     def test_forms_the_check_does_not_read_pass_beside_a_refused_control(self):
         # A bool, None, a negative number, a tuple unpack and a constant inside a function are not module constants read here.
+        # The copies of REBOUND_TEXT's old value, and of the values of AUG_TEXT and CALL_TEXT, pass too: a name bound twice
+        # holds its last value, and a name last bound by += or by a call is no constant.
         unread = (
             "DEBUG_MODE_FLAG = True\n"
             "EMPTY_MODE_NAME = None\n"
             "NEG_LIMIT_VALUE = -5\n"
             'FIRST_TEXT, SECOND_TEXT = "cpl-flag-abc", "merge-lanes"\n'
+            'OLD_BOUND_TEXT = "cpl-old-bound-one"\n'
+            'AUG_COPY_TEXT = "cpl-aug-bound-one"\n'
+            'CALL_COPY_TEXT = "cpl-call-bound-one"\n'
             "def read_nested():\n"
             '    NESTED_OTHER = "%s"\n' % AT_LONG
         )
