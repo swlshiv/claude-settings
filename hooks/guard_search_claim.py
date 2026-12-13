@@ -36,11 +36,12 @@ Rule index:
       line (plain or bold; lint/check_plan_refuter.py refuter_lines, run_id and date_and_verdict, the one reader of that
       form) to a plan directly in the plans home, unless the run it names rests the line: that agent id is a refuter run of
       this session that finished with a date in US Central time (hooks/local_time.py central_parts) of <date> and a report
-      that opens with <verdict>. Nothing else picks the run: no plan name, no newest run. A line with no run id is refused,
-      and so is one run id that another plan in the commit, or in HEAD's plans home (one `git grep -F` of `(run <id>`; a plan the
+      whose verdict word (report_verdict) is <verdict>. Nothing else picks the run: no plan name, no newest run. A line with no
+      run id is refused, and so is one run id that another plan in the commit, or in HEAD's plans home (one `git grep -F` of `(run <id>`; a plan the
       change moves is no second plan), already names. The refusal prints, newest first, the line each finished refuter run
       of the session gives (at most LISTED_MAX, and how many there are), with the first words of that run's brief under it. A
-      run whose report gives no verdict word backs a line that names it, with any date and verdict word, and prints no line.
+      run whose every finish gives no verdict word backs a line that names it with the date of a finish and any verdict word, and
+      prints no line, only its id, brief and finish dates.
       A run counts when its Agent result is not a background launch, or when its task-notification
       says completed, keyed by the notice's task id (the agent id), so a resumed refuter finishes again; the session
       transcript is the parent's when an agent commits. A line that any parent of the commit holds (HEAD, MERGE_HEAD,
@@ -310,22 +311,17 @@ REFUTER_CUE = re.compile(r"\bcommit\b")  # the cheap first test of a command: no
 REFUTER_CITE = "(decision plan-needs-refuter, a Refuter line in a plan rests on a refuter run that finished this session)"
 REFUTER_REASON = ("This commit adds a Refuter line to a plan, and a line does not rest on a refuter run that finished in this "
                   "session. A line ends `(run <agent id>)`, the id of the refuter run that vetted the plan, and gives that run's "
-                  "finish date in US Central time and the verdict word its report opens with. Only the run named decides. A "
+                  "finish date in US Central time and the verdict word its report gives. Only the run named decides. A "
                   "refuter an agent ran counts only in the session that spawned it. Lines:")
 REFUTER_NO_RUN = "To fix: spawn a refuter on the plan, then write its line as the form says, then commit again."
-REFUTER_SILENT = ("A finished run whose report gives no verdict word to read backs a line that names it by `(run <agent id>)`, "
-                  "with any date and verdict word. Those runs, newest first")
+REFUTER_SILENT = ("A finished run whose report gives no verdict word to read, at any of its finishes, backs a line that names it by "
+                  "`(run <agent id>)`, with the date of a finish and any verdict word. Those runs, newest first")
 REFUTER_COPY = "To fix: copy the line of the run that vetted this plan, then commit again. Finished runs, newest first:"
-# A verdict word, past markdown marks, a list marker (`1.`, `(1)`) and a `Verdict` label in any bold form (`**Verdict:** x`,
-# `**Verdict**: x`, `Verdict - x`). Group 1 is the label, group 2 the word after it; a bare label (`## Verdict`) has no group 2.
-VERDICT_LEAD = re.compile(r"[\s*_#>`-]*(?:(?:\(\d+\)|\d+[.)])(?=\s)[\s*_#>`-]*)?"
-                          r"(?:(verdict)\b[\s*_`]*(?:[:=–—-][\s*_`]*)?)?([A-Za-z][\w-]*)?", re.I)
-# The notices the harness puts ahead of a report that relays text others wrote, raw or with `<` escaped: not the report's own words.
-REPORT_NOTICE = re.compile(r"\s*(?:\[harness:|(?:<|&lt;)artifact-content-authored-by-others|"
-                           r"This agent read Artifact content written by people other than you)", re.I)
-# A report whose first line gives no word: the first `Verdict` label's word, else the first of the three verdicts, in its first lines.
-VERDICT_ELSEWHERE = re.compile(r"\bverdict\b[\s*_`]*(?:[:=–—-][\s*_`]*)?([A-Za-z][\w-]*)|\b(holds|revise|refuted)\b", re.I)
-REPORT_HEAD_LINES = 8
+# The words a refuter's report gives its verdict in: agents/refuter.md, "Give one verdict". A report may say more
+# (`STANDS WITH CHANGES (revise)`); only these count.
+VERDICT_WORD = re.compile(r"\b(holds|revise|refuted)\b", re.I)
+VERDICT_LABEL = re.compile(r"[\W\d_]*verdict\b", re.I)  # a line that starts with `Verdict`, past marks and a list marker
+REPORT_HEAD_LINES = 8  # how many of a report's non-blank lines hold its verdict
 BRIEF_WORDS = 12  # how many words of a run's brief a refusal prints beside its line
 TOOL_USE_ID = re.compile(r"<tool-use-id>\s*([^<\s]+)\s*</tool-use-id>")
 NOTICE_RESULT = re.compile(r"<result>(.*)</result>", re.S)
@@ -340,19 +336,13 @@ def _plan_refuter():
 
 
 def report_verdict(text):
-    """The verdict word a refuter's report opens with: the first word of its first line, past harness notices, markdown marks,
-    a list marker and a `Verdict:` label, lower-cased. A first line that is only the label (`## Verdict`) gives the first word
-    of the next line. A first line with no word gives the word of a `Verdict` label, else a holds, revise or refuted word,
-    in the first REPORT_HEAD_LINES lines. '' for a report with none of these."""
-    rows = [line for line in text.splitlines() if line.strip() and not REPORT_NOTICE.match(line)]
-    for line in rows:
-        found = VERDICT_LEAD.match(line)
-        if found and found.group(2):
-            return found.group(2).casefold()
-        if not (found and found.group(1)):
-            break
-    elsewhere = VERDICT_ELSEWHERE.search("\n".join(rows[:REPORT_HEAD_LINES]))
-    return (elsewhere.group(1) or elsewhere.group(2)).casefold() if elsewhere else ""
+    """The verdict word of a refuter's report, lower-cased: in the first REPORT_HEAD_LINES non-blank lines, the verdict word
+    (holds, revise, refuted) on or just after the first `Verdict` label line, or with no label line the first one anywhere. A label
+    with no verdict word on or after it gives none. '' for a report with none."""
+    rows = [line for line in text.splitlines() if line.strip()][:REPORT_HEAD_LINES]
+    label = next((at for at, row in enumerate(rows) if VERDICT_LABEL.match(row)), None)
+    found = VERDICT_WORD.search("\n".join(rows if label is None else rows[label:label + 2]))
+    return found.group(1).casefold() if found else ""
 
 
 def brief_words(given):
@@ -552,12 +542,15 @@ def refuter_line_hit(call):
         for path, line, top, ref in added:
             agent, said = plan.run_id(line), plan.date_and_verdict(line)
             gives = [(day, verdict) for day, verdict, who, _, _ in runs if who == agent]
+            # A run whose every finish gives no verdict word backs any verdict word on the date of a finish.
+            backs = said is not None and (said in gives or not any(verdict for _, verdict in gives)
+                                          and said[0] in {day for day, _ in gives})
             if agent is None:
                 cause = "it names no run"
             elif not gives:
                 cause = "run %s is no finished refuter run of this session" % agent
-            elif said not in gives and all(verdict for _, verdict in gives):
-                cause = "run %s gives %s" % (agent, "; ".join("%s, %s" % pair for pair in gives))
+            elif not backs:
+                cause = "run %s gives %s" % (agent, "; ".join(", ".join(filter(None, pair)) for pair in gives))
             elif len(plans_of[agent]) > 1:
                 cause = "run %s is named by %s as well" % (agent, ", ".join(sorted(plans_of[agent] - {path})))
             else:
@@ -584,7 +577,8 @@ def refuter_remedy(runs):
     for day, verdict, agent, model, brief in runs:
         if verdict:
             lines.setdefault("Refuter: refuter %s, %s, %s (run %s)" % (model, day, verdict, agent), brief)
-    silent = {agent: brief for _, verdict, agent, _, brief in runs if not verdict}
+    silent = {agent: (brief, sorted({d for d, _, who, _, _ in runs if who == agent}))
+              for _, verdict, agent, _, brief in runs if not any(v for _, v, who, _, _ in runs if who == agent)}
     if not runs:
         return REFUTER_NO_RUN
     rows = list(lines.items())
@@ -596,7 +590,8 @@ def refuter_remedy(runs):
     if silent:
         shown = "" if len(silent) <= LISTED_MAX else " (showing %d of %d)" % (LISTED_MAX, len(silent))
         text += ("\n" if text else "To fix: ") + REFUTER_SILENT + shown + ":" + "".join(
-            "\n- run %s\n    brief: %s" % (agent, brief or "none") for agent, brief in list(silent.items())[:LISTED_MAX])
+            "\n- run %s\n    brief: %s\n    finished: %s" % (agent, brief or "none", ", ".join(days))
+            for agent, (brief, days) in list(silent.items())[:LISTED_MAX])
     return text
 
 
