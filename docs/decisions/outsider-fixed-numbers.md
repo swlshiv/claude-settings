@@ -1,16 +1,17 @@
-# Only an outsider's or the owner's number may stop or alter a run
+# Only an outsider's or the owner's number may stop or alter a run, or a self-set size limit with his cited approval
 
 ## The ruling
 
 owner, 2026-12-12 14:10 CST: Static counts that cut a run are banned. A static size limit is file size or token based.
 
-A fixed number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it or the
-owner picked it. Each such number is one row in `hooks/limits.json`, the one home. Step one lists the
+owner, 2026-12-13 11:15 CST: A self-set size limit may stop, refuse, fail, cut, alter or affect a run only when it carries a specific citation that shows the owner approved that number, dated after this ruling. No existing fixed number is grandfathered. Counts and time limits stay barred as before.
+
+A fixed number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it, the owner picked it, or it is a self-set size limit that the 2026-12-13 ruling above allows. Each outsider or owner number is one row in `hooks/limits.json`, the one home. Step one lists the
 numbers there, with a reader, `hooks/limits.py`. Only the catalog generator reads the home today. Step two
 moves each reader to the home and deletes the copies. Copies stand until then. `hooks/swlshiv_precompaction.py`
 holds 0.2 (`DEFAULT_SUMMARY_FRACTION`). `hooks/ci_wait_cap.json` holds 3600 (`cache_lifetime_seconds`).
 `hooks/cc_compaction_baseline.json` holds 0.2, 13000 and 20000. A number that no outsider imposes and the
-owner did not pick does not stop a run.
+owner did not pick does not stop a run, unless it is a self-set size limit with the cited approval the 2026-12-13 ruling requires.
 
 The owner's own words, with their times:
 
@@ -46,18 +47,19 @@ Claude Code hooks, and its row names the hooks page as source. It is not owner-p
 
 A self-set size limit is a size the code sets for itself. No `source_kind` fits it, so it has no row in
 `hooks/limits.json`. The 2026-12-12 ruling (above) gives the form of a static size limit: file size or token based.
-It does not say a self-set size limit may stop or cut a run. That is asked of the owner (see Not decided here).
-Until he rules, a marker that cites this decision by id claims only the form, not permission. The reply judge's
-four markers in `hooks/reply_judge.py` cite this decision.
+The 2026-12-13 ruling (above) is the one route for a self-set size limit to stop or alter a run. The route needs a
+specific citation that shows the owner approved that number, dated after that ruling. A marker that cites this
+decision by id claims only the form, unless it carries that citation. The reply judge's four markers in
+`hooks/reply_judge.py` cite this decision and carry no such citation, so they claim only the form.
 
 ## Scope test
 
 - IN: our code uses the number to stop, refuse, fail, cut, alter or affect a run.
 - OUT: the number only changes what a person reads, and nothing downstream reads it to stop, refuse or hold
   a run. Example: a page line that says a question is 5 days old.
-- An IN number is one of two kinds. An outsider imposes it: its row names the imposer, a source, a date and a `source_kind`.
-  Or the owner picked it: its row is marked `owner_picked: true`. Whether a self-set size limit is a third kind is
-  asked of the owner (see Not decided here).
+- An IN number is one of three kinds. An outsider imposes it: its row names the imposer, a source, a date and a `source_kind`.
+  Or the owner picked it: its row is marked `owner_picked: true`. Or it is a self-set size limit with the owner's cited
+  approval (see Self-set size caps).
 - An OUT number stays where it is. It keeps the existing keep marker, `time-pinned-ok: <reason>`, in a comment
   on its line.
 - The reader cannot check a `time-pinned-ok:` reason, so a marker on an IN number is caught only by review.
@@ -142,7 +144,7 @@ Margin rows. A margin row is the seconds the hook keeps back for the work after 
 - `judge-margin-send-busy`, 30 s: the deadline. The wording call's judge-call line can land at the deadline, and a refusal adds its own line: up to 4 s of lock waits, then one override read (unmeasured).
 - `judge-margin-send-wording`, 30 s: how far the wording call ends before the deadline. Its judge-call line is written before its answer is stored, so the answer is held before the join ends.
 
-Measured: none. The post-call work is not timed on this branch. Each lock wait is a bound (2.0 s per line, `LOG_LOCK_WAIT`), not a measure. The owner ruled that these margins be generous (question 109, above) and named no number. The numbers, 30 s and 90 s, are the Sim Manager's under that grant. They are unmeasured. Step `judge-limits-drawn-down-to-measure` replaces them with measured values. Open: the scope test above admits an IN number only when an outsider imposes it or the owner picks it. The owner's grant picks no number, so whether it admits these seven rows is not decided here.
+Measured: none. The post-call work is not timed on this branch. Each lock wait is a bound (2.0 s per line, `LOG_LOCK_WAIT`), not a measure. The owner ruled that these margins be generous (question 109, above) and named no number. The numbers, 30 s and 90 s, are the Sim Manager's under that grant. They are unmeasured. Step `judge-limits-drawn-down-to-measure` replaces them with measured values. Open: the scope test above admits an IN number only when an outsider imposes it, the owner picks it, or it is a self-set size limit with the cited approval. The cited route does not reach time limits. The owner's grant picks no number, so whether it admits these seven rows is not decided here.
 
 A judge that the app cuts first lets its act go on (decision `guard-hooks-fail-closed`). When a margin holds, the judge's own
 answer prints before the app's cut: an Unvetted refusal from the past-ruling, question or page-item call, and the repeat
@@ -175,8 +177,7 @@ accepted the same window for the guard's kill.
 Each of these waits for its own record or for the owner:
 
 - Pacing waits that never end a run. The scope test points at them, but step one does not sort them.
-- Whether a self-set size limit (file size or tokens) may stop or cut a run under the 2026-12-02 bar. The 2026-12-12
-  ruling gives only its form. Asked of the owner at 2026-12-13 04:02 CST; not decided here.
+- Whether a cited self-set size limit gets a row in `hooks/limits.json`, and how `lint/find_time_pinned.py` passes its line. Not decided here.
 - Whether the count ban reaches an owner-picked count, such as the `review-rounds` row (3 rounds, 2026-12-02 12:59 CST).
   This record reads the ban as reaching only a count we set. The owner has not confirmed that reading.
 - Safety margins under an outsider number, such as 540 s under the 600 s Bash call limit. The guard's ready budget is one. It derives from the `command-hook-timeout` row less the `ready-hook-cleanup` row (ruling 59a, "approved", owner, 2026-12-02 20:56 CST, relayed by the session that holds the gripe lists). The judges' margins are generous under the owner's grant of 2026-12-05 00:28 CST (question 109). The numbers are the Sim Manager's under that grant, and ruling 92 does not set them (section Judge limits). Other margins still wait.
