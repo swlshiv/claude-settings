@@ -61,6 +61,14 @@ class FlagTests(unittest.TestCase):
         ("an args.limit bound", 'rows = []\nprint(", ".join(rows[:args.limit]))\n', 2),
         ("an n + 1 bound", 'rows = []\nn = 2\nprint(", ".join(rows[:n + 1]))\n', 3),
         ("a join by the empty string", 'rows = []\nprint("".join(rows[:20]))\n', 2),
+        ("a tuple assignment that keeps the cut in its second slot, then a join", 'rows = []\nhead, shown = 1, rows[:20]\nprint(", ".join(shown))\n', 2),
+        ("a += that keeps the cut, then a join", 'rows = []\nout = []\nout += rows[:20]\nprint(", ".join(out))\n', 3),
+        ("an extend that keeps the cut, then a join", 'rows = []\nout = []\nout.extend(rows[:20])\nprint(", ".join(out))\n', 3),
+        ("a conditional branch of the cut, joined", 'rows = []\nn = 1\nprint(", ".join(rows[:5] if n else rows))\n', 3),
+        ("a sum of the cut with a list of constants, joined", 'rows = []\nprint(", ".join(rows[:5] + ["..."]))\n', 2),
+        ("a comprehension over the cut, joined by a text separator", 'words = []\nprint(", ".join(w[0] for w in words[:3]))\n', 2),
+        ("a join by the empty string of lines that end in newlines", 'rows = []\nprint("".join(f"- {r}\\n" for r in rows[:5]))\n', 2),
+        ("a name joined before a later rebinding", 'rows = []\nlines = rows[:20]\nprint(", ".join(lines))\nlines = []\n', 2),
     ]
 
     # A hand-written count of the rows left out, in any of the forms the check reads.
@@ -79,6 +87,9 @@ class FlagTests(unittest.TestCase):
         ("a for over sorted of a cut, printed", "lines = []\nfor line in sorted(lines[:5]):\n    print(line)\n", 2),
         ("a for over zip of a cut, printed", "lines = []\nnames = []\nfor line, name in zip(lines[:5], names):\n    print(line, name)\n", 3),
         ("one assignment, then enumerate, printed", "lines = []\nshown = lines[:5]\nfor i, line in enumerate(shown):\n    print(i, line)\n", 2),
+        ("a tuple assignment that keeps the cut in its second slot, then a printed loop", "rows = []\nhead, shown = 1, rows[:20]\nfor line in shown:\n    print(line)\n", 2),
+        ("a for over argv's first two, printed", "argv = []\nfor arg in argv[:2]:\n    print(arg)\n", 2),
+        ("a for over argv's first two, printed through a name assigned from the item", "argv = []\nfor arg in argv[:2]:\n    line = arg.upper()\n    print(line)\n", 2),
     ]
 
     def test_cut_slice_printed_through_join_is_flagged(self):
@@ -125,15 +136,23 @@ class GreenTests(unittest.TestCase):
     def test_string_slice_inside_a_percent_format_is_green(self):
         self.assertGreen('sha = "abc1234def"\nmsg = "commit %s" % sha[:9]\n', "sha_percent.py")
 
-    # A slice that feeds logic and no text: a comparison, a sum, and a loop over enumerate that prints nothing. A
-    # module-level name that a def's parameter shares is a different name: the def's join reads its own parameter.
+    # A slice that reaches no text a reader sees: logic (a comparison, a sum, a loop over enumerate that prints nothing),
+    # a join that fuses one piece of each item, a loop that prints a constant, a name rebound before its join, a use
+    # before the cut, and a sum with a list that holds a cut. A module-level name that a def's parameter shares is a
+    # different name: the def's join reads its own parameter.
     LOGIC_ROWS = [
         ("a comparison and a sum", 'rows = []\nif rows[:2] == ["a", "b"]:\n    total = sum(len(r) for r in rows[:3])\n'),
         ("enumerate of a cut in a loop that does not print", "rows = []\ntotal = 0\nfor i, r in enumerate(rows[:5]):\n    total += len(r) + i\n"),
         ("a module name a def's parameter shares, joined in the def", 'names = []\ntop = names[:3]\ndef f(top):\n    print(", ".join(top))\n'),
+        ("a join that fuses one character of each kept letter", 'title = ""\nprint("".join(ch for ch in title[:40] if ch.isalnum()))\n'),
+        ("a join that fuses the first letter of each of three words", 'words = []\nprint("".join(w[0] for w in words[:3]))\n'),
+        ("a loop over argv's first two that prints a constant", 'argv = []\nfor arg in argv[:2]:\n    print("item")\n'),
+        ("a name rebound before the join", 'rows = []\nlines = rows[:20]\nlines = []\nprint(", ".join(lines))\n'),
+        ("a use before the cut", 'rows = []\nprint(", ".join(shown))\nshown = rows[:20]\n'),
+        ("a sum of a cut and a list that holds a cut, joined", 'a = []\nm = []\ni = 2\nprint(", ".join(a[:i] + [m[:i]]))\n'),
     ]
 
-    def test_slice_that_only_feeds_logic_is_green(self):
+    def test_slice_that_reaches_no_text_is_green(self):
         for i, (case, source) in enumerate(self.LOGIC_ROWS):
             with self.subTest(case=case):
                 self.assertGreen(source, "logic_%02d.py" % i)
@@ -257,6 +276,8 @@ class ReadTests(unittest.TestCase):
         rc, out = check("def broken(:\n", "unreadable.py")
         self.assertEqual(rc, 2, "a file that does not parse does not exit 2: exit %d, output %r" % (rc, out))
         self.assertIn("cannot read", out, "a file that does not parse prints no cannot read: %r" % out)
+        self.assertIn("none (total: 0) in the files read; 1 could not be read", out,
+                      "the total line does not count the files read: %r" % out)
         with self.subTest(case="an extensionless python script that cannot be opened"):
             if os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0):
                 self.skipTest("chmod 0 does not stop a read on Windows or as root")
