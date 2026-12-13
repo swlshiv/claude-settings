@@ -1025,6 +1025,13 @@ class FrameMeasureTests(unittest.TestCase):
         self.assertEqual(rc, 1, text)
         self.assertIn("pick plants out better than their share", text, text)
 
+    def test_plants_and_targets_with_five_neighbours_each_exit_0(self):
+        packs, keys = frame_fixture(self.root, plant_nb=5, real_nb=5)
+        rc, text = frame_cli(packs, keys)
+        self.assertNotIn("Traceback", text, text)
+        self.assertEqual(rc, 0, text)
+        self.assertIn("no single-field rule picks plants better than their share", text, text)
+
 
 if __name__ == "__main__":
     unittest.main()
