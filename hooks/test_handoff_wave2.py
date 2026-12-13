@@ -97,9 +97,9 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_precompact_handoff import (  # noqa: E402
-    HANDOFF_WITH_PREMISES, PLAN_LINE, PLAN_PATH, PLAN_POINTER, PLAN_SLUG, PLAN_TITLE, RUN_FOLDER, check_out_plan,
-    commit_record, ids_in, put, put_bytes, put_record_plan, record_name, record_ref,
-    transcript_line, write_transcript)
+    ASK_LINE, ASK_PHRASE, HANDOFF_WITH_PREMISES, KEEP_LINE, PLAN_LINE, PLAN_PATH, PLAN_POINTER, PLAN_SLUG, PLAN_TITLE,
+    RUN_FOLDER, check_out_plan, commit_record, ids_in, put, put_bytes, put_record_plan, record_name, record_ref,
+    section_text, transcript_line, write_transcript)
 
 PRECOMPACT = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
     HERE, "swlshiv_precompaction.py")
@@ -3417,6 +3417,14 @@ def state_json(c, sid):
         return f.read()
 
 
+def state_tokens(c, sid):
+    """The parsed "tokens" list of the session's state/handoff/<sid>.json, or None when the file or the list is missing.
+    The raw text also holds the handoff itself, so a token check reads this list, not the file's text."""
+    state = json_or_none(state_json(c, sid))
+    tokens = state.get("tokens") if isinstance(state, dict) else None
+    return tokens if isinstance(tokens, list) else None
+
+
 def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseline=BASELINE, chained=False,
                  full=False, baseline_text=None, rewrite_text=None, before_stop=None):
     """One compaction, one audit and one rewrite. The handoff holds `baseline` at PreCompact. The audit's result is
@@ -3530,8 +3538,36 @@ def without(tokens, *drop):
     return tuple(t for t in tokens if t not in drop)
 
 
+def dropped_rule_lines(brief):
+    """The brief's lines that speak of dropped lines."""
+    return [line for line in brief.splitlines() if "dropped" in line.lower()]
+
+
+def dropped_rule_sentences(rules):
+    """The sentences of the dropped-line rules, each cut after a full stop or a semicolon."""
+    return [s for line in rules for s in re.split(r"(?<=[.;])\s+", line)]
+
+
+def skip_sentences(rules):
+    """The sentences of the dropped-line rules that tell the audit to skip a line."""
+    return [s for s in dropped_rule_sentences(rules) if re.search(r"\bskip", s, re.I)]
+
+
+def open_work_left(sentence):
+    """True when a sentence says other open work on the line keeps a skip from holding: other, else or another, with
+    open, remain, pending, unfinished or left. Any wording with those words passes."""
+    return bool(re.search(r"\b(?:other|else|another)\b", sentence, re.I)
+                and re.search(r"\b(?:open|remains?|remaining|pending|unfinished|left)\b", sentence, re.I))
+
+
 def case_audit_brief_names_paths():
-    """The helper's brief names the session's transcript path, and its first line passes audit_spawn."""
+    """The helper's brief names the session's transcript path and its state file, and its first line passes
+    audit_spawn. A first compaction stores no dropped line, and the brief says so. After a cut, the brief asks for the
+    dropped line as MISSING, with 3 to 6 words of the lost line and never an id the handoff still holds, and does not
+    paste the line. It skips a line that an earlier audit reply listed DONE or STALE, or whose PR is merged or closed,
+    only when no other open work remains on that line, and it names the read `gh pr view N --json state` for a PR's
+    state. DONE is a skip reason only, never a mark. An unchanged compaction carries the list, and the brief does not
+    call that list since the compaction before."""
     c = Case("brief")
     try:
         proc = c.run(PRECOMPACT, "--audit-brief", {"session_id": SID, "hook_event_name": "PreCompact",
@@ -3540,9 +3576,97 @@ def case_audit_brief_names_paths():
             return
         step("the audit brief names the session's transcript path",
              "" if SESSION_TRANSCRIPT in proc.stdout else "the brief names no transcript path: %r" % tail(proc.stdout, 160))
+        step("the audit brief names the state file that holds the dropped lines",
+             "" if c.state("%s.json" % SID) in proc.stdout else "the brief names no state path: %r" % tail(proc.stdout, 160))
+        step("a first compaction's brief says no dropped lines are stored",
+             "" if re.search(r"no dropped lines? (?:is |are )?stored", proc.stdout, re.I)
+             else "the brief says nothing about stored dropped lines: %r" % dropped_rule_lines(proc.stdout))
         rc, out, err = audit_judged(c, {"session_id": SID, "tool_name": "Agent",
                                         "tool_input": {"prompt": proc.stdout}, "transcript_path": SESSION_TRANSCRIPT})
         step("the audit brief passes audit_spawn",
+             "" if (rc == 0 and out == "true") else "rc=%r out=%r err=%r" % (rc, out, tail(err)))
+    finally:
+        c.cleanup()
+
+    c = Case("brief-cut")
+    try:
+        put(c.handoff(SID), section_text([ASK_LINE, KEEP_LINE]))
+        write_transcript_at(c, [rec("user", [{"type": "text", "text": "hello"}])])
+        pre_compact_at(c, SID)
+        put(c.handoff(SID), section_text([KEEP_LINE]))
+        pre = pre_compact_at(c, SID)
+        if not step("the two compactions exit 0", exit_why(pre)):
+            return
+        proc = c.run(PRECOMPACT, "--audit-brief", {"session_id": SID, "hook_event_name": "PreCompact",
+                                                    "transcript_path": SESSION_TRANSCRIPT, "cwd": c.proj})
+        if not step("--audit-brief exits 0 after a cut", exit_why(proc)):
+            return
+        step("after a cut, the brief names the state file that holds the dropped lines",
+             "" if c.state("%s.json" % SID) in proc.stdout else "the brief names no state path: %r" % tail(proc.stdout, 160))
+        rules = dropped_rule_lines(proc.stdout)
+        step("after a cut, the brief asks for a dropped line as MISSING",
+             "" if any("MISSING" in line for line in rules) else "the dropped-line rule names no MISSING: %r" % rules)
+        sentences = dropped_rule_sentences(rules)
+        step("after a cut, the MISSING rule asks for 3 to 6 words of the lost line",
+             "" if any(re.search(r"\b(?:3|three)\s*(?:to|-)\s*(?:6|six)\s+(?:of\s+)?(?:its\s+|the\s+|that\s+)?words?\b", s, re.I)
+                       and re.search(r"\b(?:lost|missing|dropped|gone|cut|removed)\b", s, re.I) for s in sentences)
+             else "the dropped-line rule names no 3 to 6 words of the lost line: %r" % rules)
+        step("after a cut, the MISSING rule never takes an id the handoff still holds",
+             "" if any(re.search(r"\b(?:never|not|no)\b", s, re.I) and re.search(r"\bids?\b", s, re.I)
+                       and re.search(r"\b(?:still|holds|keeps)\b", s, re.I) for s in sentences)
+             else "no dropped-line sentence bars an id the handoff still holds: %r" % rules)
+        skips = skip_sentences(rules)
+        step("the dropped-line rule skips a line an earlier audit reply listed DONE or STALE",
+             "" if any(re.search(r"(earlier|previous|prior)\b.*\baudit|audit\b.*(earlier|previous|prior)", s, re.I)
+                       and "DONE" in s and "STALE" in s for s in skips)
+             else "no skip clause names an earlier audit's DONE or STALE lines: %r" % rules)
+        step("the dropped-line rule skips a line whose PR GitHub shows merged or closed",
+             "" if any("merged" in s.lower() and "closed" in s.lower() for s in skips)
+             else "no skip clause names a merged or closed PR: %r" % rules)
+        step("a skip for an earlier DONE or STALE line, or a merged or closed PR, holds only when no other open work remains on that line",
+             "" if any(open_work_left(s) and re.search(r"\bDONE\b|\bSTALE\b|\bmerged\b|\bclosed\b|\bskip", s, re.I)
+                       for s in sentences)
+             else "no dropped-line sentence limits the skip to when no other open work remains: %r" % rules)
+        step("after a cut, the brief names the read gh pr view N --json state for a PR's state",
+             "" if re.search(r"gh pr view\s+\S+\s+--json\s+[\w,]*\bstate\b", proc.stdout)
+             else "the brief names no gh pr view read of a PR's state: %r" % tail(proc.stdout, 160))
+        step("the dropped-line rule offers no DONE mark: DONE appears only in a skip or open-work clause",
+             "" if not any("DONE" in s and not re.search(r"\bskip", s, re.I) and not open_work_left(s) for s in sentences)
+             else "the dropped-line rule offers DONE outside a skip clause: %r" % rules)
+        step("the brief does not paste the dropped line's text",
+             "" if ASK_PHRASE not in proc.stdout else "the brief pastes the dropped line: %r" % tail(proc.stdout, 160))
+        rc, out, err = audit_judged(c, {"session_id": SID, "tool_name": "Agent",
+                                        "tool_input": {"prompt": proc.stdout}, "transcript_path": SESSION_TRANSCRIPT})
+        step("the brief after a cut passes audit_spawn",
+             "" if (rc == 0 and out == "true") else "rc=%r out=%r err=%r" % (rc, out, tail(err)))
+    finally:
+        c.cleanup()
+
+    c = Case("brief-carried")
+    try:
+        put(c.handoff(SID), section_text([ASK_LINE, KEEP_LINE]))
+        write_transcript_at(c, [rec("user", [{"type": "text", "text": "hello"}])])
+        pre_compact_at(c, SID)
+        put(c.handoff(SID), section_text([KEEP_LINE]))
+        pre_compact_at(c, SID)
+        pre = pre_compact_at(c, SID)   # the handoff is unchanged, so the stored list is carried over
+        if not step("the compaction on the unchanged handoff exits 0", exit_why(pre)):
+            return
+        proc = c.run(PRECOMPACT, "--audit-brief", {"session_id": SID, "hook_event_name": "PreCompact",
+                                                    "transcript_path": SESSION_TRANSCRIPT, "cwd": c.proj})
+        if not step("--audit-brief exits 0 after an unchanged compaction", exit_why(proc)):
+            return
+        rules = dropped_rule_lines(proc.stdout)
+        step("after an unchanged compaction, the brief still names the state file that holds the dropped lines",
+             "" if c.state("%s.json" % SID) in proc.stdout else "the brief names no state path: %r" % tail(proc.stdout, 160))
+        step("after an unchanged compaction, the carried dropped line is still asked for as MISSING",
+             "" if any("MISSING" in line for line in rules) else "the dropped-line rule names no MISSING: %r" % rules)
+        step("after an unchanged compaction, the brief does not call the list since the compaction before",
+             "" if not any(re.search(r"since\s+the\s+compaction\s+before", line, re.I) for line in rules)
+             else "the carried list is called since the compaction before: %r" % rules)
+        rc, out, err = audit_judged(c, {"session_id": SID, "tool_name": "Agent",
+                                        "tool_input": {"prompt": proc.stdout}, "transcript_path": SESSION_TRANSCRIPT})
+        step("the brief after an unchanged compaction passes audit_spawn",
              "" if (rc == 0 and out == "true") else "rc=%r out=%r err=%r" % (rc, out, tail(err)))
     finally:
         c.cleanup()
@@ -3592,7 +3716,7 @@ def case_audit_spawn_sets_rewrite_flag():
 
 
 def case_precompact_state_holds_tokens():
-    """PreCompact stores the handoff's #N and fb- ids (the baseline) in state.json."""
+    """PreCompact stores the handoff's #N and fb- ids (the baseline) in the state.json "tokens" list."""
     c = Case("state-tokens")
     try:
         put(c.handoff(SID), handoff_with(BASELINE))
@@ -3604,9 +3728,10 @@ def case_precompact_state_holds_tokens():
         if not step("state.json records a good digest run (ok true)",
                     "" if (json_or_none(raw) or {}).get("ok") is True else "state.json: %r" % tail(raw, 120)):
             return
+        tokens = state_tokens(c, SID)
         for token in (BASE_PR_OPEN, BASE_FB_OPEN):
-            step("state.json holds the baseline token %s" % token,
-                 "" if token in raw else "state.json does not hold %s" % token)
+            step("state.json tokens hold the baseline token %s" % token,
+                 "" if tokens is not None and token in tokens else "state.json tokens %r lack %s" % (tokens, token))
     finally:
         c.cleanup()
 
@@ -3677,7 +3802,10 @@ def case_live_job_id_is_required():
 
 
 def case_missing_token_is_required():
-    """A token the audit lists MISSING is required in the rewrite."""
+    """A token the audit lists MISSING is required in the rewrite. A multi-word token (the brief asks for 3 to 6 words
+    in backticks) is required as a whole phrase: a rewrite that keeps it on one line passes, one that drops it is
+    refused. A phrase that is emphasised still counts as kept. A phrase the rewrite wraps across a line does not
+    count as kept, so Stop refuses it."""
     c = Case("missing")
     try:
         f = rewrite_flow(c, SID, without(KEPT, PR_MISSING))
@@ -3687,6 +3815,41 @@ def case_missing_token_is_required():
              rewrite_block_why(f["stop"], PR_MISSING))
     finally:
         c.cleanup()
+
+    phrase_reply = "\n".join([
+        "MISSING", "- `%s` open PR with no line in the handoff" % PR_MISSING,
+        "- `%s` owed by the owner" % ASK_PHRASE,
+        "STALE", "- `%s` no longer standing" % BASE_FB_STALE,
+        "DONE", "- `%s` merged" % BASE_PR_DONE, ""])
+    variants = (
+        ("kept", None, rewrite_passes_why, "a rewrite that keeps the multi-word MISSING phrase on one line passes Stop",
+         KEPT + (ASK_PHRASE,)),
+        ("dropped", None, None, "a rewrite that drops the multi-word MISSING phrase is refused at Stop, naming it",
+         KEPT),
+        ("wrapped", "wrap", None, "a MISSING phrase the rewrite wraps across a line is refused at Stop, naming it",
+         KEPT),
+        ("emphasised", "emph", rewrite_passes_why, "a MISSING phrase the rewrite emphasises is held: Stop passes",
+         KEPT),
+    )
+    for label, shape, verdict, claim, tokens in variants:
+        c = Case("missing-phrase-%s" % label)
+        try:
+            def rewrite_shape(case, shape=shape):
+                if shape is None:
+                    return
+                body = handoff_with(KEPT)
+                line = "- options as rows,\nrecency fold line\n" if shape == "wrap" else "- **%s** line\n" % ASK_PHRASE
+                put(case.handoff(SID), body + line)
+
+            f = rewrite_flow(c, SID, tokens, reply=phrase_reply, before_stop=rewrite_shape)
+            if not step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
+                continue
+            if verdict is None:
+                step(claim, rewrite_block_why(f["stop"], ASK_PHRASE))
+            else:
+                step(claim, verdict(f["stop"]))
+        finally:
+            c.cleanup()
 
 
 def case_unreadable_audit_falls_back():
@@ -4520,8 +4683,10 @@ def case_precompact_state_holds_step_and_lane_ids():
         if not step("state.json records a good digest run (ok true)",
                     "" if (json_or_none(raw) or {}).get("ok") is True else "state.json: %r" % tail(raw, 120)):
             return
+        tokens = state_tokens(c, SID)
         for token in ("step:foo-bar", "lane:lane-one", PLAN_POINTER):
-            step("state.json holds the baseline id %s" % token, "" if token in raw else "state.json lacks %s" % token)
+            step("state.json tokens hold the baseline id %s" % token,
+                 "" if tokens is not None and token in tokens else "state.json tokens %r lack %s" % (tokens, token))
     finally:
         c.cleanup()
 
@@ -5380,8 +5545,26 @@ def main() -> int:
     return 0
 
 
+def run_named(names):
+    """`python hooks/test_handoff_wave2.py <case> ...`: run only the named cases, so one case can be shown red or green
+    without the minutes of the full run."""
+    for name in names:
+        fn = globals().get(name)
+        if not (name.startswith("case_") and callable(fn)):
+            check("named case %s exists" % name, False, "this file has no case of that name")
+            continue
+        run_case(fn)
+    if FAILED:
+        print()
+        print("test_handoff_wave2 FAIL: %d failing check(s)" % len(FAILED))
+        return 1
+    print()
+    print("test_handoff_wave2 PASS: named cases right")
+    return 0
+
+
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        sys.exit(run_named(sys.argv[1:]) if sys.argv[1:] else main())
     finally:
         shutil.rmtree(RUN_FOLDER, ignore_errors=True)

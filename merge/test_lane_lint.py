@@ -4280,7 +4280,7 @@ SCOPE_SKIP_TEXT = "CI's scope job skips it for this diff (.github/scripts/ci-sco
 SCOPE_NOT_RUN = "--step named it, but it did not run (skipped): " + SCOPE_SKIP_TEXT  # bin/ci-job's detail for a listed step the scope script skips, wrapped by its --step line
 REAL_MERGE_CONFIG = os.path.join(os.path.dirname(HERE), ".github", "stamp.json")  # merge.readyChecks lives here
 # The six CI-only checks a draft's ready run must read, so no CI rerun is paid to a cheap check. Each is one step of job checks, found by the script its run: line calls.
-CHEAP_CHECK_SCRIPTS = ("lint/hook_catalog.py", "lint/test_retired_names.py", "lint/check_silent_undo.py",
+CHEAP_CHECK_SCRIPTS = ("lint/hook_catalog.py", "lint/check_retired_names.py", "lint/check_silent_undo.py",
                        "lint/check_ruling_kind.py", "lint/test_check_skill_model_rows.py", "lint/test_check_project_ops_roles.py")
 
 
@@ -4692,7 +4692,7 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertEqual(rc, 1, "a closed debt with a red Retire check did not refuse the pre-ready run: " + out)
         self.assertEqual(self.host.readies, [], "a draft that closes a red-retire debt was marked ready: " + out)
         feat_after = self.head("feat")  # the page goes first, even when the retire check refuses: the refusal names that push, at feat's new head
-        self.assertIn("only the rebuilt records page was pushed, to feat at %s, before the checks ran" % feat_after[:9], out, "the refusal does not name the records page push to feat at its new head: " + out)
+        self.assertIn("only the rebuilt records page was pushed, to feat at %s, before the debt retire row ran" % feat_after[:9], out, "the refusal does not name the records page push to feat at its new head, before the debt retire row: " + out)
         self.assertNotEqual(feat_after, feat_before, "the pre-ready run did not push the rebuilt records page to feat beside a red Retire check: " + out)
         self.assertEqual(self.refs_but(self.refs(), "feat"), self.refs_but(refs_before, "feat"), "the pre-ready run moved a ref other than feat beside a red Retire check: " + out)
         self.assertEqual(self.log1("%P", feat_after).split(), [feat_before], "feat's new commit does not have the old feat as its only parent: " + out)
@@ -5318,8 +5318,8 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assert_cheap_check_refuses_the_draft("lint/hook_catalog.py", "faults/stale-catalog-page")
 
     def test_cheap_check_retired_names_failing_refuses_the_draft(self):
-        """Retired names, one word per meaning: a retired word in a tracked file. Its suite: lint/test_retired_names.py test_no_retired_name."""
-        self.assert_cheap_check_refuses_the_draft("lint/test_retired_names.py", "faults/retired-word-in-tracked-file")
+        """Retired names, one word per meaning: a retired word in a tracked file. Its check is lint/check_retired_names.py, which its own step runs; the fixture suite, lint/test_retired_names.py, is a separate step."""
+        self.assert_cheap_check_refuses_the_draft("lint/check_retired_names.py", "faults/retired-word-in-tracked-file")
 
     def test_cheap_check_silent_undo_failing_refuses_the_draft(self):
         """Silent undo check, a reversed hunk. Its suite: lint/test_check_silent_undo.py test_reversal_widened_by_an_adjacent_edit."""
