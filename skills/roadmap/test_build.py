@@ -5260,6 +5260,14 @@ class SpotCheckRow(UpkeepFixture):
         self.assertIn("cut off", detail, "a cut-off last-run file reads unknown with no cause:\n" + out)
         self.assertIn("--since 816aaff2d7 ", detail, "a cut-off last-run file does not print the command from the seed:\n" + out)
 
+    def test_a_cut_off_meta_file_other_than_the_last_run_stops_the_build(self):
+        self.meta_file("phases", '{"phases": [')  # cut off, as a half-written file is; the last-run file above still builds
+        self.on_main()
+        self.out.write_text(PAGE_SENTINEL, encoding="utf-8")
+        code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
+        self.assertTrue(crash is not None or code != 0, "the build finished on a cut-off phases.json:\n" + out + err)
+        self.assertEqual(self.out.read_text(encoding="utf-8"), PAGE_SENTINEL, "the build wrote a page past a cut-off phases.json")
+
     def test_last_run_that_parses_but_lacks_a_field_reads_unknown(self):
         self.plants_file()
         text = json.loads(self.last_run_json(self.OLD))
