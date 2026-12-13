@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 0755392e87a3d17938468d10b603b763247d336d
+Built from commit b725dff00bdd58c5416abad6bea8827e3546b4b8
 
 This page lists every record in this repo: the rules in `CLAUDE.md`, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -606,6 +606,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `merge-test-func-rename-lost` | A parent's rename of a `test_*` function still reads `lost` in a builder merge. | [`docs/debts/merge-test-func-rename-lost.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-test-func-rename-lost.md) |
 | `merge-waits-for-own-ci` | The merge tool can merge a PR before the PR head's own required CI run finishes, on a proof that checks less than CI does. | [`docs/debts/merge-waits-for-own-ci.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-waits-for-own-ci.md) |
 | `mockup-shown-unreviewed` | On 2026-12-12 the waiting-page lane published a mockup to the owner with no design review. | [`docs/debts/mockup-shown-unreviewed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mockup-shown-unreviewed.md) |
+| `mod-load-not-checked` | No check loads a mod through the real host. | [`docs/debts/mod-load-not-checked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mod-load-not-checked.md) |
 | `model-reap-unbounded` | On Windows, after a model call times out, its wait can run with no bound if an orphan child still holds the call's pipe. | [`docs/debts/model-reap-unbounded.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/model-reap-unbounded.md) |
 | `mutate-guard-split` | `checks-mutate-guard` runs every guard mutant in one job, 4 at a time. | [`docs/debts/mutate-guard-split.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mutate-guard-split.md) |
 | `mutate-targets-guard-core` | The mutation test has no row for the directory walk in `hooks/guard_core.py` (`dir_before_segment`). | [`docs/debts/mutate-targets-guard-core.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mutate-targets-guard-core.md) |
