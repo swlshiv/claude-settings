@@ -26120,7 +26120,7 @@ class ReviewNoRestart(ReviewEnv):
         self.assertIn("last resort", err, "the restart refusal does not name the new branch as the last resort:\n" + err)
 
     def test_replacement_8c_after_a_failed_fix_check_the_restart_refusal_names_the_next_full_round_before_a_new_branch(self):
-        # the earlier record's fix check failed, so no fix verifier can start from it, and the trees differ: the next full round (round 2) comes before the new branch
+        # the earlier record's fix check failed, so no fix verifier can start from it, and the trees differ: the next full round comes before the new branch
         failed_fix = fix_verifier_line(verdict="FAIL", head="1e" * 20)
         earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",), fix=(failed_fix,))
         host = self.host_with_trees({REVIEW_OLD_HEAD: SOURCE_TREE, self.head(): OTHER_TREE}, earlier)
