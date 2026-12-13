@@ -29,9 +29,11 @@ could not be read; a red wins over it.
 
 It also reads every model name that lives outside the table (decision agent-model-cap, owner 15:39 CST Dec 12, 2026). A string whose whole
 value is a model name or id, in Python, a mod, settings.json or other config text, is red unless a named exception covers it
-(NO_POINTER_EXCEPTIONS, the one list: file, name, why no pointer works, the row it equals). A live Markdown sentence that says which model a
-role, judge or session runs is red too, unless it carries a date, a ruling or item cite or a quoted model word, or sits under a history heading.
-A stale exception (its file, word, sentence or row gone) is red.
+(NO_POINTER_EXCEPTIONS, the one list: file, name, why no pointer works, the row it equals; a family word that only recognises or ranks a model is
+scoped to the constant or function that holds it). A typed `--model haiku` or `model: opus` of a shell, YAML, PowerShell or TOML file is red too.
+A bare word that a plain assignment gives to a name with no model hint (`POEM = "haiku"`) is no model name. A live Markdown sentence whose
+subject is a role, judge or session and that says which model it runs is red, unless a date, a time of day or a ruling or item cite stands before
+it, it quotes a model word, or it sits under a history heading. A stale exception (its file, word, scope, sentence or row gone) is red.
 """
 import ast
 import glob
@@ -585,19 +587,25 @@ class CallScan(ast.NodeVisitor):
 
 # THE NAMED EXCEPTIONS (decision agent-model-cap, owner 15:39 CST Dec 12, 2026). A model or effort that code must hold because no pointer
 # can work there is one entry: (file, name, why no pointer works, the row it is kept equal to, field). Field "model" or "effort" means the
-# file holds the module constant `name`, which this check compares with that field of the row. Field "call scan" means the copy is a call
-# or an env value that judge_call_problems compares with the row; this list then holds only that the file, the name and the row exist.
-# Field "frontmatter" means every agents/*.md `model:` pin, which Claude Code reads from the file; main() compares each with its role's row.
-# Field "word" means the file names the family word `name` to recognise, rank or compare a model, and selects no model for any role or
-# judge, so it equals no row (row "-"); the file must still hold that word as a whole string, and the word must be in MODEL_FAMILIES.
+# file holds the module constant `name`, which this check compares with that field of the row. Field "call scan" means the copy is an env
+# value or a settings key that settings_name_problems and judge_call_problems compare with the row; this list then holds only that the file,
+# the name and the row exist. A row is named as the table writes its first cell, backticks dropped (matched in lower case): OWN_NAME means the
+# row whose first cell is the entry's own name, so a setting is not spelled twice.
+# Field "word" means the file names the family word to recognise, rank or compare a model, and selects no model for any role or judge, so it
+# equals no row (row "-"). Its name is `scope:word`: the module-level constant, or the function (`Class.method`), whose body holds the word.
+# A word in any other constant or function of the file is red. The word must be in MODEL_FAMILIES, and the scope must still hold it.
 # Field "prose" means the file holds the text `name`, a form that must carry the model word; its row equals the model word in it.
 # Field "held" means the file holds the sentence that starts with `name`, and its rewrite waits for the owner's sign-off.
-# The one list of them: a copy not on it is no exception.
+# The one list of them: a copy not on it is no exception. An agent file's `model:` pin and a mod's `$.model.complete` call are no entry: main()
+# compares each pin with its role's row, and judge_call_problems compares each mod call with the row that names its file.
 HOLD = "a rewrite of the root CLAUDE.md (AGENTS.md is a symlink to it) and of .claude/CLAUDE.md waits for the owner's sign-off"
+OWN_NAME = "its own name"
+SETTING_WHY = "the app reads the key before any code runs"
 
 
-def _words(rel, why, *families):
-    return tuple((rel, family, why, "-", "word") for family in families)
+def _words(rel, why, *scopes):
+    """The "word" entries of one file: each of `scopes` is (scope, word, ...), one entry per word."""
+    return tuple((rel, "%s:%s" % (scope, family), why, "-", "word") for scope, *families in scopes for family in families)
 
 
 NO_POINTER_EXCEPTIONS = (
@@ -605,13 +613,10 @@ NO_POINTER_EXCEPTIONS = (
     ("hooks/guard_agent_spawn.py", "JUDGE_FALLBACK_EFFORT", "it runs only when neither the pointer's record nor the record beside the code can be read", "judge fallback", "effort"),
     ("hooks/shared_names.py", "LANE_MODEL", "the lane-start helper prints it and the guard's lane-start rules judge the same value, with no record read there", "lane", "model"),
     ("bin/hook-cap-test", "MODEL", "a stand-alone script that starts its own `claude` run", "hook cap test", "model"),
-    ("mods/decision-watch/hooks/register.mjs", "$.model.complete", "a mod runs inside the app and cannot read the table", "decision watch mod", "call scan"),
-    ("mods/plain-diff/hooks/register.mjs", "$.model.complete", "a mod runs inside the app and cannot read the table", "plain-diff mod note", "call scan"),
-    ("settings.json", "CLAUDE_CODE_SUBAGENT_MODEL", "the app reads the env before any code runs", "claude_code_subagent_model", "call scan"),
-    ("settings.json", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "the app reads the env before any code runs; a Workflow agent runs the subagent model", "claude_code_subagent_model", "call scan"),
-    ("settings.json", "fallbackModel", "the app reads the key before any code runs", "fallbackmodel", "call scan"),
-    ("settings.json", "advisorModel", "the app reads the key before any code runs", "advisormodel", "call scan"),
-    ("agents/*.md", "model:", "Claude Code reads an agent's pin from its file before any code runs; each pin must equal its role's row", "its role's row", "frontmatter"),
+    ("settings.json", "CLAUDE_CODE_SUBAGENT_MODEL", "the app reads the env before any code runs", OWN_NAME, "call scan"),
+    ("settings.json", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "the app reads the env before any code runs; a Workflow agent runs the subagent model", "CLAUDE_CODE_SUBAGENT_MODEL", "call scan"),
+    ("settings.json", "fallbackModel", SETTING_WHY, OWN_NAME, "call scan"),
+    ("settings.json", "advisorModel", SETTING_WHY, OWN_NAME, "call scan"),
     ("skills/ci-hygiene/SKILL.md", "reviewer:sonnet:", "the merge tool's `--fix-check` value requires the model word", "round:reviewer:fix verifier:other", "prose"),
     ("CLAUDE.md", "A lane is one line of work, run with its own agents, and runs Sonnet", HOLD, "-", "held"),
     ("CLAUDE.md", "Each agent runs its role's model and effort from", HOLD, "-", "held"),
@@ -619,24 +624,32 @@ NO_POINTER_EXCEPTIONS = (
     ("CLAUDE.md", "Any other agent runs Opus, Fable, or any model above Sonnet", HOLD, "-", "held"),
     ("CLAUDE.md", "Reviewers run Sonnet from round 2 on", HOLD, "-", "held"),
     (".claude/CLAUDE.md", "Any session may run, without asking the owner first, a short `claude -p` run on the owner's own login with model Haiku", HOLD, "-", "held"),
-) + _words("hooks/call_judge.py", "the Explore spawn judge tests a spawn's model field against the two models an audit Explore may run", "sonnet", "opus") \
-  + _words("hooks/config_watch.py", "it reads settings files for a cap above Sonnet, the ceiling, and compares the name", "sonnet") \
-  + _words("hooks/guard.py", "the guard refuses a Fable spawn by its name", "fable") \
-  + _words("hooks/guard_agent_spawn.py", "the guard ranks a spawn's model by family word, and ROLE_ROUND_FALLBACK is its built-in copy of the round rows for an unread record", "haiku", "sonnet", "opus", "fable") \
-  + _words("hooks/guard_model_cap.py", "it reads a settings file for a cap above Sonnet, the ceiling, and compares the name", "sonnet") \
-  + _words("hooks/guard_review_policy.py", "it sorts the table's rows by family to compare them with the guard's role lists", "opus", "haiku") \
-  + _words("hooks/guard_rule9.py", "FLOOR_WORD is the family word below the floor, which the floor rule reads", "haiku") \
-  + _words("hooks/local_time.py", "`opus` is the kind of a held model's pass file, which the owner-prompt hook reads", "opus") \
-  + _words("hooks/override.py", "`opus` is the kind and folder of a held model's pass file on disk, and a rename orphans saved holds; the other words rank the families", "opus", "haiku", "sonnet") \
-  + _words("hooks/shared_names.py", "MODEL_FAMILIES is the one list of the family words, which every reader above compares with", "haiku", "sonnet", "opus", "fable") \
-  + _words("hooks/start_session_audit.py", "it flags a lane start on Opus, by the family word", "opus") \
-  + _words("lint/check_agent_models.py", "this check's floor test reads the family word", "haiku") \
-  + _words("merge/merge.py", "REVIEW_GRANTED_FLOOR is the lowest family a granted round may name", "haiku")
+) + _words("hooks/call_judge.py", "the Explore spawn judge tests a spawn's model field against the two models an audit Explore may run",
+           ("explore_off_model", "sonnet", "opus")) \
+  + _words("hooks/config_watch.py", "it reads settings files for a cap above Sonnet, the ceiling, and compares the name",
+           ("first_sight_silent", "sonnet"), ("cap_lift_value", "sonnet"), ("lift_candidate", "sonnet")) \
+  + _words("hooks/guard.py", "the guard refuses a Fable spawn by its name", ("judge", "fable")) \
+  + _words("hooks/guard_agent_spawn.py", "the guard ranks a spawn's model by family word, ROLE_ROUND_FALLBACK is its built-in copy of the round rows for an unread record, and role_model_one names Sonnet in the remedy for a role with no row",
+           ("ROLE_ROUND_FALLBACK", "haiku", "sonnet"), ("role_hold_verdict", "fable", "opus"), ("role_model_one", "fable", "opus", "sonnet"),
+           ("model_spawn_reason", "fable"), ("opus_without_grant", "fable", "opus")) \
+  + _words("hooks/guard_model_cap.py", "it reads a settings file for a cap above Sonnet, the ceiling, and compares the name", ("lift_past_deadline", "sonnet")) \
+  + _words("hooks/guard_review_policy.py", "it sorts the table's rows by family to compare them with the guard's role lists", ("role_list_drift", "opus", "haiku")) \
+  + _words("hooks/guard_rule9.py", "FLOOR_WORD is the family word below the floor, which the floor rule reads", ("FLOOR_WORD", "haiku")) \
+  + _words("hooks/local_time.py", "`opus` is the kind of a held model's pass file, which the owner-prompt hook reads", ("override_line", "opus")) \
+  + _words("hooks/override.py", "`opus` is the kind and folder of a held model's pass file on disk, and a rename orphans saved holds; the other words rank the families",
+           ("ABOVE_SONNET", "haiku", "sonnet"), ("_write_opus", "opus"), ("_end_hold", "opus"), ("_grant_end_word", "opus"), ("grant_model_ask", "opus"),
+           ("_read_hold", "opus"), ("model_override", "opus"), ("_take_opus", "opus"), ("_grant_family", "opus"), ("_take_step", "opus"), ("take", "opus")) \
+  + _words("hooks/shared_names.py", "MODEL_FAMILIES is the one list of the family words, which every reader above compares with",
+           ("MODEL_FAMILIES", "haiku", "sonnet", "opus", "fable")) \
+  + _words("hooks/start_session_audit.py", "it flags a lane start on Opus, by the family word", ("lane_opus_without_grant", "opus")) \
+  + _words("lint/check_agent_models.py", "this check's floor test reads the family word", ("haiku_model", "haiku")) \
+  + _words("merge/merge.py", "REVIEW_GRANTED_FLOOR is the lowest family a granted round may name", ("REVIEW_GRANTED_FLOOR", "haiku"))
 
 
 def row_model(rows, key):
     """(model, effort) of the table row an exception names, from the judge rows, else the role table (a role such as `lane`), else a
-    round row spelled `round:<role>:<round>:<kind>`, else None."""
+    round row spelled `round:<role>:<round>:<kind>`, else None. The key is read in lower case."""
+    key = key.lower()
     if key in rows:
         return rows[key]
     role = {k.lower(): v for k, v in (_guard.role_model_table(ROOT) or {}).items()}
@@ -649,19 +662,27 @@ def row_model(rows, key):
     return None
 
 
+def entry_row_key(name, key):
+    """The row key an entry is kept equal to: OWN_NAME is the entry's own name."""
+    return name if key == OWN_NAME else key
+
+
+def word_entry(name):
+    """(scope, word) of a "word" entry's name `scope:word`; a name with no colon holds a word of no scope."""
+    scope, _, word = name.rpartition(":")
+    return scope, word
+
+
 def exception_problems(rows, entries=NO_POINTER_EXCEPTIONS):
     """One line per NO_POINTER_EXCEPTIONS entry whose file, name or row is gone, and per constant that differs from its row. `rows` is
     judge_call_rows()'s {key: (model, effort)}. A "word" entry's file scan is word_problems', a "held" entry's is prose's."""
     record = os.path.join(ROOT, LANE_RECORD)
     problems = []
     for rel, name, _why, key, field in entries:
-        if field == "frontmatter":
-            if not glob.glob(os.path.join(ROOT, *rel.split("/"))):
-                problems.append("%s: the named exception %s names %s, which holds no file." % (record, name, rel))
-            continue
+        key = entry_row_key(name, key)
         if field == "word":
-            if name not in MODEL_FAMILIES or not os.path.exists(os.path.join(ROOT, rel)):
-                problems.append("%s: the named exception %r in %s is no family word of MODEL_FAMILIES, or its file is gone." % (record, name, rel))
+            if word_entry(name)[1] not in MODEL_FAMILIES or not os.path.exists(os.path.join(ROOT, rel)):
+                problems.append("%s: the named exception %r in %s is no `scope:word` of a MODEL_FAMILIES word, or its file is gone." % (record, name, rel))
             continue
         path = os.path.join(ROOT, rel)
         row = row_model(rows, key) if field != "held" else None
@@ -714,27 +735,61 @@ def whole_family(value):
     return (found.group(1) or found.group(2)).lower() if found else None
 
 
+# A bare family word (`haiku`) is also a plain English word. A bare word that a statement only assigns to a name with no model hint
+# (`POEM = "haiku"`) is text, not a model name: this check reads it as a model on a signal it can read for sure, which is a name, a key
+# or an argument that says "model" (or the word's own family), a comparison, a container or any other use. A claude- id is always a model.
+MODEL_HINT = re.compile(r"model|judge|llm|family|fallback|default|floor|ceiling|claude|tier|%s" % FAMILY_ALT, re.IGNORECASE)
+BOUND_NAME = re.compile(r"""["']?([\w$.-]+)["']?\s*[:=]\s*$""")
+
+
+def bare_family(value):
+    """True when the string's whole value is a bare family word, and no claude- id."""
+    found = WHOLE_NAME.match(value) if isinstance(value, str) else None
+    return bool(found and found.group(1))
+
+
+def plain_word_value(before):
+    """True when the quoted word that follows `before` (the text of its line up to its opening quote) is bound to a name or key with no
+    model hint: `poem = `, `"poem": `. A comparison (`x === `), an argument and a list item are no binding."""
+    found = BOUND_NAME.search(before)
+    return bool(found) and not MODEL_HINT.search(found.group(1))
+
+
 def py_literal_hits(text):
-    """[(line, family, constant)] of each non-docstring string of a Python source whose whole value is a model name. `constant` is the
-    module-level name the string sits under, or None. None when the source does not parse."""
+    """[(line, family, scope)] of each non-docstring string of a Python source whose whole value is a model name. `scope` is the module-level
+    name the string sits under (a constant), else the qualified name of the function or class that holds it (`Class.method`), else None. A bare
+    family word that a plain assignment gives to a name with no model hint is no hit (MODEL_HINT). None when the source does not parse."""
     try:
         tree = ast.parse(text)
     except (SyntaxError, ValueError):
         return None
-    docs, holder = set(), {}
+    skip = set()
     for node in ast.walk(tree):
         if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.body:
             first = node.body[0]
             if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
-                docs.add(id(first.value))
-    for node in tree.body:
-        if isinstance(node, ast.Assign):
-            names = [t.id for t in node.targets if isinstance(t, ast.Name)]
-            for inner in ast.walk(node.value):
-                holder[id(inner)] = names[0] if names else None
-    return sorted((node.lineno, whole_family(node.value), holder.get(id(node)))
-                  for node in ast.walk(tree)
-                  if isinstance(node, ast.Constant) and id(node) not in docs and whole_family(node.value))
+                skip.add(id(first.value))
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Constant) and bare_family(node.value.value):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            names = [t.id if isinstance(t, ast.Name) else t.attr if isinstance(t, ast.Attribute) else "" for t in targets]
+            if names and not any(MODEL_HINT.search(name) for name in names):
+                skip.add(id(node.value))
+    found = []
+
+    def walk(node, scope):
+        for child in ast.iter_child_nodes(node):
+            inner = scope
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                inner = child.name if scope is None else "%s.%s" % (scope, child.name)
+            elif node is tree and isinstance(child, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                targets = child.targets if isinstance(child, ast.Assign) else [child.target]
+                inner = next((t.id for t in targets if isinstance(t, ast.Name)), None)
+            if isinstance(child, ast.Constant) and id(child) not in skip and whole_family(child.value):
+                found.append((child.lineno, whole_family(child.value), scope))
+            walk(child, inner)
+
+    walk(tree, None)
+    return sorted(found, key=lambda hit: (hit[0], hit[1], hit[2] or ""))
 
 
 def js_literal_hits(text):
@@ -746,10 +801,16 @@ def js_literal_hits(text):
         inside.append((hit.start(), end if end is not None else len(masked)))
     found = []
     for hit in re.finditer(r"""(['"])( *)\1""", masked):
-        family = whole_family(text[hit.start() + 1:hit.end() - 1])
-        if family and not any(a <= hit.start() < b for a, b in inside):
+        value = text[hit.start() + 1:hit.end() - 1]
+        family = whole_family(value)
+        if family and not any(a <= hit.start() < b for a, b in inside) and not (bare_family(value) and plain_word_value(line_before(masked, hit.start()))):
             found.append((text.count("\n", 0, hit.start()) + 1, family, None))
     return found
+
+
+def line_before(text, at):
+    """The text of the line of `text` that stands before offset `at`."""
+    return text[text.rfind("\n", 0, at) + 1:at]
 
 
 QUOTE_OPENS = ":=,[{(-\"'"  # what may sit before the quote that opens a string, besides whitespace
@@ -763,8 +824,9 @@ def json_value_hits(text):
     for hit in JSON_STRING.finditer(text):
         if text[hit.end():].lstrip()[:1] == ":":
             continue
-        family = whole_family(json.loads(hit.group()))
-        if family:
+        value = json.loads(hit.group())
+        family = whole_family(value)
+        if family and not (bare_family(value) and plain_word_value(line_before(text, hit.start()))):
             found.append((text.count("\n", 0, hit.start()) + 1, family, None))
     return found
 
@@ -794,9 +856,17 @@ def hash_comments_blanked(text):
     return "\n".join(out)
 
 
+# A model name typed with no quote, in a shell, YAML, PowerShell or TOML text: the word after a `--model` flag, and the word after a key or a
+# variable whose name holds "model" (`model: opus`, `MODEL=haiku`, `--model=haiku`).
+TYPED_WORD = r"(?:(%s)|claude-(%s)-[\w.-]+)(?:\[\w+\])?(?![\w.-])" % (FAMILY_ALT, FAMILY_ALT)
+TYPED_FLAG = re.compile(r"(?<![\w-])--model[ \t]+" + TYPED_WORD, re.IGNORECASE)
+TYPED_KEY = re.compile(r"(?<![\w.$])[\w.$-]*model[\w.$-]*[ \t]*[:=][ \t]*" + TYPED_WORD, re.IGNORECASE)
+
+
 def config_literal_hits(rel, text):
-    """[(line, family, None)] of each quoted model name in a config file: a JSON value, or a quoted word of a shell, YAML, PowerShell or TOML text
-    outside its `#` comments. None when a JSON file does not parse."""
+    """[(line, family, None)] of each model name in a config file: a JSON value, or a quoted or typed word of a shell, YAML, PowerShell or TOML
+    text outside its `#` comments. A bare word that a plain assignment gives to a name with no model hint is no hit (MODEL_HINT). None when a
+    JSON file does not parse."""
     if rel.endswith(".json"):
         try:
             json.loads(text)
@@ -804,7 +874,17 @@ def config_literal_hits(rel, text):
             return None
         return json_value_hits(text)
     masked = hash_comments_blanked(text)
-    return [(masked.count("\n", 0, hit.start()) + 1, (hit.group(2) or hit.group(3)).lower(), None) for hit in QUOTED_NAME.finditer(masked)]
+    found = []
+    for hit in QUOTED_NAME.finditer(masked):
+        family = (hit.group(2) or hit.group(3)).lower()
+        if not (hit.group(2) and plain_word_value(line_before(masked, hit.start()))):
+            found.append((masked.count("\n", 0, hit.start()) + 1, family, None))
+    typed = {}
+    for pattern in (TYPED_FLAG, TYPED_KEY):
+        for hit in pattern.finditer(masked):
+            typed.setdefault(hit.start(1) if hit.group(1) else hit.start(2), (hit.group(1) or hit.group(2)).lower())
+    found += [(masked.count("\n", 0, at) + 1, family, None) for at, family in typed.items()]
+    return sorted(found)
 
 
 def name_files():
@@ -832,9 +912,10 @@ def name_files():
 
 def model_name_problems(rows, entries=NO_POINTER_EXCEPTIONS):
     """([red lines], [unknown lines]) of the model names outside the table. A name is covered by a "model" or "effort" constant it sits under
-    (exception_problems compares it with its row), by a "word" entry for its file and family, or, in settings.json, by a "call scan" entry
-    for its key (settings_name_problems). A "word" entry whose word is gone from its file is red too."""
-    words = {(rel, name) for rel, name, _w, _r, field in entries if field == "word"}
+    (exception_problems compares it with its row), by a "word" entry for its file, its scope (the constant or function that holds it) and its
+    family, or, in settings.json, by a "call scan" entry for its key (settings_name_problems). A "word" entry whose word is gone from its
+    scope is red too."""
+    words = {(rel,) + word_entry(name) for rel, name, _w, _r, field in entries if field == "word"}
     constants = {(rel, name) for rel, name, _w, _r, field in entries if field in ("model", "effort")}
     red, unknown, seen = [], [], set()
     for rel, text in name_files():
@@ -848,15 +929,15 @@ def model_name_problems(rows, entries=NO_POINTER_EXCEPTIONS):
         if hits is None:
             unknown.append("%s: unknown: this file does not parse, so its model names cannot be read." % rel)
             continue
-        for line, family, holder in hits:
-            if holder == "NO_POINTER_EXCEPTIONS" or holder and (rel, holder) in constants:  # the list is the store of the exceptions
+        for line, family, scope in hits:
+            if scope == "NO_POINTER_EXCEPTIONS" or scope and (rel, scope) in constants:  # the list is the store of the exceptions
                 continue
-            if (rel, family) in words:
-                seen.add((rel, family))
+            if (rel, scope or "", family) in words:
+                seen.add((rel, scope or "", family))
             else:
-                red.append("%s:%d: names the model %r outside the table. %s" % (rel, line, family, CODE_FIX))
-    for rel, family in sorted(words - seen):
-        red.append("%s: the named exception %r is gone from %s, so its entry is stale." % (rel, family, rel))
+                red.append("%s:%d: names the model %r%s outside the table. %s" % (rel, line, family, " in %s" % scope if scope else "", CODE_FIX))
+    for rel, scope, family in sorted(words - seen):
+        red.append("%s: the named exception %s%s is gone from %s, so its entry is stale." % (rel, scope + ":" if scope else "", family, rel))
     return red, unknown
 
 
@@ -868,7 +949,7 @@ def settings_name_problems(rows, text, entries):
         data = json.loads(text)
     except ValueError:
         return []
-    named = {name: key for rel, name, _w, key, field in entries if rel == "settings.json" and field == "call scan"}
+    named = {name: entry_row_key(name, key) for rel, name, _w, key, field in entries if rel == "settings.json" and field == "call scan"}
     pairs = [(name, value, True) for name, value in (data.get("env") or {}).items()] if isinstance(data.get("env"), dict) else []
     for name, value in data.items():
         pairs += [(name, item, False) for item in (value if isinstance(value, list) else [value])]
@@ -886,23 +967,44 @@ def settings_name_problems(rows, text, entries):
 
 
 # THE LIVE PROSE. A sentence of a live Markdown file that says which model a role, a judge or a session runs is red: the table says it, so the
-# sentence points at the table. A sentence passes when it carries a date, a time of day, a ruling or item cite or a quoted model word, or sits under a
-# history heading: those state what was ruled, said or measured, which is history. A model word inside a hyphenated slug (`haiku-prompt-hooks`) is
-# no model name, and a code span of typed words (`opus builders 2h`) is the owner's own wording, not a statement.
-PROSE_ROLES = (r"(?:builders?|reviewers?|explore[rs]?|plan|designers?|design[- ]reviewers?|refuters?|test-authors?|record-writers?|general-purpose|"
+# sentence points at the table. It counts only when a role, a judge or a session is the subject of the statement: `the refuter runs Opus`, `the
+# judge is Haiku`, `reviewers move to Sonnet`, `the refuter model is Opus`, or `Opus runs only for Plan`. A model word with no such subject
+# (`its tests pass on Opus 4.6`, `output on Haiku is shorter`, `a haiku poem`) is no statement. A sentence passes when a date, a time of day or a
+# ruling or item cite stands BEFORE the statement (a sentence that opens with its date says what was ruled then), when it quotes a model
+# word, or when it sits under a history heading. A cite after the statement excuses nothing: `Reviewers run Opus (item 127).` is a live rule. A
+# model word inside a hyphenated slug (`haiku-prompt-hooks`) is no model name, and a code span of typed words (`opus builders 2h`) is the owner's
+# own wording, not a statement.
+PROSE_ROLES = (r"(?:builders?|reviewers?|explore[rs]?|(?-i:Plan)|designers?|design[- ]reviewers?|refuters?|test-authors?|record-writers?|general-purpose|"
                r"coordinators?|triage|consultants?|arbiters?|batch runners?|lanes?|judges?|advisor|fix verifiers?|fix checks?|agents?|sessions?|calls?)")
 PROSE_MODEL = r"(?:claude-(?:%s)-[\w.-]+|(?<![\w-])(?:%s)(?![\w-]))" % (FAMILY_ALT, FAMILY_ALT)
-# A verb that grants a role a model without the word "runs" ("the designer, the refuter lift Opus only"). Measured over the trees of the last 100
-# merges of main (595 distinct Markdown files, 71342 sentences): the pattern added no hit that the other patterns missed, so it has no false hit there.
-PROSE_GRANT_VERBS = r"(?:lifts?|takes?|uses?|gets?|keeps?|needs?|stays?|defaults?|pins?)"
+# A model word that ends the statement (or its version, `Opus 4.6`) and is no modifier: `runs Opus.` and `runs Opus 4.6 at high effort` state a
+# model, `uses Opus tokens` and `run Haiku evals` do not.
+PROSE_STATED = (PROSE_MODEL + r"(?:\s+\d+(?:[.-]\d+)*)?(?=\s*(?:[,;:!?)(]|\.(?!\d)|$)|\s+(?:at|on|from|through|for|with|only|by|in|when|unless|if|as|and|or|too|"
+                r"itself|per|until|after|before|then|to|via|except|but|because|since|while|so|whose|which|that|is|are|once|where)\b)")
+# The subject: one role, or a list of them ("the designer, the refuter", "Plan and the refuter"), then the model slot a statement may name
+# ("the refuter model is", "the refuter's model is").
+PROSE_LINK = r"(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+)(?:(?:the|a|an|each|every|its)\s+)?"
+PROSE_SUBJECT = r"\b%s\b[`)]*(?:%s%s\b[`)]*)*" % (PROSE_ROLES, PROSE_LINK, PROSE_ROLES)
+PROSE_SLOT = r"(?:'s)?(?:\s+model)?"
+# A relative clause between the subject and its verb: "the refuter, which run Opus", "an Explore whose brief carries the marker may run Opus".
+PROSE_RELATIVE = r"(?:,?\s+(?:which|who|that|whose)\b[^.;!?]{0,120}?)?"
+# The verbs that give a subject a model. Present tense only: a past one ("ran on Haiku") reports what happened and is no live rule.
+PROSE_VERBS = (r"(?:(?:(?:may|can|must|will|shall|should)\s+)?runs?(?:\s+itself)?(?:\s+(?:on|only))*"
+               r"|(?:is|are)(?:\s+(?:set|pinned)\s+(?:to|at)|\s+on|\s+at|\s+to)?"
+               r"|(?:lifts?|takes?|uses?|gets?|keeps?|needs?|stays?|defaults?|pins?|moves?|switch(?:es)?|goes|go|drops?)(?:\s+(?:on|to|at|only))?)")
 PROSE_STATES = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
-    r"\bruns?(?:\s+itself)?(?:\s+on)?\s+%s" % PROSE_MODEL,
-    r"\b(?:on|at)\s+%s" % PROSE_MODEL,
-    r"\b(?:with|set|sets|setting)\s+(?:the\s+)?model\s+%s" % PROSE_MODEL,
-    r"%s\s+`?%s\b" % (PROSE_MODEL, PROSE_ROLES),
-    r"\b%s[`)]*\s*[,:(]?\s*%s" % (PROSE_ROLES, PROSE_MODEL),
-    r"\b%s[`)]*\s+%s\s+(?:(?:on|to|at)\s+)?%s" % (PROSE_ROLES, PROSE_GRANT_VERBS, PROSE_MODEL),
+    r"%s%s%s\s+%s\s+%s" % (PROSE_SUBJECT, PROSE_RELATIVE, PROSE_SLOT, PROSE_VERBS, PROSE_STATED),
+    r"%s[^.;!?]{0,100}?[,;]\s*and\s+(?:then\s+)?%s\s+%s" % (PROSE_SUBJECT, PROSE_VERBS, PROSE_STATED),
+    r"\bmodel\s+of\s+(?:the\s+)?%s\s+(?:is|are|stays)\s+%s" % (PROSE_SUBJECT, PROSE_STATED),
+    r"%s\s+(?:runs?|is(?:\s+used)?|is\s+allowed|stays)\s+(?:only\s+)?(?:for|in|on)\s+(?:the\s+)?%s" % (PROSE_MODEL, PROSE_SUBJECT),
+    r"%s\s*[:(]\s*%s" % (PROSE_SUBJECT, PROSE_STATED),
+    r"\b(?:spawn|send|start|launch|run|use|set|put)s?\b[^.;!?]{0,60}?%s\s+(?:on|at)\s+%s" % (PROSE_SUBJECT, PROSE_STATED),
+    r"%s[^.;!?]{0,200}?\b(?:with|set\s+to|setting)\s+(?:the\s+)?model\s+%s" % (PROSE_SUBJECT, PROSE_STATED),
 ))
+# A pronoun is a subject only when a role, a judge or a session stands before it in the same paragraph, list item or table row ("Explore ... agent.
+# It runs Haiku.").
+PROSE_PRONOUN = re.compile(r"\b(?:it|they)\s+%s\s+%s" % (PROSE_VERBS, PROSE_STATED), re.IGNORECASE)
+PROSE_ANY_ROLE = re.compile(r"\b%s\b" % PROSE_ROLES, re.IGNORECASE)
 PROSE_MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*"
 HISTORY_SIGNAL = re.compile(r"\b20\d\d-\d\d-\d\d\b|\b%s \d{1,2}\b|\b\d{1,2}:\d\d\b|\bruling\b|\bR\d+\b|\bitem \d+" % PROSE_MONTH)
 QUOTED_MODEL = re.compile(r'"[^"]*\b(?:%s)\b[^"]*"' % FAMILY_ALT, re.IGNORECASE)
@@ -914,8 +1016,8 @@ PROSE_FIX = "Say it by pointing at the row (`agent-model-cap`), or name an excep
 
 
 def prose_sentences(text, skip_rows=False):
-    """[(line, sentence, history heading?)] of the body of a Markdown file: its sentences outside fenced code and frontmatter. `skip_rows`
-    leaves out a table row, for the model record, whose table is the one spot."""
+    """[(line, sentence, history heading?, text before it in its chunk)] of the body of a Markdown file: its sentences outside fenced code and
+    frontmatter. `skip_rows` leaves out a table row, for the model record, whose table is the one spot."""
     lines, fenced = [], False
     for row in text.splitlines():
         if FENCE_LINE.match(row):
@@ -931,16 +1033,19 @@ def prose_sentences(text, skip_rows=False):
         if skip_rows and chunk.lstrip().startswith("|"):
             continue
         for hit in SENTENCE.finditer(chunk):
-            found.append((first + chunk.count("\n", 0, hit.start()), hit.group(), heading))
+            found.append((first + chunk.count("\n", 0, hit.start()), hit.group(), heading, chunk[:hit.start()]))
     return found
 
 
-def prose_states_model(sentence):
-    """True when the sentence says a role, judge or session runs a model, and carries no signal that it is history."""
+def prose_states_model(sentence, before=""):
+    """True when the sentence says a role, judge or session runs a model, and no signal that it is history stands before the statement.
+    `before` is the text of its paragraph, list item or table row that stands ahead of it, where a pronoun finds its role."""
     plain = TYPED_PHRASE.sub(" ", " ".join(sentence.split()))
-    if not any(pattern.search(plain) for pattern in PROSE_STATES):
+    states = [hit for hit in (pattern.search(plain) for pattern in PROSE_STATES) if hit]
+    states += [hit for hit in PROSE_PRONOUN.finditer(plain) if PROSE_ANY_ROLE.search(TYPED_PHRASE.sub(" ", before) + " " + plain[:hit.start()])]
+    if not states or QUOTED_MODEL.search(plain):
         return False
-    return not (HISTORY_SIGNAL.search(plain) or QUOTED_MODEL.search(plain))
+    return not HISTORY_SIGNAL.search(plain[:min(hit.start() for hit in states)])
 
 
 def prose_files():
@@ -971,8 +1076,8 @@ def prose_model_problems(entries=NO_POINTER_EXCEPTIONS):
                 text = handle.read()
         except (OSError, UnicodeDecodeError):
             continue
-        for line, sentence, history in prose_sentences(text, skip_rows=is_lane_record(os.path.join(ROOT, rel))):
-            if history or not prose_states_model(sentence):
+        for line, sentence, history, before in prose_sentences(text, skip_rows=is_lane_record(os.path.join(ROOT, rel))):
+            if history or not prose_states_model(sentence, before):
                 continue
             owner = next(((r, n) for r, n in named if r == rel and n in " ".join(sentence.split())), None)
             if owner:
