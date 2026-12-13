@@ -4352,8 +4352,7 @@ class PickGuardTests(unittest.TestCase):
                 self.assertEqual(out["decision"], "block")
 
     def test_pk_red_page_write_to_another_repo_blocks(self):
-        out = self.verdict(self.PICK + "\n\n" + self.OTHER, [self.page_set(self.OTHER)])
-        self.assertIsNotNone(out)
+        self.assert_pick_blocked(self.PICK + "\n\n" + self.OTHER, calls=[self.page_set(self.OTHER)])
 
     def test_pk_green_page_write_without_link_passes(self):
         # The writer's items write is the send. It reaches the page without a link in the reply, so no link is needed.
@@ -4385,17 +4384,17 @@ class PickGuardTests(unittest.TestCase):
     def test_pk_red_page_write_to_a_link_the_page_does_not_hold_blocks_in_a_two_link_repo(self):
         # Catches: any artifact link passing as the waiting page once the entry holds two links.
         repo = self.two_link_repo()
-        self.assertIsNotNone(self.verdict(self.PICK, [self.page_set(self.OTHER)], repo=repo))
+        self.assert_pick_blocked(self.PICK, calls=[self.page_set(self.OTHER)], repo=repo)
 
     def test_pk_red_page_write_on_another_host_blocks(self):
         # Catches: a URL on another host passing as the waiting page, because the write is matched on its artifact id alone.
-        out = self.verdict(self.PICK, [self.page_set("https://evil.example/artifact/waitpage1")])
-        self.assertIsNotNone(out, "an items write to a URL on another host, naming the waiting page's id, was accepted")
+        self.assert_pick_blocked(self.PICK, calls=[self.page_set("https://evil.example/artifact/waitpage1")],
+                                 why="an items write to a URL on another host, naming the waiting page's id, was accepted")
 
     def test_pk_red_page_write_with_an_extra_path_segment_blocks(self):
         # Catches: a claude.ai URL with a segment before the id passing as the waiting page, because only the last segment is compared.
-        out = self.verdict(self.PICK, [self.page_set("https://claude.ai/artifact/OTHER/waitpage1")])
-        self.assertIsNotNone(out, "an items write to a claude.ai URL with an extra path segment was accepted as the waiting page")
+        self.assert_pick_blocked(self.PICK, calls=[self.page_set("https://claude.ai/artifact/OTHER/waitpage1")],
+                                 why="an items write to a claude.ai URL with an extra path segment was accepted as the waiting page")
 
     def test_pk_green_page_write_to_the_code_form_of_the_page_passes(self):
         # Control: the /code/ form of the page's own link is the same page.
@@ -4411,20 +4410,20 @@ class PickGuardTests(unittest.TestCase):
         # An agent's box and write do not count. With no link in the reply, the pick still blocks
         # (decisions-reach-a-clickable-pick).
         calls = [("AskUserQuestion", {}, True), ("ArtifactData", self.page_set()[1], True)]
-        self.assertIsNotNone(self.verdict(self.PICK, calls))
+        self.assert_pick_blocked(self.PICK, calls=calls)
 
     def test_pk_red_pick_with_no_link_blocks_whatever_the_calls(self):
         # Catches: another collection or a get passing as the send. An items update passes (the green test below).
         for call in (self.page_set(collection="notes"), self.page_set(action="get")):
             with self.subTest(call=call):
-                self.assertIsNotNone(self.verdict(self.PICK, [call]))
+                self.assert_pick_blocked(self.PICK, calls=[call])
 
     def test_pk_red_page_link_alone_blocks_whatever_the_calls(self):
         # A page link alone is not a send. A link only shows the page; nothing reaches the writer, so the question still blocks.
         reply = self.PICK + "\n" + self.PAGE
         for calls in ([], [self.page_set(collection="notes")], [self.page_set(action="get")]):
             with self.subTest(calls=calls):
-                self.assertIsNotNone(self.verdict(reply, calls))
+                self.assert_pick_blocked(reply, calls=calls)
 
     def no_page_repo(self):
         """A repo with no waiting page. The question box counts there, and nowhere else."""
@@ -4455,15 +4454,16 @@ class PickGuardTests(unittest.TestCase):
         self.assertIsNone(self.verdict(self.PICK, [("AskUserQuestion", {}, False)], repo=self.no_page_repo()))
         self.assertIsNone(self.verdict(self.PICK + "\n\nSee " + self.PAGE, [self.page_set()]))
 
-    def assert_pick_blocked(self, reply, repo=None):
-        out = self.verdict(reply, repo=repo)
-        self.assertIsNotNone(out, "the pick passed")
-        self.assertEqual(out["decision"], "block")
-        self.assertIn("Pick guard", out["reason"])
+    def assert_pick_blocked(self, reply, repo=None, calls=(), why="the pick passed"):
+        # A non-block reply, such as the "not sent" note alone, fails here as an assert, never as a KeyError.
+        out = self.verdict(reply, calls, repo=repo)
+        self.assertIsNotNone(out, why)
+        self.assertEqual(out.get("decision"), "block", why)
+        self.assertIn("Pick guard", out.get("reason", ""), why)
 
     def test_pk_red_reply_links_page_with_no_write_blocks(self):
         # A link to the page with no write does not reach the writer, so a pick with only that link still blocks.
-        self.assertIsNotNone(self.verdict(self.PICK + "\n\nSee " + self.PAGE))
+        self.assert_pick_blocked(self.PICK + "\n\nSee " + self.PAGE)
 
     def test_pk_red_five_minute_promise_blocks(self):
         # A promise to send after 5 minutes passes nothing. The question must reach the page writer in its
