@@ -6,7 +6,8 @@ returns ok. Neither has a command field, so neither runs guard_core.refuse, the 
 override (decision owner-override).
 
 An Agent spawn gets a model call only when it is an Explore spawn whose model field is missing or haiku (spawn_judged); every
-other spawn passes with no call (owner, 23:58 CST Dec 12, 2026; decision haiku-prompt-hooks).
+other spawn passes with no call (owner, 23:58 CST Dec 12, 2026; decision haiku-prompt-hooks). Before that, code refuses a brief that
+tells the agent to write a waiting-page item (page_item_order), with no call.
 
 An AskUserQuestion box runs hooks/question_form.py chat_hit first. A hit refuses with the rule it
 names, through the same refuse(), and makes no model call; the model sees only a box that passes.
@@ -92,7 +93,7 @@ OK_SHAPE = {"ok": (True, False)}
 SPAWN_RULE, QUESTION_RULE = "spawn-judge", "question-judge"
 # The record each refusal cites. The spawn judge has its own; every other rule here (the model's question verdict
 # and the code rules question_form.chat_hit names) is the question reviewer's.
-SPAWN_CITE = "(decision haiku-prompt-hooks, the spawn judge refuses an audit Explore that runs on haiku)"
+SPAWN_CITE = "(decision haiku-prompt-hooks, the spawn judge refuses an audit Explore on haiku and a brief that orders a waiting-page item)"
 QUESTION_CITE = "(decision question-reviewer-agent-hook, a question is reviewed before it reaches the owner)"
 REPLY_RULE = "page-reply-in-proportion"
 REPLY_CITE = "(decision page-reply-in-proportion, a reply on the page is in proportion to the owner's comment)"
@@ -518,6 +519,33 @@ def opus_scope(text, context):
         return None
 
 
+# The waiting-page-item brief rule (rule questions-go-to-owner), kept from main's SPAWN_PROMPT as a code check: a brief that tells
+# a lane to write, post or add a waiting-page item is refused with no model call, because the lane puts its question in its
+# report and the orchestrator writes the item. A brief that forbids it passes. A clause is read up to the next sentence break.
+PAGE_ITEM = re.compile(r"waiting[- ]page\s+items?", re.I)
+PAGE_ITEM_VERB = re.compile(r"\b(?:write|writes|post|posts|add|adds|update|updates|create|creates|file|files|publish|set)\b", re.I)
+PAGE_ITEM_NEGATION = re.compile(r"\b(?:never|not|no|without|don't|doesn't|cannot|can't|forbid\w*|barred?|refrain\w*)\b|n't\b", re.I)
+PAGE_ITEM_REASON = ("a spawn brief never tells a lane to write, post or add a waiting-page item: the lane puts its question in its "
+                    "report, and the orchestrator writes the item (rule questions-go-to-owner). Cut that instruction from the brief")
+BRIEF_WORDS_MIN = 60  # a non-Explore brief under this many words was never read for the rule
+
+
+def page_item_order(args):
+    """The matched clause of a brief that tells the agent to write a waiting-page item, else "". Skips claude-code-guide, a
+    resume, and a non-Explore brief under BRIEF_WORDS_MIN words, as main's prompt did. Reads each clause that names the
+    item (the text from the last sentence break before it to its end): a verb ahead of the name and no negation ahead of it."""
+    brief = args.get("prompt")
+    if not isinstance(brief, str) or args.get("resume") or str(args.get("subagent_type")).strip().lower() == "claude-code-guide":
+        return ""
+    if str(args.get("subagent_type")).strip().lower() != "explore" and len(brief.split()) < BRIEF_WORDS_MIN:
+        return ""
+    for found in PAGE_ITEM.finditer(brief):
+        head = re.split(r"[.;!?\n]", brief[:found.start()])[-1]
+        if PAGE_ITEM_VERB.search(head) and not PAGE_ITEM_NEGATION.search(head):
+            return " ".join((head + found.group(0)).split())[-100:]
+    return ""
+
+
 def spawn_judged(args):
     """True for the one spawn the model reads: an Explore spawn whose model field is missing or names haiku (the audit-Explore
     row of agent-model-cap). A builder, reviewer, test-author or any other role, and an Explore on sonnet, opus or any other
@@ -651,8 +679,12 @@ def main():
                 return 0
         if not isinstance(args, dict):
             raise ValueError("tool_input is not an object")
-        if tool == "Agent" and not spawn_judged(args):
-            return 0
+        if tool == "Agent":
+            matched = page_item_order(args)
+            if matched:
+                return refuse(payload, tool, args, SPAWN_RULE, "%s (%s)" % (PAGE_ITEM_REASON, matched))
+            if not spawn_judged(args):
+                return 0
         prompt, model, timeout, rule, fallback = JUDGES[tool]
         units = []  # (Unvetted marker text, words) of each question this call asks the owner
         reask = widening = False
