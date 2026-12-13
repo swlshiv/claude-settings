@@ -7497,7 +7497,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                     token = take_merge_lock(lock, base, patient=True)
                 host.before_wait = getattr(lock, "extend_for", None)
             trailer = do_claim(wt, sc, base_ref) if sc else None  # over a resumed claim too: a record still pending gets a claim commit of its own
-            if not trailer and token is not None:  # nothing was claimed: the lock is no longer needed
+            if queue and not trailer and token is not None:  # a queue run that claimed nothing no longer needs the lock; a PUT run keeps it through the merge
                 lock.release(base, token)
                 token = host.before_wait = None
             claimed = bool(resumed or trailer)
@@ -7537,7 +7537,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                     raise Stop(stale_merge_text(n, base_ref, pushed=False) + f" {RECORDS_CITE}")
                 push_branch(wt, branch)
                 pushed = True
-                if token is not None:  # the claim is on origin: no wait and no enqueue runs under the lock
+                if queue and token is not None:  # a queue run's claim is on origin: no wait and no enqueue runs under the lock. A PUT run keeps the lock through the merge
                     lock.release(base, token)
                     token = host.before_wait = None
                 say(f"merge: {trailer or 'the records page'} pushed to {branch} at {claim_sha[:9]}.")
