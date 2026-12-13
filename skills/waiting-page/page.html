@@ -68,7 +68,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .g.done::after { content: ""; position: absolute; left: 4px; top: 1.5px; width: 3px; height: 6px; border: solid var(--surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 
 /* Main grid: the overview beside the list on wide screens, above it on a narrow one. */
-.main { padding-block: 18px 40px; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start; }
+.main { --col: 50rem; --rail-w: 240px; --gap: 28px; padding-block: 18px 40px; display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); gap: var(--gap); align-items: start; }
 .rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 60px); display: grid; gap: 16px; align-content: start; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
 /* A sticky rail taller than the window would run off its bottom edge, so on the wide layout it scrolls on its own. The height is the window less the top offset above, the send bar and a 16px gap (vh first, dvh after it where supported).
    --rail-room (fitRail) caps it further from where the rail stands now: lower at the page's top, and shorter at the page's end, where the row stops.
@@ -134,8 +134,11 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 
 .list { display: grid; gap: 30px; min-width: 0; grid-column: 2; }
 @media (max-width: 960px) { .list { grid-column: 1; } }
-/* One reading column, about 75 characters. A card with pictures takes the list's whole width, so its pictures still grow with the window. */
-.main :is(.card, .bundle):not(:has(.opts.pics, .dprev)) { max-width: 50rem; }
+/* One reading column, about 75 characters (--col): every block of the list holds to it. A card with pictures, and a box around one, take the list's whole width, so its pictures still grow with the window. */
+.main :is(.list, .tier, .subgrp, .bundle, .rlist) > :not(:has(.opts.pics, .dprev)) { max-width: var(--col); }
+/* Beside the list, the strip spans the rail and ends where the cards end. Above the list, the rail and the strip hold the column too, and it is centred. */
+@media (min-width: 961px) { .main > .replies { max-width: calc(var(--rail-w) + var(--gap) + var(--col)); } }
+@media (max-width: 960px) { .main > :is(.rail, .replies), .main :is(.list, .tier, .subgrp, .bundle, .rlist) > :not(:has(.opts.pics, .dprev)) { max-width: var(--col); margin-inline: max(0px, calc((100% - var(--col)) / 2)); } }
 .main :is(p, li, .lab, .tsub) { text-wrap: pretty; }
 .whyhere .w { white-space: nowrap; }
 .tier { display: grid; gap: 12px; scroll-margin-top: 64px; }
