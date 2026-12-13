@@ -1019,6 +1019,21 @@ class RulingsAndSource(BriefCase):
         self.assertIn("- relayed-one: %s %s (%s, %s)" % (Q_RELAYED, mark, AT_RELAYED, RELAYED_CUT), out.splitlines(),
                       "the relayed source is not cut at its clause end near SOURCE_NEAR, or its ruling line is not marked")
 
+    def test_pointer_prints_once_when_two_lines_are_cut(self):
+        near = tool_const(self, "CUT_NEAR")
+        mark = tool_const(self, "CUT_MARK")
+        statement = long_statement(near)
+        self.assertGreater(len(statement), near, "control: the statement is not over the cut bound")
+        repo = self.make_repo(step=step_doc(), rulings={
+            "cut-a": fixture.entry("cut-a", step=SLUG, ruling=statement, at=AT_CUT, source=SRC_CUT),
+            "cut-b": fixture.entry("cut-b", step=SLUG, ruling=statement, at=AT_BOUND, source=SRC_BOUND)})
+        self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
+        out = self.build(repo)
+        self.assertEqual(out.count(" %s (" % mark), 2, "control: both ruling lines are not cut")
+        pointers = [line for line in out.splitlines() if line.startswith("%s: the whole text is " % mark)]
+        self.assertEqual(len(pointers), 1,
+                         "the cut pointer prints %d times for two cut lines, not once" % len(pointers))
+
 
 class SpawnBriefHead(BriefCase):
     """The block a lane copies into a spawn brief, and the real guard's answer to that brief."""
