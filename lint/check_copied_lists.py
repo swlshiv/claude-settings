@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Fails when a change adds or edits a list whose strings are mostly held by a list in another file.
+"""Fails when a change adds or edits a list whose strings are mostly held by a list in another file, or a module constant
+whose value another file already holds.
 
     python3 lint/check_copied_lists.py --base origin/main [--root DIR]    judge the lists the range adds or changes
     python3 lint/check_copied_lists.py --all [--root DIR]                 list every copy on the tree, then `copied-lists: total <n>`
@@ -26,7 +27,8 @@ When the home is a test, the line ends `Fix: move the list to one non-test file,
 to import from a test. A non-test home is named before a test one that holds more.
 
 Judged: with --base, a list with a line the range adds (moved lines excepted, lint/diff_moves.py) whose strings the base
-file did not already hold as a list, so a reflow or a move is no new copy. With --all, every list.
+file did not already hold as a list, so a reflow or a move is no new copy. A range that deletes the `# copy-of:` marker above a
+list edits it too (freed_openers), and the list is judged though its strings are the base's. With --all, every list.
 
 Pointing at the home passes: an import, or a read of the home at run time, has no list in it. A copy that must stay says so
 on the line above the list's opener, in a Python comment:
@@ -36,8 +38,10 @@ on the line above the list's opener, in a Python comment:
 It is refused when the reason is empty, and when no list of the named file holds every string of the copy: a marked copy is
 equal to its home or a subset of it, so a string it has that the home lacks is drift.
 With --base, a marker is judged when the range touches the marked list and also when it touches the named home, though the range
-leaves the copy alone (marked_copies: one `git grep` for `copy-of:`, no parse), since a copy drifts when its home changes. A stated
-copy is never the home of the file it names.
+leaves the copy alone (all_markers: one `git grep` for `copy-of:`, no parse), since a copy drifts when its home changes. A stated
+copy is never the home of the file it names. A marker must stand on the line right above the list or the constant: a marker whose
+next line opens neither, a comment or a blank line between them, is refused, so the copy is never left unchecked in silence
+(detached_markers, over every marker with --all, and with --base over the markers in a touched file or naming a touched home).
 A workflow has no marker: fix a copy there by reading the home. A JSON list that must stay has a row in JSON_KEPT, keyed
 `<file>#<json path>`, naming the test (`<file>::<case>`) that keeps it equal to its home. A row whose JSON file or case is gone
 is refused, with --base when the range touches the JSON file or the test file, and always with --all.
@@ -49,24 +53,40 @@ workflow by lint/workflow_steps.py, the one home of the step reader; the changed
 two literals, and a list built by `+`, `*` or a spread (only the literal strings in it count); a dict's values (its keys
 count); two files whose markers name each other (each is a stated copy of the other, so no list is the home).
 
+Values: a module constant is `NAME = <str, int or float literal>` at the top of a non-test Python file (an annotated one too, and
+each name of a chain `A = B = "x"`). A name counts by its last binding at module level, as the module holds it at run time. It
+is a copy when the change adds or edits its lines (moved lines excepted; the line above counts only when it is the constant's own
+marker, `touched_constants`; a deleted marker above it counts as an edit) and another non-test file holds the same value, in one
+of two ways: under the same NAME, when the name has MIN_WORDS words (MIN_NUMBER_WORDS for a number), or under any name, when the
+value is a string of LONG characters or more. The home is picked as for lists (rank_key). A value is judged whenever its line is
+touched, also when the base held the same pair: a copy that starts failing as things touch it is the point (owner, 15:49 CST Dec
+12, 2026). The marker is the one of lists, on the line above the constant, and it passes only while the named file, not the
+constant's own, holds a constant of the same type and value (a marker that names its own file is refused). A test file is not
+judged, and is never a home: a test that retypes a value goes red when the home changes. A `_test_*` helper is a test file here
+and for lists (is_test). Not read: tuple unpacking
+(`A, B = ...`), a constant below module level, a negative number, a bool, None, bytes, JavaScript, shell.
+
 Exit 0 clean. Exit 1 on a copy or a bad marker, one line each:
     <path>:<line>: copied-lists: <k> of <n> strings are held by <home-path>:<home-line>. Fix: import or read the home.<second way>
-The second way (second_way): a Python copy is told to put `# copy-of: <home-path>: <reason>` on the line above the list, a JSON copy to
+    <path>:<line>: copied-values: <NAME> = <value> is also held by <home-path>:<home-line>[ as <NAME>]. Fix: import or read the home.<second way>
+With --all the last two lines are `copied-values: total <n>` and `copied-lists: total <n>`.
+The second way (second_way), on a copied list and a copied value alike: a Python copy is told to put `# copy-of: <home-path>: <reason>` on the line above the list, a JSON copy to
 add a JSON_KEPT row, a workflow copy nothing, each only where a pointer cannot work and a check or test keeps the two equal.
 Exit 2 is unknown, never a pass: `unknown: base <REF> not in this clone`, and `unknown: <path>: ...` for a changed file that is
 not UTF-8 text, does not parse, or that git shows only as binary or untracked. A refusal beside an unknown exits 1.
 
 SHARE and FLOOR are the two fixed numbers. The comment on each says what the next value up and down does on this tree. No path is
-skipped: docs, mods, fixtures and lock files change no copy found in the sweep of Dec 12, 2026.
+skipped: docs, mods, fixtures and lock files change no copy of the first sweep (before the `_test_` helper rule).
 
-Cost: no hook, no log, no timer, no process left running. With --base: one `git diff`, one `git merge-base`, one `git ls-files`, one `git grep` for the markers, a
+Cost: no hook, no log, no timer, no process left running. With --base: one `git diff`, one `git diff -G copy-of:` for the deleted markers, one `git merge-base`, one `git ls-files`, one `git grep` for the markers, a
 read of the text of each tracked .py, .json and workflow file, a parse of the files that spell enough of the judged strings to hold
 a home (may_hold; a file that spells a string another way, such as an escape, counts as spelling it), and one `git log` over the
-files of the lists that hold each other. With --all: a parse of every tracked file, and the same `git log`.
-Measured on this tree, Dec 12, 2026, on a busy machine, one run for each of the last 100 first-parent merges of main (89 pass, 11
-refuse): median 1.2 s, mean 1.9 s, 90th percentile 3.5 s, longest 15.7 s (a range that adds a 500-line module). `--all`: 12 s to 21 s.
-On 43 of the 100 merges of an earlier run, a run that parses every tracked file read the same as the run that skips files by their
-text, in 336 s against 42 s.
+files of the lists that hold each other. A file whose text does not hold a key is read once more with each pair of adjacent string literals joined (`joined`), one regex pass over its text. Values add, with --base, a parse of the constants of each changed non-test .py file and of
+each other non-test .py file whose text spells a judged name or a piece of a judged long string (value_homes, from the texts already
+read), and no process. With --all: a parse of every tracked file, the constants of every non-test .py file, and the same `git log`.
+Measured on this tree, Dec 12, 2026, on a busy machine, with a run of the check on each of the last 100 first-parent merges of
+main: median 2.7 s, longest 24.3 s. `--all` on this head took 23 s. On 43 of the 100 merges of an earlier run, a run that parses
+every tracked file read the same as the run that skips files by their text, in 336 s against 42 s.
 """
 import argparse
 import ast
@@ -116,7 +136,23 @@ JSON_KEPT = {
     ".github/stamp.json#merge.readyChecks":
         "lint/test_checks_step_scope.py::ReadyListMatchesCi.test_each_ready_check_names_a_step_of_its_job",
 }
+# MIN_WORDS, MIN_NUMBER_WORDS and LONG are the value rule's three fixed numbers. Each was swept on this tree on Dec 12, 2026 over the 1529
+# constants of the 201 non-test Python files, the hits were read by hand, and the replay of the last 100 merges of main was read.
+# MIN_WORDS and MIN_NUMBER_WORDS were fit on the 15 same-name groups of that tree, not on a second one.
+#
+# MIN_WORDS, the words a name holds to be judged by its name alone. At 1, 2 hits more, ABSENT and UNREADABLE, both chance: a one-word
+# name is a common word that two files each use for their own state. At 3, 6 real hits drop out (RECORDS_PAGE, STEP_DIR, STANDING_ROLE).
+MIN_WORDS = 2
+# MIN_NUMBER_WORDS, the same for a number. At 2, 3 hits more, GIT_TIMEOUT twice and TOOL_TIMEOUT, all chance: each file picks its own
+# bound and two land on the same one. READY_PAGE_CLEANUP_SECONDS, 4 words, is the one real number hit; 3 and 4 keep it, 5 drops it.
+MIN_NUMBER_WORDS = 3
+# LONG, the characters of a string that is judged under any name. At 20, 8 hits, all real. The band 12 to 19 adds 10: 7 real (the
+# `.github/stamp.json` path, `MUTATE_VERDICT_DIR`, `agent-model-cap.md`, `all-jobs-passed`) and 3 a copy of a name this repo does not
+# own or another check covers (a strftime format, a model id, `CLAUDE_CONFIG_DIR`). At 10 or 11, 10 hits more, half chance: `origin/main`
+# under 4 names, `unreadable`. The replay of 100 merges refuses 2 at 20 and 3 at 12, all real. 12 is the smallest value whose added hits are mostly real.
+LONG = 12
 MARKER = re.compile(r"#\s*copy-of:\s*([^\s:]*)[ \t]*(?::[ \t]*(.*))?$")
+ADJACENT = re.compile(r"""["']\s*["']""")
 WORKFLOWS = ".github/workflows/"
 TEST_HOME_FIX = "move the list to one non-test file, and import it in both."  # the only home is a test: the fix never says to import from one
 
@@ -125,8 +161,9 @@ SECOND_WAY = " Or, only where a pointer cannot work and a check or test keeps th
 
 
 def second_way(lst, home):
-    """The second way out, named in the refusal line: the marker line for a Python copy, the JSON_KEPT row for a JSON one, none for a
-    workflow (it takes no comment and no row, so its fix is to read the home)."""
+    """The second way out, named in the refusal line of a copied list (`lst` a Lst) and of a copied value (`lst` a Const): the marker
+    line for a Python copy, the JSON_KEPT row for a JSON one, none for a workflow (it takes no comment and no row, so its fix is to
+    read the home)."""
     kind = kind_of(lst.path)
     if kind == "python":
         return SECOND_WAY + "put `# copy-of: %s: <reason>` on the line above the list." % home.path
@@ -143,9 +180,20 @@ class Lst:
         self.key = key  # a JSON array's `<file>#<json path>`, the key of its JSON_KEPT row
 
 
+class Const:
+    """One module constant: where it stands, its name and its literal value."""
+
+    def __init__(self, path, line, end, name, value):
+        self.path, self.line, self.end, self.name, self.value = path, line, end, name, value
+        self.key = (type(value).__name__, value)  # 10 and 10.0 are two values
+
+
 @functools.lru_cache(maxsize=None)
 def is_test(path):
-    return guard_paths.is_test_rel(path)
+    """A test path by the shared reader, or a `_test_*` helper. The shared reader (hooks/guard_paths.py) leaves a helper out, and
+    widening it would change which files a builder may not edit, so this check adds the prefix itself. The two readers of product code
+    (REPLAY_PROFILES in hooks/mutate_guard.py, lint/check_python_floor.py) both skip a helper too. A helper is a fixture, which is no home."""
+    return guard_paths.is_test_rel(path) or os.path.basename(path).startswith("_test_")
 
 
 def kind_of(path):
@@ -159,14 +207,20 @@ def kind_of(path):
     return None
 
 
-def python_lists(path, text):
-    """Every list, set, tuple and dict display of a Python file, with the str constants it holds directly."""
+@functools.lru_cache(maxsize=1)
+def parse_python(path, text):
+    """The tree of a Python file, kept for the one call after it: lists and constants read the same file in a row."""
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # a file's own SyntaxWarning (an invalid escape) is not this check's output
-            tree = ast.parse(text)
+            return ast.parse(text)
     except (SyntaxError, ValueError, RecursionError) as e:
         raise Unread("%s: does not parse: %s" % (path, e))
+
+
+def python_lists(path, text):
+    """Every list, set, tuple and dict display of a Python file, with the str constants it holds directly."""
+    tree = parse_python(path, text)
     out = []
     for node in ast.walk(tree):
         if isinstance(node, (ast.List, ast.Set, ast.Tuple)):
@@ -179,6 +233,31 @@ def python_lists(path, text):
         if len(strings) >= FLOOR:
             out.append(Lst(path, node.lineno, node.end_lineno, strings))
     return out
+
+
+def python_constants(path, text):
+    """Every module-level `NAME = <literal>` of a Python file, where NAME is upper case and the literal is a non-empty str, an int
+    or a float. An annotated one counts, and so does each name of a chain (`A = B = "x"`). A name counts by its last binding at
+    module level, as the module holds it at run time: a name bound again to another literal reads that one, and a name whose last
+    binding is no such literal (a call, an `+=`) is no constant. A tuple target, a bool, None, bytes and a negative number (a
+    unary minus) do not count."""
+    last = {}
+    for node in parse_python(path, text).body:
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
+        elif isinstance(node, ast.AugAssign):
+            targets, value = [node.target], None
+        else:
+            continue
+        literal = (isinstance(value, ast.Constant) and isinstance(value.value, (str, int, float))
+                   and not isinstance(value.value, bool) and value.value != "")
+        for target in targets:
+            if isinstance(target, ast.Name) and target.id.isupper():
+                last.pop(target.id, None)  # the order is that of the last binding
+                last[target.id] = Const(path, node.lineno, node.end_lineno, target.id, value.value) if literal else None
+    return [c for c in last.values() if c]
 
 
 def python_comments(text):
@@ -319,10 +398,16 @@ def tracked(root):
     return [p for p in narration.git("ls-files", "-z", cwd=root).split("\0") if p and kind_of(p)]
 
 
+def joined(text):
+    """The text with each pair of adjacent string literals read as one (`"ab" "cd"` as `abcd`), as Python reads them, so a string that
+    a file wraps in two literals is found. It widens a file filter and never a verdict: the file is parsed to judge it."""
+    return ADJACENT.sub("", text)
+
+
 def raw_key(string):
     """The first 24 characters of a string as a file spells them, or None when a quote, a backslash, a control or a non-ASCII
     character in them can be spelled another way (an escape, a JSON \\u). A string cut at 24 reads the same when a file wraps it; a string that a file spells as two literals inside
-    those 24 characters is missed."""
+    those 24 characters is found through `joined`."""
     head = string[:24]
     return None if re.search(r"""[\\'"\x00-\x1f\x7f-\U0010ffff]""", head) else head
 
@@ -345,13 +430,18 @@ def may_hold(root, paths, candidates, keep):
         except Unread:
             out.append(path)
             continue
-        memo = {}
+        memo, whole = {}, []
 
         def spelled(key):
             if key is None:
                 return True
             if key not in memo:
-                memo[key] = key in text
+                if key in text:
+                    memo[key] = True
+                else:
+                    if not whole:
+                        whole.append(joined(text))
+                    memo[key] = key in whole[0]
             return memo[key]
 
         if path in keep or any(any(spelled(k) for k in few) and sum(1 for k in keys if spelled(k)) >= need
@@ -374,6 +464,11 @@ def add_order(root, paths):
         elif row:
             order[row] = n
     return order
+
+
+def place_rank(path, order, in_range):
+    """The sort key that puts the home first between two files that hold the same thing: see rank_key in the docstring."""
+    return (is_test(path), -order.get(path, -1), path in in_range, path)
 
 
 def judge(root, lists, candidates, in_range, comments_of, unchanged=(), fresh=None):
@@ -406,10 +501,12 @@ def judge(root, lists, candidates, in_range, comments_of, unchanged=(), fresh=No
     order = add_order(root, needed)
 
     def rank_key(path):
-        return (is_test(path), -order.get(path, -1), path in in_range, path)
+        return place_rank(path, order, in_range)
 
     def is_home(lst, other, mutual):
         if is_test(other.path) and not is_test(lst.path):
+            if not guard_paths.is_test_rel(other.path):
+                return False  # a `_test_*` helper is a fixture, which is no home of a product list
             # A test list holds a product list. In a range, the test is the home only of a new product list, and only when the
             # range leaves its file alone, so a test that pins an older product list is the copy, never the product list. On
             # the whole tree (`fresh` is None) no list is new, so a test is the home only of a product list it holds and
@@ -455,11 +552,112 @@ def stated_copy(lst, marker, usable):
     if home_path == lst.path:
         return [(lst.path, lst.line, "%s:%d: copied-lists: copy-of names its own file, which is no home. Fix: name the file that holds "
                  "the list, or import the home." % (lst.path, lst.line))]
+    if kind_of(home_path) is None:
+        return [(lst.path, lst.line, "%s:%d: copied-lists: copy-of names %s, a file this check does not read for lists. Fix: name the "
+                 "Python, JSON or workflow file that holds the list, or import the home." % (lst.path, lst.line, home_path))]
     best = max((len(lst.strings & other.strings) for other in usable if other.path == home_path), default=0)
     if best < len(lst.strings):
         return [(lst.path, lst.line, "%s:%d: copied-lists: copy-of names %s, which no longer holds all of this list (%d of %d strings). "
                  "Fix: name the file that holds it, or import the home." % (lst.path, lst.line, home_path, best, len(lst.strings)))]
     return []
+
+
+def named_enough(const):
+    """True when the constant's NAME says what it is for: MIN_WORDS words, MIN_NUMBER_WORDS for a number."""
+    words = len([w for w in const.name.split("_") if w])
+    return words >= (MIN_WORDS if isinstance(const.value, str) else MIN_NUMBER_WORDS)
+
+
+def same_thing(const, other):
+    """True when `other`, which holds the same value, is a copy relation: the same NAME that says enough, or a long string."""
+    return (const.name == other.name and named_enough(const)) or (isinstance(const.value, str) and len(const.value) >= LONG)
+
+
+def shown(value):
+    text = repr(value)
+    return text if len(text) <= 40 else (repr(value[:34]) if isinstance(value, str) else text[:37]) + "..."
+
+
+def stated_value(const, marker, by_path):
+    """The refusal rows of a constant with a `# copy-of:` marker: none when it names a reason, names another file, and that file
+    holds a constant of the same type and value. A value is exact, not SHARE: one character off is drift."""
+    home_path, reason = marker.group(1), (marker.group(2) or "").strip()
+    if not reason:
+        return [(const.path, const.line, "%s:%d: copied-values: the copy-of marker on line %d gives no reason. Fix: write it as "
+                 "`# copy-of: <home-path>: <reason>`, or import the home." % (const.path, const.line, const.line - 1))]
+    if home_path == const.path:
+        return [(const.path, const.line, "%s:%d: copied-values: copy-of names its own file, which is no home. Fix: name the file that "
+                 "holds the value, or import the home." % (const.path, const.line))]
+    if kind_of(home_path) != "python" or is_test(home_path):
+        return [(const.path, const.line, "%s:%d: copied-values: copy-of names %s, which is no home of a value: the home must be a "
+                 "non-test Python file that holds the constant. Fix: name that file, or import the home."
+                 % (const.path, const.line, home_path))]
+    if const.key not in {h.key for h in by_path.get(home_path, [])}:
+        return [(const.path, const.line, "%s:%d: copied-values: copy-of names %s, which no longer holds %s. Fix: name the file that "
+                 "holds it, or import the home." % (const.path, const.line, home_path, shown(const.value)))]
+    return []
+
+
+def judge_values(root, by_path, candidates, in_range, comments_of):
+    """The refusal rows (path, line, text) for `candidates` (Const objects of non-test files). `by_path` holds the constants of
+    every file that may be a home. A test file is neither judged nor a home."""
+    where = defaultdict(list)
+    for consts in by_path.values():
+        for h in consts:
+            if not is_test(h.path):
+                where[h.key].append(h)
+    pairs, needed = {}, set()
+    for c in candidates:
+        pairs[id(c)] = [h for h in where[c.key] if h.path != c.path and same_thing(c, h)]
+        if pairs[id(c)]:
+            needed.update([c.path] + [h.path for h in pairs[id(c)]])
+    order = add_order(root, needed)
+    out = []
+    for c in candidates:
+        marker = MARKER.match(comments_of(c.path).get(c.line - 1, "").strip())
+        if marker:
+            out += stated_value(c, marker, by_path)
+            continue
+        homes = [h for h in pairs[id(c)] if not states_copy_of(h, c.path, comments_of)
+                 and place_rank(h.path, order, in_range) < place_rank(c.path, order, in_range)]
+        if homes:
+            home = min(homes, key=lambda h: (place_rank(h.path, order, in_range), h.line))
+            out.append((c.path, c.line, "%s:%d: copied-values: %s = %s is also held by %s:%d%s. Fix: import or read the home.%s"
+                        % (c.path, c.line, c.name, shown(c.value), home.path, home.line,
+                           "" if home.name == c.name else " as " + home.name, second_way(c, home))))
+    return out
+
+
+def probe(value):
+    """A piece of a string that a file spells the same way: its longest run of plain characters, cut at 24; None when it has none."""
+    runs = re.findall(r"""[^\\'"\x00-\x1f\x7f-\U0010ffff]{6,}""", value)
+    return max(runs, key=len)[:24] if runs else None
+
+
+def wants_text(candidates):
+    """A test of a file's text: True when it spells the name of a candidate that is judged by name, or a piece of a long string
+    that is judged under any name. A string with no plain run is looked for in every file."""
+    names, pieces, every = set(), [], False
+    for c in candidates:
+        if named_enough(c):
+            names.add(c.name)
+        if isinstance(c.value, str) and len(c.value) >= LONG:
+            piece = probe(c.value)
+            if piece is None:
+                every = True
+            else:
+                pieces.append(piece)
+    pattern = re.compile(r"\b(?:%s)\b" % "|".join(map(re.escape, sorted(names)))) if names else None
+
+    def wanted(text):
+        if every or bool(pattern and pattern.search(text)) or any(p in text for p in pieces):
+            return True
+        if not pieces:
+            return False
+        whole = joined(text)  # one join for the file, not one for each piece
+        return any(p in whole for p in pieces)
+
+    return wanted
 
 
 def by_place(row):
@@ -511,10 +709,10 @@ def kept_rows(root, touched_paths=None):
     return out, unknown
 
 
-def marked_copies(root, touched_paths):
-    """[(path, line)] of each `# copy-of:` marker in a tracked .py file whose named home the range touches. One `git grep` over
-    the tree finds the markers; no file is parsed here. A line that only looks like a marker (a docstring that shows the form) is
-    read again by `judge` with the file's comments, and ignored there."""
+def all_markers(root):
+    """[(path, line, home)] of each `# copy-of:` marker line in a tracked .py file. One `git grep` over the tree finds them; no file
+    is parsed here. A line that only looks like a marker (a docstring that shows the form) is read again with the file's comments
+    by `judge` and `detached_markers`, and ignored there."""
     done = _nowindow.run(["git", "-c", "core.quotepath=off", "grep", "-n", "-F", "-e", "copy-of:", "--", "*.py"], cwd=root,
                          capture_output=True, encoding="utf-8", errors="replace")
     if done.returncode not in (0, 1):
@@ -524,14 +722,90 @@ def marked_copies(root, touched_paths):
         path, _, rest = row.partition(":")
         number, _, text = rest.partition(":")
         marker = MARKER.match(text.strip())
-        if marker and marker.group(1) in touched_paths and number.isdigit():
-            out.append((path, int(number)))
+        if marker and number.isdigit():
+            out.append((path, int(number), marker.group(1)))
     return out
+
+
+def marked_copies(markers, touched_paths):
+    """[(path, line)] of each marker whose named home the range touches: a copy drifts when its home changes."""
+    return [(path, line) for path, line, home in markers if home in touched_paths]
+
+
+def opens_next(path, text, line):
+    """True when a list display opens on the line after `line`, whatever its size, or a module constant stands there."""
+    tree = parse_python(path, text)
+    if any(isinstance(n, (ast.List, ast.Set, ast.Tuple, ast.Dict)) and n.lineno == line + 1 for n in ast.walk(tree)):
+        return True
+    return any(c.line == line + 1 for c in python_constants(path, text))
+
+
+def detached_markers(root, markers):
+    """(refusal lines, unknown lines) for each marker of `markers` ((path, line, home) rows) that is a real comment and has no list
+    and no constant on the next line. `judge` and `judge_values` find a marker only on the line right above the thing it marks, so a
+    comment or a blank line between them leaves the copy unchecked, in silence."""
+    out, unknown, by_file = [], [], defaultdict(list)
+    for path, line, _ in markers:
+        by_file[path].append(line)
+    for path, lines in sorted(by_file.items()):
+        try:
+            text = read_text(root, path)
+            comments = python_comments(text)
+            for line in sorted(lines):
+                if MARKER.match(comments.get(line, "").strip()) and not opens_next(path, text, line):
+                    out.append("%s:%d: copied-lists: this copy-of marker has no list and no constant on the next line. Fix: put the "
+                               "marker on the line right above the list or the constant." % (path, line))
+        except Unread as e:
+            unknown.append("unknown: %s" % e)
+    return out, unknown
 
 
 def touched(lists, added):
     """The lists with a line in `added`: from the line above the opener (the marker) to the last line."""
     return [l for l in lists if any(n in added for n in range(l.line - 1, l.end + 1))]
+
+
+def touched_constants(consts, added, comments_of):
+    """The constants with a line in `added`: its own lines, and the line above only when that line is its `# copy-of:` marker. A
+    line added above a constant that is no marker is no edit of it."""
+    out = []
+    for c in consts:
+        marked = MARKER.match(comments_of(c.path).get(c.line - 1, "").strip())
+        if any(n in added for n in range(c.line - 1 if marked else c.line, c.end + 1)):
+            out.append(c)
+    return out
+
+
+HUNK_AT = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+
+
+def freed_openers(root, fork):
+    """{path: {line}} of the line that follows a `# copy-of:` marker the range deletes, in the file as the head holds it. A deleted
+    marker is an edit of the list or constant it stood above, though no line is added there, so that one is judged as if its line
+    were added. A marker counts when it is the last line a hunk deletes (the thing under it stayed), and the opener sits where the
+    hunk's new side ends. One `git diff` limited to files with a changed `copy-of:` line."""
+    diff = narration.git("diff", "-U0", "-M", "--no-color", "--no-ext-diff", "-G", "copy-of:", fork, "--", "*.py", cwd=root)
+    out, path, header, last, at = {}, None, False, None, None
+
+    def close():
+        if path and at is not None and last is not None and MARKER.match(last.strip()):
+            out.setdefault(path, set()).add(at)
+
+    for row in diff.split("\n"):
+        if row.startswith("diff --git "):
+            close()
+            path, header, last, at = None, True, None, None
+        elif header and row.startswith("+++ "):
+            path = None if row == "+++ /dev/null" else row[6:].split("\t")[0]
+        elif (m := HUNK_AT.match(row)):
+            close()
+            header, last = False, None
+            start, count = int(m.group(1)), 1 if m.group(2) is None else int(m.group(2))
+            at = start + count if count else start + 1  # with no new line the hunk's number is the line before the gap
+        elif not header and row.startswith("-"):
+            last = row[1:]
+    close()
+    return out
 
 
 def base_strings(root, fork, path):
@@ -558,7 +832,21 @@ def run_range(root, base):
         return 2
     unknown = ["unknown: %s: %s" % row for row in unseen]
     texts, mine, candidates, unchanged, fresh = {}, {}, [], set(), set()
+    by_path, value_candidates = {}, []
+    comments = {}
+
+    def comments_of(path):
+        if path not in comments:
+            comments[path] = python_comments(texts[path]) if kind_of(path) == "python" and path in texts else {}
+        return comments[path]
+
+    try:
+        freed = freed_openers(root, fork)
+    except Unread as e:
+        print("unknown: %s (base %s)" % (" ".join(str(e).split()), base))
+        return 2
     for path, (lang, added) in sorted(changed.items()):
+        added = added | freed.get(path, set())  # a deleted marker edits what stood under it
         if not added:
             continue
         try:
@@ -570,22 +858,19 @@ def run_range(root, base):
         old = base_strings(root, fork, path)
         for lst in touched(mine[path], added):
             candidates.append(lst)
-            if lst.strings in old:
+            if lst.strings in old and lst.line not in freed.get(path, ()):
                 unchanged.add(id(lst))
             need = (SHARE * len(lst.strings) + 99) // 100
             if not any(len(lst.strings & held) >= need for held in old):
                 fresh.add(id(lst))
-    comments = {}
-
-    def comments_of(path):
-        if path not in comments:
-            comments[path] = python_comments(texts[path]) if kind_of(path) == "python" and path in texts else {}
-        return comments[path]
-
+        if kind_of(path) == "python" and not is_test(path):
+            by_path[path] = python_constants(path, texts[path])
+            value_candidates += touched_constants(by_path[path], added, comments_of)
     # A copy drifts when its home changes, so a marker whose home the range touches is judged although the range left the copy alone.
     try:
         moved = set(narration.git("diff", "--name-only", "--no-renames", fork, cwd=root).split("\n"))
-        homed = marked_copies(root, moved)
+        markers = all_markers(root)
+        homed = marked_copies(markers, moved)
     except Unread as e:
         print("unknown: %s (base %s)" % (" ".join(str(e).split()), base))
         return 2
@@ -598,22 +883,53 @@ def run_range(root, base):
                 unknown.append("unknown: %s" % e)
                 continue
         candidates += [l for l in mine.get(path, []) if l.line - 1 == line and l not in candidates]
+        if path in mine and kind_of(path) == "python" and not is_test(path):
+            by_path.setdefault(path, python_constants(path, texts[path]))
+            value_candidates += [c for c in by_path[path] if c.line - 1 == line and c not in value_candidates]
 
     named = {m.group(1) for l in candidates for m in [MARKER.match(comments_of(l.path).get(l.line - 1, "").strip())] if m}
     seen, maybe = may_hold(root, [p for p in paths if p not in texts], [l for l in candidates if id(l) not in unchanged], named)
     lists, bad = read_tree(root, maybe, seen)
     unknown += bad
     lists += [l for found in mine.values() for l in found]
+    unknown += value_homes(root, by_path, seen, value_candidates, {m.group(1) for c in value_candidates
+                                                                      for m in [MARKER.match(comments_of(c.path).get(c.line - 1, "").strip())] if m})
 
     failures = judge(root, lists, candidates, set(changed), comments_of, unchanged, fresh)
+    values = judge_values(root, by_path, value_candidates, set(changed), comments_of)
     kept, bad_rows = kept_rows(root, moved)
-    failures = sorted(failures + kept, key=by_place)
-    unknown += bad_rows
-    for row in failures + unknown:
+    # A marker is read in a file the range touches and where it names a home the range touches: an added gap detaches it too.
+    loose, bad_markers = detached_markers(root, [m for m in markers if m[0] in moved or m[2] in moved])
+    failures = sorted(failures + kept + loose, key=by_place)
+    values = sorted(values, key=lambda row: row[:2])
+    unknown += bad_rows + bad_markers
+    unknown = list(dict.fromkeys(unknown))  # the list reader and the value reader each name a file they cannot parse: once
+    for row in sorted(failures + [r[2] for r in values], key=by_place) + unknown:
         print(row)
-    if not failures and not unknown:
+    if not failures and not values and not unknown:
         print("copied-lists: judged %d lists in %d changed files, none copied" % (len(candidates) - len(unchanged), len(texts)))
-    return 1 if failures else 2 if unknown else 0
+        print("copied-values: judged %d constants, none copied" % len(value_candidates))
+    return 1 if failures or values else 2 if unknown else 0
+
+
+def value_homes(root, by_path, texts, candidates, named):
+    """Fill `by_path` with the constants of each non-test Python file that may hold a home of a candidate: a file whose text
+    spells a candidate's name or a piece of its long string (`texts` holds the text of every file the list reader looked at), and
+    each file a marker names. Returns the unknown lines for a file that cannot be read."""
+    unknown = []
+    if not candidates:
+        return unknown
+    wanted = wants_text(candidates)
+    for path in sorted(set(texts) | named):
+        if path in by_path or kind_of(path) != "python" or is_test(path) or not os.path.exists(os.path.join(root, path)):
+            continue
+        try:
+            text = texts[path] if path in texts else read_text(root, path)
+            if path in named or wanted(text):
+                by_path[path] = python_constants(path, text)
+        except Unread as e:
+            unknown.append("unknown: %s" % e)
+    return unknown
 
 
 def run_all(root):
@@ -628,12 +944,26 @@ def run_all(root):
 
     failures = judge(root, lists, lists, set(), comments_of)
     kept, bad_rows = kept_rows(root)
-    failures = sorted(failures + kept, key=by_place)
-    unknown += bad_rows
-    for row in failures + unknown:
+    try:
+        loose, bad_markers = detached_markers(root, all_markers(root))
+    except Unread as e:
+        loose, bad_markers = [], ["unknown: %s" % e]
+    failures = sorted(failures + kept + loose, key=by_place)
+    unknown += bad_rows + bad_markers
+    by_path = {}
+    for path in paths:
+        if kind_of(path) == "python" and not is_test(path) and os.path.exists(os.path.join(root, path)):
+            try:
+                by_path[path] = python_constants(path, read_text(root, path))
+            except Unread:
+                pass  # read_tree named it already
+    values = judge_values(root, by_path, [c for consts in by_path.values() for c in consts], set(), comments_of)
+    rows = sorted(failures + [r[2] for r in values], key=by_place)
+    for row in rows + unknown:
         print(row)
+    print("copied-values: total %d" % len(values))
     print("copied-lists: total %d" % len(failures))
-    return 1 if failures else 2 if unknown else 0
+    return 1 if failures or values else 2 if unknown else 0
 
 
 def main(argv=None):

@@ -277,7 +277,7 @@ def _hooks_on_path():
 _hooks_on_path()
 from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG, checkin_tool  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
-from shared_names import NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check reads the task notice and the side-sessions-event frame from them
+from shared_names import MACHINE_TAGS, NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check reads the task notice and the side-sessions-event frame from them, and the turn start reads a queued notice by them
 
 # guard.py owns the one shell parser this repo trusts: quote-aware segment splitting,
 # heredoc-body stripping, and `git_calls`, which resolves each `git` invocation past `sudo`
@@ -542,7 +542,235 @@ def _segment_lands_a_git_write(segment):
     return False
 
 
-def turn_landed(records):
+# A merge the turn's own tool output shows (rule output-landing-turn-ends-with-report). The merge tool prints
+# MERGED_BY_QUEUE_LINE and MERGED_AS_LINE (hooks/shared_names.py, the one home of both) for a pull request that is merged; the
+# patterns below are built from them. One merge lands one turn: the first turn of the session whose tool output shows the pull
+# request merged (_merge_firsts). A later showing of the same number lands nothing.
+_merged_line_res = []
+
+
+# What a tool puts before a line it shows: the Read tool's line number and a tab (`4<tab>`), and `grep`'s `file:` over several
+# files and `N:` with -n. Anything else before the merged line (a word, a space) makes it prose, not the tool's output.
+SHOWN_LINE_PREFIX = r"(?:[ ]*\d+\t)?(?:[^\s:]+:)?(?:\d+:)?"
+
+
+def _merged_line_re(template):
+    """The pattern for one merged line: `template` with {n} read as a number and {commit} as a hex word. The line starts a line,
+    after at most the prefix a read tool adds (SHOWN_LINE_PREFIX)."""
+    before, rest = template.split("{n}", 1)
+    between = rest.split("{commit}", 1)[0]
+    return re.compile("^" + SHOWN_LINE_PREFIX + re.escape(before) + r"(\d+)" + re.escape(between) + "[0-9a-f]+", re.M)
+
+
+def queue_merged_line_res():
+    """The patterns of the merged lines, read once. A shared_names that lacks the constants (an older install) is UNKNOWN: no
+    pattern, so no merge is read from a result and the verdicts are today's."""
+    if not _merged_line_res:
+        try:
+            from shared_names import MERGED_AS_LINE, MERGED_BY_QUEUE_LINE
+            _merged_line_res.extend(_merged_line_re(t) for t in (MERGED_BY_QUEUE_LINE, MERGED_AS_LINE))
+        except Exception as err:
+            print("queue-merge read: UNKNOWN, the merged lines could not be read from shared_names (%s), so a merge shown "
+                  "in a tool result counts as no landing." % type(err).__name__, file=sys.stderr)
+            _merged_line_res.append(None)
+    return [rx for rx in _merged_line_res if rx is not None]
+
+
+# The pull request a create prints: its URL. A `gh api` read names its pull request in the path.
+PR_URL_NUMBER_RE = re.compile(r"/pull/(\d+)\b")
+PR_API_PATH_RE = re.compile(r"/pulls/(\d+)(?:\?|$)")
+# What a started background command's result says: the file its output goes to (`... written to: <path>. You will ...`).
+BACKGROUND_OUTPUT_RE = re.compile(r"Output is being written to:\s*(\S+?)\.?(?:\s|$)")
+
+
+# The pull request of a merge call that names it by a shell variable (`merge $N --confirm`): the call's own merged lines say which.
+ANY_PR = "any"
+
+
+def _merge_tool_pr(segment):
+    """The pull request number a segment that runs the merge tool names, read with the tool's own parser (guard_merge._merge_flags:
+    a flag's value, such as `--session 7`, is no pull request). ANY_PR when it names a shell variable, 0 when it names none. A call the parser refuses (an unknown flag, a
+    prefix) is a call the tool refuses, which merges nothing, so it names none. The launcher's `--dev` is stripped first, as the launcher does. A parser that cannot load is UNKNOWN: the first
+    number among the words is read, as before."""
+    import guard_merge  # on the path once guard loaded
+    words = guard_merge._command_words(guard_merge.merge_tool_args(guard_merge.strip_redirections(segment)) or [])
+    try:   # the launcher strips its own flag before the parser reads the rest; a shared_names without it (an older install) strips none
+        from shared_names import MERGE_DEV_FLAG
+        words = [w for w in words if w != MERGE_DEV_FLAG]
+    except ImportError:
+        pass
+    if guard_merge.merge_module() is None:
+        print("queue-merge read: UNKNOWN, the merge tool's parser could not load, so the pull request is the first number "
+              "among the words of its call.", file=sys.stderr)
+        number = next((a.lstrip("#") for a in words if a.lstrip("#").isdigit()), "")
+    else:
+        try:
+            number = str(guard_merge._merge_flags(words).pr or "").lstrip("#")
+        except guard_merge._FlagsUnreadable:
+            return 0
+    if number.isdigit():
+        return int(number)
+    return ANY_PR if number.strip("\"'").startswith("$") else 0
+
+
+def _pr_calls(command):
+    """[(kind, pull request number)] for the segments of a Bash `command`: kind "merge" for a run of the merge tool
+    (`merge 12 --confirm`), kind "read" for a read of one pull request's state: `gh pr view 12` (the number may follow the
+    flags) or `gh api repos/o/r/pulls/12`. Needs `guard` loaded."""
+    import guard_merge  # on the path once guard loaded
+    calls = []
+    if not any(word in command for word in ("merge", "view", "pulls")):
+        return calls
+    for segment in guard.split_segments(guard.strip_heredoc_bodies(command)):
+        merge_args = guard_merge.merge_tool_args(segment)   # the one reader of which segment runs the merge tool
+        if merge_args is not None:
+            number = _merge_tool_pr(segment)
+            if number:
+                calls.append(("merge", number))
+            continue
+        rest = guard.gh_call_of(segment)
+        if rest is None:
+            continue
+        if rest[:2] == ["pr", "view"]:
+            number = next((a.lstrip("#") for a in rest[2:] if a.lstrip("#").isdigit()), None)
+        elif rest[:1] == ["api"]:
+            number = next((m.group(1) for m in map(PR_API_PATH_RE.search, rest[1:]) if m), None)
+        else:
+            number = None
+        if number:
+            calls.append(("read", int(number)))
+    return calls
+
+
+def own_prs(records):
+    """The pull request numbers that are this session's own, read from the whole transcript `records`: each one the session
+    ran the merge tool on, and each one a pull request create of the session printed (the gh create, or the GitHub MCP tool)."""
+    if guard is None:
+        _load_guard()
+    if guard is None:
+        return set()
+    import guard_merge  # on the path once guard loaded
+    own, creates = set(), set()
+    for rec in records:
+        if rec.get("isSidechain"):
+            continue
+        for b in tool_uses(rec):
+            cmd = (b.get("input") or {}).get("command")
+            if b.get("name") == guard_merge.CREATE_PR_MCP_TOOL:
+                creates.add(b.get("id"))
+            elif b.get("name") == "Bash" and isinstance(cmd, str) and ("merge" in cmd or "create" in cmd):
+                own.update(n for kind, n in _pr_calls(cmd) if kind == "merge" and n != ANY_PR)
+                segments = guard.split_segments(guard.strip_heredoc_bodies(cmd))
+                if any((rest := guard.gh_call_of(seg)) is not None and rest[:2] == ["pr", "create"] for seg in segments):
+                    creates.add(b.get("id"))
+        for result in tool_results(rec):
+            if result.get("tool_use_id") in creates and result.get("is_error") is not True:
+                text = _result_text(result.get("content"))
+                try:   # the MCP tool prints the pull request as JSON: its own number, not a number in its body
+                    number = json.loads(text).get("number")
+                except (ValueError, AttributeError):
+                    number = None
+                own.update([number] if isinstance(number, int) else map(int, PR_URL_NUMBER_RE.findall(text)))
+    return own
+
+
+def _read_says_merged(text):
+    """True when `text`, the result of a `gh pr view` or `gh api` read of a pull request, says it is merged: a JSON object
+    with state MERGED, `merged` true or a merge time (mergedAt, merged_at), or the bare word MERGED (`--json state -q .state`)."""
+    text = text.strip()
+    if text == "MERGED":
+        return True
+    try:
+        read = json.loads(text)
+    except ValueError:
+        return False
+    return isinstance(read, dict) and (read.get("state") == "MERGED" or read.get("merged") is True
+                                       or bool(read.get("mergedAt") or read.get("merged_at")))
+
+
+def _names_file(command, path):
+    """True when the Bash `command` names the file `path`: by its whole path, by its bare name with its whole folder named
+    too (`cd <folder> && tail <name>`), or by the task id of a background output file (`<id>.output`) as a word of its own,
+    which a loop over ids (`for j in <id> ...; do cat $T/$j.output`) or a brace list (`{<id>,...}.output`) gives. A name is a
+    whole word: a longer path that starts or ends with it is another file (`tasks2/a.output`, `xa.output`), and a longer
+    folder that starts with the folder is another folder. A relative `cd` that names no folder is not read."""
+    folder, name = os.path.split(path)
+    task_id, ext = os.path.splitext(name)
+    return (_names_path(command, path) or (_names_path(command, name, bare=True) and _names_path(command, folder, folder=True))
+            or (ext == ".output" and _names_path(command, task_id)))
+
+
+def _names_path(command, name, bare=False, folder=False):
+    """True when `command` holds `name` as a whole path word. Before it stands no path character (a `./` may stand before a
+    bare name); after it stands no name character, and after a folder a `/` may stand when it ends the word."""
+    for found in re.finditer(re.escape(name), command):
+        before, after = command[:found.start()], command[found.end():]
+        if bare and before.endswith("./"):
+            before = before[:-2]
+        if before[-1:] and re.match(r"[\w.~/-]", before[-1]):
+            continue
+        if re.match(r"/?(?![\w.~/-])" if folder else r"(?![\w.~/-])", after):
+            return True
+    return False
+
+
+_firsts_memo = []   # [history, its length, its firsts]: one read per Stop, though two checks ask
+
+
+def _merge_firsts(history):
+    """{pull request number: index in `history` of the first main-session tool result that shows it merged}. A result shows a
+    merge when it holds a merged line (queue_merged_line_res) for the pull request its call named, or reads a pull request of
+    this session's own (own_prs) MERGED (_read_says_merged). A call is a Bash run of the merge tool, a read of the pull request,
+    or a Bash read (`tail`, `cat` or `grep`) of the output file of a run of the merge tool that went to the
+    background: its start result says `Output is being written to: <file>`, whether the call typed run_in_background or the app
+    moved it there when a message arrived (BACKGROUND_OUTPUT_RE). A
+    result that is an error still counts: the merge tool can print the line and then fail an after-merge step. A sidechain's
+    calls are an agent's, not this session's."""
+    if _firsts_memo and _firsts_memo[0] is history and _firsts_memo[1] == len(history):
+        return _firsts_memo[2]
+    calls, background, files = {}, {}, {}   # tool_use id to its calls; id to the merges of a background run; output file to those merges
+    firsts, own = {}, None
+    for i, rec in enumerate(history):
+        if rec.get("isSidechain"):
+            continue
+        for b in tool_uses(rec):
+            inp, id_ = b.get("input") or {}, b.get("id")
+            cmd = inp.get("command")
+            if b.get("name") == "Bash" and isinstance(cmd, str) and cmd.strip():
+                found = _pr_calls(cmd)
+                runs = [n for kind, n in found if kind == "merge"]
+                if runs:   # whether the output goes to a file is told by the start result's own text, not by the typed flag
+                    background[id_] = runs
+                if inp.get("run_in_background") is not True:
+                    calls[id_] = found + [("merge", n) for out, ns in files.items() if _names_file(cmd, out) for n in ns]
+        for result in tool_results(rec):
+            text = _result_text(result.get("content"))
+            id_ = result.get("tool_use_id")
+            started = BACKGROUND_OUTPUT_RE.search(text) if background.get(id_) else None
+            if started:
+                files[started.group(1)] = background[id_]
+            for kind, n in calls.get(id_, ()):
+                if n == ANY_PR:   # a run that names its pull request by a variable: the pull request its own merged line names
+                    for rx in queue_merged_line_res():
+                        for m in rx.finditer(text):
+                            firsts.setdefault(int(m.group(1)), i)
+                    continue
+                if n in firsts:
+                    continue
+                if kind == "merge" and any(int(m.group(1)) == n for rx in queue_merged_line_res() for m in rx.finditer(text)):
+                    firsts[n] = i
+                elif kind == "read" and _read_says_merged(text):
+                    own = own_prs(history) if own is None else own   # read once, and only when a read says MERGED
+                    if n in own:
+                        firsts[n] = i
+    _firsts_memo[:] = [history, len(history), firsts]
+    return firsts
+
+
+def turn_landed(records, history=None, start=None):
+    """True when the turn's `records` landed something: a git or gh write, a landing tool, or a tool result that first shows one
+    of this session's own pull requests merged (_merge_firsts) after the message at index `start` of `history`, the whole
+    transcript, that began the turn. With no `history` or `start`, a merge shown in a result is not read."""
     if not any(b.get("name") == "Bash" or b.get("name") in LANDING_TOOLS
                for rec in records for b in tool_uses(rec)):
         return False
@@ -563,7 +791,13 @@ def turn_landed(records):
                         return True
             elif name in LANDING_TOOLS and guard.merge_tool_merges(name, b.get("input") or {}):
                 return True   # the app's auto-merge switch turned off lands nothing, as `gh pr merge --disable-auto`
-    return False
+    return history is not None and start is not None and any(i > start for i in _merge_firsts(history).values())
+
+
+def landed_in_turn(records, start):
+    """turn_landed over the turn that the message at index `start` of `records` began: the records after it. One merge lands
+    one turn: a merge an earlier turn showed is not read again."""
+    return turn_landed(records[start + 1:], history=records, start=start)
 
 
 def find_block_start(lines):
@@ -3490,6 +3724,7 @@ def _main_tool_calls(records):
 
 # One-line relay check (rule output-tracking-turn-one-line): a turn that began with a relay frame is a tracking turn, and
 # its reply is one line unless the turn landed something, the reply reports something broken, or it asks the owner.
+QUEUED_NOTICE_FRAMES = tuple(MACHINE_TAGS) + tuple(NOTICE_FRAMES)  # a queued message that opens with one is a machine's, never the owner's typed words
 ONE_LINE_FRAMES = (TASK_NOTIFICATION_TAG,) + tuple(f for f in NOTICE_FRAMES if f.startswith("<side-sessions-event"))
 RELAY_ONE_LINE_REASON = owner_line(
     "One-line relay guard (rule output-tracking-turn-one-line)",
@@ -3516,11 +3751,12 @@ def relay_reply_problem(records, start, text):
     message that began the turn (last_incoming_index, which leaves out the ack of a send this turn made). The reply is
     exempt when the turn landed something (turn_landed: the report rules judge it), reports something broken
     (RELAY_BROKEN_RE), or asks the owner (an Input Needed item or a prose line ending in `?`). Cost: a regex read of the
-    reply, and the turn's records already in hand; no file, no process, no log."""
+    reply, and the records already in hand: the turn's, and the history that landed_in_turn scans for a merge a result
+    shows (_merge_firsts, memoised). No file read, no process, no log."""
     if start is None or not one_line_turn_opened(records[start]):
         return ""
     lines = [line for line in text.splitlines() if line.strip()]
-    if len(lines) <= 1 or turn_landed(records[start + 1:]):
+    if len(lines) <= 1 or landed_in_turn(records, start):
         return ""
     if RELAY_BROKEN_RE.search(text) or has_input_needed(text) or prose_questions(text):
         return ""
@@ -4462,7 +4698,24 @@ def _stop_hook():
     except Exception as exc:  # a read that could not run is UNKNOWN, never a block
         print("search-claim guard: UNKNOWN, the check did not run (%s), so the claims went unchecked."
               % type(exc).__name__, file=sys.stderr)
-    if last_human_idx is None or not turn_landed(after):
+    landed = False
+    if last_human_idx is not None:
+        # Git writes and landing tools are read over the owner's whole turn. A tool result that shows a merge is read only
+        # from the start of the turn that the last message after a closing reply began, a queued owner prompt or a notice
+        # included: a notice that arrives between two tool calls joins its turn and starts none, so the merge shown before it is
+        # not lost. One merge earns one report, and a turn that lands one ends with it whoever started it (rule
+        # output-landing-turn-ends-with-report).
+        # A Stop hook's feedback record is a human record to the checks above, but it begins no turn here (the correction
+        # answers the turn the hook refused), so the turn starts at the last human record that is not that feedback.
+        human_start = max((i for i, rec in enumerate(records) if is_last_human(rec) and not is_stop_feedback(rec)), default=last_human_idx)
+        turn_start = human_start
+        try:
+            turn_start = max(turn_start, last_incoming_index(records, _turn_acks(records, hook), queued=True, after_reply=True, notice_frames=QUEUED_NOTICE_FRAMES) or 0)
+        except Exception as exc:
+            print("queue-merge read: UNKNOWN, the turn's start could not be read (%s), so a merge shown in a tool result "
+                  "is read from the owner's last prompt." % type(exc).__name__, file=sys.stderr)
+        landed = turn_landed(records[human_start + 1:], history=records, start=turn_start)
+    if last_human_idx is None or not landed:
         # An unlanded turn is judged on the question check and the Departs from check alone. An error in
         # either fails open on its own: the Departs from check never drops the question refusal.
         pick = [pick_reason]
@@ -4472,7 +4725,8 @@ def _stop_hook():
             pass
         pick += relay
         try:  # the turn the cannot-claim check reads, with a queued message counted: a peer's ack of this turn's send left out. A pure lane (no owner message) is judged too.
-            pick.append(relay_reply_problem(records, last_incoming_index(records, _turn_acks(records, hook), queued=True), text))
+            pick.append(relay_reply_problem(
+                records, last_incoming_index(records, _turn_acks(records, hook), queued=True, after_reply=True, notice_frames=QUEUED_NOTICE_FRAMES), text))
         except Exception as exc:
             print("one-line relay guard: UNKNOWN, the check did not run (%s), so the reply went unchecked."
                   % type(exc).__name__, file=sys.stderr)
