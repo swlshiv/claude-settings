@@ -156,6 +156,7 @@ class GreenTests(unittest.TestCase):
         ("a join by the empty string of a helper-built piece that is a line", 'def line(r):\n    return "- %s\\n" % r\nrows = []\nprint("".join(line(r) for r in rows[:5]))\n'),
         ("a loop over argv's first two that prints a constant", 'argv = []\nfor arg in argv[:2]:\n    print("item")\n'),
         ("a name rebound before the join", 'rows = []\nlines = rows[:20]\nlines = []\nprint(", ".join(lines))\n'),
+        ("a straight-line rebind whose value reads other names, not the cut, ends the follow", 'rows = []\nshown = rows[:5]\nshown = [r for r in rows]\nprint(", ".join(shown))\n'),
         ("a use before the cut", 'rows = []\nprint(", ".join(shown))\nshown = rows[:20]\n'),
         ("a sum of a cut and a list that holds a cut, joined", 'a = []\nm = []\ni = 2\nprint(", ".join(a[:i] + [m[:i]]))\n'),
     ]
