@@ -354,16 +354,26 @@ def _ah_old_spawn_opens():
 
 
 @ah_timed
-def _ah_unreadable_transcript_opens():
-    """RED: a transcript that cannot be read opens the hold on the next call."""
+def _ah_unreadable_transcript_keeps_flag():
+    """RED: a transcript that cannot be read is unknown, not a reply: the next call is let through, the audit flag stays
+    on disk, no rewrite flag is set, and the guard says on stderr that the hold is unknown."""
     folder, cfg, where, flag, why = ah_setup("unreadable", None)
     if why:
         return False, why
     why = ah_spawn_held(folder, cfg, where, flag)
     if why:
         return False, why
-    why = ah_opened(folder, cfg, where, flag)
-    return (False, why) if why else (True, "an unreadable transcript opens the hold on the next call")
+    proc = ca_call(folder, cfg, "Bash", CA_BASH, where, None, CA_TRANSCRIPT)
+    why = ov_want(*_decision(proc), "allow", AH_RULE)
+    if why:
+        return False, "the call with an unreadable transcript was not let through: %s" % why
+    if not os.path.isfile(flag):
+        return False, "an unreadable transcript cleared the audit flag"
+    if os.path.isfile(ah_paths(cfg)["rewrite"]):
+        return False, "an unreadable transcript set the rewrite flag"
+    if "cannot be read" not in (proc.stderr or ""):
+        return False, "the guard does not say on stderr that the transcript cannot be read: %r" % (proc.stderr or "")[:120]
+    return True, "an unreadable transcript keeps the audit flag, sets no rewrite flag, and says so on stderr"
 
 
 @ah_timed
@@ -652,8 +662,8 @@ AH_CHECKS = (
      _ah_gone_no_report_opens),
     ("compaction-audit hold: a spawn older than the hold cap opens the hold on the next call",
      _ah_old_spawn_opens),
-    ("compaction-audit hold: an unreadable transcript opens the hold on the next call",
-     _ah_unreadable_transcript_opens),
+    ("compaction-audit hold: an unreadable transcript keeps the audit flag, sets no rewrite flag, and says so on stderr",
+     _ah_unreadable_transcript_keeps_flag),
     ("compaction-audit hold: a denied Audit: spawn owes the audit again, and the next call names the remedy",
      _ah_denied_spawn_reowes),
     ("compaction-audit hold: a report from before the last compact_boundary does not clear a newer hold",
