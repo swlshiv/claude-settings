@@ -279,6 +279,8 @@ class CallerNoRunJobs(unittest.TestCase):
                           "scope: the move job has no permissions: block that grants contents, so no case judges its grants")
             self.assertNotEqual(perms.get("actions"), "read",
                                 "the move job asks for actions: read, which only a read of a run's jobs needs")
+            self.assertEqual(perms, {"contents": "write"},
+                             "the move job grants more than contents: write, and the move needs no other grant: %r" % perms)
 
 
 STEPS_TAIL = ["    steps:", "      - name: x", "        run: |", "          actions: read"]  # a run body that holds the text is no grant
