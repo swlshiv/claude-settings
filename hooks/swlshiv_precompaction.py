@@ -1123,12 +1123,14 @@ _CHECKED_WORD = re.compile(r"\b(?:Re-?c|C)hecked\b")
 _STAMP_LEAD = re.compile(r"^(?:re-?)?checked\b[ \t:]*")
 _LINE_SOURCE = re.compile(r"\bSource:[ \t]*(.*)")
 # A Source token: a URL, a path (with a slash, or a file name with an extension), a 7+ hex hash with a digit, a
-# backticked command, or the slug or number after a record word. Text outside these is no token.
+# backticked command, or the slug or number after a record word (a run or job id has six digits or more). Text
+# outside these is no token.
 _TOKEN_PATH = re.compile(r"https?://[^\s)`\]>]+|(?<![\w./~-])((?:[\w.~-]+(?:/[\w.~-]+)+)|(?:[\w-]+(?:\.[\w-]+)*\.[A-Za-z][A-Za-z0-9]{1,4}))(?::\d+(?:-\d+)?)?(?![\w/])")
 _TOKEN_HASH = re.compile(r"(?<![\w./-])[0-9a-f]{7,40}(?![\w-])")
 _TOKEN_TICKS = re.compile(r"`([^`\n]+)`")
 _TOKEN_RECORD = re.compile(r"\b(?:decision|debt|record|step|rule|lane|roadmap step|item)[ \t]+`?([a-z][a-z0-9]*(?:-[a-z0-9]+)+)\b"
-                           r"|\b(?:PR|pull request|issue)[ \t]+#?(\d+)\b", re.I)
+                           r"|\b(?:PR|pull request|issue)[ \t]+#?(\d+)\b"
+                           r"|\b(?:run|job)[ \t]+#?(\d{6,})\b", re.I)
 # A shell call that reads backs a premise; one that writes does not.
 SHELL_TOOLS = ("Bash", "PowerShell")
 READ_TOOLS = ("Read", "Grep", "Glob", "WebFetch", "WebSearch") + SHELL_TOOLS
@@ -1148,7 +1150,7 @@ def source_tokens(source):
             token = token[len(lead):] if token.startswith(lead) else token
         found.append(token)
     found += [m.group(0) for m in _TOKEN_HASH.finditer(source) if any(c.isdigit() for c in m.group(0))]
-    found += [m.group(1) or m.group(2) for m in _TOKEN_RECORD.finditer(source)]
+    found += [m.group(1) or m.group(2) or m.group(3) for m in _TOKEN_RECORD.finditer(source)]
     return [t for t in dict.fromkeys(found) if t]
 
 
@@ -1194,6 +1196,8 @@ def stamp_changes(before, after, name=None):
 def _strings(value):
     if isinstance(value, str):
         yield value
+    elif isinstance(value, int) and not isinstance(value, bool):  # an MCP read's number field backs a PR or issue number
+        yield str(value)
     elif isinstance(value, dict):
         for item in value.values():
             yield from _strings(item)
@@ -1242,6 +1246,46 @@ def _same_path(a, b):
     return norm(a) == norm(b)
 
 
+def _lint_transcript():
+    """The lint/_transcript module, the one reader of a transcript's records."""
+    lint = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lint")
+    if lint not in sys.path:
+        sys.path.insert(0, lint)
+    import _transcript
+    return _transcript
+
+
+def read_call_texts(records, skip=None):
+    """The text of each evidence call in `records` (a transcript's records), in order: a read-type tool_use
+    (`_is_read`; a shell call must not write) of the main session after the newest `compact_boundary` record (none: the
+    whole transcript). The text of a call is the strings of its input, one per line. The one reader of what this
+    session read: `backed_premises` (a handoff's Checked stamp) and lint/report_guard.py (a question's Based on line)
+    both call it. Not evidence: a record of an agent (isSidechain, or an agent_id), a Write or Edit, a send
+    (`_transcript.SEND_TOOLS`), a Read of the path `skip`, and a call whose result failed
+    (`_transcript.failed_tool_use_ids`, over all of `records`). Reads no file."""
+    _transcript = _lint_transcript()
+    failed = _transcript.failed_tool_use_ids(records)
+    texts = []
+    for rec in records:
+        if rec.get("isSidechain") or rec.get("agent_id"):
+            continue
+        if rec.get("type") == "system" and rec.get("subtype") == "compact_boundary":
+            texts.clear()
+            continue
+        for use in _transcript.tool_uses(rec):
+            name, given = use.get("name"), use.get("input")
+            if not isinstance(given, dict) or use.get("id") in failed or name in _transcript.SEND_TOOLS \
+                    or not _is_read(name):
+                continue
+            if name in SHELL_TOOLS and not _shell_reads(given.get("command")):
+                continue
+            if name == "Read" and skip and isinstance(given.get("file_path"), str) \
+                    and _same_path(given["file_path"], skip):
+                continue
+            texts.append("\n".join(_strings(given)))
+    return texts
+
+
 def backed_premises(transcript, need, handoff):
     """The ids of `need` ([(id, tokens)] from stamp_changes) that the session's own transcript backs, or None when the
     transcript cannot be read or `need` is not a list of (id, tokens) pairs (the caller fails open). Evidence is a
@@ -1254,36 +1298,13 @@ def backed_premises(transcript, need, handoff):
             isinstance(pair, (list, tuple)) and len(pair) == 2 and isinstance(pair[0], str)
             and isinstance(pair[1], (list, tuple)) for pair in need):
         return None
-    lint = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lint")
-    if lint not in sys.path:
-        sys.path.insert(0, lint)
     try:
-        import _transcript
-        records = _transcript.read_transcript(transcript)
+        records = _lint_transcript().read_transcript(transcript)
     except (OSError, ValueError):
         return None
-    failed = _transcript.failed_tool_use_ids(records)
-    backed = set()
-    for rec in records:
-        if rec.get("isSidechain") or rec.get("agent_id"):
-            continue
-        if rec.get("type") == "system" and rec.get("subtype") == "compact_boundary":
-            backed.clear()
-            continue
-        for use in _transcript.tool_uses(rec):
-            name, given = use.get("name"), use.get("input")
-            if not isinstance(given, dict) or use.get("id") in failed or name in _transcript.SEND_TOOLS \
-                    or not _is_read(name):
-                continue
-            if name in SHELL_TOOLS and not _shell_reads(given.get("command")):
-                continue
-            if name == "Read" and isinstance(given.get("file_path"), str) and _same_path(given["file_path"], handoff):
-                continue
-            text = "\n".join(_strings(given))
-            for pid, tokens in need:
-                if pid not in backed and (not tokens or any(t in text for t in tokens)):
-                    backed.add(pid)
-    return {pid for pid, _tokens in need if pid in backed}
+    texts = read_call_texts(records, handoff)
+    return {pid for pid, tokens in need
+            if any(not tokens or any(t in text for t in tokens) for text in texts)}
 
 
 def premise_note(path, everyone):
