@@ -39,12 +39,14 @@ import shutil
 import subprocess
 import sys
 import unittest
+from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  the one home of the run folder and its sweep (lint/_test_temp.py)
+import check_copied_lists as product  # noqa: E402  the one home of the refusal sentences, second_way (lint/check_copied_lists.py)
 
 CHECK = os.path.join(REPO, "lint", "check_copied_lists.py")
 TIMEOUT = 120  # hang guard: each case runs in well under a second
@@ -64,7 +66,7 @@ SPLIT_TWELVE = ["cpl-flag-%02d" % n for n in range(1, 10)] + ["cpl-split-value-o
 assert all(len(s) > 24 for s in SPLIT_TWELVE[9:]), "the split strings are longer than their 24-character keys"
 SPLIT_HOME = "UV_FLAGS = [%s]\n" % ", ".join(
     '"%s" "%s"' % (s[:10], s[10:]) if len(s) > 24 else '"%s"' % s for s in SPLIT_TWELVE)
-MARK ="# copy-of: hooks/home_flags.py: the merge guard keeps this copy until the import lands\n"
+MARK = "# copy-of: hooks/home_flags.py: the merge guard keeps this copy until the import lands\n"
 WORKFLOW_PATH = ".github/workflows/checks.yml"
 WORKFLOW = "name: checks\non: push\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n" + "".join(
     "      - name: Suite %02d\n        run: python3 lint/test_suite_%02d.py\n" % (n, n) for n in range(1, 13))
@@ -857,9 +859,11 @@ def const_text(name, value):
 
 
 def value_line(path, line, name, value, home_path, home_line, as_name=None):
-    """The refusal line of a constant that holds `value` as the home does: `as_name` is the home's name when it differs."""
-    return "%s:%d: copied-values: %s = %r is also held by %s:%d%s. Fix: import or read the home." % (
-        path, line, name, value, home_path, home_line, " as " + as_name if as_name else "")
+    """The refusal line of a constant that holds `value` as the home does: `as_name` is the home's name when it differs. The fix
+    ends with the second way out, built by the product's second_way (the one home of that sentence), so no case types it."""
+    way = product.second_way(SimpleNamespace(path=path), SimpleNamespace(path=home_path))
+    return "%s:%d: copied-values: %s = %r is also held by %s:%d%s. Fix: import or read the home.%s" % (
+        path, line, name, value, home_path, home_line, " as " + as_name if as_name else "", way)
 
 
 def value_refusals(out):
@@ -870,8 +874,8 @@ def value_refusals(out):
 class ValuesRefused(unittest.TestCase):
     """Behaviour 1 and 2: a constant a range adds is refused when a home holds its value under the same name, when the name says
     enough (2 words for a string, 3 for a number), or, for a string of 12 characters or more, under any name (`as NAME`). The line
-    names the copy's file and line, the home and its line, and the fix. Every name of a chain (`A = B = "x"`) is a home, and a name
-    bound twice reads its last binding, so its line is the last one."""
+    names the copy's file and line, the home and its line, and the fix, which ends with the second way out and its real home path.
+    Every name of a chain (`A = B = "x"`) is a home, and a name bound twice reads its last binding, so its line is the last one."""
 
     def test_copy_is_refused_under_the_same_name_or_a_long_string_under_any_name(self):
         # The optional sixth field is the home line's text when `home_name = ` does not find it (a name bound twice).
@@ -895,6 +899,7 @@ class ValuesRefused(unittest.TestCase):
                 self.assertEqual(rc, 1, out)
                 want = value_line("hooks/copy_consts.py", 2, name, value, VALUE_HOME_PATH, line_of(VALUE_HOME, needle), as_name)
                 self.assertEqual(value_refusals(out), [want], out)
+                self.assertIn("`# copy-of: %s: <reason>`" % VALUE_HOME_PATH, out)  # the second way names the real home path
 
 
 class ValuesOneHome(unittest.TestCase):
