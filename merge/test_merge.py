@@ -26003,6 +26003,22 @@ class ReviewFixAfterMainMerge(ReviewEnv):
         self.assertEqual(parse_text(self, body)["fix"], (fx.fixed, *REVIEW_FIX_PASS[1:]), "the printed record lacks the fix check")
         self.assertEqual(record_state(self, body, head=merged), "done", "the record printed after the fix check does not read done")
 
+    def test_q_a_fix_verifier_after_a_merge_of_a_branch_cut_from_the_reviewed_head_is_refused_when_git_cannot_read_the_descent(self):
+        # The merge of case p, with git's descent read unknown: merge.ancestor reads None for the reviewed head and the test branch, and every other
+        # read is git's own. An unknown descent is no descent, so the fix check is refused and prints no record.
+        fx = self.real_commits()
+        merged = self.branch_cut_from_fixed(fx)
+        real_ancestor = merge.ancestor
+        def ancestor_unknown(cwd, tip, base):
+            if {tip, base} == {fx.fixed, fx.test_branch}:  # git cannot tell whether the test branch descends from the reviewed head
+                return None
+            return real_ancestor(cwd, tip, base)
+        with unittest.mock.patch.object(merge, "ancestor", ancestor_unknown):
+            rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, merged), fixed=fx.fixed, live=merged)
+        self.assertEqual(rc, 2, "a fix check whose second parent's descent git cannot read was accepted:\n" + out + err)
+        self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
+        self.assertNotIn("Traceback", err)
+
 class ReviewCleanMainMerge(ReviewEnv):
     """A record stays done when the pull request head is one or more clean merges of main after the record's head (decision pr-review-record).
     A clean merge is a merge commit whose second parent is on origin's main and whose tree is git's clean merge
