@@ -33,7 +33,7 @@
   "hooks/test_ci_wake.py": {"s": 72, "leg": "linux", "n": 4, "src": "draft+queue", "draft": true, "cases": false},
   "actions/code-check/test_action.py": {"s": 69, "leg": "linux", "n": 3, "src": "queue", "draft": false},
   "hooks/test_stall_watch_stop.py": {"s": 67, "leg": "linux", "n": 3, "src": "queue", "draft": true, "cases": false},
-  "hooks/test_handoff_wave2.py": {"s": 66, "leg": "linux", "n": 3, "src": "queue", "draft": true, "cases": false},
+  "hooks/test_handoff_wave2.py": {"s": 66, "leg": "linux", "n": 3, "src": "queue", "draft": true},
   "lint/test_check_comment_narration.py": {"s": 66, "leg": "linux", "n": 3, "src": "queue", "draft": false},
   "lint/test_report_guard_handoff.py": {"s": 65, "leg": "linux", "n": 3, "src": "queue", "draft": true},
   "lint/test_check_silent_undo.py": {"s": 62, "leg": "linux", "n": 5, "src": "draft", "draft": true}

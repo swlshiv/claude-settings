@@ -54,8 +54,8 @@ Each selected test then lands in one of these places, each printed with its reas
                   An edited merge/test_merge.py: the Linux and Windows legs list a unit `merge/test_merge.py::<Class>` for each
                   class the change reaches (reached_test_classes in hooks/mutate_guard.py) and run `merge/test_merge.py <Class>`. A leading
                   MERGE_SHARD word on the job's line is dropped, since the class names are the narrowing.
-                  An edited tests/guard section file: each leg runs GUARD_SUITE under GUARD_FAMILY, once per family the file names
-                  (section_families). hooks/test_guard.py itself keeps the skip.
+                  An edited tests/guard section file: each leg runs GUARD_SUITE under GUARD_FAMILY, once per family the file gives its
+                  checks (section_families). hooks/test_guard.py itself keeps the skip.
                   An edited janitor/test_sweep.py (PLAIN_HEAVY): listed whole on Linux and Windows.
   NEEDS_SETUP     needs a browser or a tool this workflow does not install, or runs on one OS only
   LINUX_NEEDS_SETUP, or a Linux job line that leads with `VAR=value`
@@ -883,18 +883,30 @@ def linux_entries(files, commands):
             for n, shard in enumerate(shards, 1)]
 
 
+def _family_value(node):
+    """The expression through which `node` gives a section's check a family, or None: the value of a `FAMILY = ...` or
+    `LOG_FAMILY[...] = ...` assignment, or the second argument of a `<name>_register(label, family, ...)` call."""
+    if isinstance(node, ast.Assign):
+        for t in node.targets:
+            name = t.value if isinstance(t, ast.Subscript) else t
+            if isinstance(name, ast.Name) and name.id == ("LOG_FAMILY" if isinstance(t, ast.Subscript) else "FAMILY"):
+                return node.value
+    elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id.endswith("_register") and len(node.args) > 1:
+        return node.args[1]
+    return None
+
+
 def section_families(path):
-    """The GUARD_FAMILY values of the section file `path`: each literal `FAMILY = "<name>"` in it, else "misc", the runner's
-    default. A line that puts an earlier family back holds no literal. A file that cannot be read or parsed gives none:
+    """The GUARD_FAMILY values of the section file `path`: each literal string _family_value finds in it, else "misc", the
+    runner's default. A line that puts an earlier family back holds no literal. A file that cannot be read or parsed gives none:
     heavy_offences already exits 1 on it."""
     try:
         with open(path, "rb") as f:
             tree = ast.parse(f.read())
     except (OSError, SyntaxError, ValueError, RecursionError):
         return []
-    names = [node.value.value for node in ast.walk(tree)
-             if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
-             and any(isinstance(t, ast.Name) and t.id == "FAMILY" for t in node.targets)]
+    values = (_family_value(node) for node in ast.walk(tree))
+    names = [v.value for v in values if isinstance(v, ast.Constant) and isinstance(v.value, str)]
     return list(dict.fromkeys(names)) or ["misc"]
 
 
