@@ -139,6 +139,9 @@ NO_MD = [
     'Wait-until helper fixture suite',
     'Hook-cap-test classify fixture suite',
     'Hook text helper fixture suite',
+    'Cut list helper fixture suite',
+    'Red-run refusal reason fixture suite',
+    'Cut list check fixture suite',
     'Outline helper fixture suite',
     'sim-lease fixture suite',
     'Fixture copy helper suite',
@@ -186,6 +189,7 @@ NO_MD = [
 NAMES_ONLY = [
     'Windows split guard',
     'Hook stub check',
+    'Cut list check',
 ]
 
 # The audit's MUST-STAY-UNSCOPED steps: each reads a .md file at run time, or is not audited yet (fail safe), so each stays unscoped.
@@ -276,6 +280,7 @@ DOC_STEPS = {
     'Prompt rule-id fixture suite': ("any",),
     'Hook catalog fixture suite': ("any",),
     'Hook catalog check': ("any",),
+    'Decisions on a concept page': ("any",),
     'Pages script fixture suite': ("any",),
     'Stale prose check fixture suite': ("any",),
     'Compliance probes fixture suite': ("any",),
@@ -456,6 +461,9 @@ MAIN_STEPS = [
     'Wait-until helper fixture suite',
     'Hook-cap-test classify fixture suite',
     'Hook text helper fixture suite',
+    'Cut list helper fixture suite',
+    'Red-run refusal reason fixture suite',
+    'Cut list check fixture suite',
     'Outline helper fixture suite',
     'Now-central helper fixture suite',
     'sim-lease fixture suite',
@@ -498,8 +506,10 @@ MAIN_STEPS = [
     'Mod version fixture suite',
     'Hook catalog fixture suite',
     'Hook catalog check',
+    'Decisions on a concept page',
     'Pages script fixture suite',
     'Hook stub check',
+    'Cut list check',
     'Hook dup-name check',
     'Record slug length',
     'Cost line pins',
@@ -581,9 +591,9 @@ MAIN_STEPS = [
 ALLOWED = {
     "hooks/test_agent_brief.py": (["debts/notes.md", "docs/debts/notes.md"], "the old notes file names the brief is compared against, in its text and in a temp cwd; neither file is opened"),
     "hooks/test_call_judge.py": (["README.md", "docs/design/last-answer-notes.md", "docs/todo.md", "skills/waiting-page/SKILL.md"], "README.md and docs/todo.md are written into a temp repo; the other names are in comments"),
-    "hooks/test_decision_watch.py": (["CLAUDE.md", "decisions/reply-judge-samples-never-refuses.md"], "CLAUDE.md is written into temp repos; the record name is in a comment"),
+    "hooks/test_decision_watch.py": (["CLAUDE.md", "decisions/reply-judge-samples-never-refuses.md", "docs/decisions/agent-model-cap.md"], "CLAUDE.md and the model record are written into temp repos; the reply-judge record name is in a comment"),
     "hooks/test_feedback_inbox.py": ([".claude/CLAUDE.md", "CLAUDE.md", "README.md", "docs/debts/notes.md", "docs/notes/README.md", "docs/todo.md"], "fixture repos track or write these names in temp dirs; docs/notes/README.md is written into a temp repo, and the suite never reads the root copy; the frozen notes file is named by the case that checks the home judge refuses it"),
-    "hooks/test_prose_judge.py": (["README.md", "decisions/test-strategy-reset.md"], "a hook payload's file path and edit text"),
+    "hooks/test_prose_judge.py": (["README.md", "decisions/test-strategy-reset.md", "CLAUDE.md", "docs/decisions/agent-model-cap.md"], "a hook payload's file path and edit text; CLAUDE.md and the model record are written into temp folders only"),
     "hooks/test_question_form_letters_frozen.py": (["docs/decisions/option-keys-are-letters.md"], "named in the module docstring"),
     "hooks/test_session_start.py": ([".claude/CLAUDE.md", "CLAUDE.md"], "written into temp config and checkout dirs"),
     "hooks/test_page_link_check.py": (["README.md"], "the shared fixture writes it into a temp repo; it is never read"),

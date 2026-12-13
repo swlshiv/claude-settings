@@ -213,7 +213,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
-    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, one_time_checkin, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, replied_after, tool_verb, undelivered_tool_use_ids,
+    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, tool_verb, undelivered_tool_use_ids,
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
@@ -280,9 +280,11 @@ def _hooks_on_path():
 
 
 _hooks_on_path()
-from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG, checkin_tool  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
+from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
 from shared_names import MACHINE_TAGS, NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check reads the task notice and the side-sessions-event frame from them, and the turn start reads a queued notice by them
+
+import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 
 # guard.py owns the one shell parser this repo trusts: quote-aware segment splitting,
 # heredoc-body stripping, and `git_calls`, which resolves each `git` invocation past `sudo`
@@ -2448,24 +2450,31 @@ def _turn_acts(records, turn, acks):
     return uses, [send_targets(u) for u in uses]
 
 
-def _queued_to(records, uses, sends, writer):
-    """(queued, confirmed): the ids of this turn's non-failed queued desktop sends to `writer`, and those among them that
-    count. A queued send says only that the target holds the message and has not run it, so it counts only when the same
-    turn also made a one-time check-in that did not fail after that send (`uses` is the turn's, in order, so an earlier
-    turn's check-in and one set before the send are no cover), or a later record is a message from the writer.
-    Cost: one pass over the records, only for a queued send."""
+def _queued_to(records, uses, sends, targets, aliases=None):
+    """(queued, confirmed): the ids of this turn's non-failed queued desktop sends to a target in `targets`, and those among them that
+    count. A queued send says only that the target holds the message and has not run it, so it counts only when
+    `queued_send_cleared` shows it reached a live session: the target replied, or a one-time check-in fired and a send to
+    another session that names the target followed. A check-in set in the same turn is no cover by itself.
+    `aliases` maps a parent alias (PARENT_TARGETS) to the parent's id, for `queued_send_cleared`.
+    Cost: one pass over the records per queued send."""
     queued = queued_tool_use_ids(records)
-    at = {u.get("id"): n for n, (u, t) in enumerate(zip(uses, sends)) if writer in t and u.get("id") in queued}
+    at = {u.get("id") for u, t in zip(uses, sends) if t & targets and u.get("id") in queued}
     if not at:
         return set(), set()
     failed = failed_tool_use_ids(records)
-    last_checkin = max((n for n, u in enumerate(uses) if checkin_tool(str(u.get("name", ""))) is not None and one_time_checkin(u, failed, CI_CHECKIN_TOOLS)), default=-1)  # checkin_tool drops another MCP server's same-named tool (Neon's create_trigger)
-    return set(at), {i for i, n in at.items() if n < last_checkin or replied_after(records, i, writer)}
+    return at, {i for i in at if queued_send_cleared(records, i, failed, CI_CHECKIN_TOOLS, aliases)}
 
 
-QUEUED_FACT = ("its send was only queued, and a queued send counts once the same turn also sets a one-time check-in "
-               "after it (a CronCreate check-in needs recurring false) to verify, by reading the target session, "
-               "that the message reached it")
+QUEUED_FACT = ("its send was only queued, so it proves nothing by itself: the session holds the message and has not run it. "
+               "A queued send counts once the target replies, or once a one-time check-in (a CronCreate check-in needs "
+               "recurring false) has fired and a send to a different session that names the target followed. At the check-in, "
+               "verify by reading the target session")
+# The lane's text for a queued send to its parent that is not cleared: the send was made, so it never says "not sent".
+LANE_QUEUED_REFUSAL = owner_line(
+    "Lane pick guard",
+    "a question was asked in a lane session, whose own chat does not reach the owner, and the lane did send it to its "
+    "parent, but " + QUEUED_FACT.split(",")[0] + ", and a queued send clears once the parent replies, or once a "
+    "one-time check-in has fired and a send to a different session that names the parent followed")
 
 
 def question_problem(records, turn, text, hook):
@@ -2497,7 +2506,7 @@ def question_problem(records, turn, text, hook):
     acks = {writer: {writer}} if writer else {}
     uses, sends = _turn_acts(records, turn, acks)
     undelivered = undelivered_tool_use_ids(records)
-    queued, confirmed = _queued_to(records, uses, sends, writer) if writer else (set(), set())
+    queued, confirmed = _queued_to(records, uses, sends, {writer}) if writer else (set(), set())
     # A failed send with no delivery text is no send, except one that failed because the writer is inactive
     # (inactive_tool_use_ids), as on the key path. A failed result that still reports delivery keeps main's verdict.
     failed = (failed_tool_use_ids(records) - inactive_tool_use_ids(records)
@@ -2514,10 +2523,17 @@ def question_problem(records, turn, text, hook):
             acks[parent] = {parent} | PARENT_TARGETS
             uses, sends = _turn_acts(records, turn, acks)
         wanted = ({parent} if parent else set()) | ({writer} if writer else set()) | PARENT_TARGETS
-        if any(t & wanted for t in sends):
+        # A queued send to the parent counts only once `_queued_to` confirms it, as the writer's does above.
+        # The alias @parent, the form the remedy names, is the parent's id there.
+        parent_queued, parent_confirmed = (_queued_to(records, uses, sends, {parent} | PARENT_TARGETS,
+                                                      {a: parent for a in PARENT_TARGETS}) if parent else (set(), set()))
+        held = (queued - confirmed) | (parent_queued - parent_confirmed)
+        if any(t & wanted and u.get("id") not in held for u, t in zip(uses, sends)):
             return "", ""
         if not _is_page_writer(hook.get("transcript_path")):
-            return LANE_REFUSAL, ""
+            # A held send to the parent was made, only queued: the lane text must not say it was not sent.
+            sent_held = any(t & ({parent} | PARENT_TARGETS) and u.get("id") in held for u, t in zip(uses, sends))
+            return (LANE_QUEUED_REFUSAL if sent_held else LANE_REFUSAL), ""
         # The triage session names a parent id in its record but is the page writer: its items write counts too.
     root = repo_root(hook.get("cwd"))
     if not writer and root and layout.page_writer_is_none(root):
@@ -2533,7 +2549,7 @@ def question_problem(records, turn, text, hook):
             # A send counts when its result shows delivery (the cloud body or the desktop text), when it was queued
             # and confirmed by `_queued_to`, or when it failed with session_inactive: no live writer exists to take
             # it. Any other failure, and no send at all, still refuse.
-            queued, confirmed = _queued_to(records, uses, sends, writer)
+            queued, confirmed = _queued_to(records, uses, sends, {writer})
             delivered = delivered_tool_use_ids(records) | inactive_tool_use_ids(records) | confirmed
             if any(writer in t and u.get("id") in delivered for u, t in zip(uses, sends)):
                 return "", ""
@@ -4435,9 +4451,8 @@ def past_ruling_problem(asked, cwd, whole=None, session=None):
     import limits  # the one home of the judge's time left
     started = HOOK_STARTED[0] if HOOK_STARTED else time.monotonic()
     verdict, error = decision_watch.invoke_model(
-        prompt, model=call_judge.PAST_RULING_MODEL,
-        timeout=limits.judge_seconds_left(call_judge.PAST_RULING_MARGIN_ROW, started),
-        shape=call_judge.OK_SHAPE, effort=None, log_as=("Stop", session))
+        prompt, timeout=limits.judge_seconds_left(call_judge.PAST_RULING_MARGIN_ROW, started),
+        shape=call_judge.OK_SHAPE, row="report guard past-ruling check", log_as=("Stop", session))
     if error:
         return cannot_run(asked, " ".join(str(error).split()))
     if verdict.get("ok") is not False:
@@ -4797,7 +4812,7 @@ def search_claim_problem(records, text, path):
         bad.append(armed[0])
     if every_state and not search_claims.every_state_pr_search(claims, found):
         bad += [s for s in every_state if s not in bad]
-    return SEARCH_CLAIM_REASON + "".join("\n- " + line for line in bad[:SEARCH_LISTED_MAX]) if bad else ""
+    return SEARCH_CLAIM_REASON + cut_list.bulleted(bad, SEARCH_LISTED_MAX) if bad else ""
 
 
 def main():
