@@ -8954,14 +8954,20 @@ class QueueMergeTurnTests(unittest.TestCase):
     def test_ql_green_background_output_read_again_lands_nothing(self):
         # Green on the old code. Catches: a later turn that reads the background output file again lands the merge a second
         # time, so its one-line reply is refused for a report it never owed. The first read of the file is the first showing.
+        # A queued notice after the first reply begins the later turn too, so the turn starts at that notice, and the first
+        # showing, before it, lands nothing. A turn that starts from an earlier human record would count the first showing.
         # Scope first: the later notice comes after the first turn's reply, and the second read is in its own turn.
         self.assertGreater(LATER_AT, REPLY_AT, "scope: the second read comes after the first turn's reply")
         first = file_read_turn(side_notice("Background merge of pull request 12 finished.", NOTICE_AT),
                                "Bash", {"command": "tail -n 20 %s" % BG_OUTPUT}, REPORT_LANDED)
-        again = file_read_turn(side_notice("Background merge of pull request 12 has a new note.", LATER_AT),
-                               "Bash", {"command": "cat %s" % BG_OUTPUT}, ONE_LINE, LATER_AT, REPLY_LATER_AT)
-        self.assert_passes(background_history() + first + again, "the second read of the output file, one line",
-                           refused="a one-line reply on a turn that landed nothing was refused")
+        later_notices = (("a side notice", side_notice("Background merge of pull request 12 has a new note.", LATER_AT)),
+                         ("a queued listener notice", listener_notice("Background merge of pull request 12 has a new note.", LATER_AT)))
+        for later_label, later in later_notices:
+            again = file_read_turn(later, "Bash", {"command": "cat %s" % BG_OUTPUT}, ONE_LINE, LATER_AT, REPLY_LATER_AT)
+            with self.subTest(later=later_label):
+                self.assert_passes(background_history() + first + again,
+                                   "the second read of the output file after %s, one line" % later_label,
+                                   refused="a one-line reply on a turn that landed nothing was refused")
 
     def test_ql_red_own_pull_request_made_with_the_mcp_tool_lands_the_turn(self):
         # Catches: a pull request this session made with the GitHub MCP create tool is not read as its own,
