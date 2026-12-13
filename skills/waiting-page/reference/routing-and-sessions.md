@@ -59,7 +59,7 @@ The Mac and Windows round trips passed (2026-11-12); the 20-message trial (build
 
 Decision `session-messages` (messages between sessions) sets this.
 
-- Cloud to cloud: `send_message` to the roster id of a standing session (the standing-sessions roster printed at session start), or to the `session_id` of the `list_sessions` row whose `name` or `branch` is the step and whose `originCwd`/`cwd` is this repo (cloud only, unmeasured). Never match on the repo alone.
+- Cloud to cloud: `send_message` to the roster id of a standing session (the standing-sessions roster printed at session start), or to the `session_id` of a lane's `list_sessions` row: its `title` opens `Lane <slug>:` (rule `lane-title-slug`) or its `branch` is the lane's, and its `cwd` is in this repo. Never match on the repo alone.
 - Local: `SendMessage` to the name `ListAgents` gives.
 - To or from the owner's computer, use the git mailbox. Cloud `send_message` to the owner's computer is refused.
 - The mailbox commands: `mail send --to <addr> --kind request|inform|reply [--re <id>] --body-file <file|->`, `mail read [--addr <addr>] [<id>]`, `mail take [--addr <addr>] <id>`. They need `MAILBOX_REPO` in the session's env. `settings.json` `env` sets the default (owner page item 556 a).

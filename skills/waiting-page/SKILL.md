@@ -456,7 +456,7 @@ It also writes the receipt at routing time, which is step 1's first half: `Artif
 It never sets `added` here: rule 5 of `page_grant.py` needs the answer's `at` later than
 `added`. A relay sends the receiver only the page URL, the item id and the act. The routing session drops `lane` and deletes
 `answers/<id>` only when the receiver reports the act done. An older open item with a `lane` whose lane is gone (no open pull on
-that branch, no live `list_sessions` row with that `name` or `branch` or, for a tier, no live session of that role in the standing-sessions roster) shows stalled on the Status
+that branch, no live `list_sessions` row with that lane's `Lane <slug>:` title or its `branch` or, for a tier, no live session of that role in the standing-sessions roster) shows stalled on the Status
 tab. The roadmap build exits 1 on it until the session re-routes it or closes it. The done report is status, never a grant. A Park is the
 exception: on an item with `lane`, the writer tells the receiver the act is withdrawn and then closes the item, with no done
 report (see the park branch below). A `none` answer on this path gets no new options.
@@ -480,7 +480,7 @@ An item named "is open" has an `answers/<id>` older than its `added`: delete it.
 A `kept-answer: unknown` line means that the check did not run: fetch again.
 
 Never-ending wait. The page writer checks the receiver at each turn start while it holds a closed item that carries `lane`. It reads every page
-of `list_sessions` and picks the row whose `name` or `branch` is the lane slug (or whose `prNumber` is the lane's pull); for a standing
+of `list_sessions` and picks the row whose `title` opens `Lane <slug>:` (rule `lane-title-slug`) or whose `branch` is the lane's (or whose `prNumber` is the lane's pull); for a standing
 session it takes the roster id of that role from the standing-sessions roster printed at session start. Then it reads the receiver with `get_session`. Cost: every page once per turn
 start, shared by all lane items, and one `get_session` per lane item, with no timer. The page-side sign is the home step's stalled row. If the page writer itself ended, the
 inherit rule applies (see "Read the answers", the watch bullet). The receiver's status is `ended` when it ended, failed or was

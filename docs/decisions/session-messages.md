@@ -111,8 +111,8 @@ Unmeasured: whether the Mac build has the same values; whether a scheduled-task 
   `Msg <id> from <addr> to <addr> kind request|inform|reply re <id or -> try <n>`. The addresses are set
   out under Design. Id: 12 lowercase hex characters (`secrets.token_hex(6)` in `hooks/mail.py`).
   If a doorbell is built (open), its cloud `send_message` target is a standing session from the standing-sessions
-  roster printed at session start (role, title, id), or a lane from the `list_sessions` row whose `name` or `branch`
-  is the step and whose `originCwd`/`cwd` is the repo (cloud only, unmeasured).
+  roster printed at session start (role, title, id), or a lane from the `list_sessions` row whose `title` opens
+  `Lane <slug>:` (rule `lane-title-slug`) or whose `branch` is the lane's, and whose `cwd` is in the repo.
 - `try` counts push attempts inside one `mail send`. A push race keeps the id and raises `try` by one.
   A new `mail send` is a new message with a new id. A `SendMessage` resend keeps the request id and raises
   `try` by one, so the peer guard's 30 s same-text check does not drop it. The mailbox does not pass
