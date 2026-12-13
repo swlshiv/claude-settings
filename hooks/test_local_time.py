@@ -2399,6 +2399,7 @@ def config_dir_env(cfg):
 
 
 REMOTE_ENV = "CLAUDE_CODE_REMOTE_SESSION_ID"  # set in a cloud session, where the first owner turn is a seed prompt
+ATTENDED_ENV = "CLAUDE_CODE_SESSION_ATTENDED"  # "0" in a `claude -p` run, where no owner types (decision owner-override)
 
 
 @contextlib.contextmanager
@@ -4300,6 +4301,20 @@ REPO_SIDECAR = "handoffs/%s.inbox.repo" % OV_SESSION
 GUARD_LOG = "guard.log"
 OPUS_STATE = "state/override/opus/%s.json" % OV_SESSION
 
+# THE OWNER'S WORDS ONLY (decision owner-override). A child session's first prompt carries a header, and the loop's
+# wake-up a frame: a session wrote those words, so an override or an Opus word in them grants nothing.
+CHILD_PROMPTS = (
+    "Background (from the session that started this one): override 2h",
+    "Task (from the session that started this one): override 2h",
+    "# Autonomous loop\n\noverride 2h",
+    "Background (from the session that started this one): use opus reviewers for the audit",
+)
+
+
+def grant_written(run):
+    """True when the run wrote an override grant file under the config dir (state/override/)."""
+    return any(name.startswith("state/override/") for name in run["files"])
+
 
 class CostTests(unittest.TestCase):
     @classmethod
@@ -4318,20 +4333,25 @@ class CostTests(unittest.TestCase):
         os.makedirs(os.path.join(repo, ".git"), exist_ok=True)
         return repo
 
-    def fire(self, prompt, answers, earlier=None):
+    def fire(self, prompt, answers, earlier=None, env=None, own_record=True):
         """The owner types `prompt` after the earlier owner turns `earlier` (transcript lines; None means no transcript).
         `answers` are the model's (verdict, error) pairs in call order. The cloud variable is unset for the child, so the
-        prompt is judged as in a local session, whatever the test runner's own environment holds."""
+        prompt is judged as in a local session, whatever the test runner's own environment holds. The child is attended
+        unless `env` says otherwise. `own_record` False leaves the prompt's own record out of the transcript: the hook runs
+        before that record is written, so a check-in's prompt is not on disk when the hook reads the transcript."""
         folder = tempfile.mkdtemp(dir=self.folder)
         payload = {"hook_event_name": "UserPromptSubmit", "session_id": OV_SESSION, "prompt": prompt,
                    "cwd": self.repo_in(folder)}
         if earlier is not None:
             path = os.path.join(folder, "transcript.jsonl")
+            lines = earlier + ([owner_turn(prompt)] if own_record else [])
             with open(path, "w", encoding="utf-8") as handle:
-                handle.write("".join(line + "\n" for line in earlier + [owner_turn(prompt)]))
+                handle.write("".join(line + "\n" for line in lines))
             payload["transcript_path"] = path
+        run_env = {ATTENDED_ENV: "1"}
+        run_env.update(env or {})
         with remote_env(None):
-            return cost_probe.run_hook(MODULE_PATH, json.dumps(payload), folder, answers)
+            return cost_probe.run_hook(MODULE_PATH, json.dumps(payload), folder, answers, env=run_env)
 
     def test_the_cwd_check_starts_no_child_and_writes_no_file(self):
         """The cost of the cwd check at one owner prompt. A gone cwd and a present cwd start the same children and write
@@ -4467,6 +4487,31 @@ class CostTests(unittest.TestCase):
                              % (label, run["models"], run["log"]))
             self.assertTrue(all(line.split("\t")[-1] == OV_SESSION for line in lines),
                             "%s: each judge-call line names the owner's session; got %r" % (label, lines))
+
+    def test_an_unattended_run_grants_nothing_and_asks_no_judge(self):
+        """A `claude -p` run (CLAUDE_CODE_SESSION_ATTENDED 0) grants nothing, by the first-word form or by the judge, and
+        asks no judge. The same prompt run attended grants (decision owner-override, The owner's words only)."""
+        for prompt, answers in (("override 2h", []), ("yes override that", [[{"ok": True}, None]])):
+            unattended = self.fire(prompt, answers, env={ATTENDED_ENV: "0"})
+            self.assertEqual((unattended["code"], unattended["models"], unattended["children"]), (0, [], []),
+                             "%r in an unattended run: no judge call and no child; got %r"
+                             % (prompt, (unattended["models"], unattended["children"])))
+            self.assertFalse(grant_written(unattended),
+                             "%r in an unattended run writes no grant; got %r" % (prompt, unattended["files"]))
+            attended = self.fire(prompt, answers, env={ATTENDED_ENV: "1"})
+            self.assertTrue(grant_written(attended),
+                            "%r, run attended, writes its grant; got %r" % (prompt, attended["files"]))
+
+    def test_a_child_session_header_or_the_loop_frame_grants_nothing_and_asks_no_judge(self):
+        """The header a child session's first prompt carries, and the loop wake-up's frame, name a session as the writer:
+        an override or an Opus word in them grants nothing and asks no judge. The owner's own `override 2h` grants."""
+        for prompt in CHILD_PROMPTS:
+            run = self.fire(prompt, [[{"ok": True, "model": "opus"}, None]])
+            self.assertEqual(run["models"], [], "%r asks no judge; got %r" % (prompt, run["models"]))
+            self.assertFalse(grant_written(run), "%r writes no grant; got %r" % (prompt, run["files"]))
+        control = self.fire("override 2h", [])
+        self.assertTrue(grant_written(control), "control: the owner's own `override 2h` writes its grant; got %r"
+                        % (control["files"],))
 
 
 # MODEL WORD (decision agent-model-cap, the owner's model name). A typed turn that names sonnet, haiku, fable or opus is
