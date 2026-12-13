@@ -34,8 +34,6 @@
       "Plan refuter line",
       "Artifact cite check",
       "Layout readers hold no record path",
-      "Shared resource declaration check",
-      "CLAUDE.md size (warns, never fails)",
       "Mod version bump",
       "Stable readers accept this tree",
       "Unknown-read contract (guard + session_start)",
@@ -80,7 +78,14 @@
       "map-format-version",
       "map-skill-move",
       "claude-p-fetch-key",
-      "stable"
+      "stable",
+      "pages"
+    ],
+    "ignoreChecks": [
+      {
+        "name": "pages",
+        "reason": "The pages workflow writes the generated index to the pages branch after each push to main. It is no merge gate: its run says nothing about whether main is green."
+      }
     ]
   }
 }

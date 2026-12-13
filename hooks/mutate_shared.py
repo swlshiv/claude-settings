@@ -322,8 +322,8 @@ def names_required(red, required: str) -> bool:
 
 def case_lines(lines):
     """The case lines of one suite's stdout: those that start PASS, FAIL or `ok ` (test_call_judge.py's pass). Every suite
-    here prints its case lines with one of the three; a SKIP line is no case the run counts. The runner's `ran` list and the
-    names check (.github/scripts/mutation-names.py) both read it from here."""
+    here prints its case lines with one of the three; a SKIP line is no case the run counts. The runner's `ran` list reads
+    it from here."""
     return [line for line in lines if line.startswith(("PASS", "FAIL", "ok "))]
 
 
