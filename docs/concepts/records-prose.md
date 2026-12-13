@@ -89,7 +89,7 @@ Records and prose covers how written records and prose are shaped, placed, cited
 <!-- concept-rulings:begin -->
 Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit 6dd5be93a9c5c05cb27362a7af380ba15f0d964f
+Built from records commit c40e97b627c8dc6b12f235825b98044e59cadc03
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
@@ -131,10 +131,8 @@ Built from records commit 6dd5be93a9c5c05cb27362a7af380ba15f0d964f
 - record, 2026-11-15: A record's Facts line is checked against live facts, ruling text: `Owner, 2026-11-15 11:27 CST, option b, on the consultant's design question.` — facts-line-checks-state, no step
 - record, 2026-10-21: A premise names its source, ruling text: `A premise is a statement, not a fact.` — premise-format, no step
 - record, 2026-11-08: A claim about code cites a live code name, ruling text: `Owner ruling, waiting-page item 386, titled "Make merges keep pace with reviews: which parts do you want?", answered 2026-11-08T04:25:43Z, which is 2026-11-07 2…` — record-cites-live-code, no step
-- record, 2026-11-25: "Asked: how do briefs follow rulings?" — restated-text-follows-home, no step
 - record, 2026-11-25: "Plan agent and refuter." — restated-text-follows-home, no step
 - record, 2026-12-11: "Style ask as a shared space." — restated-text-follows-home, no step
-- record, 2026-12-12: "Asked: should there be one shared space?" — restated-text-follows-home, no step
 - record, 2026-12-12: "Plain writing stays the standard." — restated-text-follows-home, no step
 - record, 2026-12-12: "Rule wording names ASD-STE100." — restated-text-follows-home, no step
 - record, 2026-12-12: "Shared home for every token spot." — restated-text-follows-home, no step
