@@ -1878,6 +1878,37 @@ class DoneNamesModelsTests(unittest.TestCase):
                 self.assertIn("'reviewer haiku' matches no reviewer spawn, which ran sonnet", out["reason"],
                               "the refusal names another cause (%s repeat): %r" % (repeat, out["reason"]))
 
+    LATE_SONNET_DONE = "> **Done** BUILT the guard, PR #5 (reviewer sonnet)\n> **Next** Unstarted: none"
+
+    def unspawned_late_turn(self, shape):
+        """Turn 1 ran a reviewer sonnet, launched a reviewer haiku in the background, then reported. The owner's next
+        message starts turn 2, which spawns nothing: the haiku's completion lands there, so the window holds no reviewer
+        spawn. Returns the records and the records the scope checks read by identity."""
+        early = keyed_spawn(self.REVIEWER_SONNET_EARLY, 1)
+        launch = background_agent_launch(self.REVIEWER_HAIKU_ROUND1, 0)
+        report = assistant_text(self.PRIOR_BUILDER_REPORT)
+        owner = human("the owner's next message")
+        late = self.notice_record(0, shape)
+        records = [human("do the task")] + early + launch + [report, owner, late]
+        return records, {"early": early[0], "launch": launch[0], "report": report, "owner": owner, "late": late}
+
+    def test_dm_red_late_completion_does_not_judge_an_unspawned_role(self):
+        # Red on the old code: the haiku reviewer's completion lands in a window with no reviewer spawn. The window's
+        # map then counts the reviewer as a role that ran haiku, and Done's "reviewer sonnet", which the turn's earlier
+        # reviewer ran, is refused. A late completion may only widen a role the window spawned, so the old code's
+        # window, which holds no reviewer, judges none and passes the name. Both notice shapes are judged.
+        for shape in ("attachment", "user"):
+            with self.subTest(shape=shape):
+                records, m = self.unspawned_late_turn(shape)
+                self.assert_window(records, m["report"], inside=[m["owner"], m["late"]],
+                                   outside=[m["early"], m["launch"]])
+                at_owner = next(i for i, rec in enumerate(records) if rec is m["owner"])
+                self.assertEqual(RG.spawn_models(records[at_owner + 1:]), {}, "fixture error: the turn holds a spawn")
+                self.assertEqual(self.window_models(records), {}, "fixture error: the window holds a reviewer spawn")
+                out = self.stop(records, self.LATE_SONNET_DONE)
+                self.assertIsNone(out, "a late haiku completion made the window judge the reviewer role, so Done's "
+                                       "reviewer sonnet was refused (%s notice): %r" % (shape, (out or {}).get("reason")))
+
 
 class UnstartedItemsTests(unittest.TestCase):
     """reports-name-unstarted-items, in report_guard.py's Stop hook."""
