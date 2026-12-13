@@ -1727,15 +1727,20 @@ class ModelNameRed(unittest.TestCase):
         self.assertTrue(names_line(out, path, line_of(text, needle)), "the name is not named as file:line: %r" % out)
 
     def test_whole_model_name_in_python_is_red(self):
+        # A bare family word under a name that hints a model (JUDGE_MODEL) is a model name. A bare word under a name with no hint is
+        # text, and its control is in test_opus_off_slug_is_no_name. Each row runs at the short and the full-size state.
         for size, filler in SIZES:
-            with self.subTest(size=size):
-                self.red_at("hooks/default_probe.py", py_sized("DEFAULT_JUDGE = 'sonnet'\n", filler), "DEFAULT_JUDGE", entries=())
+            for text, needle in (("DEFAULT_JUDGE = 'sonnet'\n", "DEFAULT_JUDGE"), ("JUDGE_MODEL = 'haiku'\n", "JUDGE_MODEL")):
+                with self.subTest(size=size, text=text):
+                    self.red_at("hooks/default_probe.py", py_sized(text, filler), needle, entries=())
 
     def test_claude_model_id_in_python_is_red(self):
-        # The hyphenated id is one whole name. Red on the commit before the reader read it whole.
+        # The hyphenated id is one whole name, and a claude- id is a model under any name. Red on the commit before the reader read
+        # it whole. Each row runs at the short and the full-size state.
         for size, filler in SIZES:
-            with self.subTest(size=size):
-                self.red_at("hooks/id_probe.py", py_sized("JUDGE_MODEL = 'claude-haiku-5-5'\n", filler), "JUDGE_MODEL", entries=())
+            for text, needle in (("JUDGE_MODEL = 'claude-haiku-5-5'\n", "JUDGE_MODEL"), ("POEM = 'claude-haiku-5-5'\n", "POEM")):
+                with self.subTest(size=size, text=text):
+                    self.red_at("hooks/id_probe.py", py_sized(text, filler), needle, entries=())
 
     def test_model_name_in_a_mod_outside_its_call_is_red(self):
         # The scanner respects strings and comments: a `//` inside a string and a lone quote in a comment hide nothing.
