@@ -31996,15 +31996,18 @@ class ProseJudge(ProseJudgeFixture):
         self.assertIn("renamed-first.md", where[0], "the where-else prompt does not carry the moved record")
 
     def test_a_backing_cited_in_the_wrong_case_reads_unknown(self):
-        # A cite in the wrong case names a path that git's index does not hold under that case. On a case-folding disk the name still opens the
-        # tracked file, so read_backing read it as the cited text. The index cannot say that the cited name is tracked, so the cite reads unknown.
+        # Windows with core.symlinks off on a case-folding disk: BACKING is a tracked symlink, checked out as a plain file of its target text. A cite
+        # in the wrong case names that plain file. The index matches the name case-insensitively and finds the link, so the cite reads unknown
+        # rather than as the target text, which is a path outside the repo.
+        marker = "OUTSIDE-LINK-6e0b.py"
+        self.skip_unless_symlinks(marker)
         wrong = "src/widget.PY"
-        wt = self.plain_link_clone({BACKING: BACKING_TEXT}, {})
+        wt = self.plain_link_clone({}, {BACKING: marker})
         if not os.path.lexists(os.path.join(wt, wrong)):  # a case-sensitive disk: the wrong-case name is made, as a case-folding disk already holds it
-            put(os.path.join(wt, wrong), BACKING_TEXT)
+            put(os.path.join(wt, wrong), marker)
         self.assertTrue(os.path.isfile(os.path.join(wt, wrong)), "scope: the disk does not hold the wrong-case name %s" % wrong)
-        self.assertEqual(sh(wt, "git", "ls-files", "--", BACKING), BACKING, "scope: the index does not hold %s under its own case" % BACKING)
-        self.assertIsNone(merge.read_backing(wt, wrong), "read_backing read the wrong-case cite %s as the text of %s" % (wrong, BACKING))
+        self.assertTrue(sh(wt, "git", "ls-files", "-s", "--", BACKING).startswith("120000 "), "scope: the index does not hold %s as a symlink" % BACKING)
+        self.assertIsNone(merge.read_backing(wt, wrong), "read_backing read the wrong-case cite %s as the link's target text" % wrong)
 
     def test_a_failed_index_lookup_of_a_cited_file_reads_unknown(self):
         # git cannot list the index entry of the cited file. The file is then not read from the disk: its cited line reads unknown, with the cause
