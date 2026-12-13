@@ -9,7 +9,7 @@ FAMILY = "compaction-audit"
 # AUDIT_SILENCE_SECONDS (600 s, from the later of its spawn and its own transcript's mtime), an unreadable session
 # transcript and a TaskStop of the audit agent write `paused`, and so does a failed, killed or stopped end notice with no
 # reply; a notice after a TaskStop does not clear that pause. A restart does not reach the hold: no SessionStart entry that
-# runs --reorient matches `resume` (settings.json), so audit_restart never runs live. A paused flag refuses every call,
+# runs --reorient matches `resume` (settings.json). A paused flag refuses every call,
 # names the owner's `override compaction-audit`, and only the owner's word ends it: no PostCompact, SessionEnd, sweep or
 # restart clears it. The guard's matcher (settings.json) holds no TaskStop, CronCreate or ScheduleWakeup, so no case pins
 # the guard passing one of them; a check-in's wake still runs a Stop, which pauses a still-silent agent (owner's page item
