@@ -23030,7 +23030,7 @@ def body_with_fix(test, rounds, net, fix):
     return fn(7, REVIEW_HEAD, rounds, net, fix=fix)
 
 def body_of(test, rounds, net, **fields):
-    """review_body for pull request 7 at REVIEW_HEAD, with `fields` (kind, fix, grant, accepted) and no guard. A merge.py that still takes a guard
+    """review_body for pull request 7 at REVIEW_HEAD, with `fields` (kind, fix, grant) and no guard. A merge.py that still takes a guard
     argument fails here by name, before any call that would pass it one."""
     fn = review_fn(test, "review_body")
     test.assertNotIn("guard", inspect.signature(fn).parameters, "merge.review_body still takes a guard argument, so it prints the old form")
@@ -23219,8 +23219,6 @@ REVIEW_DRAW_COUNT = 20  # draws per method, and seeded line mutants
 DRAW_GRANTS = (None, "#7, item 1 a, owner, 2026-11-08 06:08 CST", "#7, item 2 b, owner, 2026-11-08 06:08 CST",
                "#8, item 1 a, owner, 2026-11-08 06:08 CST", "#7, item 1 A, owner, 2026-11-08 06:08 CST",
                "#7, item 1 a, owner, 2026-13-08 06:08 CST", "#7, item 1 a, owner, 2026-11-08 06:08 PST")
-DRAW_ACCEPTED = (None, "own-3381-a,2026-11-15 01:50 CST", "own-3381-a, 2026-11-15 01:50 CDT",
-                 "own-3381-a,2026-02-30 01:50 CST", "BAD ID,2026-11-15 01:50 CST", "own-3381-a,2026-11-15 1:50 CST")
 DRAW_ROUNDS = ("1:reviewer:sonnet:PASS", "1:reviewer:sonnet:FAIL", "1:design-reviewer:opus:PASS", "2:reviewer:sonnet:PASS",
                "2:reviewer:sonnet:FAIL", "3:reviewer:opus:PASS", "3:design-reviewer:opus:PARTIAL", "4:reviewer:opus:PASS",
                "0:reviewer:sonnet:PASS", "5:reviewer:sonnet:PASS", "1:qa-reviewer:sonnet:PASS", "1:reviewer:sonnet:MAYBE",
@@ -23247,8 +23245,8 @@ def as_read(text):
     return lines
 
 class ReviewLogDraws(Env):
-    """Seeded draws through the review form's flags, run through the real main on FakeHost. The live head is the head of the feature branch, so an
-    accepted draw prints its record. A draw the form takes must read back as drawn, in every variant form_variants names; a draw it refuses exits 2
+    """Seeded draws through the review form's flags, run through the real main on FakeHost. The live head is the head of the feature branch, so a
+    drawn record prints. A draw the form takes must read back as drawn, in every variant form_variants names; a draw it refuses exits 2
     or 1 and prints no record."""
 
     def setUp(self):
@@ -23290,10 +23288,6 @@ class ReviewLogDraws(Env):
                 "rounds": ["1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:FAIL", "4:reviewer:sonnet:PASS"],
                 "grant": rng.choice(DRAW_GRANTS)}
 
-    def accepted_draw(self, rng):
-        return {"head": self.live, "net": "negative",
-                "rounds": ["1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:FAIL"], "accepted": rng.choice(DRAW_ACCEPTED)}
-
     def test_the_base_flags_are_taken_exactly_when_the_form_takes_them(self):
         self.run_draws("base", self.base_draw)
 
@@ -23305,9 +23299,6 @@ class ReviewLogDraws(Env):
 
     def test_the_grant_flag_is_taken_exactly_when_the_form_takes_it(self):
         self.run_draws("grant", self.grant_draw)
-
-    def test_the_accepted_flag_is_taken_exactly_when_the_form_takes_it(self):
-        self.run_draws("accepted", self.accepted_draw)
 
     def test_a_line_mutant_parses_to_none_or_reads_back_as_it_was_printed(self):
         canon = self.canonical_record()
@@ -23333,7 +23324,7 @@ class ReviewLogDraws(Env):
     def canonical_record(self):
         rounds = [(1, "reviewer", "sonnet", "FAIL"), (2, "reviewer", "sonnet", "FAIL"), (3, "reviewer", "opus", "FAIL"), (4, "reviewer", "opus", "PASS")]
         return body_of(self, rounds, "zero", fix=(REVIEW_OLD_HEAD, "reviewer", "sonnet", "PASS"),
-                       grant=REVIEW_GRANT_TEXT, accepted=(ACCEPT_ID, ACCEPT_AT))
+                       grant=REVIEW_GRANT_TEXT)
 
     def line_mutants(self, canon):
         """Each line dropped, repeated and swapped with its neighbour; one named edit per refusal the form makes; the line after the CI line;
@@ -23353,8 +23344,7 @@ class ReviewLogDraws(Env):
                 ("a lower-case verdict", "PASS", "pass"),
                 ("a trailing space on Net value", "Net value: zero", "Net value: zero "),
                 ("a fix check on the record's own head", REVIEW_OLD_HEAD, REVIEW_HEAD),
-                ("an upper-case head", REVIEW_HEAD, REVIEW_HEAD.upper()),
-                ("an impossible accepted time", "01:50", "25:50")):
+                ("an upper-case head", REVIEW_HEAD, REVIEW_HEAD.upper())):
             yield label, canon.replace(old, new, 1)
         yield "a field after the CI line", canon + "Net value: positive\n"
         yield "a blank line inside the record", canon.replace("\n", "\n\n", 1)
@@ -23397,14 +23387,14 @@ class ReviewLogDraws(Env):
         def typed(name, text):
             return None if text is None else review_fn(self, name)(text)
         return {"rounds": [review_fn(self, "round_arg")(r) for r in d["rounds"]], "fix": typed("fix_verifier_arg", d.get("fix")),
-                "grant": typed("grant_arg", d.get("grant")), "accepted": typed("accepted_arg", d.get("accepted"))}
+                "grant": typed("grant_arg", d.get("grant"))}
 
     def form_accepts(self, d):
         """-> (accepts, why): whether the form takes draw d, from each value's own argument type and from parse_review of the body it would print."""
         if d.get("kind") not in (None, "docs-only") or d["net"] not in merge.REVIEW_NETS:
             return False, "a choice flag takes no such value"
         typed = [("head_arg", [d["head"]]), ("round_arg", d["rounds"])]
-        for name, key in (("fix_verifier_arg", "fix"), ("grant_arg", "grant"), ("accepted_arg", "accepted")):
+        for name, key in (("fix_verifier_arg", "fix"), ("grant_arg", "grant")):
             if d.get(key) is not None:
                 typed.append((name, [d[key]]))
         for name, texts in typed:
@@ -23427,7 +23417,7 @@ class ReviewLogDraws(Env):
             return False, "round_three_refusal: a round 3 follows a round 2 that reads done"
         fn = review_fn(self, "review_body")
         self.assertNotIn("guard", inspect.signature(fn).parameters, "merge.review_body still takes a guard argument, so it prints the old form")
-        body = fn(7, d["head"], fields["rounds"], d["net"], fix=fields["fix"], grant=fields["grant"], accepted=fields["accepted"])
+        body = fn(7, d["head"], fields["rounds"], d["net"], fix=fields["fix"], grant=fields["grant"])
         if review_fn(self, "parse_review")(body) is None:
             return False, "parse_review refuses the body the form would print"
         return True, ""
@@ -23438,7 +23428,7 @@ class ReviewLogDraws(Env):
             argv += ["--kind", d["kind"]]
         for r in d["rounds"]:
             argv += ["--round", r]
-        for flag, key in (("--fix-check", "fix"), ("--grant", "grant"), ("--accepted", "accepted")):
+        for flag, key in (("--fix-check", "fix"), ("--grant", "grant")):
             if d.get(key) is not None:
                 argv += [flag, d[key]]
         return argv
@@ -24069,305 +24059,32 @@ class ReviewEnv(Env):
         subject is PAGE_SUBJECT, the subject page_only reads; `message` replaces it for a case that needs another."""
         return self.claim_over(parent, changes or {merge.RECORDS_PAGE: "records page, rebuilt\n"}, message=message)
 
-# ------------------------------------------------------------------ the owner's acceptance of a held change
-# A change with Net value negative is held (decision hold-unsafe-after-round-3). The owner can accept that loss in the record: one line
-# `Owner accepted: <ruling id>, <YYYY-MM-DD HH:MM CST|CDT>`, directly before Net value. parse_review reads it into rec["accepted"]. Only
-# live_review_state reads the ruling: one git read of origin/roadmap at merge.RULED_STORE_PATH, whose own id must be the cited one.
-# review_state stays pure, so it holds a negative record whatever the line says. The cases use a change with
-# three FAIL rounds, Net value negative.
+# ------------------------------------------------------------------ the owner's line lifts nothing
+# A negative net value is open and never done, and nothing lifts it (decision hold-unsafe-after-round-3). An `Owner accepted:` line is no line of
+# the form: a record that holds one parses to None and reads bad, wherever the line sits.
 
-ACCEPT_PR = 3381
-ACCEPT_ID = "own-3381-a"
-ACCEPT_AT = "2026-11-15 01:50 CST"
-ACCEPT_LINE = f"Owner accepted: {ACCEPT_ID}, {ACCEPT_AT}"
-UNLINKED_HEAD = "e5" * 20  # a head no record names: a push that is not a clean merge of main
-
-def pr3381_text(accepted=(), net="negative", rounds=REVIEW_FAILED_THREE, fix=(), n=ACCEPT_PR):
-    """A record at REVIEW_HEAD on pull request `n` that a failed final round leaves held at a negative net value: `rounds`, then `fix` and `accepted`
-    lines. record_text puts both after the rounds and before Net value, which is where the owner's line goes."""
-    return record_text(rounds=rounds, net=net, n=n, fix=(*fix, *accepted))
-
-def accepted_record(test, text):
-    """-> the parsed record of `text`, which must parse. The old parser refuses a record with the owner's line, and this names that."""
-    rec = review_fn(test, "parse_review")(text)
-    test.assertIsNotNone(rec, "parse_review refused the record, so its Owner accepted line is not read:\n" + text)
-    return rec
-
-def ruling_files(rid=ACCEPT_ID, inside=None, **fields):
-    """origin/roadmap's file for ruling `rid`: an open entry that check_entry passes. Its id is `inside` when given, so a file can name another id
-    than its own name. `fields` replace the entry's own keys, for the cases that break one."""
-    entry = {"id": inside or rid, "at": "2026-11-15T01:43:00-06:00", "ruling": "fixture: the owner's ruling", "source": "fixture",
-             "status": "open", "supersedes_none": "fixture: the ruling names no guard rule", **fields}
-    return {merge.RULED_STORE_PATH.format(id=rid): json.dumps(entry) + "\n"}
-
-def process_starts(action):
-    """-> (what action returns, the argv of each process it starts). Every process a call starts goes through subprocess.Popen, so this counts
-    each git and gh start."""
-    real, starts = subprocess.Popen, []
-    def counting(*args, **kwargs):
-        starts.append(args[0] if args else kwargs.get("args"))
-        return real(*args, **kwargs)
-    with unittest.mock.patch.object(subprocess, "Popen", counting):
-        out = action()
-    return out, starts
+ACCEPT_AT = "2026-11-15 01:50 CST"  # the time an old record's Owner accepted line carried; no record reads it now
+ACCEPT_LINE = f"Owner accepted: own-3381-a, {ACCEPT_AT}"
 
 class OwnerAcceptedForm(unittest.TestCase):
-    """The Owner accepted line, as parse_review reads it: one optional line directly before Net value, with one ruling id and one CST or CDT
-    time. Each refusal sits beside the well-formed line, which must parse as an acceptance first (scope before subject). So a parser that never
-    learned the line fails on that line, by name, and not on the refusal."""
-
-    def assert_refused(self, scope, text, why):
-        self.assertTrue(accepted_record(self, scope).get("accepted"), "fixture: the well-formed line does not parse as an acceptance")
-        rec = review_fn(self, "parse_review")(text)
-        read = rec.get("accepted") if rec else None
-        self.assertFalse(read, f"{why}: the record reads the line as an acceptance: {read!r}")
-        self.assertNotEqual(review_fn(self, "review_state")(rec, REVIEW_HEAD)[0], "done", f"{why}: the record reads done")
-
-    def test_the_line_parses_into_the_ruling_id_and_its_time(self):
-        rec = accepted_record(self, pr3381_text(accepted=(ACCEPT_LINE,)))
-        read = str(rec.get("accepted"))
-        self.assertIn(ACCEPT_ID, read, "the parsed record does not carry the ruling id: %r" % (rec.get("accepted"),))
-        self.assertIn("01:50 CST", read, "the parsed record does not carry the time: %r" % (rec.get("accepted"),))
-        self.assertEqual(rec["net"], "negative", "the line changed another field")
+    """The owner's line lifts nothing. A negative net value with no such line reads open. The same record with the line parses to None and reads bad,
+    wherever the line sits. One table case, so a parser or state rule that reads the line as a lift fails it."""
 
     def test_a_record_without_the_line_reads_no_acceptance(self):
-        # the control: the form without the line parses with no acceptance, on the old code too
-        self.assertFalse(accepted_record(self, pr3381_text()).get("accepted"))
-
-    def test_the_line_must_sit_directly_before_net_value(self):
-        scope = pr3381_text(accepted=(ACCEPT_LINE,))
-        after_net = pr3381_text().replace("Net value: negative\n", "Net value: negative\n" + ACCEPT_LINE + "\n")
-        before_rounds = pr3381_text().replace(f"Head: {REVIEW_HEAD}\n", f"Head: {REVIEW_HEAD}\n" + ACCEPT_LINE + "\n")
-        for why, text in (("after Net value", after_net), ("before the rounds", before_rounds)):
-            with self.subTest(place=why):
-                self.assert_refused(scope, text, f"the line {why}")
-
-    def test_a_ruling_id_in_backticks_or_quotes_is_no_acceptance(self):
-        scope = pr3381_text(accepted=(ACCEPT_LINE,))
-        for line in (f"Owner accepted: `{ACCEPT_ID}`, {ACCEPT_AT}", f'Owner accepted: "{ACCEPT_ID}", {ACCEPT_AT}'):
-            with self.subTest(line=line):
-                self.assert_refused(scope, pr3381_text(accepted=(line,)), "a quoted ruling id")
-
-    def test_a_lone_quote_is_no_acceptance(self):
-        scope = pr3381_text(accepted=(ACCEPT_LINE,))
-        for line in (f'Owner accepted: "{ACCEPT_ID}, {ACCEPT_AT}', f"Owner accepted: {ACCEPT_ID}', {ACCEPT_AT}"):
-            with self.subTest(line=line):
-                self.assert_refused(scope, pr3381_text(accepted=(line,)), "a lone quote")
-
-    def test_a_line_after_the_rule_is_no_acceptance(self):
-        # The record ends at the first `---` line, and the attribution footer follows it, so a line there is no part of the record.
-        scope = pr3381_text(accepted=(ACCEPT_LINE,))
-        footer = pr3381_text() + "\n---\n" + ACCEPT_LINE + "\n"
-        self.assert_refused(scope, footer, "a line in the footer after the rule")
-
-    def test_a_second_line_is_no_acceptance(self):
-        scope = pr3381_text(accepted=(ACCEPT_LINE,))
-        for lines, why in (((ACCEPT_LINE, ACCEPT_LINE), "the same line twice"),
-                           ((ACCEPT_LINE, f"Owner accepted: own-3381-b, {ACCEPT_AT}"), "two ruling ids")):
-            with self.subTest(case=why):
-                self.assert_refused(scope, pr3381_text(accepted=lines), why)
-
-    def test_a_bad_time_is_no_acceptance(self):
-        scope = pr3381_text(accepted=(ACCEPT_LINE,))
-        for at in ("2026-13-45 99:99 CST", "2026-11-15 1:50 CST", "2026-11-15 01:50 PST", "2026-11-15 01:50"):
-            with self.subTest(time=at):
-                self.assert_refused(scope, pr3381_text(accepted=(f"Owner accepted: {ACCEPT_ID}, {at}",)), f"the time {at!r}")
-
-class OwnerAcceptedHold(ScopedRepo, ReviewEnv):
-    """What the line lifts: a held record reads as it reads at Net value zero, once live_review_state has read the ruling it names. A case that needs
-    the store unread does not fetch it, or drops its copy."""
-
-    def publish(self, files):
-        """origin/roadmap holds `files`, and this checkout fetches it, so the ruling store is readable here."""
-        self.on("roadmap", files, start="main")
-        sh(self.co, "git", "fetch", "-q", "origin")
-
-    def live(self, rec, live=REVIEW_HEAD):
-        """-> (state, why) of `rec` at the live head `live`: live_review_state on a Host of this checkout, with main as the base."""
-        return review_fn(self, "live_review_state")(merge.Host(cwd=self.co), rec, live, "main")
-
-    def test_review_state_alone_holds_the_record_and_starts_no_process(self):
-        # review_state stays pure: the ruling is read by live_review_state, so the line alone lifts nothing in review_state
-        rec = accepted_record(self, pr3381_text(accepted=(ACCEPT_LINE,)))
-        (state, why), starts = process_starts(lambda: review_fn(self, "review_state")(rec, REVIEW_HEAD))
-        self.assertEqual(starts, [], f"review_state started {len(starts)} process(es), so it is not pure: {starts!r}")
-        self.assertEqual(state, "held", why)
-
-    def test_a_valid_acceptance_of_a_negative_record_reads_done(self):
-        self.publish(ruling_files())
-        rec = accepted_record(self, pr3381_text(accepted=(ACCEPT_LINE,)))
-        state, why = self.live(rec)
-        self.assertEqual(state, "done", f"a negative record whose line names a ruling on origin/roadmap reads {state}: {why!r}")
-
-    def test_the_same_record_without_the_line_stays_held(self):
-        # the control: the same ruling on the store, and no line, so nothing lifts the hold
-        self.publish(ruling_files())
-        state, why = self.live(accepted_record(self, pr3381_text()))
-        self.assertEqual(state, "held", why)
-
-    def test_an_unknown_ruling_id_does_not_lift_the_hold(self):
-        # scope: the store holds three rulings, and the cited one lifts the hold; then a typo of its id, which the store does not hold
-        self.publish({**ruling_files(), **ruling_files("own-3381-b"), **ruling_files("own-3380-a")})
-        self.assertEqual(self.live(accepted_record(self, pr3381_text(accepted=(ACCEPT_LINE,))))[0], "done",
-                         "fixture: the cited ruling does not lift the hold")
-        typo = pr3381_text(accepted=(f"Owner accepted: own-3381-typo, {ACCEPT_AT}",))
-        state, why = self.live(accepted_record(self, typo))
-        self.assertEqual(state, "held", f"an id the store does not hold reads {state}: {why!r}")
-
-    def test_a_ruling_file_that_names_another_id_does_not_lift_the_hold(self):
-        # the file at own-3381-b's path names own-3381-x inside, so citing own-3381-b must not read it
-        self.publish({**ruling_files(), **ruling_files("own-3381-b", inside="own-3381-x")})
-        self.assertEqual(self.live(accepted_record(self, pr3381_text(accepted=(ACCEPT_LINE,))))[0], "done",
-                         "fixture: the cited ruling does not lift the hold")
-        state, why = self.live(accepted_record(self, pr3381_text(accepted=(f"Owner accepted: own-3381-b, {ACCEPT_AT}",))))
-        self.assertEqual(state, "held", f"a file that names another id lifts the hold: {state}: {why!r}")
-
-    def test_a_ruling_store_this_checkout_cannot_read_holds_the_record(self):
-        self.publish(ruling_files())
-        rec = accepted_record(self, pr3381_text(accepted=(ACCEPT_LINE,)))
-        self.assertEqual(self.live(rec)[0], "done", "fixture: the store is readable here, so the line should lift the hold")
-        sh(self.co, "git", "update-ref", "-d", "refs/remotes/origin/roadmap")  # this checkout loses its copy of the store: the one read cannot run
-        state, why = self.live(rec)
-        self.assertNotEqual(state, "done", f"the store cannot be read, yet the record reads done: {why!r}")
-        self.assertIn(state, ("held", "unknown"), why)
-
-    def test_an_acceptance_covers_the_named_head_only(self):
-        self.publish(ruling_files())
-        rec = accepted_record(self, pr3381_text(accepted=(ACCEPT_LINE,)))
-        self.assertEqual(self.live(rec)[0], "done", "fixture: the accepted record does not read done at its own head")
-        state, why = self.live(rec, live=UNLINKED_HEAD)
-        self.assertEqual(state, "stale", f"an acceptance covers the head it names, and a new head reads {state}: {why!r}")
-
-    def test_the_line_lifts_only_the_hold(self):
-        # Each shape reads with the line as it reads at Net value zero. A failed fix check, a failed round before the last, and one failed round
-        # stay open, and a passed round or fix check stays done.
-        self.publish(ruling_files())
-        shapes = (
-            ("the three rounds FAIL", REVIEW_FAILED_THREE, (), "done"),
-            ("round 1 PASS", REVIEW_PASS, (), "done"),
-            ("round 1 and round 2 FAIL, round 3 not run", REVIEW_FAILED_THREE[:2], (), "open"),
-            ("round 1 FAIL alone", REVIEW_FAILED_THREE[:1], (), "open"),
-            ("the three rounds FAIL and a fix check FAIL", REVIEW_FAILED_THREE, (fix_verifier_line("FAIL"),), "open"),
-            ("the three rounds FAIL and a fix check PASS", REVIEW_FAILED_THREE, (fix_verifier_line("PASS"),), "done"),
-        )
-        for name, rounds, fix, want in shapes:
-            with self.subTest(shape=name):
-                zero = accepted_record(self, pr3381_text(rounds=rounds, fix=fix, net="zero"))
-                self.assertEqual(self.live(zero)[0], want, "fixture: the record at Net value zero does not read %s" % want)
-                held = accepted_record(self, pr3381_text(rounds=rounds, fix=fix, accepted=(ACCEPT_LINE,)))
-                state, why = self.live(held)
-                self.assertEqual(state, want, f"the line reads {name!r} as {state}, not as at Net value zero: {why!r}")
-
-    def test_a_zero_or_positive_net_with_the_line_parses_and_reads_as_without_it(self):
-        self.publish(ruling_files())
-        for net in ("zero", "positive"):
-            with self.subTest(net=net):
-                with_line = accepted_record(self, pr3381_text(accepted=(ACCEPT_LINE,), net=net))
-                without = accepted_record(self, pr3381_text(net=net))
-                state, why = self.live(with_line)
-                self.assertEqual(state, "done", why)
-                self.assertEqual(state, self.live(without)[0], "the line changes a record whose Net value is %s" % net)
-
-    def test_a_negative_record_with_the_line_starts_two_git_processes_and_the_rest_start_none(self):
-        # The cost of live_review_state: the one reader of the ruling store (lint/ruled_store.py) starts two git processes, ls-tree of the
-        # store folder and then cat-file --batch, only for a negative record with the line. Every other record starts 0 processes.
-        self.publish(ruling_files())
-        quiet = (("no line, net negative", pr3381_text()),
-                 ("the line, net zero", pr3381_text(accepted=(ACCEPT_LINE,), net="zero")),
-                 ("the line, net positive", pr3381_text(accepted=(ACCEPT_LINE,), net="positive")))
-        for name, text in quiet:
-            with self.subTest(record=name):
-                rec = accepted_record(self, text)
-                _out, starts = process_starts(lambda: self.live(rec))
-                self.assertEqual(len(starts), 0, f"{name} started {len(starts)} process(es), want 0: {starts!r}")
-        rec = accepted_record(self, pr3381_text(accepted=(ACCEPT_LINE,)))
-        (state, why), starts = process_starts(lambda: self.live(rec))
-        self.assertEqual(state, "done", why)
-        self.assertEqual(len(starts), 2, f"a negative record with the line starts {len(starts)} git process(es), want 2 (the reader's ls-tree and cat-file --batch): {starts!r}")
-        self.assertIn("ls-tree", starts[0], "the first of the 2 processes is not the reader's ls-tree: %r" % (starts[0],))
-        self.assertIn(ruled_store.STORE_DIR, starts[0], "the ls-tree does not list the ruling store folder: %r" % (starts[0],))
-        self.assertIn("cat-file", starts[1], "the second of the 2 processes is not the reader's cat-file: %r" % (starts[1],))
-
-    def test_a_ruling_of_another_pull_request_does_not_lift_the_hold(self):
-        # scope: a record on pull request N lifts on a ruling named own-N-letters that the store holds, letters plural included
-        self.publish({**ruling_files(), **ruling_files("own-3381-ab"), **ruling_files("own-3400-a"), **ruling_files("r59")})
-        for line in (ACCEPT_LINE, f"Owner accepted: own-3381-ab, {ACCEPT_AT}"):
-            with self.subTest(line=line):
-                self.assertEqual(self.live(accepted_record(self, pr3381_text(accepted=(line,))))[0], "done",
-                                 "fixture: a ruling named for the record's own number does not lift the hold: " + line)
-        self.assertEqual(self.live(accepted_record(self, pr3381_text(accepted=(f"Owner accepted: own-3400-a, {ACCEPT_AT}",), n=3400)))[0], "done",
-                         "fixture: a ruling named for pull request 3400 does not lift the hold on it")
-        # subject: the same record on pull request 3400, citing the ruling of 3381 that the store holds
-        state, why = self.live(accepted_record(self, pr3381_text(accepted=(ACCEPT_LINE,), n=3400)))
-        self.assertEqual(state, "held", f"pull request 3400 citing own-3381-a reads {state}: a ruling of another pull request lifts the hold: {why!r}")
-
-    def test_a_bare_slug_ruling_does_not_lift_the_hold(self):
-        self.publish({**ruling_files(), **ruling_files("r59")})
-        self.assertEqual(self.live(accepted_record(self, pr3381_text(accepted=(ACCEPT_LINE,))))[0], "done", "fixture: the record's own ruling does not lift the hold")
-        state, why = self.live(accepted_record(self, pr3381_text(accepted=(f"Owner accepted: r59, {ACCEPT_AT}",))))
-        self.assertEqual(state, "held", f"a bare slug, r59, lifts the hold on pull request 3381: {state}: {why!r}")
-
-    def test_a_closed_ruling_does_not_lift_the_hold(self):
-        self.publish({**ruling_files(), **ruling_files("own-3381-c", status="closed")})
-        self.assertEqual(self.live(accepted_record(self, pr3381_text(accepted=(ACCEPT_LINE,))))[0], "done", "fixture: the open ruling does not lift the hold")
-        state, why = self.live(accepted_record(self, pr3381_text(accepted=(f"Owner accepted: own-3381-c, {ACCEPT_AT}",))))
-        self.assertEqual(state, "held", f"a closed ruling lifts the hold: {state}: {why!r}")
-
-    def test_a_ruling_that_fails_check_entry_does_not_lift_the_hold(self):
-        # each defect in turn: an `at` with no time zone, and a ruling text that is missing
-        self.publish({**ruling_files(), **ruling_files("own-3381-c", at="2026-11-15T01:43:00"), **ruling_files("own-3381-d", ruling=None)})
-        self.assertEqual(self.live(accepted_record(self, pr3381_text(accepted=(ACCEPT_LINE,))))[0], "done", "fixture: the valid ruling does not lift the hold")
-        for rid in ("own-3381-c", "own-3381-d"):
-            with self.subTest(ruling=rid):
-                state, why = self.live(accepted_record(self, pr3381_text(accepted=(f"Owner accepted: {rid}, {ACCEPT_AT}",))))
-                self.assertEqual(state, "held", f"{rid}, which fails check_entry, lifts the hold: {state}: {why!r}")
-
-    def test_an_unchecked_ruling_does_not_lift_the_hold(self):
-        # triage has not read what this ruling supersedes, so it never governs (the reader's unchecked rule)
-        self.publish({**ruling_files(), **ruling_files("own-3381-c", supersedes_none="unread: triage has not read what it supersedes")})
-        self.assertEqual(self.live(accepted_record(self, pr3381_text(accepted=(ACCEPT_LINE,))))[0], "done", "fixture: the checked ruling does not lift the hold")
-        state, why = self.live(accepted_record(self, pr3381_text(accepted=(f"Owner accepted: own-3381-c, {ACCEPT_AT}",))))
-        self.assertEqual(state, "held", f"an unchecked ruling lifts the hold: {state}: {why!r}")
-
-    def test_the_lift_takes_the_ruling_from_the_one_store_reader(self):
-        # The reader's entries decide. With the reader reporting no entry, the record stays held, though the copy in git holds the ruling.
-        self.publish(ruling_files())
-        rec = accepted_record(self, pr3381_text(accepted=(ACCEPT_LINE,)))
-        entry = json.loads(next(iter(ruling_files().values())))
-        with unittest.mock.patch.object(ruled_store, "read_store", return_value=([entry], "ok")):
-            self.assertEqual(self.live(rec)[0], "done", "fixture: the reader's entry for the ruling does not lift the hold")
-        with unittest.mock.patch.object(ruled_store, "read_store", return_value=([], "absent")):
-            state, why = self.live(rec)
-        self.assertEqual(state, "held", f"the reader reports no entry for the ruling, yet the record reads {state}: {why!r}")
-
-    def test_a_clean_merge_of_main_does_not_lift_the_hold(self):
-        # the lift applies at the live head only: a record held at its Head stays held after a clean merge of main
-        self.publish(ruling_files())
-        rec = accepted_record(self, pr3381_text(accepted=(ACCEPT_LINE,)))
-        self.assertEqual(self.live(rec)[0], "done", "fixture: the accepted record does not read done at its own head")
-        with unittest.mock.patch.object(merge, "clean_merges_after", return_value=True):
-            state, why = self.live(rec, live=UNLINKED_HEAD)
-        self.assertEqual(state, "held", f"after a clean merge of main the record reads {state}, not held as at its Head: {why!r}")
-
-class OwnerAcceptedWrite(ScopedRepo, ReviewEnv):
-    """`merge <pr> --review-record --accepted <ruling id>,<time>` prints the Owner accepted line directly before Net value, and changes nothing
-    else. The ruling is on origin/roadmap here, so a writer that reads the store finds it."""
-
-    def test_the_writer_prints_the_line_directly_before_net_value(self):
-        # pull request 7 cites its own ruling, own-7-a: the scope bind names the record's number
-        self.on("roadmap", ruling_files("own-7-a"), start="main")
-        argv = ("7", "--review-record", "--head", self.head(),
-                "--round", "1:reviewer:sonnet:FAIL", "--round", "2:reviewer:sonnet:FAIL", "--round", "3:reviewer:sonnet:FAIL",
-                "--net-value", "negative")
-        rc, out, err = self.run_args(*argv)  # the scope: the same record with no line prints
-        self.assertEqual(rc, 0, out + err)
-        rc, out, err = self.run_args(*argv, "--accepted", f"own-7-a,{ACCEPT_AT}")
-        self.assertEqual(rc, 0, out + err)
-        body = posted_body(self, out)
-        lines = body.splitlines()
-        self.assertEqual(lines[lines.index("Net value: negative") - 1], f"Owner accepted: own-7-a, {ACCEPT_AT}",
-                         "the accepted line is not directly before Net value:\n" + body)
-        self.assertEqual(parse_text(self, body)["net"], "negative")
+        # control first: the record with no line parses and reads open, so the refusals below cannot pass on a parser that refuses every record
+        base = record_text(rounds=REVIEW_FAILED_THREE, net="negative")
+        rec = review_fn(self, "parse_review")(base)
+        self.assertIsNotNone(rec, "fixture: the form with no owner line does not parse")
+        state, why = review_fn(self, "review_state")(rec, REVIEW_HEAD)
+        self.assertEqual(state, "open", f"a negative net value with no owner line must read open: {why!r}")
+        after_net = base.replace("Net value: negative\n", "Net value: negative\n" + ACCEPT_LINE + "\n")
+        before_rounds = base.replace(f"Head: {REVIEW_HEAD}\n", f"Head: {REVIEW_HEAD}\n" + ACCEPT_LINE + "\n")
+        for where, text in (("directly before Net value", record_text(rounds=REVIEW_FAILED_THREE, net="negative", fix=(ACCEPT_LINE,))),
+                            ("after Net value", after_net), ("before the rounds", before_rounds)):
+            with self.subTest(place=where):
+                rec = review_fn(self, "parse_review")(text)
+                self.assertIsNone(rec, f"the owner line {where} is read as a lift: parse_review reads the record")
+                self.assertEqual(review_fn(self, "review_state")(rec, REVIEW_HEAD)[0], "bad", f"the record with the owner line {where} must read bad")
 
 class ReviewArgs(ReviewEnv):
     """The flags, as argparse reads them. --reviewed and --role each stand alone. --review-record needs a PR number and a --head, and takes no
@@ -25765,14 +25482,19 @@ class ReviewFixAfterPriorRecord(ReviewEnv):
 
     def test_a_net_negative_pass_prior_refuses_the_fix_verifier(self):
         fx = self.real_commits()
-        self.assert_refused_after(fx, self.prior_text(fx, net="negative"), "held")
+        self.assert_refused_after(fx, self.prior_text(fx, net="negative"), "open")
 
     def test_an_owner_accepted_negative_prior_is_no_fix_base(self):
-        # pin (green on today's code): the fix-check gate reads review_state, which holds a negative record whatever its owner line says
+        # the owner's line is no line of the form, so this prior parses to None and reads bad: no fix check starts from it
         fx = self.real_commits()
+        rc, out, err = self.run_fix_after_prior(fx, self.prior_text(fx), fx.conflicted)  # control: a sonnet PASS prior takes the fix check
+        self.assertEqual(rc, 0, "control: a fix check after a sonnet PASS prior was refused:\n" + out + err)
         accepted = record_text(head=fx.fixed, rounds=REVIEW_PASS, net="negative",
                                fix=(fix_verifier_line(verdict="PASS", head=fx.pre), f"Owner accepted: own-7-a, {ACCEPT_AT}"))
-        self.assert_refused_after(fx, accepted, "held")
+        self.assertIsNone(review_fn(self, "parse_review")(accepted), "the owner's line is read as a lift: parse_review reads the prior record")
+        rc, out, err = self.run_fix_after_prior(fx, accepted, fx.conflicted)
+        self.assertEqual(rc, 2, "a fix check after an earlier record that reads bad was accepted:\n" + out + err)
+        self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
 
     def test_a_design_reviewer_fail_on_the_prior_refuses_the_fix_verifier(self):
         fx = self.real_commits()
@@ -26397,16 +26119,19 @@ class ReviewNoRestart(ReviewEnv):
         self.assertLess(fix, recut, "the restart refusal names the new branch before the fix verifier:\n" + err)
         self.assertIn("last resort", err, "the restart refusal does not name the new branch as the last resort:\n" + err)
 
-    def test_replacement_8c_the_restart_refusal_offers_only_the_recut_when_neither_carry_nor_a_fix_verifier_applies(self):
-        # the earlier record's fix check failed, so no fix verifier can start from it, and the trees differ: only the re-cut is left
+    def test_replacement_8c_after_a_failed_fix_check_the_restart_refusal_names_the_next_full_round_before_a_new_branch(self):
+        # the earlier record's fix check failed, so no fix verifier can start from it, and the trees differ: the next full round (round 2) comes before the new branch
         failed_fix = fix_verifier_line(verdict="FAIL", head="1e" * 20)
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_FAILED_THREE, fix=(failed_fix,))
+        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",), fix=(failed_fix,))
         host = self.host_with_trees({REVIEW_OLD_HEAD: SOURCE_TREE, self.head(): OTHER_TREE}, earlier)
         rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=host)
         self.assert_refused(rc, out, err)
         self.assertEqual(self.at(err, self.REMEDY_CARRY), -1, "the restart refusal offers carry by tree though the trees differ:\n" + err)
         self.assertEqual(self.at(err, self.REMEDY_FIX), -1, "the restart refusal offers a fix verifier after a failed fix check:\n" + err)
+        self.assertGreaterEqual(self.at(err, "the next full round"), 0, "the restart refusal after a failed fix check does not name the next full round:\n" + err)
+        self.assertIn("as round 2", err, "the next full round after a failed round 1 is not named as round 2:\n" + err)
         self.assertIn("last resort", err, "the restart refusal does not name the new branch as the last resort:\n" + err)
+        self.assertLess(self.at(err, "the next full round"), self.at(err, "last resort"), "the new branch is named before the next full round:\n" + err)
 
     def test_round3_1e_a_restart_whose_tree_read_is_unknown_offers_no_carry(self):
         # The earlier record reviewed REVIEW_OLD_HEAD, which has no commit read, so whether this head holds its tree is unknown. Carry by tree is not
@@ -27526,7 +27251,8 @@ class ReleaseCheck(ReviewEnv):
         bad = {
             "stale": (self.review(7, head=REVIEW_OLD_HEAD), "#7 FAIL: the record is for head 0f0f0f0f0"),  # REVIEW_OLD_HEAD's first 9 characters
             "open": (self.review(7, rounds=("Round 1: reviewer, sonnet, FAIL",)), "#7 FAIL: round 1 is not passed"),
-            "held": (self.review(7, net="negative"), "#7 FAIL: net value is negative"),
+            "negative": (self.review(7, net="negative"), "#7 FAIL: net value is negative, so this head does not land: land the part that works "
+                                                         "and put the rest in a new pull request with its own three rounds"),
             "bad": (self.review(7, rounds=("Round 1: reviewer, sonnet, MAYBE",)), "#7 FAIL: the newest record does not parse"),
         }
         for state, (comment, want) in bad.items():
@@ -27977,10 +27703,10 @@ class ReleaseCheck(ReviewEnv):
         self.assertIn("carries by tree is unknown", line, "a failed fetch of main did not read the release line unknown: " + line)
         self.assertNotIn("no review record", line, "a failed fetch of main read none: " + line)
 
-    def test_round3_2_a_carried_record_that_is_held_failed_or_open_refuses_the_release_check(self):
-        # A carry changes the head test only, so the source's verdict is the release check's reason: held, a failed fix check, or open.
+    def test_round3_2_a_carried_record_that_is_negative_failed_or_open_refuses_the_release_check(self):
+        # A carry changes the head test only, so the source's verdict is the release check's reason: a negative net value, a failed fix check, or open.
         failed_fix = fix_verifier_line(verdict="FAIL", head="1e" * 20)
-        cases = (("held", record_text(n=REPLACES_SOURCE, head=SOURCE_HEAD, rounds=REVIEW_PASS, net="negative"), "net value is negative"),
+        cases = (("negative", record_text(n=REPLACES_SOURCE, head=SOURCE_HEAD, rounds=REVIEW_PASS, net="negative"), "net value is negative"),
                  ("a failed fix check", record_text(n=REPLACES_SOURCE, head=SOURCE_HEAD, rounds=REVIEW_PASS, fix=(failed_fix,)), "the fix verifier failed"),
                  ("open", record_text(n=REPLACES_SOURCE, head=SOURCE_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",)), "is not passed"))
         for label, text, reason in cases:
@@ -29085,15 +28811,15 @@ class ReplacementCarry(ReviewEnv):
                 self.assertEqual(rc, 0, out + err)
                 self.assert_not_done(out, f"a replacement read done from a source whose record is {label}")
 
-    def test_replacement_5b_a_held_source_record_reads_held_on_the_replacement(self):
-        self.reviewed_line(self.carry_host(per_issue=self.source_issue(self.source_record(net="negative"), self.source_lint())), REVIEW_HEAD, "held",
-                           "the carried record does not read its own verdict, held, on the replacement")
+    def test_replacement_5b_a_negative_source_record_reads_open_on_the_replacement(self):
+        self.reviewed_line(self.carry_host(per_issue=self.source_issue(self.source_record(net="negative"), self.source_lint())), REVIEW_HEAD, "open",
+                           "the carried record does not read its own verdict, open, on the replacement")
 
-    def test_replacement_5d_an_owner_accepted_source_record_stays_held_on_the_replacement(self):
-        # pin (green on today's code): the carry path reads no ruling, so the source's owner line lifts nothing on a replacement
+    def test_replacement_5d_an_owner_accepted_source_record_reads_no_record_on_the_replacement(self):
+        # the owner's line is no line of the form, so the source record does not parse: the replacement has no record, and reads no done
         record = self.source_record(net="negative", fix=(f"Owner accepted: own-{REPLACES_SOURCE}-a, {ACCEPT_AT}",))
-        self.reviewed_line(self.carry_host(per_issue=self.source_issue(record, self.source_lint())), REVIEW_HEAD, "held",
-                           "a carried source record with the owner's line reads other than held on the replacement")
+        self.reviewed_line(self.carry_host(per_issue=self.source_issue(record, self.source_lint())), REVIEW_HEAD, "no record",
+                           "a carried source record with the owner's line reads other than no record on the replacement")
 
     def test_replacement_5c_a_failed_fix_verifier_on_the_source_reads_open_on_the_replacement(self):
         failed_fix = fix_verifier_line(verdict="FAIL", head="1e" * 20)
@@ -29248,7 +28974,7 @@ class ReplacementCarry(ReviewEnv):
     def test_merge_carry_5_a_held_or_open_source_keeps_its_verdict_on_the_merge_carried_tree(self):
         fx = self.merge_carry_fixture()
         failed_round = ("Round 1: reviewer, sonnet, FAIL",)
-        for label, record, want in (("held", self.source_record(fx.H, net="negative"), "held"),
+        for label, record, want in (("negative", self.source_record(fx.H, net="negative"), "open"),
                                     ("open", self.source_record(fx.H, rounds=failed_round), "open")):
             with self.subTest(label=label):
                 state, why = self.merge_carried(self.merge_carry_host(fx, fx.L, record), fx.L)
