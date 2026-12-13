@@ -497,7 +497,7 @@ def conflict_markers(source):
 
 
 class Meta(dict):
-    """The meta files, {file stem: JSON}, and `unreadable`: the stems of the meta files that were skipped as cut off. Page data
+    """The meta files, {file stem: JSON}, and `unreadable`: the stems of the spot check file when it was skipped as cut off. Page data
     stays as it was, since a skipped file is not in it."""
 
     def __init__(self):
@@ -519,12 +519,13 @@ def load(source):
             try:
                 data[folder][pathlib.PurePosixPath(name).stem] = json.loads(texts[name])
             except ValueError as err:
-                # A meta file is written by a script and may be cut off. It is left out of the data, and its stem is kept for
-                # the row that reads it, so a bad one never stops the build; a step or a topic stays a hard error, since the
-                # whole page rests on it.
-                if folder != "meta":
+                # The spot check's last-run file is written by a script and may be cut off. It is left out of the data, and its
+                # stem is kept for the row that reads it, so it never stops the build. Every other file stays a hard error: a
+                # step or a topic, since the whole page rests on it, and each other meta file, since the page reads it.
+                stem = pathlib.PurePosixPath(name).stem
+                if folder != "meta" or stem != SPOT_CHECK_LAST_RUN:
                     raise
-                data[folder].unreadable.add(pathlib.PurePosixPath(name).stem)
+                data[folder].unreadable.add(stem)
                 print("%s: unreadable, skipped (%s)" % (name, err), file=sys.stderr)
     return data
 
