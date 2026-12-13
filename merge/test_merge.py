@@ -23608,6 +23608,17 @@ class ReviewFixRules(unittest.TestCase):
         self.assertIn("fix verifier failed", why)
         self.assertIn("new lane", why)
 
+    def test_a_fix_fail_after_round_one_is_open_and_names_round_two_not_a_new_lane(self):
+        # Owner ruling R9 (18:35 CST Nov 13, 2026): round 2 follows a failed round 1 and a failed fix check, so the why names round 2 as the next
+        # step and never a new lane. The earlier round 1 record is passed as the chain's earlier record, as live_review_state passes it.
+        round_one = parse_text(self, record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",)))
+        failed_fix = parse_text(self, record_text(head=REVIEW_HEAD, rounds=(), fix=(fix_verifier_line(verdict="FAIL"),)))
+        state, why = review_fn(self, "review_state")(failed_fix, REVIEW_HEAD, (round_one,))
+        self.assertEqual(state, "open", f"a failed fix check must not read done: {why!r}")
+        self.assertIn("fix verifier failed", why, f"the why does not name the failed fix check: {why!r}")
+        self.assertIn("round 2", why, f"the why does not name round 2, the next step after a failed round 1 and a failed fix check: {why!r}")
+        self.assertNotIn("new lane", why, f"the why sends the session to a new lane, though round 2 follows a failed round 1: {why!r}")
+
     def test_a_fix_fail_after_round_three_with_a_positive_net_value_is_open(self):
         state, why = fix_state(self, REVIEW_FIX_FAIL, rounds=REVIEW_FAILED_THREE, net="positive")
         self.assertEqual(state, "open", "a failed fix check must not read done, even when round 3's net value is positive")
