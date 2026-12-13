@@ -12,7 +12,6 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - record: cite-by-id-refuses-unread-file
 - record: commit-hook-bypass-refused
 - record: commit-refuses-conflict-markers
-- record: cut-lists-end-with-total
 - record: detached-launch-refused
 - record: env-file-stays-unread
 - record: frozen-path-resolves-shell-vars
@@ -141,9 +140,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
+Built from store commit f41a37a997f63d793c13c8cbe8a418dbbd91adca
 
-Built from records commit 0292bc221104e957a6ace4edda6261aee95edbc0
+Built from records commit 9eb5ab6c2733399757228f0bcd6e1c24f477aec5
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -209,7 +208,6 @@ Built from records commit 0292bc221104e957a6ace4edda6261aee95edbc0
 - record, 2026-10-17: cite-by-id refuses a message file the guard cannot read, ruling text: `` Owner, 2026-10-17 11:40 CDT (guard audit, finding 7): the guard refuses `git commit -F <file>` when it cannot read the file at hook time. `` — cite-by-id-refuses-unread-file, no step
 - record, 2026-11-09: A git commit, merge or push that skips git hooks is refused, ruling text: `` The guard refuses a `git commit`, `git merge` or `git push` that skips git hooks (rule `hook-bypass`). `` — commit-hook-bypass-refused, no step
 - record, 2026-11-07: Conflict markers never leave the machine, ruling text: `` Rule `conflict-markers` in `hooks/guard.py` refuses a commit or a push that would carry git conflict markers. `` — commit-refuses-conflict-markers, no step
-- record, no date: A list cut for a reader ends with its total, ruling text: `Owner, 14:10 CST Dec 12, 2026: one helper cuts a list and ends it with its total, a check fails a list cut by hand, and the old places are fixed in place.` — cut-lists-end-with-total, no step
 - record, 2026-11-26: The guard refuses a detached launch, ruling text: `` The `detached-launch` rule in `hooks/guard.py` refuses a command that starts a process and detaches it from the session. `` — detached-launch-refused, no step
 - record, 2026-11-02: The environment file stays unread, ruling text: `No session reads, writes or commits the contents of an environment file.` — env-file-stays-unread, no step
 - record, 2026-10-07: Rule 7 resolves shell variables before it matches a write target, ruling text: `Before rule 7 (frozen-path) matches the target of a shell write, it reads the command left to right.` — frozen-path-resolves-shell-vars, no step
