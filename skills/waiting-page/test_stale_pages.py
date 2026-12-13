@@ -3886,8 +3886,8 @@ class CloseBatch(FolderCase):
         self.assert_refused(self.close(), CLOSE_ID)
 
     # A close needs a written reply when the saved answer carries a note from the owner: a none pick, a plain pick, a task marked done, or a task
-    # not marked done (owner, 13:09 CST Dec 13: a follow-up typed beside a pick must not close unanswered). A reply newer than the answer is that
-    # reply: the close goes through with no --reply and keeps it, on a routed or waiting item too. An older reply, or none, still refuses.
+    # not marked done (owner, 13:09 CST Dec 13: a follow-up typed beside a pick must not close unanswered). A reply already on the item does not stand
+    # in for --reply: a wait that ends re-stamps `replied`, so an old reply can read as newer than the answer. The writer passes the text again.
     # The legacy note and a park act stay exempt.
     def test_a_close_of_an_answer_with_a_note_is_refused_without_a_reply(self):
         shapes = (
@@ -3897,33 +3897,31 @@ class CloseBatch(FolderCase):
             ("a task not marked done with a note", item_data(kind="task"), dropped(answer_data(note="Plugged it in."), "choice")),
         )
         older = {"reply": "Blue is not ready.", "replied": CLOSE_EARLIER}  # a reply before the answer: it answers nothing new
-        newer = {"reply": "Red, not grey.", "replied": REPLY_AFTER}  # a reply after the answer: it is the written reply
+        newer = {"reply": "Red, not grey.", "replied": REPLY_AFTER}  # a reply after the answer: still no --reply
+        re_stamped = {"reply": "Blue is not ready.", "replied": REPLY_AFTER}  # an old reply whose `replied` a wait's end moved past the answer
         for case, item, answer in shapes:
-            for held, extra in (("no reply", {}), ("an older reply", older)):
+            for held, extra in (("no reply", {}), ("an older reply", older), ("a newer reply", newer), ("a reply re-stamped by a wait", re_stamped)):
                 with self.subTest(case=case, held=held):
                     self.store(item=dict(item, **extra), answer=answer)
                     r = self.close()
                     self.assert_refused(r, CLOSE_ID)
                     self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
                                     "the refusal of %s with %s does not name the missing reply: %s" % (case, held, r.stdout))
-            with self.subTest(case=case, held="a newer reply"):
-                self.store(item=dict(item, **newer), answer=answer)
-                closed = self.write_for(self.good_payload(), "items")
-                self.assertIsNotNone(closed, "the close of %s with a newer reply has no single items write" % case)
-                self.assertEqual(closed.get("data", {}).get("status"), "closed", "the close of %s with a newer reply does not close the item: %r" % (case, closed))
-                for key in ("reply", "replied"):
-                    self.assertNotIn(key, closed.get("data", {}), "the close of %s with a newer reply changes the %s it keeps: %r" % (case, key, closed))
         for case, item in (
             ("a routed item", item_data(**ROUTED_LANE, **newer)),
             ("a waiting item", item_data(waits=WAITS, **newer)),
         ):
-            with self.subTest(case=case, held="a newer reply", done=True):  # --done is the act told done; the newer reply is still the written reply
+            with self.subTest(case=case, held="a newer reply", done=True):  # --done is the act told done; the reply on the item is still not --reply
                 self.store(item=item, answer=answer_data())
-                closed = self.write_for(self.good_payload("--done"), "items")
-                self.assertIsNotNone(closed, "the --done close of %s with a newer reply has no single items write" % case)
-                self.assertEqual(closed.get("data", {}).get("status"), "closed", "the --done close of %s with a newer reply does not close it: %r" % (case, closed))
-                for key in ("reply", "replied"):
-                    self.assertNotIn(key, closed.get("data", {}), "the --done close of %s with a newer reply changes the %s it keeps: %r" % (case, key, closed))
+                r = self.close("--done")
+                self.assert_refused(r, CLOSE_ID)
+                self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
+                                "the --done refusal of %s does not name the missing reply: %s" % (case, r.stdout))
+        with self.subTest(case="a newer reply with --reply passed again"):  # the writer's text closes the item and is the reply written
+            self.store(item=dict(item_data(), **newer), answer=answer_data())
+            closed = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+            self.assertIsNotNone(closed, "the close with a reply passed again has no single items write")
+            self.assertEqual(closed.get("data", {}).get("reply"), "Red, not grey.", "the close with a reply passed again does not write it: %r" % closed)
         for case, answer in (  # the green controls: these close with no reply, as they did before
             ("a legacy note on a plain pick", answer_data(note="accepted pick")),
             ("a park act with a note", answer_data(note="Later.", act="park")),
