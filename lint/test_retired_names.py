@@ -650,6 +650,21 @@ class RetiredTableContract(unittest.TestCase):
                 code, _, _ = self.run_check(repo)
                 self.assertEqual(code, 0, "a %s fenced example above the table is read as a row: exit %d, expected 0" % (fence, code))
 
+    def below_the_table(self, fence):
+        """A repo whose table is followed, after a blank line, by a fenced example of it: the example's row is in lib/a.py."""
+        glossary = retired_table([("real-row-name", "new-real", "—")], after=[""] + self.fenced_example(fence))
+        self.assertGreater(glossary.index("| example-row-name |"), glossary.index("| real-row-name |"),
+                           "scope: the example does not stand below the real row")
+        return self.repo_with(glossary, {"lib/a.py": 'x = "example-row-name"\n'})
+
+    def test_backtick_example_below_the_table_is_not_read(self):  # green control: the old reader already skipped a backtick fence
+        code, _, _ = self.run_check(self.below_the_table("```"))
+        self.assertEqual(code, 0, "a backtick fenced example below the table is read as a row: exit %d, expected 0" % code)
+
+    def test_tilde_example_below_the_table_is_not_read(self):
+        code, _, _ = self.run_check(self.below_the_table("~~~"))
+        self.assertEqual(code, 0, "a tilde fenced example below the table is read as a row: exit %d, expected 0" % code)
+
     def test_unreadable_repo_is_unknown_not_a_finding(self):
         folder = tempfile.mkdtemp(prefix="not-git-", dir=RUN_FOLDER)
         with open(os.path.join(folder, "GLOSSARY.md"), "w", encoding="utf-8") as handle:
