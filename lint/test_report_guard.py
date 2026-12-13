@@ -8905,6 +8905,43 @@ class QueueMergeTurnTests(unittest.TestCase):
         self.assert_passes(history + notice_turn(notice, [read], REPORT_LANDED), "the MCP-made pull request, full report")
         self.assert_asks_for_report(history + notice_turn(notice, [read], ONE_LINE), "the MCP-made pull request, one line")
 
+    def test_ql_green_merged_lines_that_do_not_import_print_unknown(self):
+        # Green on the branch head. Catches: a shared_names without the merged-line constants leaves the guard with no pattern,
+        # so no merge is read from a tool result, and the guard does not say so. The UNKNOWN line on stderr is what tells the
+        # owner that a merge a result shows counts as no landing.
+        # Scope first: the import of shared_names is what fails, so sys.modules holds None for it while the guard reads the lines.
+        with mock.patch.object(RG, "_merged_line_res", []), mock.patch.dict(sys.modules, {"shared_names": None}):
+            self.assertIsNone(sys.modules["shared_names"], "scope: the import of shared_names fails")
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                patterns = RG.queue_merged_line_res()
+        self.assertEqual(patterns, [], "a merged line with no pattern was read: %r" % patterns)
+        self.assertIn("queue-merge read: UNKNOWN, the merged lines could not be read from shared_names", err.getvalue(),
+                      "the guard did not print UNKNOWN for the merged lines it could not import")
+
+    def test_ql_green_turn_start_that_cannot_be_read_prints_unknown(self):
+        # Green on the branch head. Catches: a turn whose start the guard cannot read falls back to the owner's last prompt, and
+        # the guard does not say so. The UNKNOWN line on stderr is what tells the owner that a merge shown in a result is read
+        # from that prompt, not from the turn's start.
+        # Scope first: the first queued read is the read of the turn's start, and it is the one that fails; the other reads go through.
+        real = RG.last_incoming_index
+        queued_reads = []
+
+        def fail_on_the_queued_start(records, *args, **kw):
+            if kw.get("queued") and not queued_reads:
+                queued_reads.append(True)
+                raise ValueError("fixture: the turn's start")
+            return real(records, *args, **kw)
+
+        path = write_transcript(enqueued_history(), tempfile.mkdtemp(dir=RUN_FOLDER))
+        hook = {"hook_event_name": "Stop", "transcript_path": path, "stop_hook_active": False}
+        with mock.patch.object(RG, "last_incoming_index", new=fail_on_the_queued_start), \
+                mock.patch("sys.stdin", io.StringIO(json.dumps(hook))), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            RG._stop_hook()
+        self.assertTrue(queued_reads, "scope: the stop hook reached the queued read of the turn's start")
+        self.assertIn("queue-merge read: UNKNOWN, the turn's start could not be read (ValueError)", err.getvalue(),
+                      "the guard did not print UNKNOWN when the turn's start could not be read")
+
 
 
 if __name__ == "__main__":
