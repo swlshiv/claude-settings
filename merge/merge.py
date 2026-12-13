@@ -2852,7 +2852,7 @@ def head_render_differs(wt, base_ref):
         c2, theirs = git(wt, "hash-object", RECORDS)
     return bool(c or c2) or mine != theirs
 
-def commit_claim(wt, trailer, verified=None, pages=None, ran=None, base_ref=None, dropped=None):
+def commit_claim(wt, trailer, verified=None, pages=None, ran=None, base_ref=None, dropped=None, env=None):
     """One commit for the claim and the rebuilt records page. No trailer: the page alone. `verified`: the Verified line of a page-only commit whose page is not
     the generator's output (take_base_page), so the commit keeps PAGE_SUBJECT, which page_only reads, and carries no Drops-lines line: the rebuilt page that follows it has one.
     `pages`: the paths rebuild_pages changed, for the ready pass's one commit. It carries a Drops-lines line for the records page and for the catalog when it holds them,
@@ -2860,7 +2860,8 @@ def commit_claim(wt, trailer, verified=None, pages=None, ran=None, base_ref=None
     reads it through concept_regenerated, which renders with the base's generator. It gets one only when it is in `dropped` (rebuild_pages' third result: the concept pages whose
     lines the concept write itself dropped) and `base_ref` is given and the head's own generator differs from that one (head_render_differs), since a page rendered by another
     copy may drop lines the base's render keeps. The trailer excuses the page's path for the whole PR range, so it cannot tell a line the write dropped from a line the lane
-    dropped earlier on the same page. None, or the records page alone: the line of old."""
+    dropped earlier on the same page. None, or the records page alone: the line of old.
+    `env`: the environment of the commit, for a caller whose commit must repeat (merge_dates); None takes the clock."""
     git(wt, "add", "-A")
     # One last paragraph holds each trailer, so git reads Record-claim and Drops-lines beside the Verified line (lint/check_red_run.py).
     drops = [f"Drops-lines: {p} -- a generated page, rebuilt by the generator" for p in (pages or [RECORDS_PAGE]) if p in GENERATED_PAGES]  # the silent-undo check reads a rebuilt whole page as generated
@@ -2870,7 +2871,7 @@ def commit_claim(wt, trailer, verified=None, pages=None, ran=None, base_ref=None
     verified_pages = VERIFIED_PAGE if pages in (None, [RECORDS_PAGE]) else VERIFIED_PAGES.format(ran="; ".join(ran or [_GENERATOR]))
     msg = ["-m", "Claim record numbers", "-m", trailer + "\n" + VERIFIED_CLAIM] if trailer else ["-m", PAGE_SUBJECT, "-m", verified] if verified else ["-m", PAGE_SUBJECT,
            "-m", "\n".join(drops + [verified_pages])]
-    c, out = git(wt, *identity(wt), "commit", "-q", *msg)
+    c, out = sh(["git", "-C", wt, *identity(wt), "commit", "-q", *msg], env=env)
     if c:
         raise Stop("cannot commit the claim " + STAMP_RUN_CITE + ": " + out)
     return git(wt, "rev-parse", "HEAD")[1]
@@ -6484,13 +6485,14 @@ def pre_ready_rows(wt, n, base, checks, pre, body=None, part=None):
         *[f"not run {name}: {READY_CHEAPER_FAILED_DETAIL}" for name in [*missed, *(["debt retire"] if pre else [])] if stopped])
     return rows, (state, lines, log)
 
-def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, and run --confirm again.", pre=None, pushed=None, body=None, part=None):
+def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, and run --confirm again.", pre=None, pushed=None, body=None, part=None, named=None):
     """The ready checks of the draft step: run the repo's `merge.readyChecks` through ci-job in the tree `wt`, which holds what the step
     would push (the merge of the head with the base, for a PR whose base is not the default branch: open_merge_worktree). One ci-job run per job, and a second for each job that lists a suite check, which runs only when every no-suite check of every job passed (pre_ready_rows).
     Returns on a pass; a FAIL or an unknown raises Stop, and no flag lifts it. `checks` is a non-empty list.
     A listed action step this tool cannot run, and a listed step CI's scope job skips for this diff (step_skip), are skipped, each with one `skip` line and a count on the pass line (READY_PASS_SKIPPED_FMT), when another listed step passes.
     `remedy` is the route the refusal names: the draft step's by default.
     `pushed`, when given, is the sentence a refusal says in place of "nothing was pushed": the draft step pushed the rebuilt records page first (READY_PAGE_FIRST_FMT). The verdict is the same.
+    `named`: the sha the verdict lines name in place of the tree's HEAD (the waiting run names the lane's head, never its scratch commit).
     `body`: the pull request's body for a run with no `pre` (pre_ready_rows). `part` is pre_ready_rows': "checks" or "debt" prints no pass line, and the caller says the returned line once both parts have passed. -> the pass line, which a run with no `part` has said.
     A FAIL is a LintFail, with the step lines and the log; an unknown is a plain Stop.
     `pre` is (root, host, info) for the pre-ready run: it reads the open-PR clash first (pre_ready_rows), then the debt-close lint, and any of them that is not a pass refuses the same way.
@@ -6501,7 +6503,7 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
         import guard_load_brake  # here, not at the top: it loads part of the guard set, as mutate_load_per_cpu does
         guard_load_brake.wait_for_cpu("ready-checks")  # the brake's one CPU wait, before any ci-job run
     rows, (state, lines, log) = pre_ready_rows(wt, n, base, checks, pre, body, part)
-    short = git(wt, "rev-parse", "--short=9", "HEAD")[1]
+    short = named[:9] if named else git(wt, "rev-parse", "--short=9", "HEAD")[1]
     lone_clash = len(rows) == 1 and rows[0][1] == CLASH_ROW_NAME and rows[0][0] != "pass"  # pre_ready_rows stopped at a clash row that is no pass: no job ran, so the bad-row refusal below names it. A stopped cheap phase whose only row is a passing clash is no lone clash: its state refuses
     if state != "pass" and not lone_clash:
         message = "\n".join([f"the ready checks of {short} against {base} {'FAIL' if state == 'fail' else 'are unknown, not a pass'}:", *lines, *log,
@@ -6628,7 +6630,7 @@ def open_merge_worktree(root, info, base, host=None, n=None, announce=False):
     already holds the base tip the merge is the head's own tree, and the worktree is at the head. `announce` (the draft step) says READY_DRY_FMT when it
     makes a dry merge commit, so the guard maps a ready result on that commit to the head. A conflict raises Stop `fail merge with <base>` with the
     conflicted paths; a read that cannot run raises Stop `unknown merge with <base>`. Fetches as open_worktree does (fetch_pr_head); pushes nothing.
-    Cost: two fetches, three git starts (merge-tree and its two rev-parse), one commit-tree, one worktree."""
+    Cost: two fetches, four git starts (merge-tree, its two rev-parse, and the date read of merge_dates), one commit-tree, one worktree."""
     info = fetch_pr_head(root, info, base, host, n)
     head, tip = info["head"], f"refs/remotes/origin/{base}"
     state, tree, files = merge_tree(root, head, tip)
@@ -6638,7 +6640,8 @@ def open_merge_worktree(root, info, base, host=None, n=None, announce=False):
         raise Stop(f"unknown merge with {base}: {files[0]}. Run again. Nothing was pushed. {READY_CHECKS_CITE}")
     if tree == git(root, "rev-parse", f"{head}^{{tree}}")[1]:
         return add_worktree(root, head)
-    c, sha = git(root, "-c", "user.name=merge", "-c", "user.email=merge@localhost", "commit-tree", tree, "-p", head, "-p", tip, "-m", f"dry merge of {head[:9]} into {base}")
+    c, sha = sh(["git", "-C", root, "-c", "user.name=merge", "-c", "user.email=merge@localhost", "commit-tree", tree, "-p", head, "-p", tip, "-m", f"dry merge of {head[:9]} into {base}"],
+                env=merge_dates(root, head, tip))  # fixed dates: a rerun on one head and one tip builds the same commit, so ci-job's saved pass (keyed on HEAD) is read
     if c:
         raise Stop(f"unknown merge with {base}: git commit-tree failed: {sha}. Run again. Nothing was pushed. {READY_CHECKS_CITE}")
     if announce:
@@ -6763,15 +6766,17 @@ def ready_checks_while_waiting(root, checks, n, info, base, default):
     cures it, and a failure shown here is one the lane has to fix. A Record-claim head is not rebuilt (draft_step stops it after its checks). They make no push, no ready mark and no lock. The verdict lines print as the ready pass prints them. -> [] when they pass, else the lines of the refusal they raised, for the caller to put before its own:
     a failing check never hides the unfinished run, and the unfinished run never hides a failing check. Another base reads the dry merge of the head into it (open_merge_worktree), as the ready pass does.
     A pass says READY_WAITING_PASS_FMT, never READY_PASS_FMT: the ready-mark guard reads that line as a ready pass for the head (guard_merge `_ready_stood_shas`), and a head whose draft run is not finished has none.
-    Cost: the ready pass's ready checks once (one ci-job run per job, one worktree), with no open-PR clash read and no debt-close lint, and on the default base the page rebuild (rebuild_pages: its generator runs, unmeasured here)."""
+    The scratch commit (default base) and the dry merge commit (another base) carry fixed dates (merge_dates), so a poll on the same head, main and pages builds the same HEAD and ci-job's saved passes answer it (`PASS (cached)`); a changed head, a changed main or a changed page is a new tree and a new key.
+    The verdict lines name the lane's head, never the scratch commit (run_ready_checks `named`).
+    Cost: the ready pass's ready checks once (one ci-job run per job, one worktree), with no open-PR clash read and no debt-close lint, and on the default base the page rebuild (rebuild_pages: its generator runs, unmeasured here). A poll that repeats a head, main and pages reads each saved pass (`PASS (cached)`) and runs no check: the page rebuild, two fetches and the worktree remain. Probe, Dec 12 2026, one machine, three checks (STE lint, Hook catalog check, Comment narration check) on a head with a stale page, n = 1 each: 47.3 s first poll, 23.8 s repeat; before the fixed dates 43.4 s and 46.1 s, no cache read. The full list's repeat is unmeasured; its first poll is about 215 s (reported to this lane, not measured here)."""
     tmp = wt = None
     try:  # the open is inside the try: a conflict with the base is a line to print before the unfinished run's refusal, not a stop that hides it
         tmp, wt = open_worktree(root, info, base) if default else open_merge_worktree(root, info, base)
         if default and not head_claim(wt):
             rebuilt, ran, lines_dropped = rebuild_pages(wt, base)
             if rebuilt:
-                commit_claim(wt, None, pages=rebuilt, ran=ran, base_ref=f"origin/{base}", dropped=lines_dropped)
-        run_ready_checks(wt, n, base, checks, remedy=READY_WAITING_REMEDY, body=info.get("body"), part="checks")  # `part` keeps the pass line unsaid; with no `pre` it changes nothing else
+                commit_claim(wt, None, pages=rebuilt, ran=ran, base_ref=f"origin/{base}", dropped=lines_dropped, env=merge_dates(wt, info["head"]))  # the lane's head dates the commit: a poll on one head, main and page builds one sha
+        run_ready_checks(wt, n, base, checks, remedy=READY_WAITING_REMEDY, body=info.get("body"), part="checks", named=info["head"])  # `part` keeps the pass line unsaid; with no `pre` it changes nothing else
         say(READY_WAITING_PASS_FMT.format(sha=info["head"][:9]))  # the lane's own head: the scratch page commit is never pushed
     except Stop as e:
         return [str(e)]
