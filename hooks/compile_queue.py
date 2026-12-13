@@ -287,8 +287,8 @@ PROG_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(\[[^]]*\])?\+?=")
 # A script runner's flags: (short letters after which no script follows, short letters that take a value, long flags that take a value).
 PROG_SHELL_FLAGS = ("cs", "oO", ("--rcfile", "--init-file"))
 PROG_RUNNERS = {
-    "python": ("c", "WX", ("--check-hash-based-pycs",)),
-    "node": ("cep", "rC", ("--require", "--import", "--loader", "--experimental-loader", "--conditions", "--env-file", "--title")),
+    "python": ("c", "", ()),  # python's and node's value flags are read from their home (`_prog_script`)
+    "node": ("cep", "", ()),
     "ruby": ("e", "IrCEFKi", ("--require", "--encoding")),
     "perl": ("eE", "IMmi", ()),
     "deno": ("", "cL", ("--config", "--import-map", "--lock", "--cert", "--log-level")),
@@ -302,6 +302,11 @@ def _prog_clean(word):
 def _prog_script(family, args):
     """The script's file name, or python's `-m` module, that a shell or interpreter runs; "" for `-c`/`-e` code, stdin or an unsure read."""
     no_script, valued, long_valued = PROG_RUNNERS.get(family, PROG_SHELL_FLAGS)
+    if family in ("python", "node"):
+        import guard_frozen  # the one home of python's and node's flags that take a value
+        flags = guard_frozen._PY_VALUE_FLAGS if family == "python" else guard_frozen._NODE_VALUE_FLAGS
+        valued = "".join(flag[1] for flag in flags if len(flag) == 2)
+        long_valued = tuple(flag for flag in flags if flag.startswith("--"))
     rest, running = iter(args), False
     for word in rest:
         if word == "--":
