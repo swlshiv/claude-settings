@@ -4353,6 +4353,11 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         is the lease holder, never a session tag. page False: the clone names no waiting page."""
         return lease_clone(self.run_dir, "consultant", holder=self.LANE_ID, page=page)
 
+    def take_consultant(self, command="~/.claude/bin/lease take consultant"):
+        """The Bash call a consultant's start step makes. The Stop reads the consultant lease only for a transcript
+        that holds this text, so a consultant's transcript holds it."""
+        return self.call("Bash", {"command": command}, result="taken")
+
     def stop(self, records, env_id=None, repo=None, stop_active=False, session_id=None):
         """Run the Stop hook on `records`. env_id is this session's remote id (a lane sets it); None is owner-facing.
         session_id, when given, is the hook's own session id: an override file is named by it."""
@@ -4930,7 +4935,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         # Catches: a consultant that holds its consultant lease, and names a parent id and a lane title, read as a lane,
         # so its question to the owner is refused for not going to a parent. The lease is the proof (decision lease).
         # Two repos: the box half needs a clone that names no waiting page, since a clone that names one refuses a box.
-        record = self.lane_record(parent=self.PARENT, title=self.LANE_TITLE)
+        record = self.lane_record(parent=self.PARENT, title=self.LANE_TITLE) + self.take_consultant()
         out = self.stop([*record, human("decide"), *self.box(), assistant_text(self.reply(self.PICK))],
                         env_id=self.LANE_ENV, repo=self.consultant_repo(page=False))
         self.assertIsNone(out, "a consultant lease holder's question box was refused: %r" % (out,))
