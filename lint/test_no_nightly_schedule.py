@@ -194,10 +194,12 @@ class ChecksYmlTriggers(unittest.TestCase):
         names = [name for name, _ in self.on[0]]
         self.assertIn("workflow_dispatch", names, "checks.yml on: block lost the workflow_dispatch trigger")
 
+    # Named failure: no merge_group trigger, so the merge queue never starts checks.yml and its one required check, all-jobs-passed,
+    # has no run to read on a queued merge.
     def test_on_block_keeps_push_and_pull_request(self):
         self.assertIsNotNone(self.on, "checks.yml has no top-level on: block")
         names = [name for name, _ in self.on[0]]
-        for trigger in ("push", "pull_request"):
+        for trigger in ("push", "pull_request", "merge_group"):
             with self.subTest(trigger=trigger):
                 self.assertIn(trigger, names, f"checks.yml on: block lost the {trigger} trigger")
 

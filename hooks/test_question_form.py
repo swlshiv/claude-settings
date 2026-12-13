@@ -308,6 +308,44 @@ FORM_VARIANTS = [
      parts(based=["Based on (read): skills/waiting-page/export_page.py:1046 writes the page."]), None),
     ("a notes premise with no line passes",
      parts(based=["Based on (notes): an Explore summary says the runner merges alone."]), None),
+    # One plain sentence per form line (decision question-form). A refusal names its line. A pass holds a break that the
+    # check must not count: an abbreviation, a number, a code span, quoted words, a semicolon, a URL, a comment opener.
+    ("two sentences in a Goal line",
+     parts(goal="Goal: the batch runner merges each batch. The coordinator never waits."), (FORM_RULE, "Goal")),
+    ("two sentences in a Problem line",
+     parts(problem="Problem (rule): auto mode refuses the merge. The lane needs your word."), (FORM_RULE, "Problem")),
+    ("two sentences in a Based on line",
+     parts(based=["Based on (measured): auto mode refused the merge at 03:04 CDT. It refused again at 03:20 CDT."]),
+     (FORM_RULE, "Based on")),
+    ("two sentences in a Departs from line",
+     parts(departs="Departs from: lint/stamp.py:run_stamp — the stamp check moves to the lint job. It runs first."),
+     (FORM_RULE, "Departs")),
+    ("an e.g. and a No. 5 in a line pass",
+     parts(goal="Goal: ship the change today, e.g. for the runner.",
+           problem="Problem (rule): this is No. 5 in the queue, so it needs your word."), None),
+    # The etc. mask holds only before a lower-case word: a capital word after it starts a new sentence.
+    ("an etc. before a capital word starts a second sentence, so it is refused",
+     parts(goal="Goal: run the tests, etc. Then ship."), (FORM_RULE, "Goal")),
+    ("an etc. before a lower-case word is one sentence and passes",
+     parts(goal="Goal: run the tests, etc. and ship."), None),
+    # Company and country abbreviations are not sentence breaks.
+    ("an Inc. before a lower-case word in a line passes",
+     parts(goal="Goal: the change ships to Acme Inc. by Friday."), None),
+    ("a Co. before a lower-case word in a line passes",
+     parts(goal="Goal: the change ships with Acme Co. by Friday."), None),
+    ("a U.S. before a lower-case word in a line passes",
+     parts(goal="Goal: the change ships to the U.S. office by Friday."), None),
+    ("a dotted version in a line passes",
+     parts(problem="Problem (risk): the pin moves to 4.149.0, so it needs your word."), None),
+    ("a code span with a full stop and a space passes",
+     parts(goal="Goal: run `merge. --confirm` once the lane is up."), None),
+    ("quoted owner words with a full stop and a space pass",
+     parts(problem='Problem (rule): you wrote "Merge it. Then stop." so it needs your word.'), None),
+    ("a semicolon, a dash and a URL in a line pass",
+     parts(goal="Goal: the batch runner merges each batch; the coordinator waits no more.",
+           based=["Based on (read): see https://github.com/o/r/blob/main/hooks/guard.py:120 for the check."]), None),
+    ("a comment opener, a JSX lone quote and a hash in a line pass",
+     parts(goal="Goal: fix the <p>Don't</p> text, keep // and /* and # as plain text, and ship it."), None),
 ]
 for _kind in PREMISE_KINDS:
     FORM_VARIANTS.append(("a Based on kind %s" % _kind, parts(based=["Based on (%s): the premise (hooks/guard.py:120)." % _kind]), None))
@@ -316,10 +354,113 @@ for _stake in OWNER_STAKES:
                           parts(problem="Problem (%s): the pick needs your word." % _stake), None))
 
 
+# An option's Gain and Lose text, on the page (its how, gain and lose) or in a chat description. A row gives both
+# surfaces, and None where a surface has no such text. page_pair edits ITEM92's two options; chat_pair makes two chat options.
+GAIN_LOSE_A = "Gain: the change lands today. Lose: nobody reads it first."
+GAIN_LOSE_B = "Gain: a reviewer reads it first. Lose: the change lands a day later."
+
+
+def page_pair(first=None, second=None):
+    options = copy.deepcopy(ITEM92["options"])
+    options[0].update(first or {})
+    options[1].update(second or {})
+    return options
+
+
+def chat_pair(first, second):
+    """Two chat options, the first Recommended, each with its description."""
+    return [{"label": "Ship it (Recommended)", "description": first}, {"label": "Hold it", "description": second}]
+
+
+OPTION_VARIANTS = [
+    ("an option's how with two sentences", page_pair({"how": "The coordinator merges each batch. The runner waits."}),
+     chat_pair("The coordinator merges each batch. The runner waits. " + GAIN_LOSE_A, GAIN_LOSE_B), (FORM_RULE, "how")),
+    ("an option's gain with two sentences", page_pair({"gain": "The change lands today. It lands first."}),
+     chat_pair("Gain: the change lands today. It lands first. Lose: nobody reads it first.", GAIN_LOSE_B),
+     (FORM_RULE, "gain")),
+    ("an option's lose with two sentences", page_pair(second={"lose": "The change lands a day later. Nobody sees it."}),
+     chat_pair(GAIN_LOSE_A, "Gain: a reviewer reads it first. Lose: the change lands a day later. Nobody sees it."),
+     (FORM_RULE, "lose")),
+    ("a chat option's widening mark sentence after its Lose text passes", None,
+     chat_pair(GAIN_LOSE_A, "Gain: a reviewer reads it first. Lose: the change lands a day later. " + WIDE + "."), None),
+]
+
+# Page item rows that set one field or the lines of the context (page_item keywords).
+WAITING_TWO = "Waiting on: the change waits until your answer. The session acts next."
+PAGE_VARIANTS = [
+    ("two sentences in a why", {"why": "A ships the change today. Nothing else waits on it."}, (FORM_RULE, "why")),
+    ("two sentences in a Waiting on line", {"lines": [GOAL, PROBLEM, *BASED, DEPARTS, WAITING_TWO]},
+     (FORM_RULE, "Waiting")),
+    ("an unlabelled context line beside the form passes",
+     {"lines": [GOAL, PROBLEM, *BASED, DEPARTS, WAITING, "The lane merge-role-allow would do it."]}, None),
+]
+
+# Chat question text added after the form lines. The box has no Details, so an unlabelled line is refused there.
+CHAT_QUESTION_VARIANTS = [
+    ("an unlabelled line in the question text is refused", "The lane merge-role-allow would do it.", (FORM_RULE, None)),
+    ("Meanwhile and Page item lines beside the labelled lines pass",
+     "Meanwhile: the runner keeps merging batch two.\nPage item: 928 holds the decision.", None),
+    # Each line is one plain sentence, the Meanwhile and Page item lines too (the owner's "each line").
+    ("a Meanwhile line with two sentences is refused",
+     "Meanwhile: the runner keeps merging batch two. It waits for nobody.", (FORM_RULE, "Meanwhile")),
+    ("a Page item line with two sentences is refused",
+     "Page item: 928 holds the decision. It is open.", (FORM_RULE, "Page item")),
+]
+# The same lines in a page item's context, after the form lines.
+PAGE_TAIL_VARIANTS = [
+    ("Meanwhile and Page item lines beside the form pass",
+     "\nMeanwhile: the runner keeps merging batch two.\nPage item: 928 holds the decision.", None),
+    ("a Meanwhile line with two sentences is refused",
+     "\nMeanwhile: the runner keeps merging batch two. It waits for nobody.", (FORM_RULE, "Meanwhile")),
+    ("a Page item line with two sentences is refused",
+     "\nPage item: 928 holds the decision. It is open.", (FORM_RULE, "Page item")),
+]
+
+
+def sentence_item(**over):
+    """A page item added after the sentence cutoff. The placement and home rules judge an item added after their own
+    cutoffs too, so it carries a rank, its rankWhy and a record home (PLACED_HOME, a checkout with no roadmap)."""
+    return page_item(added=PLACED_NEW, home=PLACED_HOME, rank=3, rankWhy="Blocks the release.", **over)
+
+
+def sentence_page(name, item, want):
+    """page() on a sentence_item, with the clock pinned so `added` is not ahead of it. An item added before the cutoff
+    is never sentence-judged, so these rows must be added after it; then only the sentence rule can refuse them."""
+    with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+        page(name, "set", entry_of(item), want)
+
+
 def case_form_lines():
     for name, found, want in FORM_VARIANTS:
-        page(name, "set", entry_of(page_item(**found)), want)
+        sentence_page(name, sentence_item(**found), want)
         chat(name, chat_box(**found), want)
+    for name, options, chat_options, want in OPTION_VARIANTS:
+        if options is not None:
+            sentence_page(name, sentence_item(options=options), want)
+        if chat_options is not None:
+            chat(name, chat_box(options=chat_options), want)
+    for name, kwargs, want in PAGE_VARIANTS:
+        sentence_page(name, sentence_item(**kwargs), want)
+    for name, extra, want in CHAT_QUESTION_VARIANTS:
+        box = chat_box()
+        box["questions"][0]["question"] += "\n" + extra
+        chat(name, box, want)
+    for name, tail, want in PAGE_TAIL_VARIANTS:
+        sentence_page(name, sentence_item(tail=tail), want)
+    context_replace("that swaps the Problem line for two sentences is refused", PROBLEM,
+                    "Problem (money): the lane costs runner time. It needs your word.", (FORM_RULE, "Problem"))
+    # item-placed and item-home-step judge a set added after the placement cutoff, so these rows carry rank, rankWhy and
+    # a record home, and the clock is pinned: only the sentence check can refuse. The rows' times straddle the sentence cutoff.
+    two = "Problem (rule): auto mode refuses the merge. The lane needs your word."
+    for name, added, want in (
+            ("a set added after the 20:55 CST Dec 11 cutoff with two sentences in a line is refused",
+             "2026-12-11T21:00:00-06:00", (FORM_RULE, "Problem")),
+            ("a set added before the 20:55 CST Dec 11 cutoff with two sentences in a line passes",
+             "2026-12-11T20:50:00-06:00", None),
+            ("an old-item rebuild set with two sentences in a line passes", tcj.FIXTURE_ADDED, None)):
+        item = page_item(problem=two, added=added, home=PLACED_HOME, rank=3, rankWhy="Blocks the release.")
+        with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+            page(name, "set", entry_of(item), want)
 
 
 def case_form_placeholders_on_edits():
@@ -420,6 +561,20 @@ def case_closed_stood_and_updates():
          entry_of(tcj.with_frozen_fields({"kind": "decision", "options": lacking})), (FORM_RULE, "lose"))
     page("an update that carries options with a gain and a loss each passes, its context not carried", "update",
          entry_of(tcj.with_frozen_fields({"kind": "decision", "options": copy.deepcopy(ITEM92["options"])})), None)
+    # An update with no kind and no Goal line is a task's, so its context is not judged. Its why is judged on every
+    # update that carries it: one plain sentence, whatever the kind.
+    page("an update with no kind and no Goal line that carries a two-sentence why is refused", "update",
+         entry_of({"why": "Ship it. Test it."}), (FORM_RULE, "why"))
+    page("an update with no kind and no Goal line that carries a one-sentence why passes", "update",
+         entry_of({"why": "Ship it."}), None)
+    # An update with no kind is judged on the options it carries: each option's how, gain and lose, one sentence each.
+    # The guard cannot see the stored kind, so the options are judged on the update's own fields, as the set path does.
+    for name, options, _chat, want in OPTION_VARIANTS:
+        if options is not None:
+            page("an update with no kind that carries " + name, "update",
+                 entry_of(tcj.with_frozen_fields({"options": options})), want)
+    page("an update with no kind that carries options with one sentence in each how, gain and lose passes", "update",
+         entry_of(tcj.with_frozen_fields({"options": copy.deepcopy(ITEM92["options"])})), None)
 
 
 def case_str_replace():
@@ -450,6 +605,17 @@ def case_str_replace():
     replace("that swaps a read cite for a premise that names path:line is allowed",
             "Based on (read): hooks/guard.py:120",
             "Based on (read): the cloud allow rules cover only the merge form, at hooks/guard.py:121", None)
+    # A labelled line that a str_replace rewrites whole is judged by its new text: a second sentence in it is refused.
+    replace("that adds a second sentence to the whole Goal line is refused",
+            GOAL, GOAL + " The coordinator never waits for you.", (FORM_RULE, "sentence"))
+    replace("that adds a clause inside the Goal line and keeps one sentence is allowed",
+            "with no help from the coordinator or you.", "alone, with no help from the coordinator or you.", None)
+    # An unlabelled evidence line is not judged (decision question-form), so an edit that starts inside it and adds a
+    # sentence passes, whatever the line's first letter.
+    replace("that adds a sentence to an unlabelled evidence line that starts feed.db is allowed",
+            "feed.db holds 40 rows.", "feed.db holds 41 rows. The sync ran at 09:00.", None)
+    replace("that adds a sentence to an unlabelled evidence line that starts iPhone is allowed",
+            "iPhone 16 holds the Duo build.", "iPhone 16 holds the Duo build. It was made at 09:00.", None)
 
 
 # ------------------------------------------------------------------ a stands:true item is an ordinary item
@@ -837,7 +1003,9 @@ def case_line_order_and_prose():
         page(name, "set", entry_of(page_item(lines=lines + [WAITING])), want)
         box = tcj.good_box()
         box["questions"][0]["question"] = "\n".join(lines)
-        chat(name, box, want)
+        # The box has no Details, so a line with no form label is refused there. Prose that starts with Based on has
+        # no label: the page reads it as evidence and passes it, and the box refuses it.
+        chat(name, box, (FORM_RULE, "Based on") if PROSE in lines else want)
 
 
 # ------------------------------------------------------------------ a press the session makes needs no link
@@ -2873,6 +3041,132 @@ def case_record_plural_pair_counts_as_a_shared_word():
     check("record plural (cap): a record whose text says 'caps' is in the block for a question that says 'cap'",
           "decisions/rq-ceiling" in ids,
           "decisions/rq-ceiling is left out: 'cap' is 3 letters, so it is never a shared word and never pairs with 'caps'")
+
+
+# ------------------------------------------------------------------ step rulings: a slug, path or bookkeeping phrase is no citation
+#
+# question_form._step_rulings keeps a step sentence that holds a ruling word (RULING_WORDS: ruling, owner, shiv). A word
+# in a slug or a path (owner-decisions, /srv/shivkit/x) or in a bookkeeping phrase (Lane: owner, State: waiting on owner,
+# waiting on the owner) names no ruling, so the word test runs on the sentence with those removed first. Not slugs, so
+# the sentence keeps them: owner-typed, owner-approved, owner-ruled, owner-picked, and an own- ruling id. A sentence with
+# no slug, and an undated or unquoted ruling sentence, stays as main keeps it. Each step note here is one sentence, so
+# no neighbour can be its tail. Each fixture repo is made by tcj.make_repo under its own name, and past_rulings reads it
+# through _past_candidates (the pointer is patched to it). A step line reads `<step id>: <text>`.
+STEP_RULE_QUESTION = "merge gate reads the batch step"
+
+
+def _step_lines(name, steps, question=STEP_RULE_QUESTION):
+    """The step lines (`<step id>: <text>`) that past_rulings gives for the step notes `steps` in a fixture repo `name`,
+    or None when question_form has no past_rulings."""
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    if not callable(fn):
+        return None
+    repo = tcj.make_repo(name, steps=steps)
+    candidates, _unknown = _past_candidates(fn, repo, question)
+    return [str(c) for c in candidates if str(c).split(": ", 1)[0] in steps]
+
+
+def _step_kept(lines, step_id):
+    """True when `lines` holds the step line of `step_id`."""
+    return any(line.startswith(step_id + ": ") for line in lines)
+
+
+def case_step_ruling_slug_or_path_holding_the_word_is_no_citation():
+    steps = {"rs-real": "Ruling (owner): the batch merge gate stays closed on main.",
+             "rs-slug-decisions": "The batch merge gate reads owner-decisions on each run.",
+             "rs-slug-grant": "The batch merge gate needs owner-gh-admin-grant set first.",
+             "rs-path-shiv": "The batch merge gate reads /srv/shivkit/x on each run."}
+    lines = _step_lines("step-slugs", steps)
+    check("step slug: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    check("step slug (scope): a real ruling sentence in the same fixture is a step line",
+          _step_kept(lines, "rs-real"), str(lines)[:200])
+    check("step slug: a sentence whose only ruling word is in the slug owner-decisions is no step line",
+          not _step_kept(lines, "rs-slug-decisions"), str(lines)[:200])
+    check("step slug: a sentence whose only ruling word is in the slug owner-gh-admin-grant is no step line",
+          not _step_kept(lines, "rs-slug-grant"), str(lines)[:200])
+    check("step slug: a sentence whose only ruling word is in the path /srv/shivkit/x is no step line",
+          not _step_kept(lines, "rs-path-shiv"), str(lines)[:200])
+
+
+def case_step_ruling_bookkeeping_phrases_are_no_citation():
+    steps = {"rs-real": "Ruling (owner): the batch merge gate stays closed on main.",
+             "rs-lane": "The batch merge gate runs in Lane: owner on each step.",
+             "rs-state": "The batch merge gate, State: waiting on owner, runs on each step.",
+             "rs-waiting": "The batch merge gate is waiting on owner for each step.",
+             "rs-waiting-the": "The batch merge gate is waiting on the owner for each step.",
+             "rs-empty": "The batch merge gate\nLane: owner\nState: waiting on owner\nwaiting on the owner"}
+    lines = _step_lines("step-bookkeeping", steps)
+    check("step bookkeeping: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    check("step bookkeeping (scope): a real ruling sentence in the same fixture is a step line",
+          _step_kept(lines, "rs-real"), str(lines)[:200])
+    check("step bookkeeping: a sentence whose only ruling word is in 'Lane: owner' is no step line",
+          not _step_kept(lines, "rs-lane"), str(lines)[:200])
+    check("step bookkeeping: a sentence whose only ruling word is in 'State: waiting on owner' is no step line",
+          not _step_kept(lines, "rs-state"), str(lines)[:200])
+    check("step bookkeeping: a sentence whose only ruling word is in 'waiting on owner' is no step line",
+          not _step_kept(lines, "rs-waiting"), str(lines)[:200])
+    check("step bookkeeping: a sentence whose only ruling word is in 'waiting on the owner' is no step line",
+          not _step_kept(lines, "rs-waiting-the"), str(lines)[:200])
+    check("step bookkeeping (empty): a multi-line note whose only ruling words are bookkeeping phrases is no step line",
+          not _step_kept(lines, "rs-empty"), str(lines)[:200])
+
+
+def case_step_ruling_false_citations_do_not_cut_a_real_ruling():
+    # 32 steps whose only ruling word is in a slug share four words with the question, the real ruling two, so on main
+    # the 32 outrank it and STEP_TOP (30) cuts it. Full size: more false citations than the cap holds.
+    steps = {"rs-real": "Ruling (owner): the merge gate stays closed."}
+    for i in range(32):
+        steps["rs-false-%02d" % i] = "The batch merge gate reads owner-decisions on run %02d." % i
+    lines = _step_lines("step-full", steps)
+    check("step full: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    check("step full: a real ruling is still a step line when 32 slug-only sentences share more words with the question",
+          _step_kept(lines, "rs-real"),
+          "the real ruling is cut: %d step lines, none of them the real ruling" % len(lines))
+
+
+def case_step_ruling_undated_and_unquoted_sentences_stay_kept():
+    # Pins main: a ruling sentence needs no date and no quote. A fix that asks for one drops both of these.
+    steps = {"rs-undated": "Ruling (owner): the batch merge gate stays closed on main.",
+             "rs-plain": "The owner keeps the batch merge gate closed on each run."}
+    lines = _step_lines("step-undated", steps)
+    check("step undated: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    check("step undated: a ruling sentence with no date and no quote is a step line",
+          _step_kept(lines, "rs-undated"), str(lines)[:200])
+    check("step undated: a sentence that says the owner keeps the gate, with no date and no quote, is a step line",
+          _step_kept(lines, "rs-plain"), str(lines)[:200])
+
+
+def case_step_ruling_owner_compounds_that_are_no_slug_stay_kept():
+    # Pins main: owner-typed, owner-approved, owner-ruled and owner-picked are not slugs, and an own- ruling id of the
+    # live shape counts. A real ruling word beside a slug keeps its sentence. A fix that drops every sentence with
+    # `owner-` in it drops all of these.
+    steps = {"rs-typed": "The batch merge gate was owner-typed on each run.",
+             "rs-approved": "The batch merge gate was owner-approved on each run.",
+             "rs-ruled": "The batch merge gate was owner-ruled on each run.",
+             "rs-picked": "The batch merge gate was owner-picked on each run.",
+             "rs-own": "The batch merge gate follows own-818-c-owner-edit on each run.",
+             "rs-mixed": "Ruling (owner): the batch merge gate reads owner-decisions on each run."}
+    lines = _step_lines("step-owner-words", steps)
+    check("step owner words: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    for step_id, word in (("rs-typed", "owner-typed"), ("rs-approved", "owner-approved"),
+                          ("rs-ruled", "owner-ruled"), ("rs-picked", "owner-picked")):
+        check("step owner words: %s is no slug, so its sentence is a step line" % word,
+              _step_kept(lines, step_id), str(lines)[:200])
+    check("step owner words: an own- ruling id of the live shape (own-818-c-owner-edit) is not a slug, so its sentence is a step line",
+          _step_kept(lines, "rs-own"), str(lines)[:200])
+    check("step owner words: a real ruling word beside a slug (owner-decisions) keeps the sentence",
+          _step_kept(lines, "rs-mixed"), str(lines)[:200])
 
 
 # ------------------------------------------------------------------ records: rare words, no fixed count, the cut said
@@ -5386,6 +5680,56 @@ def case_git_read_on_the_fallback_passes_no_tree_key():
     check("git read fallback: _git returns what subprocess.run returned", result is answer, repr(result))
 
 
+# ------------------------------------------------------- reply_item_writes selects the page reply writes
+#
+# A reply write (a page item's `reply`, with the owner's note in lastAnswer) is read by the reply judge. reply_item_writes
+# selects it. judged_item_writes skips a closed item, and reads no reply. Its control, a closed item with no reply, is
+# skipped by judged_item_writes on main, and stays so.
+def reply_items(writes, cwd):
+    """question_form.reply_item_writes(writes, cwd). None when the build has no such selector, so a check fails with its
+    own name and no case raises."""
+    selector = getattr(question_form, "reply_item_writes", None)
+    return None if selector is None else selector(writes, cwd)
+
+
+def case_reply_selector_selects_a_reply_batch_update():
+    """(reply selector) A reply-batch update is selected once, and the selected write carries its reply."""
+    reply = tcj.reply_pair("P13")["reply"]
+    writes = [("update", {"collection": tcj.PAGE_ITEMS, "doc_id": "p13",
+                          "data": tcj.reply_update(reply, "whats this mean/about")})]
+    got = reply_items(writes, tcj.PAGE_REPO)
+    check("reply selector: a reply-batch update is selected once, carrying its reply",
+          got is not None and len(got) == 1 and got[0].get("doc_id") == "p13" and tcj.reply_marker(reply) in json.dumps(got),
+          got)
+
+
+def case_reply_selector_selects_a_close_batch():
+    """(reply selector) A close batch (status closed) with its reply is selected: the closed-item skip is for a decision."""
+    reply = tcj.reply_pair("P11")["reply"]
+    data = dict(tcj.reply_update(reply, "yes file it as a ruling"), status="closed", replied=True)
+    got = reply_items([("update", {"collection": tcj.PAGE_ITEMS, "doc_id": "p11", "data": data})], tcj.PAGE_REPO)
+    check("reply selector: a close batch with its reply is selected once",
+          got is not None and len(got) == 1 and got[0].get("doc_id") == "p11" and tcj.reply_marker(reply) in json.dumps(got),
+          got)
+
+
+def case_reply_selector_selects_a_str_replace_on_reply():
+    """(reply selector) A str_replace on reply is selected: its new_str is read, and its old_str is not."""
+    reply = tcj.reply_pair("P02")["reply"]
+    writes = [("str_replace", {"collection": tcj.PAGE_ITEMS, "doc_id": "p2", "field": "reply", "old_str": tcj.REPLY_OLD,
+                               "new_str": reply})]
+    got = reply_items(writes, tcj.PAGE_REPO)
+    check("reply selector: a str_replace on reply is selected once, its new_str read and its old_str not",
+          got is not None and len(got) == 1 and got[0].get("new_str") == reply and tcj.REPLY_OLD not in json.dumps(got), got)
+
+
+def case_closed_item_without_reply_stays_unjudged():
+    """(reply selector, control) A closed item with no reply is skipped by judged_item_writes, as on main."""
+    writes = [("set", {"collection": tcj.PAGE_ITEMS, "doc_id": "p1", "data": tcj.good_page_item(status="closed")})]
+    got = judged_items(writes, tcj.PAGE_REPO)
+    check("reply control: a closed item with no reply is not judged", got == [], got)
+
+
 def main():
     for case in (case_named_rulings_bulleted_line_is_read, case_named_rulings_ruled_id_by_bare_slug,
                  case_named_rulings_ruled_id_by_prefixed_slug, case_named_rulings_other_slug_names_none,
@@ -5400,6 +5744,11 @@ def main():
                  case_past_ruling_text_decides_stops_at_the_first_sentence_end,
                  case_past_ruling_text_unchecked_ruled_entry_keeps_its_mark,
                  case_past_ruling_text_record_with_several_rulings_shows_its_first,
+                 case_step_ruling_slug_or_path_holding_the_word_is_no_citation,
+                 case_step_ruling_bookkeeping_phrases_are_no_citation,
+                 case_step_ruling_false_citations_do_not_cut_a_real_ruling,
+                 case_step_ruling_undated_and_unquoted_sentences_stay_kept,
+                 case_step_ruling_owner_compounds_that_are_no_slug_stay_kept,
                  case_named_rulings_full_id, case_named_rulings_bare_slug, case_named_rulings_ruled_store_id,
                  case_named_rulings_several_lines_name_two_ids, case_named_rulings_code_line_yields_none,
                  case_named_rulings_problem_line_yields_none, case_named_rulings_longer_word_is_no_name,
@@ -5502,6 +5851,8 @@ def main():
                  case_cross_repo_writer_call_judge, case_cross_repo_update_checked_with_needs_repo,
                  case_cross_repo_checked_with_local_id_refused,
                  case_judged_relative_file_path_read_at_cwd, case_judged_absolute_and_empty_are_unchanged,
+                 case_reply_selector_selects_a_reply_batch_update, case_reply_selector_selects_a_close_batch,
+                 case_reply_selector_selects_a_str_replace_on_reply, case_closed_item_without_reply_stays_unjudged,
                  case_judged_mixed_writes_all_returned,
                  case_stops_names_each_entry_in_holds, case_stops_consistent_items_pass,
                  case_stops_item_passes_the_real_page_fields,
