@@ -7,10 +7,15 @@ list at a limit and always ends with one line that gives the count: `total: N` w
 
 Standard library only, nothing runs at import: hooks/, lint/, merge/ and janitor/ all import this file, and a
 hook loads it on each tool call. lint/check_cut_lists.py fails a list cut by hand instead of through this file.
+
+The parameters are annotated, and the annotations stay strings, because hooks/test_checks_never_raise.py reads them to
+draw a list and an int for render when it fuzzes the check that calls it.
 """
 
+from __future__ import annotations
 
-def total_line(shown, total):
+
+def total_line(shown: int, total: int) -> str:
     """The last line of a list: how many of its items show, and how many it has."""
     if total == 0:
         return "none (total: 0)"
@@ -19,20 +24,20 @@ def total_line(shown, total):
     return "showing %d of %d" % (shown, total)
 
 
-def joined(items, limit, sep=", "):
+def joined(items: list, limit: int, sep: str = ", ") -> str:
     """The first LIMIT of ITEMS joined by SEP, then "; " and the line that gives the count, for a list in a sentence."""
     *kept, last = render(items, limit)
     return sep.join(kept) + "; " + last if kept else last
 
 
-def bulleted(items, limit, indent=""):
+def bulleted(items: list, limit: int, indent: str = "") -> str:
     """The first LIMIT of ITEMS as "- " bullet lines, each led by a newline, then the count line on a line of its own,
     for a list inside a refusal text. INDENT leads every line."""
     *kept, last = render(items, limit)
     return "".join("\n%s- %s" % (indent, item) for item in kept) + "\n" + indent + last
 
 
-def render(items, limit):
+def render(items: list, limit: int) -> list:
     """The first LIMIT of ITEMS as given, then the line that gives the count (see total_line)."""
     items = list(items)
     kept = items[:max(0, limit)]
