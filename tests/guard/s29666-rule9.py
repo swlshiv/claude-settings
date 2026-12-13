@@ -36,6 +36,8 @@ LANE_EFFORT_FIELD = "high"
 # A lane start's title opens with `Lane <branch slug>:` (rule lane-title-slug). Every lane start case carries it, so a
 # case that expects another rule names only its own cause.
 LANE_TITLE = "Lane lane-title-slug: do-the-task-in-the-brief-file"
+# A start whose brief is judged by its Topic: the title's topic is the one the brief must name (rule lane-one-topic).
+LANE_TITLE_ALPHA = "Lane lane-title-slug: alpha"
 
 
 def _build_origins(origins):
@@ -111,22 +113,22 @@ add("lane-effort-pin: a standing start whose prompt is the effort command alone 
 add("lane-effort-pin: a create_session with no tags and no marker is judged: a prompt with no Grant line is denied", "deny",
     "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt="do the task", effort=LANE_EFFORT_FIELD)
 # Grant start. The owner ruled ("B is good"): a lane starts with the effort field at
-# high and its whole brief as the prompt, opening with the Grant line. The brief's Topic must match the lane's cs-topic tag
-# at create_session, as it must at send_message (rule lane-one-topic). A Grant line with no owner words is no grant: a
-# template placeholder, or punctuation alone, is refused.
-add("lane-one-topic: lane tag with cs-topic alpha and a brief for topic colors is denied", "deny",
-    "lane-one-topic", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, tags=OWN_LANE_TAGS + ["cs-topic:alpha"],
+# high and its whole brief as the prompt, opening with the Grant line. The brief's Topic must match the topic in the
+# start's title, `Lane <slug>: <topic>` (rule lane-one-topic). Tags are retired, so no tag is read. A Grant line with no
+# owner words is no grant: a template placeholder, or punctuation alone, is refused.
+add("lane-one-topic: a start titled for topic alpha with a brief for topic colors is denied", "deny",
+    "lane-one-topic", tool=LANE_TOOL, title=LANE_TITLE_ALPHA, cwd=LANE_REPO,
     prompt=LANE_GRANT + "\nLane brief: icon-a. Topic: colors.", effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_SOURCE_URL)
-add("lane-one-topic: lane tag with cs-topic alpha and a brief for topic alpha is allowed", "allow",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, tags=OWN_LANE_TAGS + ["cs-topic:alpha"],
+add("lane-one-topic: a start titled for topic alpha with a brief for topic alpha is allowed", "allow",
+    tool=LANE_TOOL, title=LANE_TITLE_ALPHA, cwd=LANE_REPO,
     prompt=LANE_GRANT + "\nLane brief: icon-a. Topic: alpha.", effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_SOURCE_URL)
 # A start's brief marker must sit on the first line after the Grant line. A marker past a preamble line is read by
-# no one, so this start names topic colors on a lane of topic alpha and passes. The marker-first starts above are
+# no one, so this start names topic colors on a start of topic alpha and passes. The marker-first starts above are
 # its controls: topic alpha is allowed and topic colors is denied.
-add("lane-one-topic: lane tag with cs-topic alpha and a marker past a preamble line, for topic colors, is denied",
-    "deny", "lane-one-topic", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, tags=OWN_LANE_TAGS + ["cs-topic:alpha"],
+add("lane-one-topic: a start titled for topic alpha with a marker past a preamble line, for topic colors, is denied",
+    "deny", "lane-one-topic", tool=LANE_TOOL, title=LANE_TITLE_ALPHA, cwd=LANE_REPO,
     prompt=LANE_GRANT + "\nRead the brief file first.\nLane brief: icon-a. Topic: colors.", effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_SOURCE_URL)
 add("lane-effort-pin: lane tag with a grant line that holds a template placeholder is denied", "deny",
@@ -137,13 +139,13 @@ add("lane-effort-pin: lane tag with a grant line that is only a comma is denied"
     "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, tags=OWN_LANE_TAGS,
     prompt="Grant: ,\nDo the task in the brief file.", effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_SOURCE_URL)
-# A start that carries only the lane tag names no cs-topic or cs-step tag to judge its brief by. Its refusal names
-# the missing tag. It must not steer to create_session, because this call is the start.
-add("lane-one-topic: a create_session start with only the lane tag is denied, and its reason names the missing tag",
-    "deny", "lane-one-topic", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, tags=OWN_LANE_TAGS,
+# A start whose title holds no topic gives its brief's Topic nothing to match. Its refusal names the title, not a tag.
+# It must not steer to create_session, because this call is the start.
+add("lane-one-topic: a create_session start whose title is no lane title is denied, and its reason names the title",
+    "deny", "lane-one-topic", tool=LANE_TOOL, title="a lane session", cwd=LANE_REPO,
     prompt=LANE_GRANT + "\nLane brief: icon-a. Topic: alpha.", effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_SOURCE_URL,
-    carries=(("cs-topic", "cs-step"),), lacks="start one with create_session")
+    carries=(("the lane's title is not",),), lacks="start one with create_session")
 
 # ---- Lane repo. A lane start names the repo it works in: its `source_url` must name the calling checkout's origin repo, the
 # owner and name of the origin's path with `.git` stripped. The host is never read, so the proxy's URL names the same repo.
@@ -202,7 +204,9 @@ add("lane-start-settings: a checkout with no origin, a full GitHub source_url is
 add("lane-start-settings: a checkout with no origin, a short source_url is denied", "deny", LANE_REPO_RULE,
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_NO_ORIGIN, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url="claude-settings")
-add("lane-start-settings: a checkout with no origin, another repo's full source_url is denied", "deny", LANE_REPO_RULE,
+# Decided (a refuter was consulted): a checkout where no repo can be read has no origin to name, so the repo check
+# passes any GitHub source_url. This case was denied before.
+add("lane-start-settings: a checkout with no origin, another repo's full source_url is allowed, as no repo can be read", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_NO_ORIGIN, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_OTHER_SOURCE)
 add("lane-start-settings: a folder that is not a checkout, a full GitHub source_url is allowed", "allow",

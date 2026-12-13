@@ -12,14 +12,16 @@ _lsp_prior_family = FAMILY
 FAMILY = "rule9"  # Change 1: the lane start rules, judged in one refusal
 
 LSP_TOKEN = "lane-start-pass"  # every label carries it, so MUTATE_ONLY=lane-start-pass runs these cases alone
-# The judge order of the seven rules a create_session that tags a lane can break (guard.judge: brief_hit, brief_roster_hit,
+# The judge order of the seven rules a create_session that starts a lane can break (guard.judge: brief_hit, brief_roster_hit,
 # floor_hit, lane_effort_hit, lane_repo_tag_hit, lane_start_settings_hit, lane_title_hit).
 LSP_ORDER = ("lane-one-topic", "brief-ids-in-roster", "agent-model-floor", "lane-effort-pin",
              "lane-start-settings", "lane-title-slug")
 # One fragment per rule, taken from that rule's own remedy. Each fragment is in that remedy alone, so a one-rule case
 # can check that no other rule's remedy is printed.
 LSP_REMEDY = {
-    "lane-one-topic": "names a topic that the start's cs-topic tag does not hold",
+    # The fragment both forms of lane-one-topic's text carry: a start whose title holds the topic (`... does not hold`)
+    # and a start whose title is no lane form (`the lane's title is not ...`).
+    "lane-one-topic": "A lane holds one topic",
     "brief-ids-in-roster": "this brief names a session id",
     "agent-model-floor": "Sonnet is the floor for a lane",
     "lane-effort-pin": "A lane starts with the effort field set to",
@@ -29,11 +31,13 @@ LSP_REMEDY = {
 LSP_COUNT = "%d lane-start rules broken:"  # the count line the refusal opens with, when two or more rules are broken
 LSP_COUNT_WORDS = "lane-start rules broken"  # a one-rule refusal carries none of these words
 LSP_BAD_TITLE = "Thermostat fan settings (Resideo)"  # breaks lane-title-slug
-LSP_TOPIC_LINE = "Lane brief: lane-start-pass. Topic: other-topic."  # with a cs-topic:one-topic tag, breaks lane-one-topic
+LSP_TOPIC_LINE = "Lane brief: lane-start-pass. Topic: other-topic."  # on a start titled for another topic, breaks lane-one-topic
 LSP_BARE_ID_LINE = "Do the task, then report to session_4711."  # a bare session id in the brief, breaks brief-ids-in-roster
 LSP_ADD_REPO = "add_repo"
 LSP_RETRY = "Retry once gh answers"
-LSP_ONE_TOPIC = "cs-topic:one-topic"
+# A start whose title holds a step: the step is the slug its title opens with (rule lane-step-dup reads it). Its topic is
+# free, as no brief marker is in its prompt.
+LSP_STEP_TITLE = "Lane lsp-step-held: do-the-task-in-the-brief-file"
 
 
 def _lsp_log(label, check):
@@ -151,7 +155,7 @@ def _lsp_round_trip_check():
         fields = json.loads(run.stdout)
     except ValueError as err:
         return False, "bin/lane-start printed no JSON object (%s): %s" % (err, run.stdout[:90])
-    # The start tags its step, so lane-step-dup reads this session's transcript: section 30130's lane-start-listed, a whole
+    # The start's title holds its step, so lane-step-dup reads this session's transcript: section 30130's lane-start-listed, a whole
     # list read with no carrier, proves no other lane holds the step. Its stand-in pull request tool answers for this repo.
     got, reason = ov_call(LANE_TOOL, fields, LANE_REPO, ov_config("lane-start-round-trip"), "session_LSPRT01", 0,
                           env_path=fake_gh_path(LANE_START_GH), transcript=backed_transcript(role_path("lane-start-listed"), "Do the task in the brief file."))
@@ -163,7 +167,7 @@ def _lsp_round_trip_check():
 # ---- One rule alone: today's refusal, under its own name, with no count line. Each rule has one, so a mutant that drops
 # a rule from the collection leaves its case allowed, and goes red.
 _lsp_one("lane-one-topic", "a lane brief for another topic alone is refused under lane-one-topic, with no count line",
-         tags=OWN_LANE_TAGS + [LSP_ONE_TOPIC], prompt=LANE_GRANT + "\n" + LSP_TOPIC_LINE + "\nDo the task.")
+         prompt=LANE_GRANT + "\n" + LSP_TOPIC_LINE + "\nDo the task.")
 _lsp_one("brief-ids-in-roster", "a lane start whose brief names a bare session id alone is refused under brief-ids-in-roster",
          prompt=LANE_GRANT + "\n" + LSP_BARE_ID_LINE)
 _lsp_one("agent-model-floor", "a lane start on haiku alone is refused under agent-model-floor, with no count line",
@@ -193,47 +197,47 @@ add(LSP_TOKEN + ": a lane start that breaks all six lane-start rules is one refu
     "deny", LSP_ORDER[0], tool=LANE_TOOL, cwd=LANE_REPO,
     carries=((LSP_COUNT % len(LSP_ORDER),) + LSP_ORDER + tuple(LSP_REMEDY[rule] for rule in LSP_ORDER)
              + tuple(rule + ":" for rule in LSP_ORDER)),
-    **_lsp_fields(tags=["cs-build:lane", LSP_ONE_TOPIC], prompt=LANE_GRANT + "\n" + LSP_TOPIC_LINE + "\n" + LSP_BARE_ID_LINE,
+    **_lsp_fields(prompt=LANE_GRANT + "\n" + LSP_TOPIC_LINE + "\n" + LSP_BARE_ID_LINE,
                   effort="medium", model="haiku", source_url=None, title=LSP_BAD_TITLE))
 _lsp_log(LSP_TOKEN + ": all six lane-start rules are named in judge order after the count line",
          _lsp_order_check(CASES[-1], LSP_ORDER))
 
 # ---- lane-step-dup in the one pass (part one: a live lane carries the start's step). A start that breaks one of the seven
 # and holds such a step is one refusal naming both rules. The carrier is a whole list read of this repo with one live lane
-# on the step. The start's own step is LSP_STEP_TAG, and its repo is the one the lane-repo-tag rule reads.
-LSP_STEP_TAG = "cs-step:lsp-step-held"
-LSP_STEP_TAGS = OWN_LANE_TAGS + [LSP_STEP_TAG]
+# on the step. The start's own step is the slug its title opens with (LSP_STEP_TITLE), and its repo is its source_url's.
 LSP_CARRIER = "session_LSPCARRIER01"
+LSP_CARRIER_SOURCES = [{"git_repository": {"url": "https://github.com/" + ARCH_REPO_SETTINGS}}]
 LSP_STEP_REMEDY = "so this would start a second lane on one step"  # a fragment of lane-step-dup's reason
 
 
 def write_lsp_transcripts():
     """The carrier's whole list read, written as JSONL under this run's role folder."""
     os.makedirs(ROLE_DIR, exist_ok=True)
-    rows = [stepdup_row(LSP_CARRIER, STEPDUP_LIVE, ["cs-build:lane", LSP_STEP_TAG, "cs-repo:" + ARCH_REPO_SETTINGS])]
+    rows = [stepdup_row(LSP_CARRIER, STEPDUP_LIVE, None, title=LSP_STEP_TITLE, sources=LSP_CARRIER_SOURCES)]
     with open(role_path("lsp-step-carrier"), "w", encoding="utf-8") as handle:
         handle.write("\n".join(stepdup_list("l1", rows)) + "\n")
 
 
 lazy_fixture([role_path("lsp-step-carrier")], write_lsp_transcripts)
-# The red case: the start breaks lane-title-slug, the last of the seven, and lane-step-dup follows it in judge order.
-add(LSP_TOKEN + ": a lane start that breaks lane-title-slug and holds a step a live lane carries is one refusal of two rules",
-    "deny", LSP_ORDER[-1], tool=LANE_TOOL, cwd=LANE_REPO, transcript=role_path("lsp-step-carrier"),
+# The red case: the start breaks lane-effort-pin, and lane-step-dup follows it in judge order. lane-title-slug cannot be the
+# other rule here: a start holds a step only through a lane-form title, and a free title holds none.
+add(LSP_TOKEN + ": a lane start that breaks lane-effort-pin and holds a step a live lane carries is one refusal of two rules",
+    "deny", "lane-effort-pin", tool=LANE_TOOL, cwd=LANE_REPO, transcript=role_path("lsp-step-carrier"),
     env_path=fake_gh_path(LANE_START_GH),
-    carries=("lane-step-dup:", LSP_COUNT % 2, LSP_ORDER[-1] + ":", LSP_REMEDY[LSP_ORDER[-1]], LSP_STEP_REMEDY, LSP_CARRIER),
-    **_lsp_fields(tags=LSP_STEP_TAGS, title=LSP_BAD_TITLE))
+    carries=("lane-step-dup:", LSP_COUNT % 2, "lane-effort-pin:", LSP_REMEDY["lane-effort-pin"], LSP_STEP_REMEDY, LSP_CARRIER),
+    **_lsp_fields(effort="medium", title=LSP_STEP_TITLE))
 _lsp_log(LSP_TOKEN + ": a lane start that breaks one rule and holds a step a live lane carries names both in judge order",
-         _lsp_order_check(CASES[-1], (LSP_ORDER[-1], "lane-step-dup")))
+         _lsp_order_check(CASES[-1], ("lane-effort-pin", "lane-step-dup")))
 # Controls, which the code already passes. The held step with every other rule met is lane-step-dup's alone, with no count line. The same
 # broken rule with no live lane on its step is that rule's alone, so lane-step-dup adds no line when it passes.
 add(LSP_TOKEN + ": a lane start that holds a step a live lane carries and breaks no other rule is refused under lane-step-dup alone",
     "deny", "lane-step-dup", tool=LANE_TOOL, cwd=LANE_REPO, transcript=role_path("lsp-step-carrier"),
     env_path=fake_gh_path(LANE_START_GH), carries=(LSP_CARRIER, LSP_STEP_REMEDY), lacks=_lsp_others("lane-step-dup"),
-    **_lsp_fields(tags=LSP_STEP_TAGS))
+    **_lsp_fields(title=LSP_STEP_TITLE))
 add(LSP_TOKEN + ": a lane start that breaks lane-title-slug and holds no step a live lane carries is refused under that rule alone",
     "deny", LSP_ORDER[-1], tool=LANE_TOOL, cwd=LANE_REPO, transcript=role_path("lane-start-listed"),
     env_path=fake_gh_path(LANE_START_GH), carries=(LSP_REMEDY[LSP_ORDER[-1]],),
-    lacks=("lane-step-dup:", LSP_COUNT_WORDS), **_lsp_fields(tags=LSP_STEP_TAGS, title=LSP_BAD_TITLE))
+    lacks=("lane-step-dup:", LSP_COUNT_WORDS), **_lsp_fields(title=LSP_BAD_TITLE))
 
 # ---- The override. One liftable rule per refusal: the first lifted, the second still refused, then the first again.
 _lsp_log(LSP_TOKEN + ": a one-act override lifts the first broken rule only, and the next is refused", _lsp_once_check)
