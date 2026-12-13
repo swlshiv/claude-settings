@@ -188,13 +188,18 @@ def shipped_brief(name):
         return handle.read()
 
 
-# The marker's reading rows, each (name, prompt, want standing). The controls come first: the shipped templates and each
-# hat after the marker read standing. Then a bare marker and a marker with no hat word read as a lane start.
+# The marker's reading rows, each (name, prompt, want standing). The controls come first: the shipped templates, one per
+# standing hat, and each hat after the marker read standing, in any case. Then a bare marker and a marker with no hat
+# word read as a lane start.
 def standing_reading_rows():
     return (
+        ("shipped brief-coordinator.md", shipped_brief("brief-coordinator.md"), True),
+        ("shipped brief-consultant.md", shipped_brief("brief-consultant.md"), True),
+        ("shipped brief-arbiter.md", shipped_brief("brief-arbiter.md"), True),
         ("shipped brief-triage.md", shipped_brief("brief-triage.md"), True),
         ("shipped brief-batch-runner.md", shipped_brief("brief-batch-runner.md"), True),
         ("triage hat", STANDING_START_PROMPT, True),
+        ("triage hat in capitals", STANDING_BRIEF + " Triage for x.\nDo the task.", True),
         ("batch runner hat", STANDING_BRIEF + " batch runner for x.\nDo the task.", True),
         ("batch-runner hat", STANDING_BRIEF + " batch-runner for x.\nDo the task.", True),
         ("coordinator hat", STANDING_BRIEF + " coordinator for x.\nDo the task.", True),
