@@ -112,7 +112,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 try:
     from shared_names import AUDIT_WORDS_MARKER, config_dir  # noqa: E402  the one home of the config dir and the audit marker
 except ImportError:  # a copy by need: the hook lands before its sibling in an install, and must still build its digest
-    AUDIT_WORDS_MARKER = "Audit: owner words"  # a copy by need, as config_dir below is
+    AUDIT_WORDS_MARKER = "Audit: owner words"  # glossary-ok: same text as shared_names; a copy by need, as config_dir below is
     def _config_dir_fallback():
         return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
     config_dir = _config_dir_fallback

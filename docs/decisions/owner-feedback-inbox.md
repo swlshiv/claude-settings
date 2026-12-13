@@ -112,8 +112,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   session's transcript: capture was never the loss. Of its 54 saved messages, 2 owner messages and 3 saved check-ins had no item. Each of 29 queued owner messages in it has an inbox block,
   and each one's UserPromptSubmit hook record follows the attachment. The loss was the burst test. A Stop
   between two messages leaves each alone in its own window, and a lone short message needs no item. Cost: no
-  added read, since the record comes from the tail read the check-in skip makes. One line written per mid-turn
-  message. One read of the small file per Stop that has an inbox. No timer, no process, no new hook.
+  added read, since the record comes from the tail read the check-in skip makes. At most one line is written per mid-turn
+  message. At most one read of the small file per Stop that has an inbox. No timer, no process, no new hook.
   Known limits: a record not on disk when the hook runs leaves no key, and the message is judged as before.
   A typed message that opens a turn and stands alone is still a lone message (Departs from: the owner named
   mid-turn messages only).

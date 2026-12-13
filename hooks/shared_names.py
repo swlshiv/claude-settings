@@ -88,7 +88,7 @@ NOTICE_FRAMES = tuple(tag + end
 EXPLORE_AUDIT_MARKER = "Audit:"
 # The first line of the second handoff audit's brief starts with this text (decision precompact-handoff, item 16). It is the
 # marker line plus two words, so the one `Audit:` row still finds it; the compaction hold tells the two audits apart by it.
-AUDIT_WORDS_MARKER = EXPLORE_AUDIT_MARKER + " owner words"
+AUDIT_WORDS_MARKER = EXPLORE_AUDIT_MARKER + " owner words"  # glossary-ok: his typed messages, not a grant; the brief text is pinned by the guard cases
 
 # A reviewer's brief for a guard or check diff has a line that starts with this text (rule agent-role-model); the guard then
 # reads the `1 guard` round row of the model record for it. It is the review record's field line for such a change, which
