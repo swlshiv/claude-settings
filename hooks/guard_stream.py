@@ -18,6 +18,7 @@ from guard_core import (
     is_powershell, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
 )
 from guard_env import _substitutions
+from guard_paths import WORKFLOW_PYTEST_VALUE_FLAGS
 from merge_options import MERGE_OPTIONS
 
 
@@ -834,9 +835,8 @@ RUNNER_MODULES = {"unittest.py": "unittest", "pytest.py": "pytest"}   # what `_s
 # Each test runner's flags that take their value as the next word, so the value is no test file. `-s` takes none in either runner (pytest `-s` is no capture;
 # unittest's only follows `discover`, a form `_suite_runs` does not read), and unittest `-c` is --catch. pytest `-c FILE` takes a config file. A flag left
 # out only leaves its value read as one more operand, which names no listed file.
-PYTEST_VALUE_FLAGS = ("-k", "-m", "-p", "-c", "-o", "-n", "--deselect", "--ignore", "--rootdir", "--maxfail", "--junitxml", "--durations")
 UNITTEST_VALUE_FLAGS = ("-k", "-p", "-t", "--durations")
-TEST_RUNNER_VALUE_FLAGS = {"pytest": PYTEST_VALUE_FLAGS, "unittest": UNITTEST_VALUE_FLAGS}
+TEST_RUNNER_VALUE_FLAGS = {"pytest": WORKFLOW_PYTEST_VALUE_FLAGS, "unittest": UNITTEST_VALUE_FLAGS}
 RUNNER_NO_CASE_FLAGS = ("--collect-only", "--co", "-h", "--help")   # a run of the runner that runs no case
 NODE_VALUE_FLAGS = ("-r", "--require", "--import", "--loader", "--experimental-loader", "--test-name-pattern", "--test-reporter", "--test-timeout",
                     "--test-concurrency", "--test-shard")
