@@ -32036,6 +32036,16 @@ class ProseJudge(ProseJudgeFixture):
         self.assertIn(PROSE, stub.prompts[0], "scope: the one call does not name %s" % PROSE)
         self.assertNotIn(marker, "".join(stub.prompts), "the link text of AGENTS.md reached the model prompt\n" + out)
 
+    def test_where_else_read_gives_no_text_for_a_link_checked_out_as_a_plain_file(self):
+        # The where-else judge reads a rule file's text through where_else_read. A link checked out as a plain file holds its target text on disk,
+        # and that text is not the rule file's text.
+        marker = "OUTSIDE-LINK-6e0b.md"
+        self.skip_unless_symlinks(marker)
+        wt = self.plain_link_clone({}, {RULING_PATH: marker})
+        self.assertEqual(sh(wt, "git", "ls-files", "-s", "--", RULING_PATH).split()[0], "120000", "scope: the index does not hold %s as a symlink" % RULING_PATH)
+        self.assertTrue(os.path.isfile(os.path.join(wt, RULING_PATH)), "scope: the disk does not hold %s as a plain file" % RULING_PATH)
+        self.assertIsNone(merge.where_else_read(wt, RULING_PATH), "where_else_read gave the link's target text as the text of %s" % RULING_PATH)
+
 
 # A reply may repeat a line's verdict. Entries that agree count the line once; entries that conflict read the line as no readable verdict.
 STALE_ENTRY = ("stale", "the cited file says otherwise")
