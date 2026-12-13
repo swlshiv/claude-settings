@@ -985,13 +985,13 @@ def rewrite_check(payload):
             return ""
         base = found[0]
         path = payload.get("transcript_path")
-        agent, parsed, live, ran = None, None, [], {}
+        agent, parsed, live, jobs = None, None, [], {}
         if isinstance(path, str) and path:
             agent, parsed = audit_reply(path)
             try:
                 # By name, not an import statement: only this Stop process reads the jobs, and the guard that imports
                 # this file never runs stall_watch (hooks/test_guard.py's macOS arm check follows import statements).
-                jobs = importlib.import_module("stall_watch").scan_jobs(path, extra=ran)[0]
+                jobs = importlib.import_module("stall_watch").scan_jobs(path)[0]
                 try:
                     written = os.path.getmtime(ph.handoff_path(sid))
                 except OSError:
@@ -1007,8 +1007,8 @@ def rewrite_check(payload):
         audit_gone = {t for key in ("DONE", "STALE") for t in (parsed or {}).get(key, [])}
         need = [(t, "base") for t in judge_items(
             base, text, audit_gone, lambda absent: read_proofs(sid) | gone_plans(absent, payload.get("cwd")))]
-        gone = ran.get("agents", set()) - set(live)   # ended, or later-started: the audit's listing does not hold one
-        need += [(t, "missing") for t in (parsed or {}).get("MISSING", []) if t not in gone]
+        later = set(jobs) - set(live)   # running agents that began after the handoff was written; an ended one is not here
+        need += [(t, "missing") for t in (parsed or {}).get("MISSING", []) if t not in later]
         need += [(t, "live") for t in live if t != agent]
         lacking = list(dict.fromkeys((t, REWRITE_WHY[why]) for t, why in need if not _held(text, t)))
         if not lacking:
