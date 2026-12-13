@@ -3491,7 +3491,7 @@ def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseli
         put(c.handoff(sid), text)
         c.read(sid, c.handoff(sid))   # a read before Stop, owed by no rewrite (ruling of 16:34 CST Dec 6, 2026); it keeps each Stop case on the judgment it tests
     else:
-        put(c.handoff(sid), handoff_with(tokens))
+        put(c.handoff(sid), rewrite_text if rewrite_text is not None else handoff_with(tokens))
     if before_stop is not None:
         before_stop(c)
     calls = len(gh_calls(c))
@@ -3586,7 +3586,7 @@ def open_work_left(sentence):
 def case_audit_brief_names_paths():
     """The helper's brief names the session's transcript path and its state file, and its first line passes
     audit_spawn. A first compaction stores no dropped line, and the brief says so. After a cut, the brief asks for the
-    dropped line as MISSING, with 3 to 6 words of the lost line and never an id the handoff still holds, and does not
+    dropped line as MISSING, with a verbatim run of the lost words and never an id the handoff still holds, and does not
     paste the line. It skips a line that an earlier audit reply listed DONE or STALE, or whose PR is merged or closed,
     only when no other open work remains on that line, and it names the read `gh pr view N --json state` for a PR's
     state. DONE is a skip reason only, never a mark. An unchanged compaction carries the list, and the brief does not
@@ -3630,10 +3630,10 @@ def case_audit_brief_names_paths():
         step("after a cut, the brief asks for a dropped line as MISSING",
              "" if any("MISSING" in line for line in rules) else "the dropped-line rule names no MISSING: %r" % rules)
         sentences = dropped_rule_sentences(rules)
-        step("after a cut, the MISSING rule asks for 3 to 6 words of the lost line",
-             "" if any(re.search(r"\b(?:3|three)\s*(?:to|-)\s*(?:6|six)\s+(?:of\s+)?(?:its\s+|the\s+|that\s+)?words?\b", s, re.I)
-                       and re.search(r"\b(?:lost|missing|dropped|gone|cut|removed)\b", s, re.I) for s in sentences)
-             else "the dropped-line rule names no 3 to 6 words of the lost line: %r" % rules)
+        step("after a cut, the MISSING rule asks for a verbatim run of the lost words, with no word count",
+             "" if any(re.search(r"\bverbatim run of the lost words\b", s, re.I)
+                       and not re.search(r"\b\d+\s*(?:to|-)\s*\d+\s+words?\b", s, re.I) for s in sentences)
+             else "the dropped-line rule names no verbatim run of the lost words: %r" % rules)
         step("after a cut, the MISSING rule never takes an id the handoff still holds",
              "" if any(re.search(r"\b(?:never|not|no)\b", s, re.I) and re.search(r"\bids?\b", s, re.I)
                        and re.search(r"\b(?:still|holds|keeps)\b", s, re.I) for s in sentences)
@@ -3826,8 +3826,8 @@ def case_live_job_id_is_required():
 
 
 def case_missing_token_is_required():
-    """A token the audit lists MISSING is required in the rewrite. A multi-word token (the brief asks for 3 to 6 words
-    in backticks) is required as a whole phrase: a rewrite that keeps it on one line passes, one that drops it is
+    """A token the audit lists MISSING is required in the rewrite. A multi-word token (the brief asks for a verbatim run
+    of words in backticks) is required as a whole phrase: a rewrite that keeps it on one line passes, one that drops it is
     refused. A phrase that is emphasised still counts as kept. A phrase the rewrite wraps across a line counts as kept
     too, so Stop passes it: the words are the same words."""
     c = Case("missing")
@@ -4032,29 +4032,29 @@ def case_stale_without_landing_keeps_quote_on_gone_path():
         c.cleanup()
 
 
-def case_short_done_token_frees_no_quote():
-    """A DONE token that the old handoff holds more than once frees no quoted line, even with its landing named. `#3840`
-    is on its own line at PreCompact and again inside the quoted line, so the audit's DONE (merged) does not free the
-    quote: a rewrite that drops the quoted line is refused, naming its span. Control: the rewrite that keeps the quoted
-    line passes Stop."""
-    quoted = '- The owner wrote "%s" for `%s`.' % (QUOTE_SPAN, BASE_PR_DONE)
+def case_quote_line_with_a_kept_id_keeps_its_quote():
+    """A quote whose line names two ids: one DONE with its landing named, and one that the rewrite keeps. Every id on the
+    line must leave the rewrite for the quote to go, so the kept id holds the quote, and the rewrite that drops the quoted
+    line is refused, naming its span. Control: the rewrite that keeps the quoted line passes Stop."""
+    quoted = '- The owner wrote "%s" for `%s` and `%s`.' % (QUOTE_SPAN, BASE_PR_DONE, BASE_PR_OPEN)
     baseline = handoff_with(BASELINE) + quoted + "\n"
     reply = done_reply("- `%s` merged" % BASE_PR_DONE)
-    c1 = Case("short-done-drop")
+    c1 = Case("kept-id-drop")
     try:
         f = rewrite_flow(c1, SID, KEPT, baseline_text=baseline, owner=(QUOTE_OWNER,), reply=reply)
         if not step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
             return
         if not quote_state_step(c1, QUOTE_SPAN):
             return
-        step("a DONE token the old handoff holds twice frees no quote: the drop of the quoted line is refused, naming its span",
+        step("a quote whose line names an id the rewrite keeps is not freed by its DONE id: the drop of the quoted line is refused, naming its span",
              rewrite_block_why(f["stop"], QUOTE_SPAN))
     finally:
         c1.cleanup()
-    c2 = Case("short-done-keep")
+    c2 = Case("kept-id-keep")
     try:
         f = rewrite_flow(c2, SID, KEPT, baseline_text=baseline, owner=(QUOTE_OWNER,), reply=reply,
-                         rewrite_text=handoff_with(KEPT) + '- The owner wrote "%s" for `%s`.\n' % (QUOTE_SPAN, BASE_PR_DONE))
+                         rewrite_text=handoff_with(KEPT) + '- The owner wrote "%s" for `%s` and `%s`.\n' % (
+                             QUOTE_SPAN, BASE_PR_DONE, BASE_PR_OPEN))
         if not step("the compaction, the read and the audit spawn run, and the spawn is allowed (control)", flow_why(f)):
             return
         step("control: a rewrite that keeps the quoted line passes Stop", rewrite_passes_why(f["stop"]))
@@ -5854,8 +5854,8 @@ def case_clear_copies_cut_to_new_session():
 def case_cut_cost_refused_and_other_path_writes():
     """The cost of a cut: a handoff write that removes nothing writes no file under state/handoff, and a refused write or a
     write to another file writes none. A write that removes a line writes exactly one new file there, and the next
-    compaction reports the line. That compaction removes the file, so a later compaction on changed text reports no
-    removed line."""
+    compaction reports the line. That compaction removes the file, so a later compaction on changed text does not read it
+    again: the line stays listed once while the handoff still lacks it."""
     c = Case("cut-cost")
     try:
         put(c.handoff(SID), cut_flight([KEEP_LINE]))
@@ -5896,8 +5896,9 @@ def case_cut_cost_refused_and_other_path_writes():
         later = "- `lane:started-later` (approved 10:00 CST): begun after the cut"
         put(c.handoff(SID), cut_flight([KEEP_LINE, later]))
         step("a later compaction on changed text exits 0", exit_why(c.pre_compact(SID, c.proj)))
-        step("a later compaction on changed text lists no line the cut file held",
-             "" if not drops(cut_state(c), ASK_PHRASE) else "dropped: %r" % dropped_of(cut_state(c)))
+        step("a later compaction on changed text keeps the removed line listed once, since the handoff still lacks it",
+             "" if len([item for item in (dropped_of(cut_state(c)) or []) if ASK_PHRASE in item]) == 1
+             else "dropped: %r" % dropped_of(cut_state(c)))
     finally:
         c.cleanup()
 
@@ -5922,19 +5923,13 @@ def case_removed_line_is_listed_once():
         c.cleanup()
 
 
-def case_cut_overflow_is_bounded_and_named():
-    """Past the size limit the stored cuts stop growing, and the audit brief says how many cut lines were not stored. The
-    limit is the handoff size limit in bytes, 3.5 bytes a token, so it follows reread_check.HANDOFF_MAX_TOKENS."""
-    mod = read_check_module()
-    if not step("reread_check imports, for its HANDOFF_MAX_TOKENS",
-                 "" if mod is not None else "reread_check.py does not import"):
-        return
-    cap = (mod.HANDOFF_MAX_TOKENS * 7) // 2
+def case_cut_overflow_keeps_every_removed_line():
+    """Every removed line is stored, however many there are: the cut file has no size cap, and the audit brief names no cut
+    line as left out. Three batches of 60 lines are each added and removed before one compaction, so 180 lines are kept."""
     c = Case("cut-overflow")
     try:
         put(c.handoff(SID), cut_flight([KEEP_LINE]))
         c.pre_compact(SID, c.proj)
-        before = c.snapshot()
         for k in range(3):
             batch = ["- `lane:batch-%d-%02d` %s" % (k, i, "filler words " * 40) for i in range(60)]
             got = write_handoff(c, cut_flight([KEEP_LINE] + batch))
@@ -5945,16 +5940,15 @@ def case_cut_overflow_is_bounded_and_named():
             if not step("batch %d: the write that removes them is allowed" % k, allowed_why(got)):
                 return
             put(c.handoff(SID), cut_flight([KEEP_LINE]))
-        grown = sum(len(data or b"") for path, data in c.changed(before).items()
-                    if os.path.relpath(path, c.cfg).startswith(os.path.join("state", "handoff")))
-        step("the stored cuts stay within twice the size limit in bytes",
-             "" if grown <= 2 * cap else "bytes: %d, limit %d" % (grown, cap))
         step("the next compaction exits 0", exit_why(c.pre_compact(SID, c.proj)))
+        stored = [item for item in (dropped_of(cut_state(c)) or []) if "lane:batch-" in item]
+        step("the next compaction stores every removed line: 180 of 180",
+             "" if len(stored) == 180 else "stored %d of 180" % len(stored))
         proc = c.run(PRECOMPACT, "--audit-brief", {"session_id": SID, "hook_event_name": "PreCompact",
                                                     "transcript_path": SESSION_TRANSCRIPT, "cwd": c.proj})
-        step("the audit brief names the cut lines that were not stored",
-             "" if re.search(r"\b\d+ more cut lines?\b[^\n]*not stored", proc.stdout or "")
-             else "the brief names no overflow: %r" % tail(proc.stdout, 160))
+        step("the audit brief names no cut line as left out",
+             "" if not re.search(r"\b\d+ more cut lines?\b", proc.stdout or "")
+             else "the brief names an overflow: %r" % tail(proc.stdout, 160))
     finally:
         c.cleanup()
 
@@ -6098,7 +6092,7 @@ def main() -> int:
     run_case(case_stale_without_landing_keeps_quote_on_id_path)
     run_case(case_done_without_landing_keeps_quote_on_gone_path)
     run_case(case_stale_without_landing_keeps_quote_on_gone_path)
-    run_case(case_short_done_token_frees_no_quote)
+    run_case(case_quote_line_with_a_kept_id_keeps_its_quote)
     run_case(case_many_missing_tokens_end_the_list_with_the_total)
     run_case(case_unreadable_audit_falls_back)
     run_case(case_stop_quiet_while_audit_runs)
@@ -6179,7 +6173,7 @@ def main() -> int:
     run_case(case_clear_copies_cut_to_new_session)
     run_case(case_cut_cost_refused_and_other_path_writes)
     run_case(case_removed_line_is_listed_once)
-    run_case(case_cut_overflow_is_bounded_and_named)
+    run_case(case_cut_overflow_keeps_every_removed_line)
 
     if FAILED:
         print()
