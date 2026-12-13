@@ -30,6 +30,8 @@ NEAR_CUTOFF = 0.75
 HANDOFF_TOOLS = ("Write", "Edit", "MultiEdit")
 INTERRUPTED = "[Request interrupted"
 INHERITED = re.compile(r"copy of the handoff of session ([A-Za-z0-9_-]+)")
+# The user record's key as the transcript writes it: JSON may put white space around the colon.
+_USER_TYPE = re.compile(rb'"type"\s*:\s*"user"')
 _MARK = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 QUOTE_MIN = 12        # characters of a quoted span of the handoff that may be his words
 QUOTE_MAX = 400
@@ -70,7 +72,7 @@ def owner_messages(transcript):
     import override  # the one test of what is the owner's own typed turn (lint/_transcript.py owner_text inside)
     found, asked = [], set()
     for n, raw in _lines(transcript):
-        user = b'"type":"user"' in raw
+        user = _USER_TYPE.search(raw) is not None
         queued = b"queued_command" in raw
         ask = b"AskUserQuestion" in raw
         waits = bool(asked) and any(i.encode() in raw for i in asked)

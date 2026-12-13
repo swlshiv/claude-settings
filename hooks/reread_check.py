@@ -531,11 +531,21 @@ def parse_audit(text):
 _LANDING = re.compile(r"#\d{1,6}\b|\bfb-\d+(?:-\d+)+\b|\b(?:merged|landed|closed|answered|withdr[ae]w[n]?)\b", re.IGNORECASE)
 
 
-def done_landed(text):
-    """The DONE tokens of an audit reply whose line, with the token itself left out, names the landing pull request, the
-    closed item or the withdrawal (_LANDING). Only such a line frees a token that the other audit lists MISSING."""
-    return {t for heading, line, tokens in _walk(text) if heading == "DONE" for t in tokens
+def done_landed(text, headings=("DONE",)):
+    """The tokens of an audit reply's `headings` lines (DONE by default) whose line, with the token itself left out, names
+    the landing pull request, the closed item or the withdrawal (_LANDING). Only such a line frees a token that the other
+    audit lists MISSING (DONE), and a line that quotes the owner (DONE and STALE: quote_freed)."""
+    return {t for heading, line, tokens in _walk(text) if heading in headings for t in tokens
             if _LANDING.search(line.replace("`%s`" % t, " "))}
+
+
+def audit_landed(scans, headings=("DONE", "STALE")):
+    """done_landed of each audit's reply in `scans` (_scan_audits), joined. Empty when `scans` is empty or None."""
+    out = set()
+    for scan in (scans or {}).values():
+        text = _reply_text(scan["texts"])
+        out |= done_landed(text, headings) if text else set()
+    return out
 
 
 # The text of a background launch's own result, which names the agent: the one source when the record has no toolUseResult.
@@ -662,16 +672,16 @@ def audit_reply(transcript, scans=None):
     scans = _scan_audits(transcript, True) if scans is None else scans
     if not scans:
         return None, None
-    lists, agent, landed = {}, None, set()
+    lists, agent = {}, None
     for scan in scans.values():
         text = _reply_text(scan["texts"])
         parsed = parse_audit(text) if text else None
-        landed |= done_landed(text) if text else set()
         for heading, tokens in (parsed or {}).items():
             lists.setdefault(heading, []).extend(tokens)
         if scan["agent"] and (agent is None or not parsed):
             agent = scan["agent"]
     if "MISSING" in lists:
+        landed = audit_landed(scans, ("DONE",))
         lists["MISSING"] = [t for t in lists["MISSING"] if t not in landed]
     return agent, lists or None
 
@@ -789,9 +799,11 @@ def read_quotes(sid):
 
 
 def quote_freed(span, ids, text, gone, kept):
-    """True when the rewrite may lose a line that quotes the owner (`span`, on a line that held `ids`): an audit's DONE or
-    STALE token reads inside it or holds it (`gone`, 12 or more characters), or every id of its line has gone from `text`
-    with a proof (it is none of `kept`, the baseline items the rewrite may not drop): the work landed, or he withdrew it."""
+    """True when the rewrite may lose a line that quotes the owner (`span`, on a line that held `ids`): a token of an
+    audit's DONE or STALE line that names the landing reads inside it or holds it (`gone`, 12 or more characters), or
+    every id of its line has gone from `text` with a proof (it is none of `kept`, the baseline items the rewrite may not
+    drop): the work landed, or he withdrew it. The caller passes the landed tokens only (audit_landed) as `gone`, and
+    judges `kept` against them, so an audit line that names no landing frees neither path."""
     fs = fold(span)
     if any(len(ft) >= 12 and (ft in fs or fs in ft) for ft in map(fold, gone)):
         return True
@@ -1004,7 +1016,7 @@ def rewrite_check(payload):
             return ""
         base = found[0]
         path = payload.get("transcript_path")
-        parsed, agents, live = None, set(), []
+        parsed, agents, live, scans = None, set(), [], None
         if isinstance(path, str) and path:
             scans = _scan_audits(path, True)
             if scans is None:
@@ -1037,7 +1049,14 @@ def rewrite_check(payload):
         need = [(t, "base") for t in kept]
         need += [(t, "missing") for t in (parsed or {}).get("MISSING", [])]
         need += [(t, "live") for t in live]
-        need += [(q, "quote") for q, ids in read_quotes(sid) if not quote_freed(q, ids, text, audit_gone, kept)]
+        quotes = read_quotes(sid)
+        if quotes:
+            # A quote goes only when its work landed or he withdrew it, so an audit token on a line that names none
+            # frees neither the span nor its ids: the ids are judged again against the landed tokens alone.
+            landed = audit_landed(scans)
+            kept_quotes = judge_items(base, text, landed,
+                                      lambda absent: read_proofs(sid) | gone_plans(absent, payload.get("cwd")))
+            need += [(q, "quote") for q, ids in quotes if not quote_freed(q, ids, text, landed, kept_quotes)]
         lacking = list(dict.fromkeys((t, REWRITE_WHY[why]) for t, why in need if not _held(text, t)))
         if not lacking:
             os.remove(flag)
