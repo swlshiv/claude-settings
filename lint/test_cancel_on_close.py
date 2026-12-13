@@ -13,7 +13,10 @@ reader. ScriptMain also proves an open ready PR cancels nothing, and an open dra
 and no run on another PR's head, and reports unknown when its run list cannot be read. On the draft path, main cancels
 the checks runs created before the newest converted_to_draft event, keeps the ones created at or after it, reads the
 events once, and reports unknown when the events read fails or holds no converted_to_draft event. WorkflowShape proves
-the workflow fires on converted_to_draft as well as closed.
+the workflow fires on converted_to_draft as well as closed, and on merge_group checks_requested. QueueSelects proves
+select_replaced_queue_runs picks an older unfinished queue run of the same pull request at another head, never the newest,
+never another pull request's, never a run of another event or workflow, never a run at the group's own head. QueueCancel
+proves cancel_replaced_queue_runs cancels what it picks, and cancels nothing when a read fails.
 
 Run with:  python3 lint/test_cancel_on_close.py -v
 """
@@ -54,6 +57,15 @@ BETWEEN_DRAFTS = "2026-11-25T13:00:00Z"
 BEFORE_DRAFT = "2026-11-25T14:00:00Z"
 DRAFT_AT = "2026-11-25T15:00:00Z"
 AFTER_DRAFT = "2026-11-25T16:00:00Z"
+# A merge queue names its pull request in the group's branch: gh-readonly-queue/<base>/pr-<n>-<sha>. pr-47 is a prefix of pr-478.
+QUEUE_PR = 47
+OTHER_QUEUE_PR = 478
+OLD_QUEUE_RUN = 101
+NEW_QUEUE_RUN = 202
+OWN_RUN = 303  # the cancel-on-close run that the merge_group event started; it names the new group's branch and head
+THIRD_SHA = "1234567890abcdef1234567890abcdef12345678"
+CHECKS_NAME = "checks"
+CANCEL_NAME = "cancel-on-close"
 
 
 def read_text(path):
@@ -237,8 +249,13 @@ class WorkflowShape(unittest.TestCase):
         self.assertTrue(os.path.isfile(WORKFLOW), "the workflow .github/workflows/cancel-on-close.yml is absent")
 
     def test_trigger_names_no_event_but_pull_request(self):
-        self.assertEqual(sorted(triggers(self.text()) or {}), ["pull_request"],
-                         "the workflow's events are not only pull_request")
+        # The workflow fires on merge_group too: a queue run's replaced group is cancelled from there.
+        self.assertEqual(sorted(triggers(self.text()) or {}), ["merge_group", "pull_request"],
+                         "the workflow's events are not pull_request and merge_group")
+
+    def test_merge_group_is_triggered_on_checks_requested(self):
+        self.assertEqual((triggers(self.text()) or {}).get("merge_group"), ["checks_requested"],
+                         "the merge_group types are not [checks_requested]")
 
     def test_trigger_has_no_pull_request_target(self):
         self.assertNotIn("pull_request_target", triggers(self.text()) or {},
@@ -464,8 +481,9 @@ class FakeGh:
     would then cancel nothing, and a case would fail for a cause other than its own."""
 
     def __init__(self, runs=(), states=("closed",), pr=None, open_prs=(), pr_read_fails=False, open_read_fails=False,
-                 runs_read_fails=False, events=(), events_read_fails=False):
+                 runs_read_fails=False, events=(), events_read_fails=False, own=None, own_read_fails=False):
         self.runs, self.states = list(runs), list(states)
+        self.own, self.own_read_fails = own, own_read_fails
         self.pr = pr_dict() if pr is None else pr
         self.open_prs = list(open_prs)
         self.pr_read_fails, self.open_read_fails = pr_read_fails, open_read_fails
@@ -497,6 +515,12 @@ class FakeGh:
             if self.events_read_fails:
                 return done(argv, 1, "", "fake gh: the events read failed")
             return served(argv, self.events, jq)
+        if path == f"{RUNS_ROUTE}/{OWN_RUN}":
+            if self.own_read_fails:
+                return done(argv, 1, "", "fake gh: the own run read failed")
+            if self.own is None:
+                return done(argv, 1, "", "fake gh: no case gives an own run")
+            return served(argv, self.own, jq)
         if path and CANCEL_RE.fullmatch(path):
             return done(argv, 0, "")
         return done(argv, 1, "", "fake gh: no case names this endpoint: " + " ".join(argv))
@@ -975,6 +999,120 @@ class ScriptMain(ScriptCase):
         err, fake, _ = self.run_main([run_of(id=101)], states=("closed",),
                                      events=[event_of("converted_to_draft", DRAFT_AT)])
         self.assertEqual(events_calls(fake.calls), [], "the closed path read the PR's events")
+
+
+def queue_branch(number, sha):
+    """The branch a merge queue gives a group: gh-readonly-queue/<base>/pr-<n>-<sha>."""
+    return f"gh-readonly-queue/{DEFAULT}/pr-{number}-{sha}"
+
+
+def queue_run(run_id, number, sha, **changes):
+    """An unfinished merge_group checks run of pull request `number` at the group head `sha`. GitHub lists no PR for it."""
+    run = run_of(id=run_id, event="merge_group", status="in_progress", name=CHECKS_NAME,
+                 head_branch=queue_branch(number, sha), head_sha=sha)
+    run.update(changes)
+    return run
+
+
+def own_run(number=QUEUE_PR, sha=HEAD_SHA):
+    """The cancel-on-close run that a merge_group event started: it names the new group's branch and head."""
+    return run_of(id=OWN_RUN, event="merge_group", status="in_progress", name=CANCEL_NAME,
+                  head_branch=queue_branch(number, sha), head_sha=sha)
+
+
+def queue_page():
+    """One replaced queue group, the new group of the same pull request, and the cancel run the merge_group event started."""
+    return [queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA), queue_run(NEW_QUEUE_RUN, QUEUE_PR, HEAD_SHA), own_run()]
+
+
+class QueueSelects(ScriptCase):
+    """select_replaced_queue_runs(runs, own_run, repo) -> the ids of the queue runs to cancel. own_run is the run that a
+    merge_group event started. A run is picked when it is an unfinished merge_group checks run of the same pull request, at
+    another head, below the newest queue run of that pull request. A run of another pull request, of another event or
+    workflow, or at the group's own head is never picked."""
+
+    def picks(self, runs, own=None, repo=REPO_FULL):
+        mod = self.module()
+        fn = getattr(mod, "select_replaced_queue_runs", None)
+        if fn is None:
+            # The script has no queue pick yet, so the old script picks no queue run. The stand-in gives that answer, and the
+            # case fails on the missing pick, not on a missing name.
+            return []
+        return sorted(fn(runs, own_run() if own is None else own, repo))
+
+    def test_the_older_queue_run_of_this_pr_at_another_head_is_picked(self):
+        got = self.picks([queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA), queue_run(NEW_QUEUE_RUN, QUEUE_PR, HEAD_SHA)])
+        self.assertEqual(got, [OLD_QUEUE_RUN], "the replaced queue run of this pull request is not picked")
+
+    def test_the_newest_queue_run_of_this_pr_is_never_picked(self):
+        got = self.picks([queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA), queue_run(NEW_QUEUE_RUN, QUEUE_PR, THIRD_SHA)])
+        self.assertNotIn(NEW_QUEUE_RUN, got, "the newest queue run of this pull request is picked")
+
+    def test_a_single_queue_run_picks_nothing(self):
+        got = self.picks([queue_run(NEW_QUEUE_RUN, QUEUE_PR, THIRD_SHA)])
+        self.assertEqual(got, [], "a lone queue run of this pull request is picked")
+
+    def test_a_queue_run_of_another_pr_is_never_picked(self):
+        # pr-47 is a prefix of pr-478: a prefix match on the branch name picks the other pull request's run.
+        got = self.picks([queue_run(OLD_QUEUE_RUN, OTHER_QUEUE_PR, OLD_SHA), queue_run(NEW_QUEUE_RUN, QUEUE_PR, THIRD_SHA)])
+        self.assertEqual(got, [], "a queue run of pr-478 is picked when pr-47 is replaced")
+
+    def test_a_pull_request_or_push_run_is_never_picked(self):
+        runs = [queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA, event="pull_request"),
+                queue_run(103, QUEUE_PR, OLD_SHA, event="push"),
+                queue_run(NEW_QUEUE_RUN, QUEUE_PR, THIRD_SHA)]
+        self.assertEqual(self.picks(runs), [], "a pull_request or push run is picked as a replaced queue run")
+
+    def test_a_run_of_another_workflow_is_never_picked(self):
+        runs = [queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA, name=CANCEL_NAME),
+                queue_run(NEW_QUEUE_RUN, QUEUE_PR, THIRD_SHA)]
+        self.assertEqual(self.picks(runs), [], "a merge_group run of another workflow is picked as a replaced queue run")
+
+    def test_a_run_at_the_groups_own_head_is_never_picked(self):
+        runs = [queue_run(OLD_QUEUE_RUN, QUEUE_PR, HEAD_SHA), queue_run(NEW_QUEUE_RUN, QUEUE_PR, HEAD_SHA)]
+        self.assertEqual(self.picks(runs), [], "a queue run at the new group's own head is picked")
+
+
+class QueueCancel(ScriptCase):
+    """cancel_replaced_queue_runs(repo, own_run_id) cancels what select_replaced_queue_runs picks. It reads the own run and
+    the unfinished runs with GET calls, and cancels nothing when either read fails."""
+
+    def cancel(self, fake):
+        mod = self.module()
+        fn = getattr(mod, "cancel_replaced_queue_runs", None)
+        if fn is None:
+            # The old script cancels no queue run and calls no gh. The stand-in gives that answer, so the case fails on the
+            # missing cancel, not on a missing name.
+            return
+        err, out = io.StringIO(), io.StringIO()
+        with mock.patch.object(mod.subprocess, "run", fake), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            try:
+                fn(REPO_FULL, OWN_RUN)
+            except Exception as e:
+                self.fail(f"cancel_replaced_queue_runs raised {type(e).__name__}: {e}")
+
+    def test_the_queue_path_cancels_the_replaced_run_and_never_the_newest(self):
+        fake = FakeGh(runs=queue_page(), own=own_run())
+        self.cancel(fake)
+        self.assertEqual(cancelled_ids(fake.calls), [OLD_QUEUE_RUN],
+                         "the queue path did not cancel the replaced queue run alone")
+
+    def test_a_failed_run_list_read_cancels_nothing(self):
+        fake = FakeGh(runs=queue_page(), own=own_run(), runs_read_fails=True)
+        self.cancel(fake)
+        self.assertEqual(cancelled_ids(fake.calls), [], "a failed run list read still cancelled a run")
+
+    def test_a_failed_own_run_read_cancels_nothing(self):
+        fake = FakeGh(runs=queue_page(), own=own_run(), own_read_fails=True)
+        self.cancel(fake)
+        self.assertEqual(cancelled_ids(fake.calls), [], "a failed read of the own run still cancelled a run")
+
+    def test_every_queue_path_read_is_a_get(self):
+        fake = FakeGh(runs=queue_page(), own=own_run())
+        self.cancel(fake)
+        reads = [argv for argv in fake.calls if not CANCEL_RE.fullmatch(path_of(argv) or "")]
+        self.assertTrue(all(has_get(argv) for argv in reads), "a queue path read does not say -X GET")
 
 
 class ParserControl(unittest.TestCase):
