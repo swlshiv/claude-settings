@@ -50,12 +50,14 @@ two literals, and a list built by `+`, `*` or a spread (only the literal strings
 count); two files whose markers name each other (each is a stated copy of the other, so no list is the home).
 
 Exit 0 clean. Exit 1 on a copy or a bad marker, one line each:
-    <path>:<line>: copied-lists: <k> of <n> strings are held by <home-path>:<home-line>. Fix: import or read the home.
+    <path>:<line>: copied-lists: <k> of <n> strings are held by <home-path>:<home-line>. Fix: import or read the home.<second way>
+The second way (second_way): a Python copy is told to put `# copy-of: <home-path>: <reason>` on the line above the list, a JSON copy to
+add a JSON_KEPT row, a workflow copy nothing, each only where a pointer cannot work and a check or test keeps the two equal.
 Exit 2 is unknown, never a pass: `unknown: base <REF> not in this clone`, and `unknown: <path>: ...` for a changed file that is
 not UTF-8 text, does not parse, or that git shows only as binary or untracked. A refusal beside an unknown exits 1.
 
 SHARE and FLOOR are the two fixed numbers. The comment on each says what the next value up and down does on this tree. No path is
-skipped: docs, mods, fixtures and lock files change no copy of the 342 on this tree.
+skipped: docs, mods, fixtures and lock files change no copy found in the sweep of Dec 12, 2026.
 
 Cost: no hook, no log, no timer, no process left running. With --base: one `git diff`, one `git merge-base`, one `git ls-files`, one `git grep` for the markers, a
 read of the text of each tracked .py, .json and workflow file, a parse of the files that spell enough of the judged strings to hold
@@ -91,8 +93,7 @@ import workflow_steps  # noqa: E402  the one home of the workflow step reader
 
 Unread = narration.Unread
 
-# SHARE and FLOOR are the check's two fixed numbers. Each was swept on this tree on Dec 12, 2026 with `--all` (1437 lists of 6 strings or
-# more; 330 copies then, 342 since a product list that a test holds counts), and the lists a step adds or drops were read by hand from a random sample.
+# SHARE and FLOOR are the check's two fixed numbers. Each was swept on this tree on Dec 12, 2026 with `--all`, and the lists a step adds or drops were read by hand from a random sample.
 #
 # SHARE, the percent of a list's strings that another file's list must hold. At 75, 18 lists more read as copies, 6 of 8 and 9 of 12
 # lists; 2 of 10 sampled are real (the shell names of `FG_INTERPRETERS` in hooks/guard_stream.py), the rest share a vocabulary by chance:
@@ -118,6 +119,20 @@ JSON_KEPT = {
 MARKER = re.compile(r"#\s*copy-of:\s*([^\s:]*)[ \t]*(?::[ \t]*(.*))?$")
 WORKFLOWS = ".github/workflows/"
 TEST_HOME_FIX = "move the list to one non-test file, and import it in both."  # the only home is a test: the fix never says to import from one
+
+# The second way out is right only where a pointer cannot work and a check or test keeps the two equal; an exception with no such check is refused.
+SECOND_WAY = " Or, only where a pointer cannot work and a check or test keeps the two equal, "
+
+
+def second_way(lst, home):
+    """The second way out, named in the refusal line: the marker line for a Python copy, the JSON_KEPT row for a JSON one, none for a
+    workflow (it takes no comment and no row, so its fix is to read the home)."""
+    kind = kind_of(lst.path)
+    if kind == "python":
+        return SECOND_WAY + "put `# copy-of: %s: <reason>` on the line above the list." % home.path
+    if kind == "json":
+        return SECOND_WAY + "add a JSON_KEPT row that names the test."
+    return ""
 
 
 class Lst:
@@ -218,10 +233,28 @@ def json_paths(value, here, found):
             json_paths(child, "%s[%d]" % (here, n), found)
 
 
-def workflow_value(raw):
-    """A step's `name:` or `run:` value without its inline comment or its quotes."""
-    value = workflow_steps.drop_comment(raw or "").strip()
+def unquoted(value):
+    """`value` without one pair of quotes around the whole of it."""
     return value[1:-1] if len(value) > 1 and value[0] == value[-1] and value[0] in "'\"" else value
+
+
+def workflow_value(raw):
+    """A step's `name:` or `uses:` value without its inline comment or its quotes."""
+    return unquoted(workflow_steps.drop_comment(raw or "").strip())
+
+
+def run_lines(body):
+    """The command lines of a `run:` body, each without its shell comment and its quotes. The body is shell text, so a `#` inside
+    quotes (`echo "a # b"`) is no comment: the shell scan of lint/check_comment_narration.py finds the comments. A body that scan
+    cannot read (an unclosed quote) falls back to the YAML rule of `workflow_steps.drop_comment`, line by line."""
+    try:
+        src = "\n" + body  # the lead newline makes a `#!` first line a comment, as the YAML rule read it
+        spans = narration.shell_comment_spans("run body", src)
+    except narration.Unread:
+        return [v for v in (workflow_value(line) for line in body.split("\n")) if v]
+    for start, end in reversed(spans):
+        src = src[:start] + src[end:]
+    return [v for v in (unquoted(line.strip()) for line in src.split("\n")) if v]
 
 
 def workflow_lists(path, text):
@@ -244,10 +277,8 @@ def workflow_lists(path, text):
                 name = "uses: " + uses  # an unnamed step is its `uses:` line, as lint/test_checks_step_scope.py `identity` names it
             if name:
                 names.append((name, line))
-            for run in (workflow_steps.run_body(step) or "").rstrip("\n").split("\n"):
-                run = workflow_value(run)  # each line of a multi-line run body is a command, as lint/test_windows_split.py LINUX_SUITES spells them
-                if run:
-                    runs.append((run, line))
+            for run in run_lines((workflow_steps.run_body(step) or "").rstrip("\n")):  # each line of a multi-line run body is a command, as lint/test_windows_split.py LINUX_SUITES spells them
+                runs.append((run, line))
     out = []
     for members in (names, runs):
         if len({s for s, _ in members}) >= FLOOR:
@@ -401,7 +432,7 @@ def judge(root, lists, candidates, in_range, comments_of, unchanged=(), fresh=No
                  if not states_copy_of(other, lst.path, comments_of) and is_home(lst, other, mutual)]
         if homes:
             k, home = min(homes, key=lambda h: (is_test(h[1].path), -h[0], rank_key(h[1].path), h[1].line))
-            fix = TEST_HOME_FIX if is_test(home.path) else "import or read the home."
+            fix = (TEST_HOME_FIX if is_test(home.path) else "import or read the home.") + second_way(lst, home)
             out.append((lst.path, lst.line, "%s:%d: copied-lists: %d of %d strings are held by %s:%d. Fix: %s"
                         % (lst.path, lst.line, k, len(lst.strings), home.path, home.line, fix)))
     return [text for _, _, text in sorted(out)]
