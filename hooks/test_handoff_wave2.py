@@ -404,6 +404,10 @@ def stub_path(folder, git_folder):
     names = ("gh", "gh.exe", "gh.cmd", "gh.bat")
     keep = [p for p in os.environ.get("PATH", "").split(os.pathsep)
             if p and not any(os.path.isfile(os.path.join(p, n)) for n in names)]
+    # A real gh can sit beside ps (/usr/bin on Linux), so that folder is left off: the fork cases still need ps.
+    ps = shutil.which("ps")
+    if ps and os.name != "nt" and not os.path.lexists(os.path.join(folder, "ps")):
+        os.symlink(ps, os.path.join(folder, "ps"))
     return os.pathsep.join([folder, git_folder] + keep)
 
 
@@ -831,7 +835,7 @@ def case_quiet_session_found_by_fallback():
 
 def case_reorient_matches_either_spelling_of_proj():
     """The project dir given as its 8.3 short name or its long name names the same handoff,
-    for clear (through the pointer) and for fork (through the newest handoff). Skips, with the
+    for clear (through the pointer, then the newest handoff). A fork reads no dir. Skips, with the
     reason, where this platform or volume has no 8.3 name for the dir."""
     c = Case("dot3_dir")
     try:
@@ -841,7 +845,7 @@ def case_reorient_matches_either_spelling_of_proj():
             return
         c.link("p-old", c.proj, age=0)
         c.session_end("p-old", "clear", cwd=c.proj)
-        for source in ("clear", "fork"):
+        for source in ("clear",):
             for label, cwd in (("short", short), ("long", long_name)):
                 out = c.reorient("new-%s-%s" % (source, label), source, cwd=cwd).stdout
                 check("reorient %s, dir given as its %s name: names the project's handoff "
