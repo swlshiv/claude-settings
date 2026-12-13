@@ -5574,9 +5574,9 @@ def case_offers_options_reads_keys_not_list_items():
 
 def case_reply_form_hit_reads_bulleted_form_lines():
     # A bulleted Goal and Problem line is read as a line, so the first miss is the missing Based on line.
-    # The rest reads each question of an item on its own: a bold Goal label is a Goal line, and two full questions
-    # pass whether split by Goal or by a change of option digit, and a colon after a digit key (`2x: slow`) splits none.
-    # A second pick with no form lines, or a second
+    # The rest reads each question of an item on its own: a bold form label is its plain line, and two full questions
+    # pass whether split by Goal or by a change of option digit. A colon after a digit key splits only at `2a:`, the
+    # first option (`2x: slow` splits none). A second pick with no form lines, or a second
     # question with no Problem line, is named as that miss (question_form.reply_questions splits the item).
     import question_form as QF
     section = ("Two ways:\n- Goal: the stamp check runs in the lint job\n"
@@ -5593,6 +5593,16 @@ def case_reply_form_hit_reads_bulleted_form_lines():
                          "A (my pick): fold", "B: add"])
         got = QF.reply_form_hit(bold)
         check("reply form: a bold Goal label (%s) is a Goal line" % label, got == ("", ""), got)
+    # Each form label may be bold: Problem and Based on read as the plain line, the colon inside the bold or after it.
+    for label in ("**Problem (rule):**", "**Problem (rule)**:", "**Problem** (rule):"):
+        bold = "\n".join(["Two ways:", goal_one, label + " the pick needs your word", based[0], "A (my pick): fold", "B: add"])
+        got = QF.reply_form_hit(bold)
+        check("reply form: a bold Problem label (%s) is a Problem line" % label, got == ("", ""), got)
+    for label in ("**Based on (read):**", "**Based on** (read):"):
+        bold = "\n".join(["Two ways:", goal_one, problem, label + " the report guard reads the item (hooks/guard.py:120)",
+                          "A (my pick): fold", "B: add"])
+        got = QF.reply_form_hit(bold)
+        check("reply form: a bold Based on label (%s) is a Based on line" % label, got == ("", ""), got)
     bare = "\n".join(["Two ways:", "**Goal:**", problem, based[0], "A (my pick): fold", "B: add"])
     got = QF.reply_form_hit(bare)
     check("reply form: a bare bold Goal label is no Goal line", got[1] == "no Goal line", got)
@@ -5624,6 +5634,12 @@ def case_reply_form_hit_reads_bulleted_form_lines():
     got = QF.reply_form_hit(evidence)
     check("reply form: one full question with unbulleted 2x: and 3x: lines passes, with no form hit",
           got == ("", ""), got)
+    # `2a:` starts a second question as `2a)` does: it is the first option of that question. Its partner is a colon
+    # too, so only the first option can split the item.
+    for first_key, second_key in (("2a)", "2b)"), ("2a:", "2b:")):
+        section = "\n".join(["Two questions:"] + first + ["1a) fold", "1b) add", first_key + " keep", second_key + " drop"])
+        check("reply questions: %s starts a second question" % first_key, len(QF.reply_questions(section)) == 2,
+              QF.reply_questions(section))
 
 
 def case_based_source_hit_names_and_reads_sources():
@@ -5651,6 +5667,12 @@ def case_based_source_hit_names_and_reads_sources():
           QF.based_source_hit(run, ["gh run view 123456"]) == "", QF.based_source_hit(run, ["gh run view 123456"]))
     check("based source: a run id no read holds is refused",
           "has not read" in QF.based_source_hit(run, ["docs/todo.md"]), QF.based_source_hit(run, ["docs/todo.md"]))
+    bold_read = "Two ways:\n**Based on (read):** the report guard reads it (hooks/guard.py:120)"
+    check("based source: a bold Based on (read) line naming a source no read holds is refused",
+          "has not read" in QF.based_source_hit(bold_read, ["docs/todo.md"]),
+          QF.based_source_hit(bold_read, ["docs/todo.md"]))
+    check("based source: a bold Based on (read) line naming a source a read holds passes",
+          QF.based_source_hit(bold_read, ["hooks/guard.py"]) == "", QF.based_source_hit(bold_read, ["hooks/guard.py"]))
 
 
 def main():
