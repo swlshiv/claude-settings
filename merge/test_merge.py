@@ -8936,9 +8936,15 @@ class RestRoutes(Env):
         self.assertNotIsInstance(raised.exception, merge.NetStop)
         self.assertEqual((self.paused, self.gh_state("route_failed")), ([], {"pr": 1}))
 
-class GhStderrHint(GhHalf):
+class GhStderrHint(Env):
     """Host reads against the REST shim (FAKE_GH_PR) with STDERR_HINT on stderr for the route a case names (the shim's stderr_hint knob).
-    A read gives gh's stdout alone. A failed call keeps its stderr text (the shim's errors_on_stderr knob)."""
+    A read gives gh's stdout alone. A failed call keeps its stderr text (the shim's errors_on_stderr knob).
+    Not a GhHalf subclass: the GhHalf tests must not run twice."""
+    set, gh_host = GhHalf.set, GhHalf.gh_host
+
+    def setUp(self):  # the fake-gh setup of GhHalf.setUp, without its tests
+        Env.setUp(self)
+        gh_case_setup(self)
 
     def parsed(self, call, what):
         """The value of `call`. A reply that does not parse, or a read the Host refuses as unreadable, fails this case by name: the stderr text reached it."""
@@ -12181,7 +12187,6 @@ class SliceSelector(unittest.TestCase):
             "Flow.test_afterMerge_runs_in_git_bash_not_the_wsl_stub",
             "Flow.test_full_merge_claims_pushes_merges_syncs_cleans",
             "GhHalf.test_an_empty_required_list_is_refused",
-            "GhStderrHint.test_an_empty_required_list_is_refused",  # inherited from GhHalf: GhStderrHint(GhHalf) carries the windows mark with it
             "LockHolder.test_a_lock_with_no_platform_line_reads_cannot_tell_never_dead",
             "LockHolder.test_a_lock_on_this_host_whose_pid_is_gone_is_taken_over_with_one_line",
             "LockHolder.test_the_lock_records_the_holder_and_a_second_run_sees_it_alive",
