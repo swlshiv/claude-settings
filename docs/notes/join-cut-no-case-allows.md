@@ -1,0 +1,1 @@
+- join-cut-no-case-allows: No case allows `" ".join(cut)` (#4713 review). Seen: 2026-12-12 x1
