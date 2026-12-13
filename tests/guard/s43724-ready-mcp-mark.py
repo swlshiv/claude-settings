@@ -20,6 +20,10 @@ RPM_NO_PASS = os.path.join(RPM, "no-pass.jsonl")               # a Bash call tha
 RPM_OLD_PASS = os.path.join(RPM, "pass-older-head.jsonl")      # a pass on feat-current^, the head before feat-current
 RPM_PASS = os.path.join(RPM, "pass-current-head.jsonl")        # a pass on feat-current, the current head
 RPM_CLAIM_PASS = os.path.join(RPM, "pass-claim-head.jsonl")    # a pass on feat-claim, then the Record-claim stop of the draft step
+sys.path.insert(0, os.path.join(REPO, "merge"))
+import merge as ready_merge  # noqa: E402  the one home of READY_PASS_FMT: the bracket case builds its pass line from it, never a copy
+RPM_BRACKET_PASS = os.path.join(RPM, "bracket-check-pass-current-head.jsonl")  # a pass whose checks hold a bracket (a real check name), on feat-current
+RPM_BRACKET_OLD = os.path.join(RPM, "bracket-check-pass-older-head.jsonl")     # the same pass, on feat-current^
 RPM_REMEDY = ("merge 12 --ready",)                              # the refusal names the ready run the session must make
 RPM_TARGET_LACKS = ("update_pull_request", "gh pr ready")       # the refusal never names the forbidden mark (the target)
 RPM_CONFIRM_PASS = os.path.join(RPM, "confirm-pass-current-head.jsonl")   # `merge 12 --confirm` on the draft: a pass on feat-current
@@ -141,6 +145,21 @@ def _rpm_dry_line(head, dry):
 def _rpm_unchecked_line(head):
     """The line the draft step prints on a base other than the default, with no ready checks: the one line that names its head (merge/merge.py)."""
     return "merge: the draft step ran no checks on #12 at %s. Nothing was pushed." % head[:9]
+
+
+def _rpm_bracket_checks():
+    """The real ready checks of this repo (merge.readyChecks in .github/stamp.json, read here, never copied). Scope before subject: the list is
+    non-empty and one of its names holds a bracket, so the pass built from it holds one."""
+    import json
+    with open(os.path.join(REPO, ".github", "stamp.json"), encoding="utf-8") as handle:
+        names = json.load(handle)["merge"]["readyChecks"]
+    _rpr_need(bool(names) and any(")" in name for name in names), "merge.readyChecks in .github/stamp.json holds no name with a bracket")
+    return names
+
+
+def _rpm_bracket_pass(sha):
+    """The pass line merge prints (merge.READY_PASS_FMT) for the real ready checks, one of which holds a bracket."""
+    return ready_merge.READY_PASS_FMT.format(checks=", ".join(_rpm_bracket_checks()), sha=sha[:9])
 
 
 def _rpm_claim_stop(sha):
@@ -356,6 +375,8 @@ def _build_readymark():
         RPM_UNCHECKED_OLD: _rpm_ready_run("unchecked-old", RPM_NO_CHECKS, RPM_NOT_DEFAULT, _rpm_unchecked_line(dev_behind_older), RPM_DRAFT_LINE),
         RPM_CLAIM_STOP: _rpm_ready_run("claim-stop-now", RPM_NO_CHECKS, _rpm_claim_stop(claim)),
         RPM_CLAIM_STOP_OLD: _rpm_ready_run("claim-stop-old", RPM_NO_CHECKS, _rpm_claim_stop(claim_older)),
+        RPM_BRACKET_PASS: _rpm_ready_run("bracket-now", _rpm_bracket_pass(current), RPM_DRAFT_LINE),
+        RPM_BRACKET_OLD: _rpm_ready_run("bracket-old", _rpm_bracket_pass(older), RPM_DRAFT_LINE),
         RPM_BG_READ: _rpm_bg_start("bg-read-start", "bgread", MERGE_SHIM + " 12 --ready") + _rpm_bg_read("bg-read-read", "bgread", outputs["bgread"]),
         RPM_BG_CAT: _rpm_bg_start("bg-cat-start", "bgcat", MERGE_SHIM + " 12 --ready") + _rpm_bg_cat("bg-cat-read", "bgcat", outputs["bgcat"]),
         RPM_BG_OLD: _rpm_bg_start("bg-old-start", "bgold", MERGE_SHIM + " 12 --ready") + _rpm_bg_read("bg-old-read", "bgold", outputs["bgold"]),
@@ -419,7 +440,7 @@ lazy_fixture([RPM_NO_PASS, RPM_OLD_PASS, RPM_PASS, RPM_CLAIM_PASS, RPM_CONFIRM_P
               RPM_OTHER_PR, RPM_SKIPPED_PASS, RPM_SKIPPED_OLD, RPM_VERDICT_PASS, RPM_VERDICT_ONLY,
               RPM_NOCHECKS_VERDICT, RPM_NOCHECKS_VERDICT_OLD, RPM_FG_PATH, RPM_MOVED_PASS, RM_OTHER_PR, RM_READ_NOPASS,
               RPM_BG_NOTICE_OLD, RPM_BG_NOTICE_UNSTARTED, RPM_BG_NOTICE_FAILED, RPM_BG_NOTICE_NOPASS, RPM_BG_NOTICE_NOSTART,
-              RPM_AGENT_PASS, RPM_AGENT_OLD, RPM_AGENT_STRAY, RPM_AGENT_FOREIGN, RPM_AGENT_OTHER], _build_readymark)
+              RPM_AGENT_PASS, RPM_AGENT_OLD, RPM_AGENT_STRAY, RPM_AGENT_FOREIGN, RPM_AGENT_OTHER, RPM_BRACKET_PASS, RPM_BRACKET_OLD], _build_readymark)
 
 
 def rpm_mcp(name, expected, transcript, fake=GHREADY_CURRENT, carries=(), lacks=(), cwd=RPR_REPO, **tool_input):
@@ -437,6 +458,11 @@ rpm_mcp("ready-mcp-mark: MCP draft false after a ready pass on an older head is 
 # Allowed: the pass on the current head, and the two calls that mark nothing ready (the false-alarm controls).
 rpm_mcp("ready-mcp-mark: MCP draft false after a ready pass on the current head is allowed", "allow", RPM_PASS,
         owner="y", repo="x", pullNumber=12, draft=False)
+# A pass whose checks list holds a bracket (a real check name such as "Workflow supply-chain audit (zizmor)") stands for its head like any other pass.
+rpm_mcp("ready-mcp-mark: MCP draft false after a ready pass whose checks hold a bracket is allowed on its current head", "allow", RPM_BRACKET_PASS,
+        owner="y", repo="x", pullNumber=12, draft=False)
+rpm_mcp("ready-mcp-mark: MCP draft false after a ready pass whose checks hold a bracket is refused on an older head", "deny", RPM_BRACKET_OLD,
+        carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
 # A pass beside a listed action step this tool cannot run prints the skipped pass line, which stands for the head it names like the plain line.
 rpm_mcp("ready-mcp-mark: MCP draft false after a skipped-step pass on the current head is allowed", "allow", RPM_SKIPPED_PASS,
         owner="y", repo="x", pullNumber=12, draft=False)
