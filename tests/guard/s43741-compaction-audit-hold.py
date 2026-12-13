@@ -1237,18 +1237,23 @@ def _ah_checkin_wake_pauses_silent_agent():
 
 
 # The rewrite check's live jobs (decision precompact-handoff). A background agent still running at Stop is required in the
-# rewrite only when it ran when the handoff was written: its launch came before the handoff's mtime. The ported pin is
+# rewrite unless it counts as later: the handoff was written after this compaction (AH_COMPACT), and the agent launched after
+# that write. The ported pin is
 # hooks/test_handoff_wave2.py's case_live_job_id_is_required, which runs only as a whole file.
 AH_LATE = "a5b0d7c24e9f1386"                 # launched 2 minutes before AH_NOW: after the rewrite (5 minutes before)
 AH_EARLY = "c3e8f1a06b7d2475"                # launched 9 minutes before AH_NOW: before the rewrite
 AH_DONE = "DONE\n- `#40002` merged\n"        # an audit reply with no MISSING token, so only a live job can block the rewrite
+AH_MISSING_LATE = "MISSING\n- `%s` agent report not in the handoff\n" % AH_LATE + AH_DONE   # the audit lists the late agent
+AH_COMPACT = 12                              # the session's compaction, 12 minutes before AH_NOW: before the audit spawn
 
 
-def _ah_rewrite_with_live_agent(name, agent, agent_minutes):
-    """The audit reported, the session rewrote its handoff 5 minutes before AH_NOW, and `agent` was launched `agent_minutes`
-    before AH_NOW with no notice, so it still runs at Stop. -> (the Stop process, "") or (None, why) when a step did not hold."""
+def _ah_rewrite_with_live_agent(name, agent, agent_minutes, reply=AH_DONE, handoff_minutes=5):
+    """The audit reported `reply`, the session rewrote its handoff `handoff_minutes` before AH_NOW, and `agent` was launched
+    `agent_minutes` before AH_NOW with no notice, so it still runs at Stop. The compaction comes before the audit spawn, so
+    the audit reads after it. -> (the Stop process, "") or (None, why) when a step did not hold."""
+    boundary = ah_boundary(AH_COMPACT)
     spawn = ah_spawn("t1", 10)
-    folder, cfg, where, flag, why = ah_setup(name, [spawn])
+    folder, cfg, where, flag, why = ah_setup(name, [boundary, spawn])
     if why:
         return None, why
     why = ah_spawn_held(folder, cfg, where, flag)
@@ -1258,25 +1263,41 @@ def _ah_rewrite_with_live_agent(name, agent, agent_minutes):
     # here carries it, so the agent is a live job at Stop.
     launch = ah_line("user", [{"type": "tool_result", "tool_use_id": "t2", "content": "Async agent launched. agentId: " + agent}],
                      agent_minutes, toolUseResult={"isAsync": True, "status": "async_launched", "agentId": agent})
-    ah_write_transcript(where, [spawn, ah_result("t1", AH_DONE, 8), launch])
+    ah_write_transcript(where, [boundary, spawn, ah_result("t1", reply, 8), launch])
     write(ah_paths(cfg)["state"], json.dumps({"ok": True, "tokens": []}))
     handoff = ah_paths(cfg)["handoff"]
     write(handoff, AH_HANDOFF)
-    ah_mtime(handoff, 5)
+    ah_mtime(handoff, handoff_minutes)
     return ah_stop(folder, cfg, where), ""
 
 
 @ah_timed
 def _ah_stop_late_agent_not_required():
-    """RED: a background agent launched after the handoff was rewritten, still running at Stop, is not one the rewrite must
-    keep. A rewrite that does not name its id passes Stop. Main requires every running job, so it blocks and names the id."""
+    """A background agent launched after the handoff was rewritten after this compaction, still running at Stop, is not one
+    the rewrite must keep: Stop passes with no block at all. Main requires every running job, so main blocks it."""
     proc, why = _ah_rewrite_with_live_agent("live-late", AH_LATE, 2)
     if why:
         return False, why
     blocked, reason = ah_stop_block(proc)
-    if blocked and AH_LATE in reason:
-        return False, "Stop requires the agent %s, which was launched after the handoff was written: %r" % (AH_LATE, reason[:160])
-    return True, "a rewrite that does not name an agent launched after it was written passes Stop"
+    if blocked:
+        return False, "Stop blocked a rewrite that leaves out only an agent launched after it was written: %r" % reason[:160]
+    return True, "a rewrite that does not name an agent launched after it was written passes Stop with no block"
+
+
+@ah_timed
+def _ah_stop_pre_compaction_handoff_agent_required():
+    """A background agent launched after a handoff that was written before this compaction is still required at Stop. No
+    rewrite came after the compaction, so no agent counts as later: the audit lists the agent MISSING and it still runs, so
+    Stop blocks and names its id."""
+    # the handoff, 14 minutes before AH_NOW, is older than the compaction at AH_COMPACT (12 minutes before AH_NOW)
+    proc, why = _ah_rewrite_with_live_agent("live-pre-compact", AH_LATE, 2, reply=AH_MISSING_LATE, handoff_minutes=14)
+    if why:
+        return False, why
+    blocked, reason = ah_stop_block(proc)
+    if not blocked or AH_LATE not in reason:
+        return False, "Stop did not require the agent %s, launched after a handoff written before the compaction: %r" % (
+            AH_LATE, reason[:160])
+    return True, "a background agent launched after a handoff written before the compaction is required at Stop, and named"
 
 
 @ah_timed
@@ -1371,6 +1392,8 @@ AH_CHECKS = (
      _ah_stop_late_agent_not_required),
     ("compaction-audit hold: a background agent launched before the handoff was rewritten is still required at Stop, and named",
      _ah_stop_early_agent_still_required),
+    ("compaction-audit hold: a background agent launched after a handoff written before the compaction is required at Stop, and named",
+     _ah_stop_pre_compaction_handoff_agent_required),
 )
 # Joined like section 43700's log checks: LOG_CHECKS directly, each label's family set on LOG_FAMILY.
 LOG_CHECKS = LOG_CHECKS + AH_CHECKS
