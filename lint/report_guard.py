@@ -546,11 +546,17 @@ def _segment_lands_a_git_write(segment):
 _merged_line_res = []
 
 
+# What a tool puts before a line it shows: the Read tool's line number and a tab (`4<tab>`), and `grep`'s `file:` over several
+# files and `N:` with -n. Anything else before the merged line (a word, a space) makes it prose, not the tool's output.
+SHOWN_LINE_PREFIX = r"(?:[ ]*\d+\t)?(?:[^\s:]+:)?(?:\d+:)?"
+
+
 def _merged_line_re(template):
-    """The pattern for one merged line: `template` with {n} read as a number and {commit} as a hex word. The line starts a line."""
+    """The pattern for one merged line: `template` with {n} read as a number and {commit} as a hex word. The line starts a line,
+    after at most the prefix a read tool adds (SHOWN_LINE_PREFIX)."""
     before, rest = template.split("{n}", 1)
     between = rest.split("{commit}", 1)[0]
-    return re.compile("^" + re.escape(before) + r"(\d+)" + re.escape(between) + "[0-9a-f]+", re.M)
+    return re.compile("^" + SHOWN_LINE_PREFIX + re.escape(before) + r"(\d+)" + re.escape(between) + "[0-9a-f]+", re.M)
 
 
 def queue_merged_line_res():
@@ -649,6 +655,12 @@ def _read_says_merged(text):
                                        or bool(read.get("mergedAt") or read.get("merged_at")))
 
 
+def _names_file(command, path):
+    """True when the Bash `command` names the file `path`: by its whole path, or by its bare name with its folder named too
+    (`cd <folder> && tail <name>`). A relative `cd` that names no folder is not read."""
+    return path in command or (os.path.basename(path) in command and os.path.dirname(path) in command)
+
+
 _firsts_memo = []   # [history, its length, its firsts]: one read per Stop, though two checks ask
 
 
@@ -674,7 +686,7 @@ def _merge_firsts(history):
                 if inp.get("run_in_background") is True:
                     background[id_] = [n for kind, n in found if kind == "merge"]
                 else:
-                    calls[id_] = found + [("merge", n) for out, ns in files.items() if out in cmd for n in ns]
+                    calls[id_] = found + [("merge", n) for out, ns in files.items() if _names_file(cmd, out) for n in ns]
             elif b.get("name") == "Read" and path in files:
                 calls[id_] = [("merge", n) for n in files[path]]
         for result in tool_results(rec):
