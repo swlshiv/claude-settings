@@ -9,6 +9,14 @@ records that run as a trailer on the commit that adds the test:
 
     Red-run: <command> -> <N> failed on <sha>       N is 1 or more, sha is 7 or more hex digits
     Red-run: none: <reason>                         a change that adds no new claim, such as a re-pointed fixture
+    Red-run: ci-pending: <file>                     a long test file no case name narrows: its red run is the draft pull request's run of this
+                                                    commit, which does not exist until the push (decision lanes-run-no-full-ci-job)
+    Red-run: ci <run id or url> -> <N> failed on <sha>   on a later commit of the range, which may add no test line: the draft run of the
+                                                    pending commit, <sha> that commit's own (7 or more hex digits of it)
+
+A `ci-pending` commit is a valid trailer for the push guard and the commit-time check, which read that a trailer is there. The CLI also fails each
+pending commit that no later commit of the range resolves with a `ci` line of N 1 or more that names it. The `ci` line is the ordinary
+`Red-run: <command> -> <N> failed on <sha>` line with the run in the command's place, so `RED` already matches it; the new read ties it to the pending commit.
 
 The check reads each non-merge commit in <base>..<head> in one `git log --numstat`. <head> is HEAD for the CLI. When
 <head>'s tree holds lint/check_red_run.py (this repo), it judges a commit only when that commit's parent tree holds
@@ -72,6 +80,8 @@ SELF_REL = "lint/check_red_run.py"
 RED = re.compile(r"^Red-run: \S.*? -> (\d+) failed on [0-9a-fA-F]{7,64}\s*$")
 REVERT = re.compile(r"^This reverts commit [0-9a-fA-F]{7,64}\.?\s*$", re.MULTILINE)
 NONE = re.compile(r"^Red-run: none: \s*\S.*$")
+PENDING = re.compile(r"^Red-run: ci-pending: \s*\S.*$")  # the red run is a CI run the push has not made yet; `ci_pending_gaps` wants its `ci` line
+CI_RED = re.compile(r"^Red-run: ci \S+ -> (\d+) failed on ([0-9a-fA-F]{7,64})\s*$")  # the line that resolves a pending commit
 VERIFIED = re.compile(r"^Verified: \S.*? -> \S.*$")
 VERIFIED_NONE = re.compile(r"^Verified: none: \s*\S.*$")
 VERIFIED_ROLLOUT = "verified-trailer-rollout-1"  # a check file that holds this string reads Verified lines (git grep of a rev's file)
@@ -94,6 +104,9 @@ REMEDY = (
     "`git cherry-pick <sha>..<old head>`, `git push -u origin <new branch>`, "
     "then open a replacement PR.",
 )
+PENDING_FAIL = "its Red-run is pending a CI run, and no later commit names it"
+PENDING_REMEDY = ("check_red_run: a pending commit is resolved once its draft run is red: read that run, then `git commit --allow-empty -m <subject> "
+                  "-m \"Red-run: ci <run id> -> <N> failed on <the pending commit's sha>\"` and push.")
 CASE_REMEDY = ("check_red_run: a Case trailer names a case that exists in the commit's parent, or a table a loop there registers cases from: "
                "`Case: extended <path>::<case-or-table>`, "
                "or `Case: new: none covers <behaviour>` with a real Red-run line.")
@@ -115,12 +128,29 @@ def git(root, *args):
 
 
 def has_trailer(message):
-    """True when a line of the message is a valid Red-run trailer: a red run of 1 or more failures, or none with a reason."""
+    """True when a line of the message is a valid Red-run trailer: a red run of 1 or more failures, none with a reason, or a pending CI run."""
     for line in message.splitlines():
         red = RED.match(line)
-        if (red and int(red.group(1)) >= 1) or NONE.match(line.rstrip()):
+        if (red and int(red.group(1)) >= 1) or NONE.match(line.rstrip()) or PENDING.match(line.rstrip()):
             return True
     return False
+
+
+def ci_pending_gaps(rows):
+    """One FAIL line per commit of `rows` (the rows `commits` read, oldest first) that adds test lines with a `Red-run: ci-pending` trailer and
+    no real red run of its own, when no later row's message holds a `ci` line (`CI_RED`) of N 1 or more whose sha is a prefix of that commit's sha.
+    A revert is not judged. Reads no git: the range is in `rows`."""
+    fails = []
+    for at, (sha, parent, subject, message, paths) in enumerate(rows):
+        lines = [line.rstrip() for line in message.splitlines()]
+        if parent is None or not paths or REVERT.search(message) or not any(PENDING.match(line) for line in lines):
+            continue
+        if any(RED.match(line) and int(RED.match(line).group(1)) >= 1 for line in lines):
+            continue   # a real red line beside the pending one: nothing is pending
+        cited = (CI_RED.match(line) for _s, _p, _t, later, _x in rows[at + 1:] for line in later.splitlines())
+        if not any(found and int(found.group(1)) >= 1 and sha.lower().startswith(found.group(2).lower()) for found in cited):
+            fails.append("check_red_run: FAIL: %s %s: %s" % (sha[:7], subject, PENDING_FAIL))
+    return fails
 
 
 def has_verified(message):
@@ -405,7 +435,7 @@ def main(args):
     try:
         import guard  # is_test_rel is the one home of what a test path is (hooks/guard.py)
         rows = commits(root, base, "HEAD", "", guard.is_test_rel)  # one git log serves both reads
-        bad = gaps(root, base, rows=rows)
+        bad = gaps(root, base, rows=rows) + ci_pending_gaps(rows)
     except Unknown as err:
         print("check_red_run: UNKNOWN, " + str(err))
         return 2
@@ -416,8 +446,10 @@ def main(args):
     case_bad, case_observed = case_gaps(root, rows)  # never raises: an unread Case trailer is one OBSERVE line, a cite git cannot read is one FAIL
     for line in bad + case_bad + observed + case_observed:
         print(line)
-    if bad:
+    if any(PENDING_FAIL not in line for line in bad):
         print("\n".join(REMEDY))
+    if any(PENDING_FAIL in line for line in bad):
+        print(PENDING_REMEDY)
     if case_bad:
         print(CASE_REMEDY)
     return 1 if bad or case_bad else 0

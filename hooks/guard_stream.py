@@ -716,6 +716,22 @@ CHECK_TIMEOUT_REASON = (
 CHEAP_LINTS_WORDS = ("cheap-lints", "cheap-lints.cmd")
 
 
+# A runner that runs the command after its own `--`: `red-run <commit> ... -- <cmd>` and `compile-queue run [flags] -- <cmd>` (it waits for the CPU, then
+# runs <cmd>). The run is the run of <cmd>, as it is through `verdict` (a COMMAND_WRAPPERS entry, which `resolve_command` already steps past).
+THROUGH_RUNNERS = ("red-run", "compile-queue")
+
+
+def _unwrap_runner(tokens, index: int):
+    """(tokens, index) of the command a THROUGH_RUNNERS word at `index` runs after its first `--`, read through `resolve_command` and `_skip_uv_run` like a
+    command at the start of a segment, and again for a runner inside a runner. (tokens, index) unchanged when the word is none of them or has no `--`;
+    an index past the last token when nothing follows the `--`, which each caller reads as no command."""
+    while index < len(tokens) and basename(tokens[index]).removesuffix(".exe") in THROUGH_RUNNERS and "--" in tokens[index:]:
+        tokens = tokens[tokens.index("--", index) + 1:]
+        index = resolve_command(tokens) if tokens else None
+        index = _skip_uv_run(tokens, index) if index is not None else len(tokens)
+    return tokens, index
+
+
 def _full_lint_stage(segment: str) -> str:
     """The command word when one segment runs a full local check, else ''. `cheap-lints --diff <base>` and a `ci-job --step ... --scoped` run are the narrow forms and are no hit."""
     tokens = segment_tokens(segment)
@@ -723,6 +739,7 @@ def _full_lint_stage(segment: str) -> str:
     if index is None:
         return ""
     index = _skip_uv_run(tokens, index)
+    tokens, index = _unwrap_runner(tokens, index)
     if index >= len(tokens):
         return ""
     rest = tokens[index + 1:]
@@ -737,19 +754,15 @@ def _full_lint_stage(segment: str) -> str:
 
 
 # A WHOLE-FILE RUN OF A HEAVY OR LONG SUITE (rule agent-full-lint, decision lanes-run-no-full-ci-job). The suites the batch's CI shards run are named by
-# HEAVY in .github/scripts/touched-tests.py, read from there and never copied (rule building-allow-list-is-the-constant). A LONG suite is a file whose
-# measured whole run is over LONG_SUITE_SECONDS, read from the table beside the selector (SUITE_SECONDS_TAIL); the draft run proves it, so it is not in
-# HEAVY, which the selector skips on a draft. A run is narrowed by what its
+# HEAVY in .github/scripts/touched-tests.py, read from there and never copied (rule building-allow-list-is-the-constant). A LONG suite is a file
+# the table beside the selector lists (SUITE_SECONDS_TAIL); the draft run proves it, so it is not in HEAVY, which the selector skips on a draft.
+# No number in code decides the set: the table's list does, since no outsider imposes a bound here (decision outsider-fixed-numbers). A run is narrowed by what its
 # own segment names: the suite behind GUARD_SUITE by an env word, or by an `export` or PowerShell `$env:` assignment in an earlier segment of
 # the same command; any other suite by a test name or `--list` after the file. A script named bare is the file in the folder its segment runs
 # in. A glob member (the section files under tests/guard) names files that cannot run alone, so it is judged by no one.
 HEAVY_SELECTOR_TAIL = (".github", "scripts", "touched-tests.py")
 SUITE_SECONDS_TAIL = (".github", "scripts", "suite-seconds.json")
-# The bound, in seconds of one whole run on a CI runner (the table's `s`): over it the guard refuses a whole-file run. A busy Mac takes a multiple of a runner's
-# time (hooks/test_wrappers.py: 52 s on Linux, 284 s on macOS), so a file over it holds a lane for minutes, while a file at or under it runs whole in the time it
-# takes to wait for CPU. Move it and the list follows.
-LONG_SUITE_SECONDS = 60
-# A GUARD_FAMILY whose whole run is over the bound, so naming it narrows nothing. fixtureless (the opt-in family): 517 to 557 s on a runner (checks-fixtureless,
+# A GUARD_FAMILY whose whole run is long, so naming it narrows nothing. fixtureless (the opt-in family): 517 to 557 s on a runner (checks-fixtureless,
 # three merge-queue runs), 1036 s on a Mac. Its time is its fixtures, so MUTATE_ONLY=<case text> beside it is the narrowing. Every other family
 # measured by its case rows ran under 100 s on a runner; those rows name 47 % of the cases, so the rest is unmeasured.
 LONG_GUARD_FAMILIES = ("fixtureless",)
@@ -775,7 +788,7 @@ def _usable_row(row) -> bool:
 
 
 def _long_suites(root: str):
-    """({path: its row, plus the table's `measured` date} for each file of the table under `root` (SUITE_SECONDS_TAIL) whose `s` is over LONG_SUITE_SECONDS,
+    """({path: its row, plus the table's `measured` date} for each file of the table under `root` (SUITE_SECONDS_TAIL),
     TABLE_UNREAD or ''). A row that cannot be judged is skipped alone and the rest stand. A table that cannot be read gives {}: the HEAVY refusal still holds
     and no long suite is refused. Either way the second item is the one line a refusal carries (`agent_full_lint_reason`)."""
     try:
@@ -785,7 +798,7 @@ def _long_suites(root: str):
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}, TABLE_UNREAD
     rows = {path: dict(row, measured=measured) for path, row in listed if isinstance(path, str) and _usable_row(row)}
-    return {path: row for path, row in rows.items() if row["s"] > LONG_SUITE_SECONDS}, TABLE_UNREAD if len(rows) < len(listed) else ""
+    return rows, TABLE_UNREAD if len(rows) < len(listed) else ""
 
 
 def _heavy_suites():
@@ -894,7 +907,7 @@ def _value_flag_given(tokens, row) -> bool:
     return False
 
 
-def _suite_narrowed(tokens, at: int, guard: bool, exported: bool = False, row=None, by_word=None, path: str = "") -> bool:
+def _suite_narrowed(tokens, at: int, guard: bool, exported: bool = False, row=None, by_word=None, path: str = "", node: bool = False) -> bool:
     """True when the segment names a narrowing for the suite whose script sits at `at`: for the guard suite an env word
     before the script, or `exported` (an earlier segment exported one), else a word after it that is no flag and no
     redirect, or `--list`, or `--help` of a .py file. `row` is the suite's table row. Its `flags` are the words that
@@ -904,7 +917,7 @@ def _suite_narrowed(tokens, at: int, guard: bool, exported: bool = False, row=No
     if guard:
         return exported or any(GUARD_NARROWING.match(token) for token in tokens[:at])
     flags = (row or {}).get("flags", ())
-    if any(token in flags for token in tokens) or _value_flag_given(tokens, row or {}):
+    if any(token in flags for token in tokens) or _value_flag_given(tokens[:at] if node else tokens, row or {}):   # node reads its own flags before the file; after it they are the file's arguments, which it ignores
         return True
     if not (row or {}).get("cases", True):
         return False
@@ -960,6 +973,8 @@ def _segment_folders(segments, cwd: str, ends):
 def _elsewhere(path: str, folder, member: str) -> bool:
     """True when the file `path` (read from `folder`) hangs from a folder that holds no suite table: another repo's file of the same name, which the rule
     leaves alone. A path that cannot be made absolute reads as this repo's, so the run is judged."""
+    if path.startswith(("$", "~")) or "$(" in path or "`" in path:   # a variable, a home folder or a substitution names a folder the guard cannot read: this repo's, so judged
+        return False
     if not os.path.isabs(path):
         if not folder:
             return False
@@ -973,7 +988,7 @@ def _elsewhere(path: str, folder, member: str) -> bool:
 def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -> str:
     """The HEAVY or LONG member (its path in HEAVY or in the table) when one segment runs that suite as a whole file, else ''. `folder_of` reads
     the folder the segment runs in, only when the script names a test: a bare name is judged as that folder's file.
-    `exported` is True when an earlier segment exported a narrowing. A run through `red-run <commit> ... -- <cmd>` is the run of its `<cmd>`."""
+    `exported` is True when an earlier segment exported a narrowing. A run through a THROUGH_RUNNERS word is the run of its `<cmd>` (`_unwrap_runner`)."""
     tokens = segment_tokens(segment)
     index = resolve_command(tokens) if tokens else None
     if index is None:
@@ -984,12 +999,9 @@ def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -
     spots = backgrounding_amp_spots(segment, tokens, index)
     if spots:   # the words after a job's `&` (`& echo $!`) belong to another command, never to this run's narrowing
         tokens = spots[0][2]
-    if basename(tokens[index]) == "red-run" and "--" in tokens[index:]:
-        tokens = tokens[tokens.index("--", index) + 1:]
-        index = resolve_command(tokens) if tokens else None
-        index = _skip_uv_run(tokens, index) if index is not None else len(tokens)
-        if index >= len(tokens):
-            return ""
+    tokens, index = _unwrap_runner(tokens, index)
+    if index >= len(tokens):
+        return ""
     word = basename(tokens[index]).removesuffix(".exe")
     script = _script_run(tokens, index)
     if not script and SHELL_INTERPRETER.match(word):
@@ -1020,7 +1032,7 @@ def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -
                 continue
             if member not in heavy and _elsewhere(file, folder, member):
                 continue
-            if not _suite_narrowed(tokens, at, member == guard_suite, exported, long.get(member), by_word, member):
+            if not _suite_narrowed(tokens, at, member == guard_suite, exported, long.get(member), by_word, member, word in ("node", "nodejs")):
                 return member
     return ""
 
@@ -1085,8 +1097,12 @@ LONG_SUITE_DRAFT = ("The draft pull request's run runs the whole file for a chan
                     "A lane with no draft pull request open opens its own first.")
 LONG_SUITE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
                     "only the merge queue's full run does, so the cases you run by name are your proof until then.")
+# The red run of a file that takes no case name is its draft run on the old product code, so a test-author pushes the test-only commit first. The trailer
+# forms are read by lint/check_red_run.py (`ci_pending_gaps`); the owner ruled long runs go to CI (decision lanes-run-no-full-ci-job, 17:38 CST Dec 12 2026).
+LONG_SUITE_WHOLE_DRAFT = (LONG_SUITE_DRAFT + " Its red run is that draft run on the old product code: a test-author pushes the test-only commit first, with "
+                          "`Red-run: ci-pending: <file>`, reads the run, then pushes an empty commit with `Red-run: ci <run id> -> <N> failed on <the test commit's sha>`.")
 LONG_SUITE_WHOLE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
-                          "only the merge queue's full run does.")
+                          "only the merge queue's full run does, so no run before the merge reds it. Report the need to the spawner.")
 
 
 def agent_full_lint_reason(matched: str) -> str:
@@ -1104,7 +1120,7 @@ def agent_full_lint_reason(matched: str) -> str:
         else:
             flags = LONG_SUITE_FLAGS % " or ".join("`%s`" % flag for flag in row.get("flags", []) + row.get("value_flags", [])) if row.get("flags") or row.get("value_flags") else ""
             text = LONG_SUITE_WHOLE_REASON % (matched, row["s"], row["measured"], flags,
-                                              LONG_SUITE_DRAFT if row.get("draft") else LONG_SUITE_WHOLE_QUEUE)
+                                              LONG_SUITE_WHOLE_DRAFT if row.get("draft") else LONG_SUITE_WHOLE_QUEUE)
     else:
         text = SUITE_LINT_REASON % SUITE_NARROWINGS[2 if matched.endswith(".sh") else 1]
     return text + " " + loaded[3] if loaded is not None and loaded[3] else text
