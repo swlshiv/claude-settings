@@ -6333,12 +6333,12 @@ def ready_job_groups(checks):
 def ready_list_at_head(wt, checks):
     """-> (kept, dropped): `checks` (main's merge.readyChecks) less each name that the head in `wt` retires. A name is retired only when the head's own merge.readyChecks lacks it
     AND its bare step name stands in no workflow file of the head, by a plain text search: ci-job would only answer `no step ... has this name`, and the pull request could never go ready.
-    The search reads no YAML, so any spelling of a live step (quoted, trailing comment, flow map, other spacing) holds the name, and a mention in a comment holds it too: a miss fails towards running the check.
+    The search reads no YAML, so any spelling of a live step that keeps the name's text (quoted, trailing comment, flow map, other spacing) holds the name, and a mention in a comment holds it too: a miss fails towards running the check.
     A head list or workflow that cannot be read retires nothing (ci-job then reads unknown), and a list that would retire every name retires none, so a run is never empty.
     Names the head adds to its list are not run: the list is main's (load_config reads the base only).
     Cost: one stamp read; the workflow files are read only when a name is missing from the head's list."""
     try:
-        with open(os.path.join(wt, ".github", "stamp.json"), encoding="utf-8") as f:
+        with open(os.path.join(wt, DEFAULT_CONFIG), encoding="utf-8") as f:
             own = json.load(f)["merge"]["readyChecks"]
         if not isinstance(own, list):
             return checks, []
