@@ -8,7 +8,7 @@ owner, 2026-12-13 11:15 CST: A self-set size limit may stop, refuse, fail, cut, 
 
 owner, 2026-12-13 11:27 CST: A tagged limit is not permitted, except the four that the 12:07 CST ruling below allows. It stays tagged until the owner approves it with a citation dated after the 11:15 CST ruling, or until it is removed. A check flags each tagged limit in every report it runs. The flag is mandatory, not a red build, until the owner resolves the limit.
 
-owner, 2026-12-13 12:07 CST: Only the four reply-judge limits of PR 4748 (`READS_MAX`, `READ_ITEM_MAX`, `AGENT_FILES_BYTES_MAX`, `MAIN_TRANSCRIPT_BYTES_MAX`) may merge tagged and keep running until the owner resolves them. Any other uncited self-set size limit, now or later, waits for the owner's word. The wider option, that every uncited limit may merge tagged, is not granted. He picked "Only #4748's four" and typed: "this for now, i'll reconsider A someday maybe if i end up getting frustrated".
+owner, 2026-12-13 12:07 CST: Only the four reply-judge limits of PR 4748 (`READS_MAX`, `READ_ITEM_MAX`, `AGENT_FILES_BYTES_MAX`, `MAIN_TRANSCRIPT_BYTES_MAX`) may merge tagged and keep running until the owner resolves them. Any other uncited self-set size limit, now or later, waits for the owner's grant. The wider option, that every uncited limit may merge tagged, is not granted. He picked "Only #4748's four" and typed: "this for now, i'll reconsider A someday maybe if i end up getting frustrated".
 
 A fixed number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it, the owner picked it, or it is a self-set size limit that the 11:15 CST ruling above allows, or one of the four tagged limits that the 12:07 CST ruling allows. Each outsider or owner number is one row in `hooks/limits.json`, the one home. Step one lists the
 numbers there, with a reader, `hooks/limits.py`. Only the catalog generator reads the home today. Step two
@@ -61,14 +61,14 @@ the table below lists them.
 
 Each row is one of the four self-set size limits of PR 4748, the reply-judge read-list PR. The 11:27 CST ruling tags
 each row. The 12:07 CST ruling lets each one merge and run. The table is closed: a new uncited limit gets no row
-without the owner's word. A row leaves the table when the owner approves its limit with a citation dated after the
+without the owner's grant. A row leaves the table when the owner approves its limit with a citation dated after the
 11:15 CST ruling, or when the limit is removed.
 
 | File | Constant | Value | What it limits |
 |---|---|---|---|
 | `hooks/reply_judge.py` | `READS_MAX` | 3000 characters | The read list's total size in the reply judge's prompt. Entries fill in rank order until the total reaches this size. |
 | `hooks/reply_judge.py` | `READ_ITEM_MAX` | 200 characters | One read-list entry. A longer entry is cut to this size. |
-| `hooks/reply_judge.py` | `AGENT_FILES_BYTES_MAX` | 20 MiB (20 × 1024 × 1024 bytes) | Bytes of subagent transcript files read, newest file first. A file left out makes the list partial. |
+| `hooks/reply_judge.py` | `AGENT_FILES_BYTES_MAX` | 20 MiB (20 × 1024 × 1024 bytes) | Bytes of agent transcript files read, newest file first. A file left out makes the list partial. |
 | `hooks/reply_judge.py` | `MAIN_TRANSCRIPT_BYTES_MAX` | 8 MiB (8 × 1024 × 1024 bytes) | Bytes read from the end of the main transcript, back to its last compaction. A cut makes the list partial. |
 
 Step `size-limit-tag-flag` is a roadmap step, not built yet. It is the check that reads this table. It flags the four rows
