@@ -36,6 +36,7 @@ import report_guard as RG  # noqa: E402  session_wording, the one detector for a
 import limits  # noqa: E402  the fixed limits and the judge margin rows (hooks/limits.json)
 import _transcript as TR  # noqa: E402  the transcript reads; the unit cases below call inactive_tool_use_ids (lint/_transcript.py)
 import test_call_judge as tcj  # noqa: E402  the model stub and git fixtures (one home)
+import lease  # noqa: E402  the one home of a lease record and its take (hooks/lease.py)
 import decision_watch as DW  # noqa: E402  JUDGE_CALL_RULE, the rule of each judge call's guard.log line (hooks/decision_watch.py)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
@@ -4193,6 +4194,28 @@ import itertools
 _CALL_IDS = itertools.count(1)
 
 
+def lease_clone(folder, hat, holder=None, missing=False):
+    """A clone under a new folder in `folder`, whose origin is a bare repo that holds the lease of `hat`, taken by `holder`
+    (no ref when None). `missing` sets an origin path that is not there, so the lease read fails. -> the clone's path. The one
+    builder of a lease clone (decision lease): a tag is no proof of a hat, so a case that needs the hat's proof runs in one.
+    The clone's layout extras name the waiting page QuestionReachesPageTests.PAGE."""
+    base = tempfile.mkdtemp(dir=folder)
+    clone = os.path.join(base, "clone")
+    remote = os.path.join(base, "origin.git")
+    os.makedirs(remote)
+    subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
+    os.makedirs(clone)
+    subprocess.run(["git", "init", "-q", clone], check=True)
+    target = os.path.join(base, "no-such-origin.git") if missing else remote
+    subprocess.run(["git", "-C", clone, "remote", "add", "origin", target], check=True)
+    os.makedirs(os.path.join(clone, ".claude"))
+    with open(os.path.join(clone, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+        json.dump({"kinds": {}, "waiting-page": QuestionReachesPageTests.PAGE}, handle)
+    if holder:
+        lease.take(clone, "origin", hat, holder)
+    return clone
+
+
 class SameTurnWriter:
     """The same-turn send a question needs: an ArtifactData get of the page's meta, whose result names the
     writer, then a send to that writer id. A TestCase mixes it in and sets PAGE to the waiting page its repo
@@ -4251,6 +4274,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     PARENT = "session_parent1"
     LANE_ENV = "cse_lane1"  # override.remote_session_id() reads this as LANE_ID
     LANE_ID = "session_lane1"
+    LANE_TITLE = "Lane pick-guard: fix the pick"  # a lane's title opens with shared_names.LANE_TITLE_FORM
     DEPARTS = "Departs from: lint/report_guard.py pick check — it also needs a Departs from line"
     PICK = ["Two ways:", "A (my pick): fold the guard", "B: add a second hook", DEPARTS]
     PROMISE = ["Ask in chat; after 5 minutes unanswered it goes to the waiting page.",
@@ -4306,11 +4330,19 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     def box(self, side=False):
         return self.call("AskUserQuestion", {}, side=side)
 
-    def lane_record(self, tags=("cs-build:lane",), parent=PARENT):
-        """This session's own get_session result. A lane tag or a parent id marks a lane."""
+    def lane_record(self, tags=(), parent=PARENT, title=None):
+        """This session's own get_session result. A lane is a record with a parent id, or a title that opens with
+        `Lane <slug>:`. Tags are retired (owner ruling, 16:04 CST Dec 12), so a tag marks nothing."""
         ccr = {"id": self.LANE_ID, "tags": list(tags), "parent_session_id": parent}
+        if title is not None:
+            ccr["title"] = title
         return self.call("mcp__claude-code-remote__get_session", {"session_id": self.LANE_ID},
                          result=json.dumps({"ccr": ccr}))
+
+    def consultant_repo(self):
+        """A clone that holds lease/consultant for LANE_ID, the lane session's own id (decision lease). The consultant
+        is the lease holder, never a session tag."""
+        return lease_clone(self.run_dir, "consultant", holder=self.LANE_ID)
 
     def stop(self, records, env_id=None, repo=None, stop_active=False, session_id=None):
         """Run the Stop hook on `records`. env_id is this session's remote id (a lane sets it); None is owner-facing.
@@ -4886,23 +4918,25 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                 self.assert_blocked(out, "Lane pick guard", "its parent")
 
     def test_ln_red_consultant_with_parent_is_owner_facing(self):
-        # Catches: a session tagged cs-build:consultant that has a parent id read as a lane, so its question
-        # to the owner is refused for not going to a parent.
-        record = self.lane_record(tags=("cs-build:consultant",))
-        bare = self.make_repo("bare-consultant", page=False)
+        # Catches: a consultant that holds its consultant lease, and names a parent id and a lane title, read as a lane,
+        # so its question to the owner is refused for not going to a parent. The lease is the proof (decision lease).
+        record = self.lane_record(parent=self.PARENT, title=self.LANE_TITLE)
+        repo = self.consultant_repo()
         out = self.stop([*record, human("decide"), *self.box(), assistant_text(self.reply(self.PICK))],
-                        env_id=self.LANE_ENV, repo=bare)
-        self.assertIsNone(out)
-        out = self.stop([*record, human("decide"), assistant_text(self.reply(self.QUESTION))], env_id=self.LANE_ENV)
+                        env_id=self.LANE_ENV, repo=repo)
+        self.assertIsNone(out, "a consultant lease holder's question box was refused: %r" % (out,))
+        out = self.stop([*record, human("decide"), assistant_text(self.reply(self.QUESTION))], env_id=self.LANE_ENV, repo=repo)
         self.assert_blocked(out, "Pick guard")
         self.assertNotIn("Lane pick guard", out.get("reason", ""))
 
     def test_ln_red_lane_and_consultant_tags_together_stay_a_lane(self):
-        # Catches: the consultant exemption widened past its bug, so a record with the lane tag too passes
-        # a question that main refuses.
-        record = self.lane_record(tags=("cs-build:lane", "cs-build:consultant"))
-        out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PROMISE))], env_id=self.LANE_ENV)
-        self.assert_blocked(out, "Lane pick guard", "its parent")
+        # Catches: a consultant tag that exempts a session from the lane rule. The tag is no lease, so a session with a
+        # parent id, or with a lane title, and that tag, is still a lane and its promise is refused.
+        for label, record in (("parent", self.lane_record(tags=("cs-build:consultant",), parent=self.PARENT)),
+                              ("title", self.lane_record(tags=("cs-build:consultant",), parent=None, title=self.LANE_TITLE))):
+            with self.subTest(mark=label):
+                out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PROMISE))], env_id=self.LANE_ENV)
+                self.assert_blocked(out, "Lane pick guard", "its parent")
 
     def test_ln_red_box_or_items_write_blocks(self):
         # Catches: a lane's box or items write read as its send. Neither passes a lane.
@@ -4958,13 +4992,19 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                                     assistant_text(self.reply(self.PICK))))
 
     def test_ln_red_lane_marked_by_tag_or_by_parent_blocks(self):
-        # Catches: a lane recognised by one of its two marks only.
-        for label, record in (("tag only", self.lane_record(tags=("cs-build:lane",), parent=None)),
-                              ("parent only", self.lane_record(tags=(), parent=self.PARENT))):
+        # Catches: a lane marked by a title that opens with Lane, or by a parent id, not passing as a session. And a
+        # session tagged cs-build:lane with neither mark is no lane: tags are retired (owner ruling, 16:04 CST Dec 12).
+        for label, record in (("title only", self.lane_record(parent=None, title=self.LANE_TITLE)),
+                              ("parent only", self.lane_record(parent=self.PARENT))):
             with self.subTest(mark=label):
                 out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PROMISE))],
                                 env_id=self.LANE_ENV)
                 self.assert_blocked(out, "Lane pick guard")
+        with self.subTest(mark="tag only"):
+            record = self.lane_record(tags=("cs-build:lane",), parent=None)
+            out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PROMISE))], env_id=self.LANE_ENV)
+            self.assertNotIn("Lane pick guard", (out or {}).get("reason", ""),
+                             "a session tagged cs-build:lane with no parent and no title is read as a lane")
 
     def test_ln_red_lane_with_no_page_still_blocks(self):
         # Catches: a lane failed open because its repo has no waiting page.
