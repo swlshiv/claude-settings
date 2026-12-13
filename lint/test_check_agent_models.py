@@ -2004,11 +2004,9 @@ class ModelNameControls(unittest.TestCase):
                 self.clean({"docs/guide.md": sentence})
 
     def test_quoted_model_word_is_no_prose(self):
-        # A quoted model word clears a sentence that also states a model, as in `Reviewers run Sonnet, not "opus".`: the quote
-        # alone states nothing, so the second sentence is the one the quoted word must excuse.
-        for sentence in ('The reviewer runs "opus" only.\n', 'The reviewer runs Sonnet, not "opus".\n'):
-            with self.subTest(sentence=sentence):
-                self.clean({"docs/guide.md": sentence})
+        # A model word in quotes names a model and states none: `The reviewer runs "opus" only.` is clean. A word outside the quotes
+        # states one even beside a quoted word, as in `Reviewers run Sonnet, not "opus".`, which ModelNameRed reads as red.
+        self.clean({"docs/guide.md": 'The reviewer runs "opus" only.\n'})
 
     def test_typed_phrase_naming_a_model_is_no_prose(self):
         # A backticked phrase of two or more words is typed wording, so a model word inside it is no statement. Without the strip
