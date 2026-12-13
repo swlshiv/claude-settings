@@ -484,12 +484,32 @@ class OnlyAdded(unittest.TestCase):
         self.assertEqual(rc, 0, out)
 
     def test_changed_copy_is_judged(self):
-        base = {HOME: py_list("UV_FLAGS", TWELVE), "hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)}
-        head = {"hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE + ["cpl-flag-13"])}
-        root, base_sha = make_repo("changed", base=base, head=head)
-        rc, out = check_range(root, base_sha)
-        self.assertEqual(rc, 1, out)
-        self.assertIn("hooks/copy_flags.py:1: copied-lists:", out)
+        # Each row is one change to a copy: the base files, the head files, the paths the head deletes, and the refusal line
+        # that must print (None when the row passes). A deleted copy-of marker edits the list or constant under it, so that copy
+        # is judged though the range adds no line to it; a marker deleted with its copy judges nothing.
+        marked = {HOME: py_list("UV_FLAGS", TWELVE), "hooks/copy_flags.py": MARK + py_list("UV_FLAGS", TWELVE)}
+        rows = [
+            ("list grows", {HOME: py_list("UV_FLAGS", TWELVE), "hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)},
+             {"hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE + ["cpl-flag-13"])}, (), "hooks/copy_flags.py:1: copied-lists:"),
+            ("marker deleted above a list", marked, {"hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)}, (),
+             "hooks/copy_flags.py:1: copied-lists:"),
+            ("marker deleted above a constant", {VALUE_HOME_PATH: VALUE_HOME, "hooks/copy_marked.py": VALUE_MARK + BRANCH_LINE},
+             {"hooks/copy_marked.py": BRANCH_LINE}, (), "hooks/copy_marked.py:1: copied-values:"),
+            ("marker replaced by a comment", marked,
+             {"hooks/copy_flags.py": "# keeps the list in step\n" + py_list("UV_FLAGS", TWELVE)}, (), "hooks/copy_flags.py:2: copied-lists:"),
+            ("marker deleted with its list", marked, {}, ("hooks/copy_flags.py",), None),
+        ]
+        for kind, base, head, gone, want in rows:
+            with self.subTest(kind=kind):
+                root, base_sha = make_repo("changed-" + kind.replace(" ", "-"), base=base, head=head, gone=gone)
+                rc, out = check_range(root, base_sha, kept={})
+                refusals = [row for row in out.splitlines() if re.match(r"^\S+:\d+: copied-(lists|values): ", row)]
+                if want is None:
+                    self.assertEqual(rc, 0, out)
+                    self.assertEqual(refusals, [], out)
+                else:
+                    self.assertEqual(rc, 1, out)
+                    self.assertTrue(any(row.startswith(want) for row in refusals), out)
 
     def test_all_lists_every_copy_and_ends_with_the_total(self):
         # The home holds 20 strings and the copy 12, so only the copy is held by the other list: a symmetric pair would
@@ -957,14 +977,28 @@ class ValuesStated(unittest.TestCase):
             "it, or import the home." % VALUE_HOME_PATH], out)
 
     def test_edited_line_of_a_pair_the_base_held_is_refused(self):
-        # The base holds the pair. The range edits the copy's line and keeps its value, and the edit alone makes the line judged.
+        # The base holds the pair. An edit to the copy's line, or a copy-of marker added above it, judges the copy, though the
+        # value stays. A line added above the copy with no marker judges nothing: the copy is not edited.
         base = {VALUE_HOME_PATH: BRANCH_LINE, "hooks/copy_pair.py": BRANCH_LINE}
-        head = {"hooks/copy_pair.py": 'DEFAULT_BRANCH = "trunk-main"  # kept in step\n'}
-        root, base_sha = make_repo("edited-pair", base=base, head=head)
-        rc, out = check_range(root, base_sha, kept={})
-        self.assertEqual(rc, 1, out)
-        self.assertEqual(value_refusals(out), [value_line("hooks/copy_pair.py", 1, "DEFAULT_BRANCH", "trunk-main", VALUE_HOME_PATH, 1)],
-                         out)
+        marker_no_reason = "# copy-of: %s\n" % VALUE_HOME_PATH
+        rows = [
+            ("edited line", 'DEFAULT_BRANCH = "trunk-main"  # kept in step\n',
+             value_line("hooks/copy_pair.py", 1, "DEFAULT_BRANCH", "trunk-main", VALUE_HOME_PATH, 1)),
+            ("unrelated line above", "# an unrelated note\n" + BRANCH_LINE, None),
+            ("marker without a reason added above", marker_no_reason + BRANCH_LINE,
+             "hooks/copy_pair.py:2: copied-values: the copy-of marker on line 1 gives no reason. Fix: write it as "
+             "`# copy-of: <home-path>: <reason>`, or import the home."),
+        ]
+        for kind, text, want in rows:
+            with self.subTest(kind=kind):
+                root, base_sha = make_repo("pair-" + kind.replace(" ", "-"), base=base, head={"hooks/copy_pair.py": text})
+                rc, out = check_range(root, base_sha, kept={})
+                if want is None:
+                    self.assertEqual(rc, 0, out)
+                    self.assertEqual(value_refusals(out), [], out)
+                else:
+                    self.assertEqual(rc, 1, out)
+                    self.assertEqual(value_refusals(out), [want], out)
 
 
 class ValuesScanning(unittest.TestCase):
