@@ -963,6 +963,21 @@ def case_page_no_model_call():
         r = run_hook(inp, answer=PAGE_FLAG)
         check("page no model call: %s (no call, no refusal from call_judge)" % label,
               r.code == 0 and r.out == "" and r.calls == [] and "\tdeny\t" not in r.log, detail(r))
+    # A set writes a whole document (a restore), so its reply is not judged. Each row carries a reply the judge would refuse
+    # (REPLY_FLAG), so a set that reached the judge would show as a call or a deny.
+    restored = good_page_item(status="closed")
+    restored.update(reply_update(reply_pair("P13")["reply"], "whats this mean/about"))
+    ask = {"id": "ask-p13", "text": "whats this mean/about", "at": ANSWERED_AT, "reply": reply_pair("P13")["reply"],
+           "answered": ANSWERED_AT}
+    restore_rows = (
+        ("a set of a closed item with a long reply", page_input("set", restored)),
+        ("a batch set of an ask with its reply and text, and no read of it (a restore)",
+         ask_batch_input([{"op": "set", "collection": PAGE_ASKS, "doc_id": "ask-p13", "data": ask}], ASK_NO_READ)),
+    )
+    for label, inp in restore_rows:
+        r = run_hook(inp, answer=REPLY_FLAG, hook=reply_hook())
+        check("page no model call: %s (no call, no refusal from the reply judge)" % label,
+              r.code == 0 and r.out == "" and r.calls == [] and "\tdeny\t" not in r.log, detail(r))
 
 
 def case_page_batch_one_call():
@@ -1624,6 +1639,15 @@ def case_ask_reply_of_an_unread_ask_is_refused():
     check("ask unread: the deny is rule page-reply-in-proportion, and it says the session has not read ask-p13",
           r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith(REPLY_RULE + ": ")
           and "has not read ask ask-p13" in r.reason(), detail(r))
+    # Two unread asks in one batch, neither read: the refusal names both, so the session reads both before it sends again.
+    writes = [{"op": "update", "collection": PAGE_ASKS, "doc_id": "ask-p13", "data": ask_reply_write(reply)},
+              {"op": "update", "collection": PAGE_ASKS, "doc_id": "ask-p21", "data": ask_reply_write(reply)}]
+    r = run_hook(ask_batch_input(writes, ASK_NO_READ), answer=REPLY_FLAG, hook=reply_hook())
+    check("ask unread batch: no model call, and the deny is rule page-reply-in-proportion",
+          r.calls == [] and (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith(REPLY_RULE + ": "),
+          detail(r))
+    check("ask unread batch: the refusal names ask-p13", "ask-p13" in r.reason(), detail(r))
+    check("ask unread batch: the refusal names ask-p21 too, not only the first unread ask", "ask-p21" in r.reason(), detail(r))
 
 
 AGENT_ASK_ID = "a1b2c3d4"  # an agent's id; its transcript sits beside the main session's, in the folder the harness writes
@@ -1644,6 +1668,56 @@ def case_ask_reply_reads_the_agents_own_transcript():
     check("ask agent read: the deny is rule page-reply-in-proportion",
           r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith(REPLY_RULE + ": "),
           detail(r))
+
+
+def case_ask_read_stops_at_its_line():
+    # The cost of an ask's read (call_judge.ask_words): one backwards read of the transcript, as far as the read's line, and the
+    # whole file when no read holds the ask. The filler sits before the read, so a read that runs past the line reads it too.
+    import inspect
+    import _transcript  # the one reader of a transcript's lines, backwards (lint/_transcript.py)
+    chunk = inspect.signature(_transcript.lines_backwards_of).parameters["chunk"].default
+    filler = 8 * chunk
+    mod = load_file_module(HOOK, "call_judge_read_cost")  # the hook's own ask_words, never a copy of it
+    real_open = open
+
+    def measured(path):
+        """ask_words for ask-p13 in `path`, with the bytes its reads return counted: (the words, the bytes read)."""
+        counted = [0]
+
+        class Counting(object):
+            def __init__(self, handle):
+                self.handle = handle
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.handle.close()
+                return False
+
+            def read(self, size=-1):
+                data = self.handle.read(size)
+                counted[0] += len(data)
+                return data
+
+            def __getattr__(self, name):
+                return getattr(self.handle, name)
+
+        mod.open = lambda p, mode="r": Counting(real_open(p, mode))  # ask_words opens the transcript through this name
+        return mod.ask_words({"transcript_path": path}, "ask-p13"), counted[0]
+
+    path = ask_transcript(os.path.join(ROOT, "ask-filler-read.jsonl"), [("ask-p13", "whats this mean/about")], filler_bytes=filler)
+    size = os.path.getsize(path)
+    check("ask read cost: the transcript is far larger than one read chunk, so a read of all of it would show",
+          size > 4 * chunk, "size %d, chunk %d" % (size, chunk))
+    words, read = measured(path)
+    check("ask read cost: the read finds the owner's words on the last line", words == "whats this mean/about", repr(words)[:80])
+    check("ask read cost: the read stops at its line, so it reads under half the filler", read < size // 2,
+          "read %d of %d bytes" % (read, size))
+    none = ask_transcript(os.path.join(ROOT, "ask-filler-none.jsonl"), [], filler_bytes=filler)
+    words, read = measured(none)
+    check("ask read cost: with no read of the ask, the read covers the whole file and gives no words",
+          words == "" and read == os.path.getsize(none), "read %d of %d bytes, words %r" % (read, os.path.getsize(none), words))
 
 
 def case_ask_reply_with_no_transcript_is_allowed():
@@ -3045,7 +3119,8 @@ def main():
                  case_reply_miss_beside_a_question_is_refused_as_the_reply,
                  case_ask_reply_refusal_names_the_rule, case_ask_reply_in_a_batch_is_judged,
                  case_ask_write_without_a_reply_makes_no_call, case_ask_reply_of_an_unread_ask_is_refused,
-                 case_ask_reply_reads_the_agents_own_transcript, case_ask_reply_with_no_transcript_is_allowed,
+                 case_ask_reply_reads_the_agents_own_transcript, case_ask_read_stops_at_its_line,
+                 case_ask_reply_with_no_transcript_is_allowed,
                  case_reask_reply_renamed_anchor_fails_open, case_reply_anchor_is_in_the_real_style_file,
                  case_picked_choice_with_note_lacks_rule, case_none_choice_with_note_holds_rule_once,
                  case_done_answer_is_not_reask,
