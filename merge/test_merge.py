@@ -26134,9 +26134,9 @@ class ReviewNoRestart(ReviewEnv):
         self.assertIn("last resort", err, "the restart refusal does not name the new branch as the last resort:\n" + err)
         self.assertLess(self.at(err, "the next round"), self.at(err, "last resort"), "the new branch is named before the next round:\n" + err)
 
-    def test_replacement_8d_after_rounds_one_to_three_and_a_failed_fix_check_no_round_is_left_and_the_new_pull_request_has_its_own_rounds(self):
-        # The earlier record holds rounds 1 to 3 and a failed fix check, and the trees differ: the last round is spent, so the refusal says no round is
-        # left and names a new pull request with its own three rounds. It names neither the next full round nor the last resort. The second row runs
+    def test_replacement_8d_after_rounds_one_to_three_and_a_failed_fix_verifier_no_round_is_left_and_the_new_pull_request_has_its_own_rounds(self):
+        # The earlier record holds rounds 1 to 3 and a failed fix verifier, and the trees differ: the last round is spent, so the refusal says no round is
+        # left and names a new pull request with its own three rounds. It names neither the next round nor the last resort. The second row runs
         # a fourth pass under the owner's grant on the same earlier record: the grant leaves that pass, so the record is accepted.
         failed_fix = fix_verifier_line(verdict="FAIL", head="1e" * 20)
         earlier = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_FAILED_THREE, fix=(failed_fix,))
@@ -26149,8 +26149,8 @@ class ReviewNoRestart(ReviewEnv):
             self.assertGreaterEqual(self.at(err, "no round is left"), 0, "the restart refusal after rounds 1 to 3 does not say no round is left:\n" + err)
             self.assertGreaterEqual(self.at(err, r"a new pull request with its own three rounds"), 0,
                                     "the restart refusal after rounds 1 to 3 does not name a new pull request with its own three rounds:\n" + err)
-            self.assertEqual(self.at(err, "the next full round"), -1,
-                             "the restart refusal after rounds 1 to 3 names the next full round, which no round is left to take:\n" + err)
+            self.assertEqual(self.at(err, "the next round"), -1,
+                             "the restart refusal after rounds 1 to 3 names the next round, which no round is left to take:\n" + err)
             self.assertEqual(self.at(err, "last resort"), -1,
                              "the restart refusal after rounds 1 to 3 names the last resort, which the spent round chain does not give:\n" + err)
         with self.subTest("a granted round four is accepted"):
