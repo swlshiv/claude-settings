@@ -1,0 +1,1 @@
+- no-origin-any-github-source: In a checkout where no repo can be read, `lane_source_hit` in hooks/guard_rule9.py accepts any GitHub `source_url` for a lane start. Decision `session-tiers`. Seen: 2026-12-13 x1
