@@ -1,0 +1,12 @@
+{
+  "id": "merge-tool-queues-and-finishes",
+  "title": "One merge-tool command queues a ready pull request once checks pass and runs the after-merge itself",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-13T15:00:00-06:00",
+  "why": "Queueing and after-merge are done by hand today.",
+  "note": "His words 14:52 CST Dec 13, as the lane quotes them: 'I thought we're mechanizing it all no more by hand?'. The lane owns it; starts after pull request 4767. Filed Dec 13 from lane ready-stage-in-ci's message (relayed, not checked).",
+  "source": "lane ready-stage-in-ci message, Dec 13 2026"
+}

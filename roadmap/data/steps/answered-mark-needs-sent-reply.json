@@ -1,0 +1,12 @@
+{
+  "id": "answered-mark-needs-sent-reply",
+  "title": "The feedback inbox accepts 'answered' only when a later reply holds the answer",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-13T15:00:00-06:00",
+  "why": "A line can be marked answered with no answer sent.",
+  "note": "No builder. Filed Dec 13 from lane ready-stage-in-ci's message (relayed, not checked).",
+  "source": "lane ready-stage-in-ci message, Dec 13 2026"
+}

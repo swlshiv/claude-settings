@@ -1,0 +1,12 @@
+{
+  "id": "merge-watch-merged-once",
+  "title": "The merge watch says 'merged as' once, not repeatedly",
+  "status": "doing",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-13T15:00:00-06:00",
+  "why": "The reminder repeats.",
+  "note": "Its lane, merge-watch-merged-once, is in flight. Filed Dec 13 from lane ready-stage-in-ci's message (relayed, not checked).",
+  "source": "lane ready-stage-in-ci message, Dec 13 2026"
+}

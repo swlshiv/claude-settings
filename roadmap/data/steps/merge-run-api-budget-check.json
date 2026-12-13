@@ -1,0 +1,12 @@
+{
+  "id": "merge-run-api-budget-check",
+  "title": "Each merge run makes fewer GitHub calls",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-13T15:00:00-06:00",
+  "why": "Merge runs spend the owner's GitHub limit.",
+  "note": "Waits on the GitHub App pull request (session gh-app-merge-tool). Related: steps merge-reader-github-app and api-calls-per-merge-measure. Filed Dec 13 from lane ready-stage-in-ci's message (relayed, not checked).",
+  "source": "lane ready-stage-in-ci message, Dec 13 2026"
+}

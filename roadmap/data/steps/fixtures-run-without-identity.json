@@ -1,0 +1,12 @@
+{
+  "id": "fixtures-run-without-identity",
+  "title": "Tests run with no git identity, so a fixture that needs one fails locally as in CI",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-13T15:00:00-06:00",
+  "why": "A fixture that needs a git identity passes locally and fails elsewhere.",
+  "note": "No builder. Filed Dec 13 from lane ready-stage-in-ci's message (relayed, not checked).",
+  "source": "lane ready-stage-in-ci message, Dec 13 2026"
+}

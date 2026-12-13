@@ -1,0 +1,12 @@
+{
+  "id": "rerun-after-body-edit-guard",
+  "title": "A CI re-run reads the old pull request body, so a body edit needs a new commit",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-13T15:00:00-06:00",
+  "why": "A re-run after a body edit judges the old text.",
+  "note": "No builder. Filed Dec 13 from lane ready-stage-in-ci's message (relayed, not checked).",
+  "source": "lane ready-stage-in-ci message, Dec 13 2026"
+}
