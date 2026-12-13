@@ -32604,12 +32604,12 @@ class DraftReady(CloudSession):
     # A lane cut before main dropped a generated page still tracks it. The page main no longer tracks is not rebuilt: nothing is committed for it,
     # one line says so, and the pass goes on. A page main still tracks is rebuilt as today. A base tree that cannot be read stops the pass.
 
-    def main_keeps_pages(self, rels):
-        """origin/main tracks each page in `rels`, so a lane cut now tracks them too: one commit on main, pushed to origin."""
+    def main_keeps_pages(self, rels, text="old page\n"):
+        """origin/main tracks each page in `rels`, so a lane cut now tracks them too: one commit on main, pushed to origin. Each page holds `text`."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin"); sh(o, "git", "checkout", "-q", "-B", "main", "origin/main")
         for rel in rels:
-            put(os.path.join(o, *rel.split("/")), "old page\n")
+            put(os.path.join(o, *rel.split("/")), text)
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "main keeps the generated pages"); sh(o, "git", "push", "-q", "origin", "main")
 
     def main_drops_pages(self, rels):
@@ -32674,6 +32674,26 @@ class DraftReady(CloudSession):
         rc, out = self.ready_text()
         self.assertEqual(rc, 0, "the ready pass exited %s, not 0, for a page main tracks: %s" % (rc, out))
         self.assertTrue(self.page_pushes(merge.RECORDS_PAGE), "the records page main still tracks was not rebuilt and pushed: " + out)
+        self.assertEqual(self.host.readies, [101], "the ready pass did not mark #101 ready once: " + out)
+
+    def test_a_ready_pass_does_not_commit_a_concept_page_main_dropped_beside_one_it_rebuilds(self):  # red on the old code: the concept write commits the page main dropped
+        kept = "docs/concepts/second-pilot.md"
+        concept_store(self, "Keep the merge pilot small.")
+        self.main_keeps_pages((CONCEPT_PAGE, kept), text=concept_page_text())
+        head = self.lane(101, workflow=True, files={CONCEPT_PAGE: concept_page_text(), kept: concept_page_text(block="STALE TWO\n")})
+        self.main_drops_pages((CONCEPT_PAGE,))
+        self.host.batch_pulls[101]["draft"] = True
+        self.host.draft_rows = {head: self.green_rows()}
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", head, "--", CONCEPT_PAGE), CONCEPT_PAGE, "scope: the lane head does not track the concept page main dropped")
+        self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", CONCEPT_PAGE), "", "scope: origin/main still tracks the concept page it dropped")
+        self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", kept), kept, "scope: origin/main does not track the concept page it kept")
+        rc, out = self.ready_text()
+        self.assertEqual(self.page_pushes(CONCEPT_PAGE), [], "the ready pass committed a rebuild of the concept page main dropped: " + out)
+        self.assertTrue(self.page_pushes(kept), "the concept page main keeps was not rebuilt and pushed beside the dropped one: " + out)
+        self.assertEqual(self.page_at(self.lane_pushes()[-1], CONCEPT_PAGE), self.page_at(head, CONCEPT_PAGE),
+                         "the dropped concept page in the pushed commit is not the head's copy: " + out)
+        self.assertEqual(rc, 0, "the ready pass exited %s, not 0, for a concept page main dropped: %s" % (rc, out))
         self.assertEqual(self.host.readies, [101], "the ready pass did not mark #101 ready once: " + out)
 
     def test_a_base_tree_that_cannot_be_read_stops_the_ready_pass_and_never_reads_as_untracked(self):  # red on the old code: the base is never read
