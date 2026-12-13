@@ -39,19 +39,19 @@ Short and plain are one goal. Never trade one for the other.
   line `Departs from: <what on main> — <what changes>`: both sides filled, and a change that differs from
   main, never "none", "stays" or "as today". A new thing is `Departs from: main — adds <X>`. A question that
   restates main is not asked. Each
-  option's description says `Gain:` and `Lose:`, as effects on the user. An option that widens
+  option's description says `Gain:` and `Lose:`, as effects on the user. Each labelled line, and each option's how, gain, lose and `why`, is one plain sentence; the evidence goes on the page item, not in the box. No closing question line follows these lines: the options ask the question. An option that widens
   what a shared tool accepts so that the differing form of a repo other than claude-settings passes, such as a second form, an allow-list entry or a per-repo exception,
   carries "Goes against your ruling: a repo changes to fit a shared tool, never the tool to fit a repo" and is never the recommended option. A change to the shared tool that every repo gets alike, with no repo named as its reason, is never flagged (item 734, owner 14:19 CST Nov 17, scoped by owner 19:31 CST Nov 24 2026). A change that names only claude-settings, the tool's home, as where it applies is never widening, unless it lets another repo's differing form pass. On the
   waiting page the same lines go in `context`, with a `gain` and a `lose` on each option and `widens:
   true` on a widening one. When the options trade off heavily, so that every `Lose:` is large (a ruling gone, a known gap left
   open), add one better-solution option that keeps most of the gain. That option is a writing rule only:
-  no check reads it. `hooks/question_form.py` checks the box and the page, and vets each question against past rulings
+  no check reads it. `hooks/question_form.py` checks the box, the page and a reply's Input Needed pick (its Goal, Problem and Based on lines; a `Based on (read)` or `(measured)` line names a source the session read since its last compaction, or its kind is `assumed`), and vets each question against past rulings
   read from the decision and debt records, the ruled store, the roadmap step notes, `docs/notes`, `docs/todo.md` and the
   ledger sheets' open gripes: those that share words with it or name it, best first, a decision or debt record ahead of
   a note, todo line or gripe at equal score, as many as fit one model call's 80,000-character limit. A record's ruling is its first 800
-  characters plus its owner-ruling sentences past the cut (decisions `question-form` and `port-keeps-behaviour`).<!-- rule:style-question-form -->
-- Put all a question needs inside the question box: its text, its options, or an option's
-  preview. Text written before the box may not show. While work runs there is no box (rule
+  characters plus its owner-ruling sentences past the cut (decision `question-form`).<!-- rule:style-question-form -->
+- Put the form and the options inside the question box: its text, its options, or an option's
+  preview. The evidence goes on the page item, which the box points to. Text written before the box may not show. While work runs there is no box (rule
   `questions-go-to-owner`): put the same lines in the reply, under Input Needed, so that the
   question stands alone there.<!-- rule:style-question-inside-box -->
 - Do an act yourself before you hand it to me. First search the repo and your tools for a way
@@ -124,5 +124,5 @@ These rules bind a session that starts agents, lanes or reviews, or merges. An a
 - A brief or plan never caps lanes by a guessed number. A cap I name holds. The load brake decides when the machine is too loaded.<!-- rule:parallelism-no-guessed-lane-cap -->
 - A Done item that agents built or reviewed names each one's role and the model it ran, such as "(builder, <model>; reviewer, <model>)".<!-- rule:reports-done-names-models -->
 - A report from a spawner holds an `Unstarted:` line under Next: each queued item with every question answered that it left unstarted, with its reason, or `none`.<!-- rule:reports-name-unstarted-items -->
-- After each merge, the report also gives four pace numbers, as OTHER items under Done, from the first lane commit to the merge: wall-clock time; agents run, and the most at once; minutes with no agent running, and the reason; load-brake refusals, with their readings. Decision `pace-numbers-reader` gives the two commands. Report "unknown" only with the reader's own reason.<!-- rule:reports-batch-pace-numbers -->
+- After each merge, the report also gives four pace numbers, as OTHER items under Done, from the first lane commit to the merge: wall-clock time; agents run, and the most at once; minutes with no agent running, and the reason; load-brake refusals, with their readings. In a cloud session the refusal number reads `n/a (cloud)`, never 0. Decision `pace-numbers-reader` gives the two commands and the cost. Report "unknown" only with the reader's own reason.<!-- rule:reports-batch-pace-numbers -->
 - When a session's last PR has merged and no lane is open, offer one command under Next: `python3 ~/.claude/janitor/sweep.py --root <repo> --attended --fast`. It only previews. The same command with `--confirm` removes. When nothing is left to remove, drop the offer.<!-- rule:reports-offer-sweep-after-merge -->

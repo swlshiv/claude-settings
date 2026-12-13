@@ -817,6 +817,8 @@ under about 40 hours. Unmeasured: what our Stop hooks and judges add to each pin
   numbers; item 3 covers each one the owner did not rule. Two contradictions go in too: merge.py warns
   at 70% of a job cap where decision ci-job-caps says 80%, and bin/sim-lease refuses on load average,
   which decision machine-load-brake forbids.
+  Owner 14:31 and 14:39 CST Dec 12: the no "STE" name part is lifted for rule output-write-in-ste,
+  whose text names ASD-STE100 as a nudge. The rest of R37 stands.
   Home: decision plain-prose-lint, rewritten in place.
 
 - **R35. The global CLAUDE.md loads only what each session needs.** Owner 12:38 CST Nov 11: "im

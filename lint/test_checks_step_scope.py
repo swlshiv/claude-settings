@@ -31,6 +31,7 @@ stated limit. Item 6 follows imports
 and read calls (open, run, join and the like), so a read one or two files down is seen. A comment names nothing in Python.
 """
 import ast
+import itertools
 import json
 import os
 import posixpath
@@ -50,7 +51,7 @@ from test_windows_split import (  # noqa: E402  the one home of the `if:` evalua
     NO_MD_SCOPE_CONDITION, SCOPE_DOC_AGENTS, SCOPE_DOC_ANY, SCOPE_DOC_DECISIONS, SCOPE_DOC_DECISIONS_MAP_OTHER, SCOPE_DOC_DECISIONS_OTHER,
     SCOPE_DOC_DECISIONS_RULES, SCOPE_DOC_DECISIONS_RULES_OTHER, SCOPE_DOC_RULES, SCOPE_DOC_SKILLS, SCOPE_DOC_SKILLS_AGENTS,
     SCOPE_DOC_SKILLS_DECISIONS, SCOPE_DOC_SKILLS_OTHER, doc_scope_condition, drop_condition, eval_if, job_if_without_records, keep_running_off,
-    run_lines, suite_names, unwrap, LINUX_SUITES, RECORDS_ONLY_CONDITION)
+    run_lines, suite_names, unwrap, LINUX_SUITES, RECORDS_ONLY_CONDITION, eval_value)
 from test_windows_split import PUSH_RULING, top_level_conjuncts, top_level_disjuncts, yaml_scalar  # noqa: E402  the one home of the splitters, the scalar reader and the ruling
 from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACOS_SLICE_ENV, VERDICT_FULL_LOG_VAR, VERDICT_RUN, all_jobs, windows_jobs  # noqa: E402  the six steps' commands and env, the verdict prefix, the job readers
 from test_windows_split import MUTATE_JOBS  # noqa: E402  the three mutation shard jobs, in shard order (shard i/3 runs in job i)
@@ -79,6 +80,7 @@ LINUX_SUITE_JOBS = (*LINT_FAMILY, "checks-hooks", "checks-rest", "checks-guard",
 FALLBACK = "github.event_name != 'pull_request'"
 
 # The audit's NO-MD steps: each reads no .md file at run time, so each takes the scope condition.
+# copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps each name in the workflow
 NO_MD = [
     'Config watch fixture suite',
     'Config watch fast-exit suite',
@@ -88,7 +90,6 @@ NO_MD = [
     'Refusal note fixture suite',
     'Refusal note agent row suite',
     'Refusal note route row suite',
-    'Call judge fixture suite',
     'Question form option-key gap suite',
     'Question form option-label suite',
     'Question form letters-frozen suite',
@@ -138,16 +139,19 @@ NO_MD = [
     'Wait-until helper fixture suite',
     'Hook-cap-test classify fixture suite',
     'Hook text helper fixture suite',
+    'Cut list helper fixture suite',
+    'Red-run refusal reason fixture suite',
+    'Cut list check fixture suite',
     'Outline helper fixture suite',
     'sim-lease fixture suite',
     'Fixture copy helper suite',
     'Test-run signing opt-out fixture suite',
     'Debt notes union merge fixture suite',
     'all-jobs-passed job list check',
+    'all-jobs-passed job list fixture suite',
     'Scope detector fixture suite',
     'install.sh shard pins suite',
     'Touched-test selector fixture suite',
-    'Mutation names check fixture suite',
     'Mutation report-mode fixture suite',
     'Hook platform exit fixture suite',
     'Hook dup-name fixture suite',
@@ -161,6 +165,7 @@ NO_MD = [
     'Time-pinned finder fixture suite',
     'Hook dup-name check',
     'Label once fixture suite',
+    'Spot check pack fixture suite',  # reads lint/spot_check_pack.py and its own fixtures only: no .md at run time
     'Repo colour fixture suite',
     'Waiting page staleness fixture suite',
     'Waiting page splice fixture suite',
@@ -184,10 +189,12 @@ NO_MD = [
 NAMES_ONLY = [
     'Windows split guard',
     'Hook stub check',
+    'Cut list check',
 ]
 
 # The audit's MUST-STAY-UNSCOPED steps: each reads a .md file at run time, or is not audited yet (fail safe), so each stays unscoped.
 # The doc steps are not listed here: DOC_STEPS below gives each one the scope condition of the doc groups it reads.
+# copy-of: .github/workflows/checks.yml: UnscopedAndPrOnlySteps.test_each_must_stay_unscoped_step_reads_no_scope_output fails when a name leaves the workflow
 MUST_STAY_UNSCOPED = [
     'Skill model rows check',
     'Precompact handoff fixture suite',
@@ -231,6 +238,7 @@ MUST_STAY_UNSCOPED = [
 # Each entry script is read to pin its groups. Not pinned here, and left in MUST_STAY_UNSCOPED as on main:
 #   'Mod version fixture suite' and 'Mod version bump': the map gives them code and doc_other, but their reads are mods/ paths.
 #   'Skill model rows check': its `if:` stays absent (test_check_skill_model_rows.py pins it).
+# copy-of: .github/workflows/checks.yml: DocStepScopeConditions.test_each_doc_step_carries_the_scope_condition_of_its_groups fails when a name leaves the workflow
 DOC_STEPS = {
     # One group.
     'SendMessage state fixture suite': ("decisions",),
@@ -238,6 +246,7 @@ DOC_STEPS = {
     'Settings matcher fixture suite': ("decisions",),
     'Session start notice suite': ("decisions",),  # its test class SessionStartRolePickTests reads docs/decisions/session-tiers.md
     'Stop-hook review-record fixture suite': ("rules",),
+    'Call judge fixture suite': ("rules",),  # reads output-styles/shiv-stylisms.md at run time (REAL_STYLE, the reply-judge rule text)
     'Landed-directory manifest agreement': ("skills",),
     'project-ops skill scaffold suite': ("skills",),
     'ios-apps skill starter suite': ("skills",),
@@ -262,6 +271,7 @@ DOC_STEPS = {
     'STE lint': ("any",),
     'STE lint action fixture suite': ("any",),
     'Retired names, one word per meaning': ("any",),
+    'Retired names fixture suite': ("any",),
     'Retired repo fixture suite': ("any",),
     'Record slug length': ("any",),
     'Cost line pins': ("any",),
@@ -270,6 +280,8 @@ DOC_STEPS = {
     'Prompt rule-id fixture suite': ("any",),
     'Hook catalog fixture suite': ("any",),
     'Hook catalog check': ("any",),
+    'Decisions on a concept page': ("any",),
+    'Pages script fixture suite': ("any",),
     'Stale prose check fixture suite': ("any",),
     'Compliance probes fixture suite': ("any",),
     'Now-central helper fixture suite': ("any",),
@@ -341,16 +353,19 @@ def runs_on(expr, flags):
 
 
 # The steps that run only on a pull request, each with its own `if:`. The scope condition does not touch them.
+# copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps each name in the workflow
 PR_ONLY = [
     'Red-run trailer',
     'Plan refuter line',
     'Ruling kind check',
     'Silent undo check',
     'Comment narration check',
+    'Copied lists check',
     'Time-pinned new-finding check',
 ]
 
 # The checks job's step names. An unnamed step is its `uses:` reference.
+# copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps each name in the workflow
 MAIN_STEPS = [
     'uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8',
     'uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c',
@@ -446,6 +461,9 @@ MAIN_STEPS = [
     'Wait-until helper fixture suite',
     'Hook-cap-test classify fixture suite',
     'Hook text helper fixture suite',
+    'Cut list helper fixture suite',
+    'Red-run refusal reason fixture suite',
+    'Cut list check fixture suite',
     'Outline helper fixture suite',
     'Now-central helper fixture suite',
     'sim-lease fixture suite',
@@ -456,10 +474,10 @@ MAIN_STEPS = [
     'Rule mechanization audit',
     'Windows split guard',
     'all-jobs-passed job list check',
+    'all-jobs-passed job list fixture suite',
     'Scope detector fixture suite',
     'install.sh shard pins suite',
     'Touched-test selector fixture suite',
-    'Mutation names check fixture suite',
     'Nightly skip fixture suite',
     'rm shim fixture suite',
     'Mutation verdict fixture suite',
@@ -488,7 +506,10 @@ MAIN_STEPS = [
     'Mod version fixture suite',
     'Hook catalog fixture suite',
     'Hook catalog check',
+    'Decisions on a concept page',
+    'Pages script fixture suite',
     'Hook stub check',
+    'Cut list check',
     'Hook dup-name check',
     'Record slug length',
     'Cost line pins',
@@ -500,6 +521,7 @@ MAIN_STEPS = [
     'Map check',
     'Layout fixture suite',
     'Label once fixture suite',
+    'Spot check pack fixture suite',
     'Repo colour fixture suite',
     'Retired repo fixture suite',
     'Waiting page staleness fixture suite',
@@ -519,6 +541,7 @@ MAIN_STEPS = [
     'Glossary fixture suite',
     'Glossary homes and avoided names',
     'Retired names, one word per meaning',
+    'Retired names fixture suite',
     'project-ops skill scaffold suite',
     'ios-apps skill starter suite',
     'sim-test fixture suite',
@@ -533,6 +556,7 @@ MAIN_STEPS = [
     'Silent undo check',
     'Comment narration fixture suite',
     'Comment narration check',
+    'Copied lists check',
     'Unknown-read contract fixture suite',
     'Unknown-read contract (guard + session_start)',
     'Guard-set lists (guardset4, guardset7, guardset8)',
@@ -566,10 +590,10 @@ MAIN_STEPS = [
 # turns the guard red; so does a listed name the file no longer names.
 ALLOWED = {
     "hooks/test_agent_brief.py": (["debts/notes.md", "docs/debts/notes.md"], "the old notes file names the brief is compared against, in its text and in a temp cwd; neither file is opened"),
-    "hooks/test_call_judge.py": (["README.md", "docs/design/last-answer-notes.md", "docs/todo.md"], "README.md and docs/todo.md are written into a temp repo; the other name is in comments"),
-    "hooks/test_decision_watch.py": (["CLAUDE.md", "decisions/reply-judge-samples-never-refuses.md"], "CLAUDE.md is written into temp repos; the record name is in a comment"),
+    "hooks/test_call_judge.py": (["README.md", "docs/design/last-answer-notes.md", "docs/todo.md", "skills/waiting-page/SKILL.md"], "README.md and docs/todo.md are written into a temp repo; the other names are in comments"),
+    "hooks/test_decision_watch.py": (["CLAUDE.md", "decisions/reply-judge-samples-never-refuses.md", "docs/decisions/agent-model-cap.md"], "CLAUDE.md and the model record are written into temp repos; the reply-judge record name is in a comment"),
     "hooks/test_feedback_inbox.py": ([".claude/CLAUDE.md", "CLAUDE.md", "README.md", "docs/debts/notes.md", "docs/notes/README.md", "docs/todo.md"], "fixture repos track or write these names in temp dirs; docs/notes/README.md is written into a temp repo, and the suite never reads the root copy; the frozen notes file is named by the case that checks the home judge refuses it"),
-    "hooks/test_prose_judge.py": (["README.md", "decisions/test-strategy-reset.md"], "a hook payload's file path and edit text"),
+    "hooks/test_prose_judge.py": (["README.md", "decisions/test-strategy-reset.md", "CLAUDE.md", "docs/decisions/agent-model-cap.md"], "a hook payload's file path and edit text; CLAUDE.md and the model record are written into temp folders only"),
     "hooks/test_question_form_letters_frozen.py": (["docs/decisions/option-keys-are-letters.md"], "named in the module docstring"),
     "hooks/test_session_start.py": ([".claude/CLAUDE.md", "CLAUDE.md"], "written into temp config and checkout dirs"),
     "hooks/test_page_link_check.py": (["README.md"], "the shared fixture writes it into a temp repo; it is never read"),
@@ -960,6 +984,52 @@ class StepNames(ChecksStepBase):
         listed = NO_MD + NAMES_ONLY + MUST_STAY_UNSCOPED + PR_ONLY + list(DOC_STEPS)
         twice = sorted({n for n in listed if listed.count(n) > 1})
         self.assertEqual(twice, [], "a step is on two pinned lists")
+
+
+# A step's name says what it runs. Read from checks.yml, every job: a step named check runs no test file, and a step that runs a test
+# file says suite. Each exception below names a step that tests something other than a suite, with its reason. Its name stays: it is a
+# ready-list name (merge.readyChecks) or a guard family, and other pins read that name.
+CHECK_WORDS = ("check", "checks")
+SUITE_WORDS = ("suite", "suites")
+SUITE_NAME_EXCEPTIONS = {
+    ("checks", "Windows split guard"): "the guard's own test file; the name is the ready-list name of that guard",
+    ("checks-rest", "Scanner trap lint"): "a node test file named for the lint it runs; the name is a ready-list name",
+}
+
+
+def all_job_steps():
+    """(job, step block) for each step of each job of checks.yml, in file order. The pins read every job, not only the checks job."""
+    text = read_repo(WORKFLOW)
+    body = text.split("\njobs:\n", 1)[1]
+    return [(job, st) for job in re.findall(r"^  ([A-Za-z0-9_.-]+):\s*$", body, re.M)
+            for st in ws.step_blocks(ws.job_block(text, job))]
+
+
+def last_word(name):
+    """The last word of a step name, a trailing parenthesised note set aside."""
+    words = re.findall(r"[A-Za-z]+", re.sub(r"\([^()]*\)\s*$", "", name or ""))
+    return words[-1].lower() if words else ""
+
+
+class StepNameSaysWhatItRuns(unittest.TestCase):
+    def test_a_step_named_check_runs_no_test_file(self):
+        bad = ["%s / %s" % (job, identity(st)) for job, st in all_job_steps()
+               if last_word(identity(st)) in CHECK_WORDS and runs_suite(st)]
+        self.assertEqual(bad, [], "a step named check runs a test file, so the ready pass reads it as a suite: %s" % bad)
+
+    def test_a_step_that_runs_a_test_file_says_suite_or_is_an_exception(self):
+        bad = ["%s / %s" % (job, identity(st)) for job, st in all_job_steps()
+               if runs_suite(st) and last_word(identity(st)) not in SUITE_WORDS and (job, identity(st)) not in SUITE_NAME_EXCEPTIONS]
+        self.assertEqual(bad, [], "a step that runs a test file does not say suite, and is no exception: %s" % bad)
+
+    def test_each_exception_names_a_step_that_runs_a_test_file_and_not_suite(self):
+        steps = {(job, identity(st)): st for job, st in all_job_steps()}
+        for key, reason in SUITE_NAME_EXCEPTIONS.items():
+            with self.subTest(step=key):
+                self.assertTrue(reason.strip(), "SUITE_NAME_EXCEPTIONS[%r] has no reason" % (key,))
+                self.assertIn(key, steps, "the exception names a step that no job has")
+                self.assertTrue(runs_suite(steps[key]), "the exception names a step that runs no test file")
+                self.assertNotIn(last_word(key[1]), SUITE_WORDS, "the exception names a step that already says suite")
 
 
 class DocsOnlyPullRequest(ChecksStepBase):
@@ -1604,7 +1674,7 @@ HANG_SHORT_CAPS = (
     ("checks", "Code-check tools", "5"),
     ("pointer-windows", "Install bin eol test, Windows PowerShell 5.1", "3"),
     ("checks-macos", "Record stamp engine fixture suite", "5"),
-    ("checks-windows", "Session start freshness cases (caseF1, caseG1)", "3"),
+    ("checks-windows", "Session start freshness cases (caseF1, caseG1) suite", "3"),
     ("checks-mutate-guard", "Guard progress beat suite", "8"),
     ("checks-windows-rest-2", "Record stamp engine fixture suite", "5"),
 )
@@ -1870,13 +1940,47 @@ class MutateVerdictCache(unittest.TestCase):
 READY_LIST_SKIPS = {
     ("checks", "Python 3.9 floor check"): "macOS deletes old files from its cache in the temp folder, and the check then exits 2 on every "
                                           "ready run (debt floor-cache-purged-on-mac)",
+    ("scope", "Detect which jobs and suites this change needs"): "CI's scope step: its flags come from the run's own base and green-head "
+                                                                 "context (EVENT, BASE_SHA, GREEN_HEAD), and the ready pass runs ci-scope.sh itself",
+    ("checks-debt-retire", "Compare the merge commit's tree with the PR head's"): "reads the merge commit CI builds for the pull request "
+                                                                                  "run (HEAD^{tree}) and writes CI's job output",
+    ("checks-debt-retire", "Debt retire check"): "needs the guard shards' results from the CI run (DEBT_RETIRE_SHARD_PROVEN) and the "
+                                                 "pull request's base and head from its event",
+    ("checks-rest", "PowerShell syntax check, install.ps1"): "needs pwsh, which this Mac does not have",
+    ("checks-rest", "Pointer encoding test, install.test.ps1"): "a PowerShell test that needs pwsh, which this Mac does not have",
+    ("checks-windows", "Report the Windows environment"): "prints the Windows runner's own environment (its ps and python); no Mac lane "
+                                                          "reproduces it",
+    ("pointer-windows", "Pointer encoding test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
+                                                                          "Windows PowerShell 5.1",
+    ("pointer-windows", "Install no-gap test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
+                                                                       "Windows PowerShell 5.1",
+    ("pointer-windows", "Install set test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
+                                                                    "Windows PowerShell 5.1",
+    ("pointer-windows", "Memory monitor test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
+                                                                       "Windows PowerShell 5.1",
+    ("pointer-windows", "Install bin eol test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
+                                                                        "Windows PowerShell 5.1",
+    ("all-jobs-passed", None): "reads the results of the other jobs in CI (needs:), so a lane has none to read",
+    ("ci-done", "Comment when a job ended red"): "posts a PR comment from the CI run's job results",
+    ("checks", "Code-check action suite"): "installs the pinned tools into this Mac's pipx on each run, which changes the owner's "
+                                           "machine; CI runs it on its own runner",
+    ("checks-rest", "Mod and map-skill tests"): "a test suite with an install step, about 62 s here; CI runs it on the ready pull request",
+    ("checks-windows", "Mod and map-skill tests"): "a test suite with an install step, about 62 s here; CI runs it on the ready pull request",
+    ("checks-windows-rest-2", "Unknown-read contract (guard + session_start)"): "its command is bare python, written for the Windows runner, "
+                                                                                 "which this Mac lacks; the checks job runs the same script as python3",
 }
-SETUP_USES = ("actions/checkout", "actions/setup-")
+SETUP_USES = ("actions/checkout", "actions/setup-", "actions/cache/")  # setup, and the CI cache steps that keep state between runs
 INSTALL_PART = re.compile(r"(?:npm|pnpm|yarn)\s+(?:ci|install)\b|(?:pip3?|pipx)\s+install\b")  # matched at the start of one command
 PATH_ECHO = re.compile(r"echo\b.*>>\s*\"?\$\{?GITHUB_PATH\b")  # puts an installed tool on PATH: setup beside an install, not a check
 AFTER_FAILURE_IF = re.compile(r"(?<![!\w])failure\(\)")  # failure() as a call; !failure() is not after a failure
 SUITE_LAST = ("suite", "suites")  # the last word of a suite's name
 CHECK_LAST = ("check", "checks", "lint", "lints", "audit", "bump", "census")  # the last word of a check's name
+TEST_FILE_CMD = re.compile(r"(?:^|[\s/])(?:test_[\w.-]*|[\w.-]+\.test)\.(?:py|mjs|sh|js|ps1)(?=\s|$)")  # a command that runs a test file
+SETUP_LOCAL = re.compile(r"\$/actions/[\w.-]*-setup$")  # a local setup action, such as $/actions/playwright-setup
+OUTPUT_ECHO = re.compile(r"echo\b.*>>\s*\"?\$\{?GITHUB_OUTPUT\b")  # writes a job output for the merge: no check runs
+MKDIR_ONLY = re.compile(r"mkdir\b")  # makes a folder: setup, no check
+ECHO_ONLY = re.compile(r"echo\b")  # prints a line: a marker, no check
+VERSION_LINE = re.compile(r"(?:python3?|git|node|npm)\s+--version\b")  # prints a tool's version: neither a check nor a test
 
 
 def ready_entries():
@@ -1924,39 +2028,101 @@ def is_install(st):
     return any(INSTALL_PART.match(c) for c in cmds) and all(INSTALL_PART.match(c) or PATH_ECHO.match(c) for c in cmds)
 
 
+def pr_can_start(expr):
+    """True when a job's if: (unwrapped) can be true on a pull request: some setting of the scope flags it names (each "true" or
+    "false") makes it true, with event pull_request. An if: this reader cannot read counts as started."""
+    flags = sorted(set(re.findall(r"needs\.scope\.outputs\.(\w+)", expr)))
+    for combo in itertools.product(("true", "false"), repeat=len(flags)):
+        try:
+            if eval_value(expr, "pull_request", "true", results={}, values=dict(zip(flags, combo))):
+                return True
+        except (KeyError, ValueError, TypeError):
+            return True
+    return False
+
+
+def pr_job_names(text):
+    """The jobs of the workflow that a pull request run can start, in workflow order: a job with no own if: starts, and a job whose
+    if: can be true on a pull request does too (pr_can_start). The on: triggers are no jobs."""
+    m = re.search(r"^jobs:[ \t]*$", text, re.M)
+    names = []
+    for job in re.findall(r"^  ([A-Za-z0-9_-]+):[ \t]*$", text[m.end():] if m else "", re.M):
+        block = ws.job_block(text, job)
+        if block is None:
+            continue
+        cond = re.search(r"^    if:[ \t]*(.*?)[ \t]*$", block, re.M)
+        if cond is None or pr_can_start(unwrap(cond.group(1))):
+            names.append(job)
+    return names
+
+
+def pr_job_steps(text, jobs=None):
+    """(job, step) for each step of each job that a pull request run can start (pr_job_names), or of `jobs` when given, job by job.
+    A job's steps are read from its steps: key to the end of the job, so a needs: list is no step."""
+    pairs = []
+    for job in (pr_job_names(text) if jobs is None else jobs):
+        block = ws.job_block(text, job)
+        i = block.find("\n    steps:\n") if block else -1
+        if i < 0:
+            continue
+        body = block[i:]
+        if any(re.match(r"^    \S", line) for line in body.split("\n")[2:]):
+            raise ValueError("job %s: steps: is not its last key, so its steps cannot be read to the end" % job)
+        pairs += [(job, st) for st in ws.step_blocks(body)]
+    return pairs
+
+
 def step_kind(st):
-    """What a lint-family step is: 'setup', 'install', 'mutation', 'after-failure' or 'suite', or None for a quick check, or 'unclear'
-    for a test-file step whose name says neither suite nor check. Setup, install, mutation and after-failure come from the step's own
-    uses:, run: and if:; a test-file step takes its kind from its name."""
-    if (value(st, "uses") or "").startswith(SETUP_USES):
+    """What a step of a checked job is: 'setup', 'install', 'output', 'marker', 'mutation', 'after-failure', 'off-pr' (its if: cannot be
+    true on a pull request) or 'suite', or None for a quick check, or 'unclear' for a test-file step whose name says neither suite nor
+    check. A setup, install, output, marker, mutation or after-failure step is named by what its uses:, run: and if: do, and checks
+    nothing. A step that runs a test file is a suite only when its name ends in suite or suites AND every command it runs is a test
+    file (a version print aside); a suite-named step that also runs anything else is a quick check."""
+    cmds = commands(st)
+    uses = value(st, "uses") or ""
+    if uses.startswith(SETUP_USES) or SETUP_LOCAL.search(uses):
         return "setup"
     if is_install(st):
         return "install"
-    if any(os.path.basename(e).startswith("mutate") for e in entries(st)):
+    if cmds and all(MKDIR_ONLY.match(c) for c in cmds):
+        return "setup"
+    if cmds and all(OUTPUT_ECHO.match(c) for c in cmds):
+        return "output"
+    if cmds and all(ECHO_ONLY.match(c) for c in cmds):
+        return "marker"
+    if os.path.basename(uses).startswith("mutation") or any(os.path.basename(e).startswith(("mutate", "test_mutate")) for e in entries(st)):
         return "mutation"
     if AFTER_FAILURE_IF.search(value(st, "if") or ""):
         return "after-failure"
-    if not runs_suite(st):
+    if value(st, "if") is not None and not pr_can_start(unwrap(value(st, "if"))):
+        return "off-pr"
+    if not any(TEST_FILE_CMD.search(c) for c in cmds):
         return None
     kind = name_kind(step_name(st))
-    return "suite" if kind == "suite" else None if kind == "check" else "unclear"
+    if kind == "check":
+        return None
+    if kind == "suite":
+        return "suite" if all(TEST_FILE_CMD.search(c) for c in cmds if not VERSION_LINE.match(c)) else None
+    return "unclear"
 
 
-def family_kinds(text, jobs=LINT_FAMILY):
-    """(job, step name, kind) for each step of `jobs`, job by job: kind is step_kind's, and the name is None for an unnamed step."""
-    return [(job, step_name(st), step_kind(st)) for job, st in family_job_steps(text, jobs)]
+def family_kinds(text, jobs=None):
+    """(job, step name, kind) for each step of `jobs` (default: the jobs a pull request run can start), job by job: kind is step_kind's,
+    and the name is None for an unnamed step."""
+    return [(job, step_name(st), step_kind(st)) for job, st in pr_job_steps(text, jobs)]
 
 
-def ready_problems(text, names, skips, jobs=LINT_FAMILY):
-    """The steps of `jobs` that the ready list gets wrong, as (job, step name, cause). 'missing': a quick check named neither in `names`
-    (readyChecks) nor in `skips` (READY_LIST_SKIPS, keyed by (job, step name)). 'unclear': a test-file step whose name says neither suite
-    nor check, and that `names` does not name either (a name that is listed is run by the ready pass already)."""
+def ready_problems(text, names, skips, jobs=None):
+    """The steps of `jobs` (default: the jobs a pull request run can start) that the ready list gets wrong, as (job, step name, cause).
+    'missing': a quick check named neither in `names` (readyChecks) nor in `skips` (READY_LIST_SKIPS, keyed by (job, step name)).
+    'unclear': a test-file step whose name says neither suite nor check, and that neither `names` nor `skips` covers (a name that is
+    listed is run by the ready pass already; a skip is for a step that cannot run on a lane, such as a PowerShell test)."""
     named = set(ready_pairs(names))
     problems = []
     for job, name, kind in family_kinds(text, jobs):
         if kind is None and (job, name) not in named and (job, name) not in skips:
             problems.append((job, name, "missing"))
-        elif kind == "unclear" and (job, name) not in named:
+        elif kind == "unclear" and (job, name) not in named and (job, name) not in skips:
             problems.append((job, name, "unclear"))
     return problems
 
@@ -1973,14 +2139,56 @@ def problem_message(job, name, cause):
             % (name, job, ready_string(job, name)))
 
 
-class ReadyListMatchesCi(unittest.TestCase):
-    """The ready pass's list (merge.readyChecks, .github/stamp.json) against the lint family's steps in checks.yml. Each case reads the
-    real files."""
+# Words that run a command only a Windows runner has. A readyChecks step that runs one cannot pass on a lane's machine, so the ready
+# pass reads it unknown and refuses.
+WINDOWS_ONLY_COMMANDS = ("python", "py", "pwsh", "powershell", "powershell.exe", "pwsh.exe", "cmd", "cmd.exe")
+COMMAND_WRAPPERS = ("bin/verdict", "verdict", "env", "time", "exec")
+ENV_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
-    def test_each_quick_check_of_the_lint_family_is_named_or_skipped(self):
+
+def command_word(cmd):
+    """The word that runs a command: its first word once env assignments and the verdict wrapper are dropped, or None."""
+    words = cmd.split()
+    while words and (ENV_ASSIGNMENT.match(words[0]) or words[0] in COMMAND_WRAPPERS):
+        words = words[1:]
+    return words[0] if words else None
+
+
+def windows_only_word(cmd):
+    """The word of a command that only a Windows runner has (a WINDOWS_ONLY_COMMANDS word, or a .ps1 script), or None."""
+    word = command_word(cmd)
+    if word is not None and (word in WINDOWS_ONLY_COMMANDS or word.lower().endswith(".ps1")):
+        return word
+    return None
+
+
+def ready_command_problems(text, names):
+    """(job, step name, word) for each step that `names` (merge.readyChecks) names, for each command it runs that only a Windows
+    runner has. The steps are read from each job's steps: key, as ready_problems reads them."""
+    problems = []
+    for entry in names:
+        job, name = ready_pairs([entry])[0]
+        for _, st in pr_job_steps(text, [job]):
+            if step_name(st) == name:
+                problems += [(job, name, word) for word in (windows_only_word(cmd) for cmd in commands(st)) if word]
+    return problems
+
+
+class ReadyListMatchesCi(unittest.TestCase):
+    """The ready pass's list (merge.readyChecks, .github/stamp.json) against the steps of every job a pull request run starts, in
+    checks.yml. Each case reads the real files."""
+
+    def test_each_quick_check_of_every_pr_job_is_named_or_skipped(self):
         for job, name, cause in ready_problems(read_repo(WORKFLOW), ready_entries(), READY_LIST_SKIPS):
             with self.subTest(job=job, step=name, cause=cause):
                 self.fail(problem_message(job, name, cause))
+
+    def test_each_ready_check_runs_a_command_a_lane_has(self):
+        for job, name, word in ready_command_problems(read_repo(WORKFLOW), ready_entries()):
+            with self.subTest(job=job, step=name, word=word):
+                self.fail("merge.readyChecks names %r, and its step runs %r, which only a Windows runner has: a lane's machine cannot "
+                          "run it, so the ready pass reads it unknown. Run a command a lane has (python3, bash, node), or drop the name"
+                          % (name, word))
 
     def test_each_ready_check_names_a_step_of_its_job(self):
         text = read_repo(WORKFLOW)
@@ -1994,13 +2202,13 @@ class ReadyListMatchesCi(unittest.TestCase):
 
     def test_each_skip_is_a_quick_check_with_a_reason_and_no_ready_entry(self):
         text = read_repo(WORKFLOW)
-        kinds = family_kinds(text)
+        kinds = {(job, name): kind for job, name, kind in family_kinds(text)}
         named = set(ready_pairs(ready_entries()))
         for (job, name), reason in READY_LIST_SKIPS.items():
             with self.subTest(job=job, step=name):
                 self.assertTrue(reason.strip(), "READY_LIST_SKIPS[%r] has no reason" % ((job, name),))
-                self.assertIn((job, name, None), kinds, "READY_LIST_SKIPS names step %r of job %s, which is no quick check of that job"
-                              % (name, job))
+                self.assertIn(kinds.get((job, name)), (None, "unclear"), "READY_LIST_SKIPS names step %r of job %s, which is neither a quick "
+                              "check nor a test-file step of that job" % (name, job))
                 self.assertNotIn((job, name), named, "%r of job %s is in merge.readyChecks too: drop its READY_LIST_SKIPS entry"
                                  % (name, job))
 
@@ -2036,7 +2244,7 @@ MADE_UP_WORKFLOW = """jobs:
       - name: Made-up hook wiring test
         run: python3 lint/test_made_up_wiring.py
       - name: Hook's lint
-        run: echo "it's"
+        run: python3 lint/check_quote.py "it's"
   checks-2:
     runs-on: ubuntu-latest
     steps:
@@ -2051,6 +2259,9 @@ MADE_UP_NAMES = ["Quick # check with a hash", "checks-2:Made-up second-job check
 
 class ReadyListRulesOnAMadeUpWorkflow(unittest.TestCase):
     def test_a_quick_check_not_listed_fails_by_name_with_the_string_to_add(self):
+        rest = ("jobs:\n  checks-rest:\n    needs: scope\n    if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.pr_full != 'false' }}\n"
+                "    steps:\n      - name: Made-up rest check\n        run: python3 lint/check_rest.py\n")
+        self.assertIn(("checks-rest", "Made-up rest check", "missing"), ready_problems(rest, [], {}), "a job the default scope leaves out")
         problems = ready_problems(MADE_UP_WORKFLOW, MADE_UP_NAMES, {}, MADE_UP_JOBS)
         self.assertIn(("checks", "Made-up quick check", "missing"), problems, problems)
         self.assertIn(("checks", "Made-up test-file check", "missing"), problems, problems)
@@ -2066,9 +2277,43 @@ class ReadyListRulesOnAMadeUpWorkflow(unittest.TestCase):
         self.assertIn(("checks", "Made-up web setup and check", "missing"), problems, problems)
         self.assertIn(("checks", "Made-up ruff install and check", "missing"), problems, problems)
 
-    def test_a_test_suite_step_fails_nothing(self):
+    def test_a_suite_step_of_test_files_fails_nothing_and_a_suite_that_also_checks_fails(self):
         suite_only = "jobs:\n  checks:\n    steps:\n      - name: Made-up fixture suite\n        run: python3 lint/test_made_up.py\n"
-        self.assertEqual(ready_problems(suite_only, [], {}, MADE_UP_JOBS), [])
+        self.assertEqual(ready_problems(suite_only, [], {}, MADE_UP_JOBS), [], "a suite of test files")
+        sh_suite = "jobs:\n  checks:\n    steps:\n      - name: Made-up sh suite\n        run: sh lint/test_made_up.sh\n"
+        self.assertEqual(ready_problems(sh_suite, [], {}, MADE_UP_JOBS), [], "a sh test file is a test file")
+        mixed = ("jobs:\n  checks:\n    steps:\n      - name: Made-up mixed suite\n        run: |\n"
+                 "          python3 lint/test_made_up_suite.py\n          python3 lint/check_made_up_suite.py\n")
+        self.assertIn(("checks", "Made-up mixed suite", "missing"), ready_problems(mixed, [], {}, MADE_UP_JOBS),
+                      "a suite-named step that also runs a check")
+
+    def test_a_step_that_only_makes_a_folder_or_echoes_is_no_quick_check(self):
+        plumbing = ("jobs:\n  checks:\n    steps:\n      - name: Made-up folder\n        run: mkdir -p \"$DIR\"\n"
+                    "      - name: Made-up marker\n        run: echo \"head is queued\"\n")
+        self.assertEqual(ready_problems(plumbing, [], {}, MADE_UP_JOBS), [])
+
+    def test_a_mutation_test_file_is_no_quick_check(self):
+        mutation = "jobs:\n  checks:\n    steps:\n      - name: Made-up mutation check\n        run: python3 hooks/test_mutate_made_up.py\n"
+        self.assertEqual(ready_problems(mutation, [], {}, MADE_UP_JOBS), [])
+
+    def test_a_skip_covers_an_unclear_test_file_step_that_cannot_run_here(self):
+        powershell = "jobs:\n  checks:\n    steps:\n      - name: Made-up PowerShell test\n        run: pwsh -File lint/test_made_up.ps1\n"
+        self.assertEqual(ready_problems(powershell, [], {("checks", "Made-up PowerShell test"): "pwsh is not on this Mac"}, MADE_UP_JOBS), [])
+        self.assertIn(("checks", "Made-up PowerShell test", "unclear"), ready_problems(powershell, [], {}, MADE_UP_JOBS))
+
+    def test_a_listed_step_that_runs_a_windows_only_command_is_a_problem(self):
+        windows = ("jobs:\n  checks:\n    steps:\n      - name: Made-up bare python check\n        run: python lint/check_made_up.py\n"
+                   "      - name: Made-up python3 check\n        run: python3 lint/check_made_up.py\n"
+                   "      - name: Made-up ps1 check\n        run: ./lint/check_made_up.ps1\n")
+        names = ["Made-up bare python check", "Made-up python3 check", "Made-up ps1 check"]
+        self.assertEqual(ready_command_problems(windows, names),
+                         [("checks", "Made-up bare python check", "python"), ("checks", "Made-up ps1 check", "./lint/check_made_up.ps1")],
+                         "a bare python or a .ps1 script is a Windows-only command, and python3 is not")
+
+    def test_a_version_print_beside_a_suite_is_no_check(self):
+        page = ("jobs:\n  checks:\n    steps:\n      - name: Made-up page suite\n        run: |\n"
+                "          python3 --version && git --version\n          node --test lint/test_made_up_page.mjs\n")
+        self.assertEqual(ready_problems(page, [], {}, MADE_UP_JOBS), [])
 
     def test_quoted_names_read_whole_a_hash_and_a_lone_quote(self):
         found = ready_problems(MADE_UP_WORKFLOW, [], {}, MADE_UP_JOBS)

@@ -32,6 +32,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHECK = os.path.join(HERE, "check_python_floor.py")
@@ -125,6 +126,44 @@ def shared_cache():
 def fresh_cache():
     """A cache path that does not exist yet, under the run folder."""
     return os.path.join(tempfile.mkdtemp(prefix="cache_", dir=RUN_FOLDER), "vermin")
+
+
+def under(path, folder):
+    """True when path is folder or lies inside it, compared as text with no symlink resolution."""
+    path, folder = os.path.abspath(path), os.path.abspath(folder)
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+
+
+def folder_listing(folder):
+    """{relpath: bytes for a file, None for a folder} for everything under folder, so a case can show nothing changed."""
+    found = {}
+    for base, dirs, names in os.walk(folder):
+        for name in dirs:
+            found[os.path.relpath(os.path.join(base, name), folder)] = None
+        for name in names:
+            path = os.path.join(base, name)
+            with open(path, "rb") as handle:
+                found[os.path.relpath(path, folder)] = handle.read()
+    return found
+
+
+def fake_home_env(home, local, temp):
+    """The environment that puts the default cache under a fake home: HOME and the Windows names point there,
+    XDG_CACHE_HOME is unset, and the temp folder is `temp`. No case reads the real home."""
+    return {"FLOOR_VENV_DIR": None, "HOME": home, "USERPROFILE": home, "LOCALAPPDATA": local,
+            "XDG_CACHE_HOME": None, "TMPDIR": temp, "TEMP": temp, "TMP": temp}
+
+
+def default_cache_path(env, temp):
+    """The folder cache_dir() names under env, read in this process with the temp folder at `temp`."""
+    module = load_check_module()
+    saved = tempfile.tempdir
+    tempfile.tempdir = temp
+    try:
+        with check_env(env):
+            return module.cache_dir()
+    finally:
+        tempfile.tempdir = saved
 
 
 def cache_python(cache):
@@ -651,18 +690,22 @@ class Bootstrap(unittest.TestCase):
 
     def test_cache_for_another_pin_is_not_used(self):
         python = bare_python()
-        pin = require_pin()
+        require_pin()
+        home = tempfile.mkdtemp(prefix="home_", dir=RUN_FOLDER)
+        local = os.path.join(home, "AppData", "Local")
         tmp = tempfile.mkdtemp(prefix="tmp_", dir=RUN_FOLDER)
-        other = os.path.join(tmp, "floor-vermin-0.0.1-py%d%d" % sys.version_info[:2])
-        os.makedirs(other)
-        with open(os.path.join(other, ".ok"), "w", encoding="utf-8") as handle:
+        env = fake_home_env(home, local, tmp)
+        # A decoy for another pin, beside the folder the check names: the check must build its own pin there.
+        beside = os.path.dirname(default_cache_path(env, tmp))
+        decoy = os.path.join(beside, "floor-vermin-0.0.1-py%d%d" % sys.version_info[:2])
+        os.makedirs(decoy)
+        with open(os.path.join(decoy, ".ok"), "w", encoding="utf-8") as handle:
             handle.write("0.0.1\n")
-        ours = os.path.join(tmp, "floor-vermin-%s-py%d%d" % ((pin,) + tuple(sys.version_info[:2])))
-        env = {"FLOOR_VENV_DIR": None, "TMPDIR": tmp, "TEMP": tmp, "TMP": tmp}
         code, out = run_check(tree({"hooks/x.py": IGLOB}), env=env, python=python)
         self.assertEqual(code, 1, "a cache for another pin was used instead of the pinned one: exit %d, output %r"
                          % (code, out))
-        self.assertTrue(os.path.isfile(os.path.join(ours, ".ok")), "the pinned cache %s was not built" % ours)
+        with open(os.path.join(decoy, ".ok"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "0.0.1\n", "the other pin's marker in %s was changed" % decoy)
 
     def test_install_outside_the_venv_leaves_no_marker_and_a_later_run_rebuilds(self):
         python = bare_python()
@@ -702,6 +745,76 @@ class Bootstrap(unittest.TestCase):
         self.assertTrue(os.path.isfile(self.marker(cache)), "the rebuilt cache has no .ok marker")
 
 
+class UserCacheFolder(unittest.TestCase):
+    """With no FLOOR_VENV_DIR, the cache sits in the user's cache folder and never in the temp folder. macOS deletes old
+    files from the temp folder, which left a cache holding only a venv's bin, include and lib."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="home_", dir=RUN_FOLDER)
+        self.local = os.path.join(self.home, "AppData", "Local")
+        self.temp = tempfile.mkdtemp(prefix="tmp_", dir=RUN_FOLDER)
+
+    def rows(self):
+        """(label, sys.platform, os.name, env, expected folder): every branch of the rule. Each row runs on every host,
+        because the platform the check reads is patched for that row."""
+        xdg = os.path.join(self.home, "xdg-cache")
+        dot_cache = os.path.join(self.home, ".cache")
+        return [
+            ("macOS", "darwin", "posix", {"XDG_CACHE_HOME": None}, os.path.join(self.home, "Library", "Caches")),
+            ("Windows", "win32", "nt", {"XDG_CACHE_HOME": None}, self.local),
+            ("Linux, XDG_CACHE_HOME set", "linux", "posix", {"XDG_CACHE_HOME": xdg}, xdg),
+            ("Linux, XDG_CACHE_HOME unset", "linux", "posix", {"XDG_CACHE_HOME": None}, dot_cache),
+            ("Linux, XDG_CACHE_HOME relative", "linux", "posix", {"XDG_CACHE_HOME": "relative-cache"}, dot_cache),
+        ]
+
+    def cache_on(self, platform, os_name, changes):
+        """cache_dir() as the check names it on the given platform, read in this process with the temp folder at self.temp.
+        The module loads inside the patch, so the check reads the patched platform."""
+        saved = tempfile.tempdir
+        tempfile.tempdir = self.temp
+        try:
+            with mock.patch.object(sys, "platform", platform), mock.patch.object(os, "name", os_name), \
+                    check_env(changes):
+                return load_check_module().cache_dir()
+        finally:
+            tempfile.tempdir = saved
+
+    def test_default_cache_is_under_the_users_cache_folder_not_the_temp_folder(self):
+        need_check()
+        for label, platform, os_name, env, root in self.rows():
+            with self.subTest(host=label):
+                changes = {"FLOOR_VENV_DIR": None, "HOME": self.home, "USERPROFILE": self.home,
+                           "LOCALAPPDATA": self.local}
+                changes.update(env)
+                cache = self.cache_on(platform, os_name, changes)
+                self.assertFalse(under(cache, self.temp), "cache_dir() is under the temp folder %s: %s"
+                                 % (self.temp, cache))
+                self.assertTrue(under(cache, root), "cache_dir() %s is not under the user's cache folder %s"
+                                % (cache, root))
+
+    def test_a_default_folder_holding_only_venv_leftovers_is_rebuilt(self):
+        python = bare_python()
+        for names in (("bin",), ("include",), ("lib",), ("bin", "include", "lib")):
+            with self.subTest(holds=" ".join(names)):
+                home = tempfile.mkdtemp(prefix="home_", dir=RUN_FOLDER)
+                local = os.path.join(home, "AppData", "Local")
+                temp = tempfile.mkdtemp(prefix="tmp_", dir=RUN_FOLDER)
+                env = fake_home_env(home, local, temp)
+                folder = default_cache_path(env, temp)
+                os.makedirs(folder)
+                for name in names:
+                    os.makedirs(os.path.join(folder, name))
+                    with open(os.path.join(folder, name, "cut-short"), "w", encoding="utf-8") as handle:
+                        handle.write("an install cut short\n")
+                code, out = run_check(tree({"hooks/x.py": IGLOB}), env=env, python=python)
+                self.assertEqual(code, 1, "the default folder %s holding %s was not rebuilt: exit %d, output %r"
+                                 % (folder, " ".join(names), code, out))
+                self.assertTrue(any("iglob" in line for line in naming(out, "x.py")),
+                                "the rebuilt check did not flag hooks/x.py's iglob: %r" % out)
+                self.assertTrue(os.path.isfile(os.path.join(folder, ".ok")),
+                                "the rebuilt default folder has no .ok marker")
+
+
 class OneHome(unittest.TestCase):
     """The pin is written in one place, and CI installs no vermin of its own."""
 
@@ -730,7 +843,8 @@ class OneHome(unittest.TestCase):
 
 class CacheFolder(unittest.TestCase):
     """FLOOR_VENV_DIR may name a folder that already exists. The check refuses one that holds someone's files, and
-    builds in an empty one, in one that holds an old venv, and where nothing exists."""
+    builds in an empty one, in one that holds an old venv, and where nothing exists. A named folder that holds only
+    what is left of a venv is refused too: only the default folder is rebuilt from leftovers."""
 
     def fixture_folder(self):
         return os.path.join(tempfile.mkdtemp(prefix="folder_", dir=RUN_FOLDER), "vermin")
@@ -742,11 +856,36 @@ class CacheFolder(unittest.TestCase):
         notes = os.path.join(folder, "notes.txt")
         with open(notes, "w", encoding="utf-8") as handle:
             handle.write("not the check's to delete\n")
+        os.makedirs(os.path.join(folder, "bin"))  # a venv's leftover beside the file no venv has
+        before = folder_listing(folder)
         code, out = run_check(tree({"hooks/x.py": IGLOB}), env={"FLOOR_VENV_DIR": folder}, python=python)
         self.assertTrue(os.path.isfile(notes), "the check deleted notes.txt from a non-empty FLOOR_VENV_DIR")
+        self.assertEqual(folder_listing(folder), before,
+                         "the check changed or removed something in the refused folder %s" % folder)
         self.assertEqual(code, 2, "a non-empty folder with no .ok and no pyvenv.cfg exited %d, not 2: %r"
                          % (code, out))
         self.assertIn(folder, out, "the refusal does not name the folder %s: %r" % (folder, out))
+
+    def test_a_folder_holding_only_venv_leftovers_is_refused_when_named_and_kept(self):
+        """A folder named by FLOOR_VENV_DIR that holds only bin, include or lib (the layout pip --user writes) is
+        refused, and every file in it is kept. Only the default folder is rebuilt from leftovers."""
+        python = bare_python()
+        for names in (("bin",), ("include",), ("lib",), ("bin", "include", "lib")):
+            with self.subTest(holds=" ".join(names)):
+                folder = self.fixture_folder()
+                os.makedirs(folder)
+                for name in names:
+                    os.makedirs(os.path.join(folder, name))
+                    with open(os.path.join(folder, name, "installed"), "w", encoding="utf-8") as handle:
+                        handle.write("someone's install\n")
+                before = folder_listing(folder)
+                code, out = run_check(tree({"hooks/x.py": IGLOB}), env={"FLOOR_VENV_DIR": folder}, python=python)
+                self.assertEqual(folder_listing(folder), before,
+                                 "the check changed or removed something in the named folder %s holding %s"
+                                 % (folder, " ".join(names)))
+                self.assertEqual(code, 2, "a named folder holding %s was not refused: exit %d, output %r"
+                                 % (" ".join(names), code, out))
+                self.assertIn(folder, out, "the refusal does not name the folder %s: %r" % (folder, out))
 
     def test_an_empty_folder_is_built(self):
         python = bare_python()
@@ -816,6 +955,111 @@ class CacheFolder(unittest.TestCase):
         self.assertTrue(os.path.islink(path), "the check removed the symlink %s named by FLOOR_VENV_DIR" % path)
         self.assertEqual(code, 2, "a symlink to a file named by FLOOR_VENV_DIR exited %d, not 2: %r" % (code, out))
         self.assertIn(path, out, "the refusal does not name the symlink %s: %r" % (path, out))
+
+
+class StaleWorkFolders(unittest.TestCase):
+    """Before an install the check removes its own stage (.tmp-) and .old- folders that are older than four install
+    timeouts, so no run still uses them. A young one, a symlink, and a folder of another name stay. The clock is
+    synthetic: the sweep reads NOW, never the real time."""
+
+    NOW = 2_000_000_000.0
+
+    def setUp(self):
+        self.parent = tempfile.mkdtemp(prefix="stale_", dir=RUN_FOLDER)
+        self.cache = os.path.join(self.parent, "floor-cache")
+        self.module = load_check_module()
+        self.old = 4 * self.module.TIMEOUT + 1  # just past the cutoff
+        self.young = 60
+
+    def aged(self, path, age):
+        """A real folder at path, with one file in it, its mtime `age` seconds before NOW."""
+        os.makedirs(path)
+        with open(os.path.join(path, "left-over"), "w", encoding="utf-8") as handle:
+            handle.write("a killed run's install\n")
+        os.utime(path, (self.NOW - age, self.NOW - age))
+        return path
+
+    def folder_aged(self, name, age):
+        """A real folder under the parent, its mtime `age` seconds before NOW."""
+        return self.aged(os.path.join(self.parent, name), age)
+
+    def sweep(self):
+        with mock.patch.object(self.module.time, "time", return_value=self.NOW):
+            self.module.clear_stale_work_folders(self.cache)
+
+    def build_with_failed_install(self, cache):
+        """build_cache(cache) with the install step stubbed to fail: the sweep and the stage run, nothing is installed,
+        and the caller reads what the sweep left behind. The clock is synthetic (NOW)."""
+        failure = self.module.Unreadable("install stubbed to fail")
+        with mock.patch.object(self.module.time, "time", return_value=self.NOW), \
+                mock.patch.object(self.module, "run_step", side_effect=failure):
+            with self.assertRaises(self.module.Unreadable):
+                self.module.build_cache(cache)
+
+    def test_an_old_stage_or_old_folder_of_this_cache_is_removed(self):
+        for name in ("floor-cache.tmp-a1b2c3d4", "floor-cache.old-e5f6a7b8"):
+            with self.subTest(folder=name):
+                path = self.folder_aged(name, self.old)
+                self.sweep()
+                self.assertFalse(os.path.exists(path), "the check kept the old folder %s from a killed run" % path)
+
+    def test_a_young_stage_folder_is_kept(self):
+        path = self.folder_aged("floor-cache.tmp-a1b2c3d4", self.young)
+        self.sweep()
+        self.assertTrue(os.path.isfile(os.path.join(path, "left-over")),
+                        "the check removed the young stage folder %s, which a run may still use" % path)
+
+    def test_a_symlink_named_like_a_stage_folder_is_kept(self):
+        target = self.folder_aged("target", self.old)
+        link = os.path.join(self.parent, "floor-cache.tmp-a1b2c3d4")
+        try:
+            os.symlink(target, link)
+        except (OSError, NotImplementedError):
+            self.skipTest("this platform cannot make symlinks")
+        self.sweep()
+        self.assertTrue(os.path.islink(link), "the check removed the symlink %s" % link)
+        self.assertTrue(os.path.isfile(os.path.join(target, "left-over")),
+                        "the check deleted through the symlink into %s" % target)
+
+    def test_a_folder_of_another_name_is_kept(self):
+        kept = [self.folder_aged("floor-cache2.tmp-a1b2c3d4", self.old),
+                self.folder_aged("floor-vermin-0.0.1-py315.tmp-a1b2c3d4", self.old),
+                self.folder_aged("floor-cache", self.old)]  # the cache itself is no stage
+        self.sweep()
+        for path in kept:
+            self.assertTrue(os.path.isfile(os.path.join(path, "left-over")),
+                            "the check removed %s, a folder that is not this cache's stage or old folder" % path)
+
+    def test_with_a_named_venv_folder_the_old_folders_beside_it_are_kept(self):
+        """With FLOOR_VENV_DIR set, the user chose the parent: a run of the check that starts an install leaves the
+        old folders beside the named folder alone, even ones whose names match a stage or an old folder of that name."""
+        venv = os.path.join(self.parent, "venv")
+        beside = [self.folder_aged(name, self.old) for name in ("venv.old-20240101", "venv.tmp-abcd1234")]
+        with check_env({"FLOOR_VENV_DIR": venv}):
+            cache = self.module.cache_dir()
+            self.assertEqual(cache, venv, "the named folder is not the cache the check uses: %s" % cache)
+            self.build_with_failed_install(cache)
+        for path in beside:
+            with self.subTest(folder=os.path.basename(path)):
+                self.assertTrue(os.path.isfile(os.path.join(path, "left-over")),
+                                "the check removed %s beside the folder %s the user named" % (path, venv))
+
+    def test_with_the_default_folder_an_old_folder_beside_the_cache_is_removed(self):
+        """With FLOOR_VENV_DIR unset, the cache is the check's own: a run of the check that starts an install removes the
+        stage and old folders a killed run left beside the default cache. A fake home holds it, never the real one."""
+        home = os.path.join(self.parent, "home")
+        local = os.path.join(home, "AppData", "Local")
+        temp = os.path.join(self.parent, "tmp")
+        os.makedirs(temp)
+        env = fake_home_env(home, local, temp)
+        cache = default_cache_path(env, temp)
+        olds = [self.aged(os.path.join(os.path.dirname(cache), os.path.basename(cache) + suffix), self.old)
+                for suffix in (".old-e5f6a7b8", ".tmp-a1b2c3d4")]
+        with check_env(env):
+            self.build_with_failed_install(cache)
+        for path in olds:
+            with self.subTest(folder=os.path.basename(path)):
+                self.assertFalse(os.path.exists(path), "the check kept the old folder %s beside the default cache" % path)
 
 
 class StartCount(unittest.TestCase):

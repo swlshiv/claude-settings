@@ -10,8 +10,11 @@ the page cannot drift from it.
     python3 lint/hook_catalog.py            write every page the root owns
     python3 lint/hook_catalog.py --print    write the catalog page to stdout, exit 1 while a problem stands
     python3 lint/hook_catalog.py --check    exit 0 and print nothing when each page is current
+    python3 lint/hook_catalog.py --decisions-listed   exit 1 and name each decision that no docs/concepts page lists; no other read (bin/cheap-lints --diff runs it)
     python3 lint/hook_catalog.py --records-only   write docs/records.md alone (with --check, check it alone); the merge tool runs this
     python3 lint/hook_catalog.py --out DIR  write the pages under DIR, and change no file under the root
+    python3 lint/hook_catalog.py --out DIR --link-base URL --built-from SHA   write the pages for a branch that holds nothing else: each link of the
+                                            records page is URL and the path from the root, and each page names SHA under its title
 
 The root is `--root DIR`, else the folder in the environment variable HOOK_CATALOG_ROOT, else the repo
 this script is in. It is never the working folder.
@@ -66,6 +69,7 @@ import ast
 import hashlib
 import json
 import os
+import posixpath
 import re
 import sys
 
@@ -819,8 +823,33 @@ def collect_records():
     return rows, problems
 
 
-def render_records():
-    """(page text, problems). The page is "" for a repo with no records: it gets none."""
+GIST_LINK = re.compile(r'(\]\()([^()\s<>]+)((?:\s+"[^"]*")?\))')
+URL_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|//")
+
+
+def absolute_links(gist, record, link_base):
+    """`gist` with each relative inline link made absolute: the target resolves against the folder of `record` (its path from the repo
+    root) and is then written after `link_base`. A link inside a code span, a link with a scheme and a target that leaves the repo root stay as written."""
+    masked = mask_code(gist)
+    out, last = [], 0
+    for found in GIST_LINK.finditer(masked):
+        target = gist[found.start(2):found.end(2)]
+        path, suffix = re.match(r"([^#?]*)(.*)", target, re.S).groups()
+        if URL_SCHEME.match(target):
+            continue
+        joined = path.lstrip("/") if path.startswith("/") else posixpath.join(posixpath.dirname(record), path) if path else record
+        resolved = posixpath.normpath(joined)
+        if resolved == ".." or resolved.startswith("../"):
+            continue
+        out += [gist[last:found.start(2)], link_base + resolved + suffix]
+        last = found.end(2)
+    return "".join(out) + gist[last:]
+
+
+def render_records(link_base=None):
+    """(page text, problems). The page is "" for a repo with no records: it gets none. With `link_base`, each row links to link_base and the
+    record's path from the repo root, not to `../` and that path: the form for a page that lives where those paths do not (--link-base).
+    Each relative link in a gist is made absolute the same way, resolved against its record's own folder."""
     rows, problems = collect_records()
     if not any(rows.values()):
         return "", problems
@@ -830,7 +859,7 @@ def render_records():
         found = rows[name] if name == "Mandates" else sorted(rows[name])
         if found:
             page += "## %s\n\n| Slug | Gist | Link |\n|---|---|---|\n" % name
-            page += "".join("| `%s` | %s | [`%s`](%s) |\n" % (slug, gist.replace("|", "\\|"), text, link) for slug, gist, text, link in found)
+            page += "".join("| `%s` | %s | [`%s`](%s) |\n" % (slug, (absolute_links(gist, text, link_base) if link_base else gist).replace("|", "\\|"), text, link_base + text if link_base else link) for slug, gist, text, link in found)
             page += "\n"
     return page.rstrip("\n") + "\n", problems
 
@@ -1384,11 +1413,28 @@ def _run_concepts(check):
                 handle.write(page)
             emit("wrote %s\n" % rel)
     if check:
-        for slug in decisions_on_no_page(pages):
-            emit("decision %s is a member of no concept page: add `- record: %s` to the Members list of the page that fits it, "
-                 "then run %s --concepts\n" % (slug, slug, REGEN))
+        lines = unlisted_decision_lines(pages)
+        if lines:
+            emit("".join(lines))
             code = max(code, 1)
     return code
+
+
+def unlisted_decision_lines(pages):
+    """One problem line for each decision that no page in `pages` lists as a member (decisions_on_no_page). The one text of that problem, for `--check` and `--decisions-listed`."""
+    return ["decision %s is a member of no concept page: add `- record: %s` to the Members list of the page that fits it, then run %s --concepts\n"
+            % (slug, slug, REGEN) for slug in decisions_on_no_page(pages)]
+
+
+def run_decisions_listed():
+    """The exit code of `--decisions-listed`: 1 and one line per decision that no concept page lists, else 0. The part of `--check` that a lane fixes by hand, and
+    nothing else: it reads the concept pages' member lines and the decision folders, so it reads no ruled store, no git and no generated block, and a stale page never fails it. A repo with no concept page returns 0."""
+    pages = concept_pages()
+    lines = unlisted_decision_lines(pages) if pages else []
+    if not lines:
+        return 0
+    emit("".join(lines))
+    return 1
 
 
 def pull_request_run():
@@ -1421,19 +1467,35 @@ def emit(text):
     sys.stdout.buffer.flush()
 
 
+def built_from_line(page, sha):
+    """`page` with the line `Built from commit <sha>` under its title: a page on a branch says which commit it describes."""
+    title, _, rest = page.partition("\n")
+    return "%s\n\nBuilt from commit %s\n%s" % (title, sha, rest)
+
+
 def main(argv):
     global ROOT
     parser = argparse.ArgumentParser(description="Write docs/catalog.md and docs/records.md.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--print", action="store_true", dest="show", help="write the catalog page to stdout, exit 1 on a problem")
     mode.add_argument("--check", action="store_true", help="exit 1 when a page is stale or a source is empty or keeps overruled text; it also checks each docs/concepts page, as --concepts --check does, and names each decision that no concept page lists. A repo with no docs/concepts page is not checked for either")
+    parser.add_argument("--decisions-listed", action="store_true", help="exit 1 and name each decision that no docs/concepts page lists as a member; no other read (no ruled store, no git, no stale-page check). A repo with no concept page is not checked")
     parser.add_argument("--concepts", action="store_true", help="rewrite the block of each docs/concepts page; with --check, exit 1 when one is stale. It writes no other page")
     parser.add_argument("--records-only", action="store_true", help="write or check docs/records.md alone: no catalog, no settings.json read. The merge tool runs this mode")
     parser.add_argument("--root", help="the repo root. The default is the environment variable HOOK_CATALOG_ROOT, else the repo this script is in")
+    parser.add_argument("--link-base", metavar="URL", help="with --out: make each link of the records page absolute, URL (a slash is added) followed by the record's path from the repo root")
+    parser.add_argument("--built-from", metavar="SHA", help="with --out: add the line `Built from commit SHA` (a full commit id) under the title of each page written")
     parser.add_argument("--out", metavar="DIR", help="write the pages under DIR, creating its folders. DIR must be outside the root: a folder that resolves inside it is refused")
     args = parser.parse_args(argv)
     if args.out is not None and (args.check or args.show or args.concepts):
         parser.error("--out writes the pages under DIR, so it cannot go with --check, --print or --concepts")
+    if args.decisions_listed and (args.check or args.show or args.concepts or args.records_only or args.out is not None):
+        parser.error("--decisions-listed is a read of its own, so it cannot go with --check, --print, --concepts, --records-only or --out")
+    if (args.link_base or args.built_from) and args.out is None:
+        parser.error("--link-base and --built-from change a page for a branch, so they go with --out only")
+    if args.built_from is not None and not re.fullmatch(r"[0-9a-f]{40}", args.built_from):
+        parser.error("--built-from %r is not a full commit id" % args.built_from)
+    link_base = (args.link_base if args.link_base.endswith("/") else args.link_base + "/") if args.link_base else None
     if args.records_only and args.show:
         parser.error("--records-only and --print cannot go together: --print writes the catalog")
     if args.concepts and (args.show or args.records_only):
@@ -1443,6 +1505,8 @@ def main(argv):
         parser.error("--out %r resolves inside the repo root, so the pages would overwrite the tree. Give a folder outside it" % args.out)
     _begin_reads()
     try:
+        if args.decisions_listed:
+            return run_decisions_listed()
         if args.concepts:
             return run_concepts(args.check)
         pages, problems = {}, []
@@ -1452,7 +1516,7 @@ def main(argv):
             emit(pages.get(PAGE, ""))
             sys.stderr.write("".join("hook_catalog: %s\n" % p for p in problems))
             return 1 if problems else 0
-        records, more = render_records()
+        records, more = render_records(link_base)
         problems += more
         if records:
             pages[RECORDS_PAGE] = records
@@ -1471,6 +1535,8 @@ def main(argv):
             return max(1, concept_code)
         if not args.check:
             base = os.path.abspath(args.out) if args.out is not None else ROOT
+            if args.built_from:
+                pages = {rel: built_from_line(page, args.built_from) for rel, page in pages.items()}
             for rel, page in pages.items():
                 target = os.path.join(base, *rel.split("/"))
                 # Compare with the file on disk, tracked or not, so a current ignored copy is not rewritten on every run.

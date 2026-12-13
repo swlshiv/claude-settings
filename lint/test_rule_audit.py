@@ -506,6 +506,31 @@ class CitationTests(unittest.TestCase):
     def test_registered_case_resolves_and_a_commented_one_is_red(self):
         self.assertIsNone(self.problem('sh("a case name", "ls", "allow")\n', "a case name"))
         self.assertIn("no test", self.problem('# sh("a case name", "ls", "allow")\n', "a case name"))
+        # A label registered through a module wrapper resolves too.
+        # Catches: a section file's `tgt_send("label", ...)` wrapper over `add(name, ...)` reading as no registered case, so a Case
+        # trailer that extends such a case fails check_red_run though the case exists and runs.
+        wrap = 'def send(name, who):\n    add(name, "deny", who)\n\n'
+        self.assertIsNone(self.problem(wrap + 'send("a wrapped case", "x")\n', "a wrapped case"))
+        self.assertIn("no test", self.problem(wrap + '# send("a wrapped case", "x")\n', "a wrapped case"))
+        self.assertIn("no test", self.problem(wrap + 'send("another case", "x")\n', "a wrapped case"))
+        # check_red_run reads a Case trailer through exists_only, which sees a wrapper's label too.
+        self.assertIsNone(self.problem(wrap + 'send("a wrapped case", "x")\n', "a wrapped case", exists_only=True))
+        self.assertIn("no test", self.problem(wrap + 'send("another case", "x")\n', "a wrapped case", exists_only=True))
+        self.assertIn("no test", self.problem('def note(name):\n    print(name)\nnote("a wrapped case")\n', "a wrapped case",
+                                              exists_only=True))
+        # A def that takes a label but registers nothing, and one that registers a fixed label, are no wrappers.
+        self.assertIn("no test", self.problem('def note(name):\n    print(name)\nnote("a wrapped case")\n', "a wrapped case"))
+        self.assertIn("no test", self.problem('def send(name):\n    add("fixed", "deny", name)\nsend("a wrapped case")\n',
+                                              "a wrapped case"))
+        # A def that rebinds its first parameter before the registrar call registers another label, so a call to it with
+        # "a wrapped case" registers no case of that name, and no wrapper.
+        # Catches: `name = "p: " + name` above `add(name, ...)` counting as a wrapper, so a Case trailer naming a case that the
+        # call never registers reads as registered.
+        rebound = 'def send(name):\n    name = "p: " + name\n    add(name, "deny", "x")\n'
+        self.assertIn("no test", self.problem(rebound + 'send("a wrapped case")\n', "a wrapped case") or "",
+                      "a def that rebinds its label counts as a wrapper, so its call resolves the case")
+        self.assertIn("no test", self.problem(rebound + 'send("a wrapped case")\n', "a wrapped case", exists_only=True) or "",
+                      "a def that rebinds its label counts as a wrapper, so its call resolves the case")
 
     def test_mjs_registration_resolves_and_a_comment_is_red(self):
         self.assertIsNone(self.problem(NODE_TEST + 'test("it works", () => {});\n', "it works", "t.mjs"))
@@ -1095,9 +1120,9 @@ REFUSAL_UNCITED_EXEMPT = {
     "merge:ignore_checks: merge.ignoreChecks entry needs a name": ("refusal-matches-rule", "a merge.ignoreChecks entry has no name or no reason, and the stop names the config entry"),
     "merge:load_config: cannot read the config on origin/": ("refusal-matches-rule", "the config file cannot be read on the base, and the stop prints the read's error"),
     "merge:load_config: cannot read origin/ to look for": ("refusal-matches-rule", "the config folder on the base cannot be listed, and the stop prints git's output"),
-    "merge:main: not in a git checkout": ("refusal-matches-rule", "the run is not in a git checkout, so no merge can start, and the stop names no decision"),
-    "merge:main: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
-    "merge:main: git fetch origin failed": ("refusal-matches-rule", "git fetch failed, so the base cannot be read, and the stop prints git's output"),
+    "merge:run_main: not in a git checkout": ("refusal-matches-rule", "the run is not in a git checkout, so no merge can start, and the stop names no decision"),
+    "merge:run_main: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
+    "merge:run_main: git fetch origin failed": ("refusal-matches-rule", "git fetch failed, so the base cannot be read, and the stop prints git's output"),
     "merge:add_worktree: cannot make the worktree": ("refusal-matches-rule", "git could not add the worktree, and the stop prints git's output"),
     "merge:preview: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
     "merge:prove: network error on the fetch of origin": ("refusal-matches-rule", "a network error hit the fetch of the base after its retries, and the claim stays on the branch"),

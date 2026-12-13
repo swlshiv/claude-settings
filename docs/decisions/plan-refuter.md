@@ -15,7 +15,7 @@ Nothing argued back against a Plan agent.
 - A clash, a `revise` or `refuted` verdict the orchestrator does not take, goes to the orchestrator first.
   When the clash stakes a rule, money or an act that cannot be undone, it goes to the owner as a question
   (rule `questions-go-to-owner`).
-- The verdict goes on the plan record's `Refuter:` line. Lane step-done-needs-check, pending, adds that line.
+- The verdict goes on the plan record's `Refuter:` line, which names the run: `Refuter: refuter <model>, <date>, <verdict> (run <agent id>)` (decision `plan-needs-refuter`). Lane step-done-needs-check, pending, adds that line.
   This record adds no second line.
 
 ## A pick gets a refuter
@@ -35,7 +35,7 @@ Cause: pull request 4394 (closed, archived as `archive/review-record-foreground-
 - Rule line: `roles-plan-gets-refuter` in the `shiv-stylisms` output style. The role is also in the role list of
   `roles-one-role-per-agent` and the Opus list of `roles-sonnet-is-the-ceiling`.
 - Model: the refuter row of decision `agent-model-cap`, the model-per-role table.
-- Guard: the Opus spawn guard (`hooks/guard.py`, the standing Opus roles) lets a refuter spawn on Opus.
+- Guard: the Opus spawn guard (`hooks/guard.py`, the standing Opus roles) lets a refuter spawn on its row's model.
   The role name has one home in code, `REFUTER_ROLE` in `hooks/guard_core.py`.
 - Check: pending in lane step-done-needs-check. It fails a plan record with no `Refuter:` line.
 
@@ -61,12 +61,12 @@ build against the brief and cannot catch it.
 
 ## Cost
 
-One Opus call per plan, at high effort (unmeasured). No file, timer, process or log.
+One refuter call per plan, on its row's model and effort (unmeasured). No file, timer, process or log.
 
 ## Done check
 
 `hooks/test_guard.py` and `hooks/test_agent_brief.py` hold the refuter cases, red on the old code.
-A refuter on Opus is allowed. A reviewer on Opus is still refused. The agent brief treats the
+A refuter runs its row. A reviewer above its row is still refused. The agent brief treats the
 refuter as read-only.
 
 The concept of prior work has one home: decision `check-before-add`.
