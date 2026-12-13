@@ -582,7 +582,7 @@ READY_PAGE_MCP_TOOL = "mcp__github__update_pull_request"
 READY_PAGE_STALE_REASON = (
     "Rule (Git, records-index-at-merge): the records page on the head of #%s is stale, and a pull request marked ready "
     "skips the step that rebuilds it, so the ready run would not be the merge run. Remedy: %s "
-    "(decision records-index-at-merge, only the merge tool rebuilds the records page, before the branch goes ready)"
+    "(decision records-index-at-merge, where the page is tracked the merge tool rebuilds it before the branch goes ready; where .gitignore lists it, CI writes it and nobody commits it)"
 )
 READY_PAGE_UNKNOWN_REASON = (
     "Rule (Git, guard-hooks-fail-closed): the records page on the head of this pull request could not be read, so it is "
@@ -965,7 +965,22 @@ def shell_hit(call):
 
 # ---- a lane commit of the generated records page (decision records-index-at-merge)
 #
-# The page is rebuilt only at merge. The commit is refused when the page it would hold differs from
+# Where the repo tracks the page, it is rebuilt only at merge. Where the base's .gitignore lists it (the page lives on the
+# branch `pages`) and the base holds none, a commit that holds a page git stages (a tracked one, or one `git add -f`
+# reaches) is refused too, unless it equals HEAD's or origin/<base>'s page. A first adoption (no page, no ignore line) is no hit.
+# A forced add that reaches an untracked page counts with no file on disk yet, since an earlier segment of the same call
+# (the generator) may write it after the hook has read the tree. `add -A`, `add -f src`, `git rm` and a merge that drops the page pass.
+# A commit that finishes a merge of the base into a lane that edited a page the base removed (a modify/delete conflict) is refused when it
+# keeps the page, for each page of IGNORED_PAGES: the page is in the commit's index, or an earlier `git add` in the call reaches it, MERGE_HEAD lacks
+# it, and the base lists and lacks it (`_merge_keeps_ignored_page`). The page is no copy of HEAD's or the base's: it would put the page back on main.
+# The remedy is `git rm <page>`: an earlier `git rm` of the page in the same call takes it out of what `git add -A` reaches (`git rm <pages> && git add -A && git commit` passes), until a later
+# `git add` names it again or the generator runs; a `git rm` segment costs one `git rev-parse --show-toplevel`. A plain commit on a lane that inherited the page and edited none is no hit. Not read: `git merge --continue`;
+# `lint/hook_catalog.py --check` refuses a tree that tracks a page its own .gitignore lists, so CI backstops that form and the revert that restores a page.
+# Cost: a commit in a repo whose base has no page adds one `git ls-files` (a tracked-page read, and a page's hash when the working
+# copy rides in); the base's .gitignore (one `git ls-tree`, then one `git cat-file`) and the lint import are read only when that commit holds a page of its own.
+# A failed read of the base's .gitignore (a path that exists and cannot be read, or no lint folder) refuses; a base with no .gitignore is no hit.
+# Any commit also adds one `git rev-parse MERGE_HEAD`; the page reads below it (`ls-files`, `ls-tree`, the base's .gitignore) run only inside a merge.
+# The commit is refused when the page it would hold differs from
 # HEAD's page, the base tip's page AND origin/<base>'s page: a merge of the base into the lane brings
 # the base's page, so it passes. The base is `resolve_default_base`, read at its TIP. A merge that brought
 # a page the base has since moved past also passes: the page equals MERGE_HEAD's page by exact blob id, and
@@ -991,12 +1006,16 @@ def shell_hit(call):
 # `sh -c` script and `python -m` are not read, and `commit --include` is judged as `commit <paths>`.
 RECORDS_PAGE = "docs/records.md"
 RECORDS_HEADER = "# Records index\n"   # the first line of RECORDS_INTRO in lint/hook_catalog.py
+IGNORED_PAGES = (RECORDS_PAGE, "docs/catalog.md")   # the generated pages the base keeps off main (hook_catalog GENERATED_PAGES); a literal, as RECORDS_PAGE is, so a commit that needs no ignore read imports no lint module
 RECORDS_PAGE_REASON = (
-    "Rule (Git): this commit changes docs/records.md. The page is rebuilt only at merge, by the "
-    "merge tool, and a lane never commits a change to it. A merge of the base into the lane "
-    "brings the base's own page, and that is allowed. "
-    "Remedy: drop the page from this commit, and leave the rebuild to the merge. A commit that deletes the page is "
-    "allowed only when the same commit's .gitignore lists docs/records.md: add that line, or restore the page."
+    "Rule (Git): this commit changes docs/records.md. Where the repo tracks the page, the merge tool rebuilds it at "
+    "merge and a lane never commits a change to it; a merge of the base into the lane brings the base's own page, and "
+    "that is allowed. Where the base's .gitignore lists the page, CI writes it to the branch `pages` and nobody commits "
+    "it. Remedy: drop the page from this commit, and leave the rebuild to the merge (or to CI where the page is listed). "
+    "A commit that deletes the page is allowed only when the same commit's .gitignore lists docs/records.md: add that "
+    "line, or restore the page. A commit that finishes a merge of the base and keeps docs/records.md or docs/catalog.md, "
+    "which the base's .gitignore lists and the base lacks, puts the page back on main. Remedy: `git rm` the page "
+    "this refusal names, then commit again."
 )
 _COMMIT_VALUE_LETTERS = "mFCct"   # short commit flags whose value is the rest of the token, or the next
 _COMMIT_VALUE_FLAGS = {"--message", "--file", "--reuse-message", "--reedit-message", "--fixup",
@@ -1150,6 +1169,58 @@ def _commit_page_id(top, working):
     return "" if not rows else (rows[0].split()[1] if len(rows) == 1 else None)
 
 
+def _hook_catalog():
+    """The lint/hook_catalog module, the one home of `gitignore_lists`. ImportError when this copy of the hooks has no lint folder."""
+    lint = lint_dir()
+    if lint not in sys.path:
+        sys.path.append(lint)
+    import hook_catalog
+    return hook_catalog
+
+
+def _base_lists_page(top, base, rel=RECORDS_PAGE):
+    """True when the root .gitignore at the base tip lists `rel`: a repo whose page lives on the branch `pages`. False when it does not,
+    a base with no .gitignore (first adoption) included. None when the read cannot be answered, a missing lint folder included: the caller
+    refuses on None, as `_commit_lists_page` does."""
+    try:
+        have = _git(top, "ls-tree", "--name-only", base, "--", ".gitignore")
+        if have is None or have.returncode != 0:
+            return None
+        if not have.stdout.strip():
+            return False
+        done = _git(top, "cat-file", "-p", base + ":.gitignore")
+        return None if done is None or done.returncode != 0 else _hook_catalog().gitignore_lists(done.stdout, rel)
+    except ImportError:
+        return None
+
+
+def _merge_keeps_ignored_page(top, base, added):
+    """The first page of IGNORED_PAGES that a commit finishing a merge would keep though the merge removes it, else ''. `added`: the pages an earlier
+    `git add` in the same call reaches. The page is kept when it is in the index at stage 0 (resolved by an earlier call), or still unmerged (a
+    modify/delete conflict) and `added` reaches it. The merge removes it when MERGE_HEAD lacks it, and the base lists it and holds none. A failed read is no hit,
+    except the base's .gitignore read (`_base_lists_page`)."""
+    merging = _git(top, "rev-parse", "-q", "--verify", "MERGE_HEAD")
+    if merging is None or merging.returncode != 0:
+        return ""
+    for rel in IGNORED_PAGES:
+        rows = _git(top, "ls-files", "-s", "--", rel)
+        if rows is None or rows.returncode != 0 or not rows.stdout.strip():
+            continue
+        if {row.split()[2] for row in rows.stdout.splitlines() if len(row.split()) > 2} != {"0"} and rel not in added:
+            continue
+        theirs, ours = _git(top, "ls-tree", "MERGE_HEAD", "--", rel), _git(top, "ls-tree", base, "--", rel)
+        if any(r is None or r.returncode != 0 or r.stdout.strip() for r in (theirs, ours)):
+            continue
+        if _base_lists_page(top, base, rel) is not False:
+            return rel
+    return ""
+
+
+def _add_forces(args):
+    """True when a `git add` call carries `-f` or `--force` (also in a short cluster such as `-fA`): it stages a page that .gitignore lists."""
+    return any(a == "--force" or (a.startswith("-") and not a.startswith("--") and "f" in a[1:]) for a in args)
+
+
 def _commit_lists_page(top, where, specs, all_flag, staged_ignore=False):
     """True when the root .gitignore the commit will hold lists the page: an exact line and no later `!` line, read by
     lint/hook_catalog.py `gitignore_lists`, the one home of that rule. The copy depends on the commit's form. A commit
@@ -1159,10 +1230,7 @@ def _commit_lists_page(top, where, specs, all_flag, staged_ignore=False):
     the index's. False (a refusal) when the file, the reader, or the read that says which copy the commit holds cannot
     be answered."""
     try:
-        lint = lint_dir()
-        if lint not in sys.path:
-            sys.path.append(lint)
-        import hook_catalog
+        hook_catalog = _hook_catalog()
         if specs:
             source = "working" if _names_page(specs, where, top, ".gitignore") else "HEAD"
         elif staged_ignore:
@@ -1188,10 +1256,15 @@ def records_page_hit(stripped: str, cwd: str) -> str:
     origin/<base>'s and MERGE_HEAD's (`_merge_head_page` says when MERGE_HEAD's page counts), else ''. Each segment is judged from its own command word."""
     staged = generated = False   # an earlier `git add` reaches the page / an earlier segment rewrites it
     staged_ignore = False   # an earlier `git add` reaches the root .gitignore, so the commit holds its working copy
+    forced = False   # an earlier `git add -f` reaches the page, so it stages a page that .gitignore lists
+    added = set()   # the pages of IGNORED_PAGES an earlier `git add` reaches
+    removed = set()   # the pages of IGNORED_PAGES an earlier `git rm` takes off the tree and nothing since has put back
     for segment in split_segments(stripped):
         call = git_call_of(segment) if segment.strip() else None
-        if call is None or call[0] not in ("add", "commit"):
-            generated = generated or (call is None and bool(segment.strip()) and _runs_generator(segment))
+        if call is None or call[0] not in ("add", "commit", "rm"):
+            if call is None and bool(segment.strip()) and _runs_generator(segment):
+                generated = True
+                removed.clear()   # the generator writes the pages again, so a later `git add -A` reaches them
             continue
         c_target = _segment_git_c_target(segment_tokens(segment) or [])
         root = command_root(stripped, cwd)
@@ -1200,22 +1273,50 @@ def records_page_hit(stripped: str, cwd: str) -> str:
         if done is None or done.returncode != 0 or not done.stdout.strip():
             continue
         top = os.path.normpath(done.stdout.strip())
+        if call[0] == "rm":
+            # A page `git rm` takes off the tree is no page a later `git add -A` reaches, and no page the commit keeps. `-n` removes nothing.
+            if not any(a in ("-n", "--dry-run") for a in call[1]):
+                gone = {rel for rel in IGNORED_PAGES if _names_page(_add_shape(call[1])[1], where, top, rel)}
+                removed |= gone
+                added -= gone
+            continue
         if call[0] == "add":
             whole, specs = _add_shape(call[1])
             staged = staged or whole or _names_page(specs, where, top)
             staged_ignore = staged_ignore or whole or _names_page(specs, where, top, ".gitignore")
+            forced = forced or (_add_forces(call[1]) and (whole or _names_page(specs, where, top)))
+            named = {rel for rel in IGNORED_PAGES if _names_page(specs, where, top, rel)}
+            added |= {rel for rel in IGNORED_PAGES if rel in named or (whole and rel not in removed)}
+            removed -= named   # a page named again after the `git rm` is put back
             continue
         all_flag, specs = _commit_shape(call[1])
         # The working tree's page rides in when a path names it, or (no paths) an add reached it, or
         # `-a` meets a tracked page. A commit with paths ignores the index.
         working = _names_page(specs, where, top) if specs else staged or (all_flag and _page_tracked(top))
+        working = working and RECORDS_PAGE not in removed   # the commit holds the page's removal, not its working copy
         if specs and not working:
             continue
         base = resolve_default_base(top)
         if base is None:
             continue
+        kept = _merge_keeps_ignored_page(top, base, added)
+        if kept:
+            return "git commit " + kept
         head_id, base_id, origin_id = _page_ids(top, base)
-        if head_id is None or not base_id:   # a failed read, or a base with no page (first adoption): no hit
+        if head_id is None or base_id is None:   # a failed read: no hit
+            continue
+        if not base_id:
+            # A base with no page and no ignore line is the first adoption: no hit. A base whose .gitignore lists the page keeps it on
+            # the branch `pages`, so a commit that holds a page of its own brings it back. Only a page git would stage counts: a tracked
+            # one, or one an earlier `git add -f` reaches. An ignored file on disk that `add -A` skips is no hit.
+            held = _commit_page_id(top, working and (forced or _page_tracked(top)))
+            if held and held not in (head_id, origin_id) and _base_lists_page(top, base) is not False:
+                return "git commit " + RECORDS_PAGE
+            # The hook runs before an earlier segment writes the page (`hook_catalog.py && git add -f docs/records.md && git commit`),
+            # so a forced add that reaches an untracked page counts even with no file on disk yet. A tracked page that is gone stages
+            # its removal, which is no hit.
+            if held == "" and working and forced and not head_id and not _page_tracked(top) and _base_lists_page(top, base) is not False:
+                return "git commit " + RECORDS_PAGE
             continue
         opens = _git(top, "cat-file", "-p", base_id)   # a hand-written page is no generated page: no hit
         if opens is None or opens.returncode != 0 or not opens.stdout.startswith(RECORDS_HEADER):
