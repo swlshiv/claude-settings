@@ -267,3 +267,138 @@ al_suite_add("agent-full-lint: a whole-file run of hooks/test_guard.py from the 
              "python3 hooks/test_guard.py", False, agent=False)
 al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py from the session itself is allowed", "allow", "Bash",
              "python3 lint/test_ci_job.py", False, agent=False)
+
+# ---- F. The LONG table (.github/scripts/suite-seconds.json) against the selector (.github/scripts/touched-tests.py). Each check
+# reads the files of its own checkout (REPO) and no git read, so a copy with no .git runs it. Each one runs in-process, and
+# restores what it changes: a log check that leaves guard_stream's cached list or guard_merge's roots changed would skew
+# every case after it.
+AL_LONG_TABLE = os.path.join(REPO, ".github", "scripts", "suite-seconds.json")
+AL_SELECTOR = os.path.join(REPO, ".github", "scripts", "touched-tests.py")
+AL_CHECKS_YML = os.path.join(REPO, ".github", "workflows", "checks.yml")
+
+
+def al_long_rows(table=AL_LONG_TABLE):
+    """{path: its row} of the table's files. Raises when the table is not read, which the callers never allow to pass."""
+    with open(table, encoding="utf-8") as handle:
+        return json.load(handle)["files"]
+
+
+def al_load_selector(path=AL_SELECTOR):
+    """The selector module, loaded from `path` with no bytecode file written beside it."""
+    import importlib.util
+    kept = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec = importlib.util.spec_from_file_location("touched_tests_under_check", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        sys.dont_write_bytecode = kept
+
+
+def al_draft_answer(selector, texts, path):
+    """True when the selector's draft pick runs `path` whole, taking the pick's own steps in main's order: a HEAVY or NEEDS_SETUP
+    member is not run, a job's run line that names no interpreter, an env prefix or a LINUX_NEEDS_SETUP member skips the Linux
+    leg, and a shared macOS suite skips the macOS leg. The caller's cwd is the checkout, since shared_on_macos opens the file by its path."""
+    if selector.reason(path, selector.HEAVY) or selector.reason(path, selector.NEEDS_SETUP):
+        return False
+    listed = []
+    for word in texts:
+        cmd, env = selector.command_for(path, texts[word], env_ok=word == "linux")
+        if cmd is None or (word == "linux" and (env or selector.reason(path, selector.LINUX_NEEDS_SETUP))):
+            continue
+        if word == "macos" and selector.shared_on_macos(path):
+            continue
+        listed.append(word)
+    return bool(listed)
+
+
+def al_long_family_text_check():
+    """The agent-full-lint text (FAMILIES, this file's runner) names a LONG suite that is no HEAVY member, beside the four HEAVY ones."""
+    selector = al_load_selector()
+    text = FAMILIES["agent-full-lint"]
+    named = [path for path in sorted(al_long_rows()) if path in text and path not in selector.HEAVY]
+    if not named:
+        return False, "the agent-full-lint text names no LONG suite of suite-seconds.json beside its HEAVY suites"
+    return True, "the agent-full-lint text names the LONG suite %s beside its HEAVY suites" % named[0]
+
+
+def al_long_unreadable_check():
+    """A suite-seconds table that cannot be read adds no LONG refusal, and the HEAVY refusals stand. The selector and the table
+    come from a fixture root that guard_merge.settings_roots is pointed at alone, so the pointer clone cannot answer for it."""
+    import guard_merge
+    import guard_stream
+    broken = (
+        ("no table", None),
+        ("a table that is not JSON", "{not json"),
+        ("a files map that is a list", json.dumps({"measured": "2026-12-12", "files": ["lint/test_ci_job.py"]})),
+        ("a row with no s", json.dumps({"measured": "2026-12-12", "files": {"lint/test_ci_job.py": {"leg": "linux", "draft": True}}})),
+    )
+    saved_roots = guard_merge.settings_roots
+    saved_heavy = list(guard_stream._HEAVY_SUITES)
+    try:
+        for number, (form, text) in enumerate(broken, 1):
+            root = os.path.join(ROOT, "al-long-table-%d" % number)
+            os.makedirs(os.path.join(root, ".github", "scripts"), exist_ok=True)
+            shutil.copy(AL_SELECTOR, os.path.join(root, ".github", "scripts", "touched-tests.py"))
+            if text is not None:
+                with open(os.path.join(root, ".github", "scripts", "suite-seconds.json"), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            guard_merge.settings_roots = lambda root=root: [root]
+            del guard_stream._HEAVY_SUITES[:]
+            heavy = guard_stream.agent_full_lint_hit("python3 hooks/test_guard.py", "")
+            long = guard_stream.agent_full_lint_hit("python3 lint/test_ci_job.py", "")
+            if heavy != "hooks/test_guard.py":
+                return False, "with %s, the HEAVY run of hooks/test_guard.py is not refused (got %r)" % (form, heavy)
+            if long:
+                return False, "with %s, a LONG run of lint/test_ci_job.py is refused (by %r)" % (form, long)
+    finally:
+        guard_merge.settings_roots = saved_roots
+        guard_stream._HEAVY_SUITES[:] = saved_heavy
+    return True, "each of %d broken table forms keeps the HEAVY refusal and adds none" % len(broken)
+
+
+def al_long_no_heavy_check():
+    """No HEAVY member stands in the table: a table row is no file or glob the selector runs as a HEAVY suite."""
+    import fnmatch
+    selector = al_load_selector()
+    rows = al_long_rows()
+    clash = [path for path in sorted(rows)
+             if any(path == member or fnmatch.fnmatchcase(path, member) for member in selector.HEAVY)]
+    if clash:
+        return False, "suite-seconds.json lists a HEAVY member: %s" % clash[0]
+    return True, "none of the %d table rows is a HEAVY member" % len(rows)
+
+
+def al_long_draft_flags_check():
+    """Each row's draft flag equals the selector's own answer for that file, read from checks.yml at this checkout."""
+    selector = al_load_selector()
+    with open(AL_CHECKS_YML, encoding="utf-8") as handle:
+        jobs = selector.ci_jobs(handle.read())
+    texts = {word: [] for word in selector.OS_RUNNERS.values()}
+    for job, (runner, runs) in jobs.items():
+        texts[selector.os_of(job, runner)].extend(runs)
+    rows = al_long_rows()
+    kept = os.getcwd()
+    os.chdir(REPO)
+    try:
+        wrong = [path for path in sorted(rows) if bool(rows[path]["draft"]) != al_draft_answer(selector, texts, path)]
+    finally:
+        os.chdir(kept)
+    if wrong:
+        return False, "the draft flag of %s disagrees with the selector's own answer" % ", ".join(wrong)
+    return True, "the draft flag of each of the %d rows equals the selector's answer" % len(rows)
+
+
+AL_LONG_CHECKS = (
+    ("agent-full-lint: the family's text names a LONG suite beside its four HEAVY suites", al_long_family_text_check),
+    ("agent-full-lint: an unreadable suite-seconds table adds no refusal and keeps the HEAVY refusals", al_long_unreadable_check),
+    ("agent-full-lint: no HEAVY member is listed in suite-seconds.json", al_long_no_heavy_check),
+    ("agent-full-lint: each suite-seconds row's draft flag equals the selector's own answer", al_long_draft_flags_check),
+)
+# Section 40805 joins LOG_CHECKS_EXTRA before this section loads, so each check joins LOG_CHECKS here, with its family.
+for _label, _check in AL_LONG_CHECKS:
+    LOG_FAMILY[_label] = FAMILY
+    LOG_CHECKS = LOG_CHECKS + ((_label, _check),)
+    FIXTURELESS_CHECKS.add(_check)
