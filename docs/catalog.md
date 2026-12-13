@@ -98,6 +98,7 @@ These numbers are imposed on our runs by an outsider, or picked by the owner. `h
 
 | Id | Value | Unit | Imposer | Source | Date |
 |---|---|---|---|---|---|
+| `after-merge-lock-wait` | 300 | s | the install run of the after-merge steps, measured | The install's own run (merge/install_from_main.sh start to end) took 13 s at the median, 44 s at the 90th percentile and 62 s at the 95th, n = 531 runs in ~/.claude/claude-settings-install.log (the December runs, read 2026-12-12). | 2026-12-12 |
 | `agent-hook-timeout` | 60 | s | Claude Code hooks | https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: "Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent." | 2026-12-02 |
 | `bash-call-seconds` | 600 | s | Claude Code Bash tool | https://code.claude.com/docs/en/env-vars.md, BASH_MAX_TIMEOUT_MS: "Maximum timeout the model can set for a foreground Bash or PowerShell tool command, in milliseconds (default: 600000, or 10 minutes)." | 2026-12-02 |
 | `command-hook-timeout` | 600 | s | Claude Code hooks | https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: "Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent." | 2026-12-02 |
@@ -105,6 +106,8 @@ These numbers are imposed on our runs by an outsider, or picked by the owner. `h
 | `compaction-default-window` | 500000 | tokens | Claude Code compaction | decision precompact-handoff item 1: the compact window defaults to 500,000 when no env or settings value sets it (Claude Code 2.1.316) | 2026-11-01 |
 | `compaction-output-reserve` | 20000 | tokens | Claude Code compaction | hooks/cc_compaction_baseline.json facts.output_reserve (Claude Code 2.1.316) and decision precompact-handoff item 1: E is the window minus min(max output tokens, 20,000) | 2026-11-01 |
 | `compaction-summary-fraction` | 0.2 | fraction | Claude Code compaction | hooks/cc_compaction_baseline.json facts.summary_fraction_default (Claude Code 2.1.316); hooks/swlshiv_precompaction.py DEFAULT_SUMMARY_FRACTION; decision precompact-handoff item 1 (summary point 0.8 x E, only when remote flags turn it on) | 2026-11-01 |
+| `enqueue-lock-poll-seconds` | 5 | s | the merge lock take, measured | Phase lines of five enqueue runs of 2026-12-12 (#4701, #4704, #4708, #4709, #4710), n = 5: the take phase ran 3 to 4 s. | 2026-12-12 |
+| `enqueue-lock-wait-seconds` | 60 | s | the merge lock hold of an enqueue run, measured | Phase lines of five enqueue runs of 2026-12-12 (#4701, #4704, #4708, #4709, #4710), n = 5: each held the merge lock 15 to 21 s. | 2026-12-12 |
 | `github-job-minutes` | 360 | min | GitHub Actions, GitHub-hosted runners | https://docs.github.com/en/actions/reference/limits: "Each job in a workflow can run for up to 6 hours of execution time. If a job reaches this limit, the job is terminated and fails." | 2026-12-02 |
 | `hook-additional-context-table-chars` | 8000 | chars | Claude Code hooks | read from code, app 2.1.334 | 2026-12-02 |
 | `hook-permission-decision-reason-table-chars` | 2000 | chars | Claude Code hooks | read from code, app 2.1.334 | 2026-12-02 |

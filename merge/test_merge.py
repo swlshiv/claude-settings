@@ -18,6 +18,7 @@ import merge  # noqa: E402
 import combine_train  # noqa: E402  the build's member set, batch_rows (one home: merge/combine_train.py); the batch hint's set is checked against it
 sys.path.append(os.path.join(HERE, "..", "janitor"))  # noqa: E402  janitor/sweep.py: the one sweep a confirm runs after a merge
 import sweep  # noqa: E402
+import agent_end_reap  # noqa: E402  janitor/agent_end_reap.py: _log_lock, the flock the after-merge lock is taken with (the test holds it as another run would)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import decision_watch  # noqa: E402  the one model caller (hooks/decision_watch.py); merge.py puts hooks on sys.path
 import merge_options  # noqa: E402  the one home of the long option names the guard reads (hooks/merge_options.py)
@@ -822,6 +823,20 @@ class Env(unittest.TestCase):
         sh(self.other, "git", "rm", "-q", "docs/decisions/second.md")
         sh(self.other, "git", "commit", "-qm", "no pending record left"); sh(self.other, "git", "push", "-q", "origin", "feat")
 
+    def land_queue_merge(self, after="echo ran >> after.txt"):
+        """Under a merge_queue rule the queue merges pull request 7: its head lands on origin/main as a merge commit, and the local main
+        stays behind it. The base's afterMerge is `after`. -> the merge commit's sha."""
+        self.host.queue = QUEUE_RULE
+        put_base_config(self, complete_config(afterMerge=[after]))
+        self.leave_no_pending_record()
+        sh(self.other, "git", "fetch", "-q", "origin")
+        sh(self.other, "git", "checkout", "-q", "-B", "main", "origin/main")
+        sh(self.other, "git", "merge", "-q", "--no-ff", "-m", "merge #7", "origin/feat")  # the queue's merge: GitHub's group lands the head on main
+        sh(self.other, "git", "push", "-q", "origin", "main")
+        merged_as = sh(self.other, "git", "rev-parse", "HEAD")
+        self.host.pr_state, self.host.merge_commit = "MERGED", merged_as
+        return merged_as
+
     def run_args(self, *argv, host=None, hosts=None):
         """-> (rc, stdout, stderr) of merge with argv. A usage error's SystemExit is read as its code."""
         out, err = io.StringIO(), io.StringIO()
@@ -1068,22 +1083,25 @@ class Flow(Env):
     def test_a_pr_the_queue_merged_runs_the_after_merge_tail_once(self):
         # build C item 6: under a merge_queue rule the queue merges the pull request. A confirm on that merged pull request runs only the
         # after-merge tail, once: the local base moves to the merge commit, the branch is cut, afterMerge runs once, and nothing is enqueued.
-        self.host.queue = QUEUE_RULE
-        put_base_config(self, complete_config(afterMerge=["echo ran >> after.txt"]))
-        self.leave_no_pending_record()
-        sh(self.other, "git", "fetch", "-q", "origin")
-        sh(self.other, "git", "checkout", "-q", "-B", "main", "origin/main")
-        sh(self.other, "git", "merge", "-q", "--no-ff", "-m", "merge #7", "origin/feat")  # the queue's merge: GitHub's group lands the head on main
-        sh(self.other, "git", "push", "-q", "origin", "main")
-        merged_as = sh(self.other, "git", "rev-parse", "HEAD")
-        self.host.pr_state, self.host.merge_commit = "MERGED", merged_as
-        rc, out, err = self.run_args("7", "--confirm")
-        self.assertEqual(rc, 0, "a confirm on a queue-merged pull request was refused:\n" + out + err)
-        self.assertNotIn("is MERGED", out + err, "the refusal of a MERGED pull request was printed:\n" + out + err)
-        self.assertEqual(open(os.path.join(self.co, "after.txt")).read().splitlines(), ["ran"], "the afterMerge tail did not run exactly once")
-        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged_as, "the local base did not move to the merge commit")
-        self.assertFalse(self.head(), "the after-merge tail did not cut the pull request's branch")
-        self.assertEqual(self.host.enqueued, [], "a queue-merged pull request was enqueued again")
+        # Rows: the merge lock is free, or another run holds it. The tail takes no merge lock, so the held row finishes too and leaves that lock as it was.
+        for rival_holds in (False, True):
+            with self.subTest(another_run_holds_the_merge_lock=rival_holds):
+                if rival_holds:
+                    self.new_repos()  # a fresh origin and clones: the first row merged the pull request
+                merged_as = self.land_queue_merge()
+                if rival_holds:
+                    merge.GitLock(self.other, now=lambda: self.now).acquire("main", 600)
+                    rival_ref = self.head("merge-lock/main")
+                    self.assertTrue(rival_ref, "scope: the rival run's merge lock is not on origin before the confirm")
+                rc, out, err = self.run_args("7", "--confirm")
+                self.assertEqual(rc, 0, "a confirm on a queue-merged pull request was refused:\n" + out + err)
+                self.assertNotIn("is MERGED", out + err, "the refusal of a MERGED pull request was printed:\n" + out + err)
+                self.assertEqual(open(os.path.join(self.co, "after.txt")).read().splitlines(), ["ran"], "the afterMerge tail did not run exactly once")
+                self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged_as, "the local base did not move to the merge commit")
+                self.assertFalse(self.head(), "the after-merge tail did not cut the pull request's branch")
+                self.assertEqual(self.host.enqueued, [], "a queue-merged pull request was enqueued again")
+                if rival_holds:
+                    self.assertEqual(self.head("merge-lock/main"), rival_ref, "the after-merge tail moved the rival run's merge lock")
 
     def test_ff_main_refuses_a_commit_origin_main_does_not_hold(self):
         feat = self.head("feat")  # on origin, but never merged into origin/main
@@ -1092,6 +1110,30 @@ class Flow(Env):
             merge.ff_main(self.co, "main", feat)
         self.assertIn("is not on origin/main", str(cm.exception))
         self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), main_before)
+
+    def test_ff_main_names_the_state_it_finds_and_never_moves_the_base_back(self):
+        # Rows, in order: the local main is behind the commit, so ff_main moves it and says "is at"; then the commit is one the local main
+        # is already past, so ff_main says "already holds" and leaves the base where it is.
+        behind = sh(self.co, "git", "rev-parse", "refs/heads/main")
+        sh(self.other, "git", "fetch", "-q", "origin")
+        sh(self.other, "git", "checkout", "-q", "-B", "main", "origin/main")
+        sh(self.other, "git", "merge", "-q", "--no-ff", "-m", "merge #7", "origin/feat")
+        sh(self.other, "git", "push", "-q", "origin", "main")
+        merged = sh(self.other, "git", "rev-parse", "HEAD")
+        self.assertNotEqual(behind, merged, "scope: origin's main did not move past the local main")
+
+        def ff(commit):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                merge.ff_main(self.co, "main", commit)
+            return buf.getvalue()
+
+        out = ff(merged)
+        self.assertIn(f"is at {merged[:9]}", out, "a behind local main did not say it moved onto the commit")
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged, "the behind local main did not move")
+        out = ff(behind)
+        self.assertIn(f"already holds {behind[:9]}", out, "a local main past the commit did not say it already holds it")
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged, "the local main moved back to an older commit")
 
     def test_config_without_merge_method_takes_the_default_and_says_so(self):
         put_base_config(self, json.dumps(dict(CONFIG, merge={"deadlineMinutes": 5})))  # the base leaves out method
@@ -1104,6 +1146,121 @@ class Flow(Env):
         filled = [[l for l in t.splitlines() if ".github/stamp.json" in l and "method" in l] for t in self.run_texts]
         self.assertEqual([len(f) for f in filled], [1, 1], out)  # one line per run names the filled field
 
+
+class MovingClock:
+    """A stand-in for the time module whose monotonic() moves only as this clock's pauses move it: a pause adds `scale` times its seconds
+    (scale 0 keeps the clock still). Each pause is recorded in `pauses`, and the first one runs `on_first_pause` when given. Every other
+    attribute is the real time module's. A test patches it in for a module's `time`, so a wait that polls a lock sleeps nothing."""
+
+    def __init__(self, scale=1.0, on_first_pause=None):
+        self.scale, self.on_first_pause, self.pauses, self.added = scale, on_first_pause, [], 0.0
+
+    def monotonic(self):
+        return time.monotonic() + self.added
+
+    def pause(self, seconds):
+        self.pauses.append(seconds)
+        self.added += self.scale * seconds
+        if len(self.pauses) == 1 and self.on_first_pause:
+            self.on_first_pause()
+
+    sleep = pause
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+def hold_after_merge_lock(test):
+    """Hold this clone's after-merge lock from the test, as a run in progress does. -> the ExitStack that lets it go (closing it twice is harmless)."""
+    common = sh(test.co, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+    stack = contextlib.ExitStack()
+    test.addCleanup(stack.close)
+    stack.enter_context(agent_end_reap._log_lock(os.path.join(common, "merge-after-merge"), time.monotonic()))
+    return stack
+
+class AfterMergeLock(Env):
+    """The after-merge steps of a queue-merged pull request (after_landed: the local base, then afterMerge) run under this clone's after-merge
+    lock, the file `merge-after-merge` in the git common dir (decision merge-lock). A run that finds it held waits up to
+    AFTER_MERGE_LOCK_WAIT_SECONDS. A lock that cannot be opened, or a git dir that cannot be read, runs the steps with no lock and says so.
+    Each case holds the lock the way another run does: agent_end_reap._log_lock, the flock the after-merge lock itself takes."""
+
+    def assert_steps_ran_unlocked(self, rc, text, merged_as):
+        """The steps ran with no lock: the local base moved to the merge commit and afterMerge ran, and the run exits 0."""
+        self.assertEqual(rc, 0, "the steps should run unlocked and the merge stays landed, but the run was refused:\n" + text)
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged_as, "the local base did not move with the steps run unlocked")
+        self.assertEqual(open(os.path.join(self.co, "after.txt")).read().splitlines(), ["ran"], "afterMerge did not run with the steps run unlocked")
+
+    def test_a_second_after_merge_run_waits_for_the_first_then_finds_the_base_moved(self):
+        # The second run waits for real: its wait is AFTER_MERGE_LOCK_WAIT_SECONDS, above 0. Its first pause is the first run's turn: the first
+        # run's body (the local base, then afterMerge) runs there and lets go, so the second run's next try gets the lock. The clock is a
+        # stand-in, so nothing sleeps. The second run then finds the base already holding the commit (ff_main says so) and runs its own
+        # afterMerge after the first's.
+        merged_as = self.land_queue_merge(after="echo ran >> after.txt")
+        hold = hold_after_merge_lock(self)
+
+        def first_run_turn():
+            merge.ff_main(self.co, "main", merged_as)
+            merge.after_merge(self.co, ["echo first >> after.txt"])
+            hold.close()
+
+        clock = MovingClock(on_first_pause=first_run_turn)
+        with unittest.mock.patch.object(agent_end_reap, "time", clock):
+            rc, out, err = self.run_args("7", "--confirm")
+        self.assertGreater(merge.AFTER_MERGE_LOCK_WAIT_SECONDS, 0, "the wait is 0 s, so the second run never waits for the lock")
+        self.assertIn("Waiting up to", out + err, "the second run did not say that it waits for the lock:\n" + out + err)
+        self.assertTrue(clock.pauses, "the second run never paused: its wait ended at once, so it did not wait for the first run:\n" + out + err)
+        self.assertEqual(rc, 0, "the second run was refused:\n" + out + err)
+        self.assertIn("already holds", out, "the second run did not find the local base already moved")
+        self.assertEqual(open(os.path.join(self.co, "after.txt")).read().splitlines(), ["first", "ran"],
+                         "the first run's afterMerge did not come before the second run's")
+
+    def test_a_timed_out_after_merge_lock_skips_both_steps_and_the_merge_stays_landed(self):
+        # The lock stays held past its wait: the run skips the local base and afterMerge, exits 1 and says so on one line. The merge has landed.
+        merged_as = self.land_queue_merge(after="echo ran >> after.txt")
+        main_before = sh(self.co, "git", "rev-parse", "refs/heads/main")
+        hold_after_merge_lock(self)
+        with unittest.mock.patch.object(merge, "AFTER_MERGE_LOCK_WAIT_SECONDS", 0, create=True):
+            rc, out, err = self.run_args("7", "--confirm")
+        self.assertEqual(rc, 1, "a run that timed out on the after-merge lock did not exit 1:\n" + out + err)
+        self.assertEqual(len([l for l in (out + err).splitlines() if "so this run did neither" in l]), 1,
+                         "the timed-out run did not say, on one line, that it skipped its steps:\n" + out + err)
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), main_before, "the timed-out run moved the local base")
+        self.assertFalse(os.path.exists(os.path.join(self.co, "after.txt")), "the timed-out run ran afterMerge")
+        self.assertEqual(self.head("main"), merged_as, "the merge did not stay landed on origin/main")
+
+    def test_a_skipped_run_names_the_bash_install_command_that_finishes_it(self):
+        # The repo's own afterMerge is `bash merge/install_from_main.sh` (.github/stamp.json). A run that skips its steps says so on one line,
+        # and that line names the command, with bash, that finishes them. The lock stays held, so afterMerge never runs here.
+        self.land_queue_merge(after="bash merge/install_from_main.sh")
+        hold_after_merge_lock(self)
+        with unittest.mock.patch.object(merge, "AFTER_MERGE_LOCK_WAIT_SECONDS", 0, create=True):
+            rc, out, err = self.run_args("7", "--confirm")
+        lines = [l for l in (out + err).splitlines() if "so this run did neither" in l]
+        self.assertEqual(len(lines), 1, "the skipped run did not say, on one line, that it skipped its steps:\n" + out + err)
+        self.assertIn("&& bash merge/install_from_main.sh` to finish it", lines[0],
+                      "the line of the skipped run does not name the bash install command that finishes it:\n" + lines[0])
+
+    def test_an_after_merge_lock_that_cannot_be_opened_runs_the_steps_unlocked_and_says_so(self):
+        merged_as = self.land_queue_merge(after="echo ran >> after.txt")
+        common = sh(self.co, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+        os.mkdir(os.path.join(common, "merge-after-merge.lock"))  # a lock file that cannot be opened: a directory holds its name
+        rc, out, err = self.run_args("7", "--confirm")
+        self.assertIn("the after-merge lock cannot be opened", out + err, "the run did not say it ran the steps with no lock:\n" + out + err)
+        self.assert_steps_ran_unlocked(rc, out + err, merged_as)
+
+    def test_an_unreadable_git_dir_runs_the_steps_unlocked_and_says_so(self):
+        merged_as = self.land_queue_merge(after="echo ran >> after.txt")
+        real = merge.git
+
+        def git(cwd, *args, **kwargs):
+            if args == ("rev-parse", "--path-format=absolute", "--git-common-dir"):  # only the after-merge lock reads the git dir this way
+                return 128, "fatal: unable to read the git dir"
+            return real(cwd, *args, **kwargs)
+
+        with unittest.mock.patch.object(merge, "git", git):
+            rc, out, err = self.run_args("7", "--confirm")
+        self.assertIn("cannot be read, so the after-merge steps run with no lock", out + err,
+                      "the run did not say it ran the steps with no lock:\n" + out + err)
+        self.assert_steps_ran_unlocked(rc, out + err, merged_as)
 
 def without_usage(text):
     """The text with argparse's usage block left out. The block lists every flag by design, so it is no remedy."""
@@ -1141,23 +1298,53 @@ class ConfirmHead(Env):
     def test_a_queue_rule_enqueues_the_relayed_head_and_sends_no_put(self):
         # build C: under a merge_queue rule the confirm enqueues the head the relay named and returns. It sends no PUT, holds the merge lock
         # through the enqueue and releases it, and leaves the after-merge tail to the queued merge's own confirm.
-        self.host.queue = QUEUE_RULE
-        put_base_config(self, complete_config(afterMerge=["echo ran > after.txt"]))
-        self.leave_no_pending_record()  # no claim in this run, so the sha the enqueue gets is the head the relay named
-        head = self.head()
-        lock_seen = []
-        self.host.on_enqueue = lambda: lock_seen.append(self.lock_ref())  # read from origin inside the call, while the confirm holds the lock
-        rc, out, err = self.run_args("7", "--confirm", "--head", head)
-        self.assertFalse(getattr(self.host, "merged", False), "the PUT was sent under a merge_queue rule:\n" + out + err)
-        self.assertEqual(rc, 0, "the queued confirm was refused:\n" + out + err)
-        self.assertEqual(self.host.enqueued, [(7, head)], "the relayed head was not enqueued under a merge_queue rule")
-        self.assertEqual(lock_seen, [True], "the enqueue did not run under the merge lock")
-        self.assertFalse(self.lock_ref(), "the merge lock was left held after the enqueue")
-        line = getattr(merge, "QUEUED_LINE", "")
-        self.assertTrue(line, "merge.QUEUED_LINE is not defined")
-        self.assertIn(line, out + err, "the queued confirm did not print QUEUED_LINE")
-        self.assertTrue(self.head(), "the queued confirm cut the branch: the after-merge tail ran before the group merged")
-        self.assertFalse(os.path.exists(os.path.join(self.co, "after.txt")), "the afterMerge tail ran on the enqueue run")
+        # Rows: the merge lock is free; another run holds it and lets go after two pauses, inside the bound, so the enqueue waits and then
+        # enqueues; another run holds it past the bound, so the enqueue refuses with Held after the last pause. The bound is set here
+        # (15 s in 5 s pauses, three tries), so no row sleeps. The last row's clock moves 10 s per pause (each try costs its reads as much
+        # as its pause), so the 15 s deadline ends the wait after two pauses, before the third try: the deadline ends it, not the count.
+        bound, poll = 15, 5
+        rows = (("the merge lock is free", False, None, 0, []),
+                ("another run holds it and frees it within the bound", True, 2, 0, [poll] * 2),
+                ("another run holds it past the bound", True, None, 0, [poll] * 3),
+                ("another run holds it past the deadline, before the third try", True, None, 2, [poll] * 2))
+        for i, (name, rival_holds, release_after, clock_scale, want) in enumerate(rows):
+            with self.subTest(lock=name), unittest.mock.patch.object(merge, "ENQUEUE_LOCK_WAIT_SECONDS", bound, create=True), \
+                    unittest.mock.patch.object(merge, "ENQUEUE_LOCK_POLL_SECONDS", poll, create=True):
+                if i:
+                    self.new_repos()  # a fresh origin and clones: the first row enqueued the head
+                self.host.queue = QUEUE_RULE
+                put_base_config(self, complete_config(afterMerge=["echo ran > after.txt"]))
+                self.leave_no_pending_record()  # no claim in this run, so the sha the enqueue gets is the head the relay named
+                head = self.head()
+                lock_seen = []
+                self.host.on_enqueue = lambda: lock_seen.append(self.lock_ref())  # read from origin inside the call, while the confirm holds the lock
+                rival, rival_ref, clock = merge.GitLock(self.other, now=lambda: self.now), None, MovingClock(scale=clock_scale)
+                if rival_holds:
+                    rival_ref = rival.acquire("main", 600)
+                def pause(seconds):  # the take's pause, counted and moved by the clock; the rival run lets go after `release_after` pauses
+                    clock.pause(seconds)
+                    if release_after is not None and len(clock.pauses) == release_after:
+                        rival.release("main", rival_ref)
+                self.lock.pause = pause
+                with unittest.mock.patch.object(merge, "time", clock):
+                    rc, out, err = self.run_args("7", "--confirm", "--head", head)
+                self.assertFalse(getattr(self.host, "merged", False), "the PUT was sent under a merge_queue rule:\n" + out + err)
+                if rival_holds and release_after is None:
+                    self.assertEqual(rc, 1, "the enqueue met a lock held past the bound and was not refused:\n" + out + err)
+                    self.assertIn("is held by", out + err, "the refusal does not carry the Held text:\n" + out + err)
+                    self.assertEqual(self.host.enqueued, [], "a refused enqueue still enqueued the head")
+                    self.assertEqual(self.head("merge-lock/main"), rival_ref, "the refused enqueue moved the rival run's merge lock")
+                else:
+                    self.assertEqual(rc, 0, "the queued confirm was refused:\n" + out + err)
+                    self.assertEqual(self.host.enqueued, [(7, head)], "the relayed head was not enqueued under a merge_queue rule")
+                    self.assertEqual(lock_seen, [True], "the enqueue did not run under the merge lock")
+                    self.assertFalse(self.lock_ref(), "the merge lock was left held after the enqueue")
+                    line = getattr(merge, "QUEUED_LINE", "")
+                    self.assertTrue(line, "merge.QUEUED_LINE is not defined")
+                    self.assertIn(line, out + err, "the queued confirm did not print QUEUED_LINE")
+                    self.assertTrue(self.head(), "the queued confirm cut the branch: the after-merge tail ran before the group merged")
+                    self.assertFalse(os.path.exists(os.path.join(self.co, "after.txt")), "the afterMerge tail ran on the enqueue run")
+                self.assertEqual(clock.pauses, want, "the enqueue waited the wrong number of pauses for the merge lock")
 
     def test_a_fast_only_green_proof_is_refused_on_the_put_path(self):
         # build D's fast PR run skips the suite jobs, so the rollup is green over a fast-only proof. With no queue the PUT path is the one that
@@ -2483,13 +2670,18 @@ class Race(Env):
         self.assertIn(self.PUSH_REFUSAL, str(got.exception), "the re-read's error replaced the push output")
 
     def test_a_held_lock_stops_a_full_run_and_touches_nothing(self):
+        # A PUT merge (no queue rule) meets a live lock and refuses at once: the take pauses for no other try. The enqueue's bounded wait is
+        # ENQUEUE_LOCK_WAIT_SECONDS, and a PUT merge has none.
         merge.GitLock(self.other, now=lambda: self.now).acquire("main", 600)
+        pauses = []
+        self.lock.pause = pauses.append
         before = self.refs()
         rc, out = self.run_merge("7", "--confirm")
         self.assertEqual(rc, 1)
         self.assertIn("held", out)
         assert_cites(self, "lock-held", printed(out, "is held by"))
         self.assertEqual(self.refs(), before)
+        self.assertEqual(pauses, [], "a PUT merge waited on a live merge lock before it refused")
 
     def test_a_lock_that_is_not_ours_never_expires(self):
         sha = sh(self.co, "git", "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "not ours")
@@ -3193,11 +3385,27 @@ class CutBranch(Env):
         self.assertNotIn("refs/heads/feat", self.refs())
 
     def test_a_gone_remote_ref_counts_as_deleted(self):
-        self.local_branch(False)
-        sh(self.co, "git", "push", "-q", "origin", "--delete", "feat")
-        out = self.cut(self.head())
-        self.assertIn("origin/feat: already deleted.", out)
-        self.assertNotIn("not deleted", out.split("feat here")[0])
+        # A delete that says the remote ref is gone prints "already deleted". So does a delete that fails with another text while origin lacks
+        # the branch: a race lost to another run, so origin is the one read that tells. The control: the same failure while origin still has
+        # the branch prints "not deleted" with the failure's text. Each row starts from fresh clones, so one row's delete is not the next's origin.
+        real_git, gone_text = merge.git, "unable to delete: the connection reset"
+        rows = (("the delete says the remote ref does not exist, and origin lacks the branch", None, False, "already deleted."),
+                ("the delete fails with another text, and origin lacks the branch", gone_text, False, "already deleted."),
+                ("the delete fails with another text, and origin still has the branch", gone_text, True, "not deleted: " + gone_text))
+        for i, (name, failure, origin_has, want) in enumerate(rows):
+            with self.subTest(delete=name):
+                if i:
+                    self.new_repos()
+                self.local_branch(False)
+                if not origin_has:
+                    sh(self.co, "git", "push", "-q", "origin", "--delete", "feat")
+                def git(cwd, *args, **kwargs):  # only the delete's push is stood in: the reads of origin stay real
+                    if failure and args == ("push", "-q", "origin", "--delete", "feat"):
+                        return 1, failure
+                    return real_git(cwd, *args, **kwargs)
+                with unittest.mock.patch.object(merge, "git", git):
+                    out = self.cut(self.head())
+                self.assertIn("merge: origin/feat: " + want, out.splitlines(), "the delete's line is wrong:\n" + out)
 
     def test_local_only_commits_keep_the_branch(self):
         out = self.cut(self.local_branch(True))
@@ -10360,6 +10568,39 @@ class DebtRetire(Env):
         self.assertEqual(rc, 0, out)
         self.assertNotIn("AttributeError", out, "a lock with no extend_for crashed confirm")
         self.assertTrue(getattr(self.host, "merged", False), out)
+
+    def test_a_refused_extension_after_the_put_merge_tries_the_after_merge_lock_once_and_the_merge_stays_landed(self):
+        # The PUT path extends the merge lock before its after-merge wait. The merge has landed when the extension is refused, so the wait is 0 s:
+        # the run tries the after-merge lock once and does not wait. A rival holds that lock, so the run does neither, exits 1, and the merge
+        # stays on origin/main. The clock is a stand-in, so a wait that did happen would show as a pause.
+        events = []
+        lock = self.recording_lock(events, stop_when=lambda: getattr(self.host, "merged", False))
+        hold_after_merge_lock(self)
+        main_before = sh(self.co, "git", "rev-parse", "refs/heads/main")
+        clock = MovingClock()
+        with unittest.mock.patch.object(agent_end_reap, "time", clock):
+            rc, out = self.run_merge("7", "--confirm", lock=lock)
+        self.assertEqual(clock.pauses, [], f"the run waited for the after-merge lock after its extension was refused (run order: {events}):\n{out}")
+        self.assertIn(("extend", merge.AFTER_MERGE_LOCK_WAIT_SECONDS), events, f"the merge lock was never asked to cover the after-merge wait (run order: {events})")
+        self.assertIn(self.LOCK_REFUSAL, out, "the refusal does not name the lock's stop")
+        self.assertIn("tries the after-merge lock once and does not wait for it", out, "the run did not say that it makes one try:\n" + out)
+        self.assertIn("for 0 s, so this run did neither", out, "the run did not say that its wait was 0 s:\n" + out)
+        self.assertEqual(rc, 1, out)
+        self.assertTrue(getattr(self.host, "merged", False), out)
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), main_before, "the local base moved although the run did neither")
+
+    def test_a_refused_extension_after_the_put_merge_with_the_after_merge_lock_free_runs_the_steps(self):  # control: the one try gets the lock
+        events = []
+        lock = self.recording_lock(events, stop_when=lambda: getattr(self.host, "merged", False))
+        clock = MovingClock()
+        with unittest.mock.patch.object(agent_end_reap, "time", clock):
+            rc, out = self.run_merge("7", "--confirm", lock=lock)
+        self.assertEqual(clock.pauses, [], f"the run waited for a free after-merge lock (run order: {events}):\n{out}")
+        self.assertIn(self.LOCK_REFUSAL, out, "the refusal does not name the lock's stop")
+        self.assertNotIn("did neither", out, "the run with a free after-merge lock skipped its steps:\n" + out)
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(getattr(self.host, "merged", False), out)
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), self.head("main"), "the one try did not move the local base to the merge")
 
     def test_confirm_stops_before_the_undo_check_when_the_lock_cannot_be_extended(self):
         """confirm extends the lock before the undo check, its first call under the lock. The extension is refused: no check runs, no claim is pushed, nothing merges."""
