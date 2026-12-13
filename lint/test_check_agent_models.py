@@ -1671,7 +1671,7 @@ class FourWithNoRow(unittest.TestCase):
 # case runs main() on a throwaway folder, as this repository, because judge_call_problems runs the name and prose readers only in
 # this repository. `entries` replaces the exception list the readers default to; None keeps the real NO_POINTER_EXCEPTIONS. A
 # control names a sentinel red line in the same run, so it proves the readers ran before it reads a pass.
-SENTINEL = ("hooks/sentinel_probe.py", "SENTINEL = 'sonnet'\n")
+SENTINEL_MODEL = ("hooks/sentinel_probe.py", "SENTINEL_MODEL = 'sonnet'\n")
 LIST_READERS = ("exception_problems", "model_name_problems", "prose_model_problems")
 MOD_JUDGE = "mods/judge-probe/hooks/register.mjs"
 MOD_ROW = "| judge probe mod note (`%s`, one call per file) | haiku, set in the call | none set: the call passes no effort field |" % MOD_JUDGE
@@ -1776,7 +1776,7 @@ class ModelNameRed(unittest.TestCase):
 
     def test_stale_word_entry_is_red(self):
         code, out = run_names(names_root({"hooks/ok_probe.py": "NAME = 'haiku'\n"}),
-                              entries=(("hooks/ok_probe.py", "sonnet", "why", "-", "word"),))
+                              entries=(("hooks/ok_probe.py", "NAME:sonnet", "why", "-", "word"),))
         self.assertEqual(code, 1, "a word entry whose word is gone passes: %r" % out)
         self.assertTrue(names(out, "hooks/ok_probe.py", "stale"), "the stale word entry is not named: %r" % out)
 
@@ -1822,12 +1822,12 @@ class ModelNameControls(unittest.TestCase):
     sentinel, so a pass is a pass of the readers and not a reader that never ran."""
 
     def clean(self, files, entries=(), rows=(), extra_absent=(), record_extra=""):
-        files = {SENTINEL[0]: SENTINEL[1], **files}
+        files = {SENTINEL_MODEL[0]: SENTINEL_MODEL[1], **files}
         code, out = run_names(names_root(files, rows, record_extra=record_extra), entries=entries)
         self.assertEqual(code, 1, "the sentinel is not named, so the readers did not run: %r" % out)
-        self.assertTrue(names(out, SENTINEL[0], "sonnet"), "the sentinel line is not named: %r" % out)
+        self.assertTrue(names(out, SENTINEL_MODEL[0], "sonnet"), "the sentinel line is not named: %r" % out)
         for path in (*files, *extra_absent):
-            if path != SENTINEL[0]:
+            if path != SENTINEL_MODEL[0]:
                 self.assertFalse(any(path in line for line in out.splitlines()), "%s is named, and it is a control: %r" % (path, out))
 
     def test_docstring_comment_and_message_naming_a_model_are_no_name(self):
@@ -1856,11 +1856,11 @@ class ModelNameControls(unittest.TestCase):
 
     def test_symlink_to_a_held_sentence_is_no_prose(self):
         # The held entry names the sentence in CLAUDE.md. AGENTS.md is a symlink to it: the link itself is not read, so it is no second line.
-        root = names_root({SENTINEL[0]: SENTINEL[1], "CLAUDE.md": "The builder runs haiku.\n"})
+        root = names_root({SENTINEL_MODEL[0]: SENTINEL_MODEL[1], "CLAUDE.md": "The builder runs haiku.\n"})
         os.symlink(os.path.join(root, "CLAUDE.md"), os.path.join(root, "AGENTS.md"))
         code, out = run_names(root, entries=(("CLAUDE.md", "The builder runs haiku", "held text", "-", "held"),))
         self.assertEqual(code, 1, "the sentinel is not named, so the readers did not run: %r" % out)
-        self.assertTrue(names(out, SENTINEL[0], "sonnet"), "the sentinel line is not named: %r" % out)
+        self.assertTrue(names(out, SENTINEL_MODEL[0], "sonnet"), "the sentinel line is not named: %r" % out)
         self.assertFalse(any("AGENTS.md" in line or "CLAUDE.md" in line for line in out.splitlines()),
                          "the symlink or its held target is named: %r" % out)
 
@@ -1870,7 +1870,7 @@ class ModelNameControls(unittest.TestCase):
                 self.clean({page: "The builder runs haiku.\n"})
 
     def test_plans_debts_and_notes_are_no_prose(self):
-        root = names_root({SENTINEL[0]: SENTINEL[1]})
+        root = names_root({SENTINEL_MODEL[0]: SENTINEL_MODEL[1]})
         paths = []
         for kind in ("plans", "debts", "notes"):
             path = os.path.join(L.path(root, kind), "item.md")
@@ -1880,7 +1880,7 @@ class ModelNameControls(unittest.TestCase):
         paths.append(L.path(root, "debt-notes"))
         code, out = run_names(root, entries=())
         self.assertEqual(code, 1, "the sentinel is not named, so the readers did not run: %r" % out)
-        self.assertTrue(names(out, SENTINEL[0], "sonnet"), "the sentinel line is not named: %r" % out)
+        self.assertTrue(names(out, SENTINEL_MODEL[0], "sonnet"), "the sentinel line is not named: %r" % out)
         for path in paths:
             self.assertFalse(any(path in line for line in out.splitlines()), "%s is named, and it is a work record: %r" % (path, out))
 
