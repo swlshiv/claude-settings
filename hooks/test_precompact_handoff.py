@@ -4523,7 +4523,7 @@ def case_source_tokens_take_a_six_digit_run_id():
     c = Case("runid")
     try:
         handoff = os.path.join(c.repo, "handoff.md")
-        need = mod.stamp_changes("", stamp)
+        need = mod.stamp_changes("", stamp)  # glossary-ok: calls the existing stamp_changes
         other = os.path.join(c.root, "other.jsonl")
         write_transcript(other, [call_line("Read", {"file_path": "docs/todo.md"}, uid="tu8")])
         held = os.path.join(c.root, "held.jsonl")
@@ -4547,7 +4547,7 @@ def case_backed_premises_forgets_reads_before_a_compact_boundary():
     The pin fails when the boundary stops clearing the set."""
     mod = under_test()
     stamp = "## Working premises\n- P1 [read] The lint job passed. Source: docs/todo.md. Checked 2026-12-01.\n"
-    need = mod.stamp_changes("", stamp)
+    need = mod.stamp_changes("", stamp)  # glossary-ok: calls the existing stamp_changes
     read = call_line("Read", {"file_path": "docs/todo.md"}, uid="tb1")
     c = Case("boundary")
     try:
