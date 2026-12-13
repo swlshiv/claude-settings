@@ -94,6 +94,7 @@ Q_ALIAS_LOW = "Owner: the lowercase alias governs the drain."
 Q_RELAYED = "Owner words relayed by the coordinator: keep the drain small."
 AT_RELAYED = "2026-11-12T17:17:00-06:00"
 RELAYED = "relayed by lane bg-tail-loses-verdict, 11:51 CST Nov 13; not a direct owner quote"
+RELAYED_CUT = "relayed by lane bg-tail-loses-verdict, 11:51 CST Nov 13"  # RELAYED cut at a clause end, as a non-grant prints
 Q_QUOTED = "Owner: the drain waits for the brief."  # the plain statement of a ruling that also stores a quote
 NONCE_QUOTE = "Zeppelin marmalade, pennant quorum."  # a stored quote; none of its words is in any other line of a brief
 NONCE_WORDS = ("zeppelin", "marmalade", "pennant", "quorum")
@@ -320,6 +321,15 @@ def prints_ruling(out, rid, statement):
     The store's quote is never on that line, so a case that needs the quote absent reads this line first."""
     head = "- %s: %s (" % (rid, statement)
     return any(line.startswith(head) for line in out.splitlines())
+
+
+def tool_const(case, name):
+    """A module-level constant of the brief tool, read from the module under test, so a case states its bound by name.
+    A missing name fails the case with its cause."""
+    value = getattr(load_module(), name, None)
+    if value is None:
+        case.fail("the brief tool has no %s" % name)
+    return value
 
 
 class BriefCase(unittest.TestCase):
@@ -909,8 +919,12 @@ class RulingsAndSource(BriefCase):
         repo = self.make_repo(step=step_doc(), rulings={
             "relayed-one": fixture.entry("relayed-one", step=SLUG, ruling=Q_RELAYED, at=AT_RELAYED, source=RELAYED)})
         out = self.build(repo)
-        self.assertIn("- relayed-one: %s (%s, %s)" % (Q_RELAYED, AT_RELAYED, RELAYED), out.splitlines(),
-                      "the relayed ruling is not one line with its statement, time and relayed source")
+        source_near = tool_const(self, "SOURCE_NEAR")
+        self.assertGreater(len(RELAYED), source_near, "control: the relayed source is not over the source bound")
+        self.assertLessEqual(len(RELAYED_CUT), source_near, "control: the cut source is over the source bound")
+        mark = tool_const(self, "CUT_MARK")
+        self.assertIn("- relayed-one: %s %s (%s, %s)" % (Q_RELAYED, mark, AT_RELAYED, RELAYED_CUT), out.splitlines(),
+                      "the relayed source is not cut at its clause end near SOURCE_NEAR, or its ruling line is not marked")
 
 
 class SpawnBriefHead(BriefCase):
