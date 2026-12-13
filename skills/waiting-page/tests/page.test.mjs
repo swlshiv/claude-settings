@@ -7826,6 +7826,30 @@ test("replies strip: a sender shows once per run of rows, on the first row of ea
   assert.deepEqual(senders, ["lane alpha: ", null, "lane beta: "], `the senders on the rows are ${JSON.stringify(senders)}, not one per run of rows`);
 });
 
+test("replies strip: Show all draws every row, and opens the closed replies its count includes", async (t) => {
+  const its = manyReplies(CUT_ROWS);
+  const page = await open(t, { items: [TASK, ...its, AP_CLOSED], answers: replyAnswers(its), viewport: PHONE }); if (!page) return;
+  await stripMust(page);
+  // The count holds the open replies and the closed one behind the fold.
+  const rows = CUT_ROWS + 1;
+  await mustHave(page, "#rs-all", "Show all in the replies strip");
+  const label = ((await page.locator("#rs-all").textContent()) || "").replace(/\s+/g, " ").trim();
+  assert.equal(label, `Show all ${rows} replies`, `the press reads "${label}", not "Show all ${rows} replies"`);
+  assert.equal(await page.locator("#rs-all").isVisible(), true, `Show all is not drawn with ${CUT_ROWS} rows on a ${PHONE.height} px screen`);
+  await page.locator("#rs-all").click();
+  const drawn = (await shownRowIds(page)).length;
+  assert.equal(drawn, rows, `Show all drew ${drawn} rows, not the ${rows} its count names`);
+  assert.equal(await page.locator("#rs-closed").getAttribute("aria-expanded"), "true", "Show all left the closed replies folded");
+});
+
+test("replies strip: control: a strip whose rows all fit draws no Show all", async (t) => {
+  const its = manyReplies(2);
+  const page = await open(t, { items: [TASK, ...its], answers: replyAnswers(its), viewport: PHONE }); if (!page) return;
+  await stripMust(page);
+  assert.equal((await allRowIds(page)).length, 2, "the strip does not hold its 2 rows");
+  assert.equal(await page.locator("#rs-all").isVisible(), false, "Show all is drawn with both replies on the screen");
+});
+
 // A session shows by its name, never by its id (replies-and-settled-notes item 6). The writer, an item's owner and an ask's reader show as a name.
 // The wake note to the session still names the writer's id, so the session can still be found by it.
 const SID_WRITER = "local_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
