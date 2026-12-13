@@ -185,14 +185,13 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   merge-role-proof     deny. A merge-tool call with a role flag other than the lane's: the batch-runner and
                        standing roles are the hat lease the session holds, which the merge tool reads, so the flag is
                        refused whatever tag or lease the session has (ruling 992a). The lane tier needs the own
-                       get_session record (read from the transcript) to have a title `Lane <step>:` of its `--step` and
-                       sources naming swlshiv/claude-settings. No tag proves it. Read inside wrappers
+                       get_session record (read from the transcript) to show a cs-build:lane tag, a `--step` that is a
+                       cs-step tag of that record, and a cs-repo tag for swlshiv/claude-settings. Read inside wrappers
                        (`bash -c`, `$(...)`) too. Also a cloud `merge <pr> --ready` from a session whose own
                        record carries cs-build:lane and that cs-repo tag, or an MCP update_pull_request with draft false from
                        one, except a lane's own: `merge --role lane --step <its step> <pr> --ready`, where the
                        step is a cs-step tag of that record and the pull request's head is that step's lane branch
-                       (a pull request read that fails refuses). A lane of another repo is not judged. That ready-mark
-                       part still reads the record's cs tags, so it does not fire on a record with none.
+                       (a pull request read that fails refuses). A lane of another repo is not judged.
   merge-bare-call      deny. A shell call whose command word is python, or `uv run`, on merge/merge.py: it runs this checkout's
                        own copy of the merge tool, old code in a lane worktree cut from an old base. The shims (`merge`,
                        `~/.claude/bin/merge`, `bin/merge`), `merge --dev`, merge/launch.py, the test files beside the script

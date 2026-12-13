@@ -25,7 +25,7 @@ import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nes
 import lease  # hooks/lease.py: the one home of a lease
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
-from shared_names import opens_fence, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, repo_tag_names, BRIEF_MARKDOWN_LEAD, LANE_BRIEF_LINE_START, SOURCE_REPO_URL as _SOURCE_REPO, is_lane_record, lane_title_parts, record_repos  # the one home of the lane tags and head refs, shared with the roadmap build
+from shared_names import opens_fence, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, BUILD_TAG, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, repo_tag_names, BRIEF_MARKDOWN_LEAD, LANE_BRIEF_LINE_START, SOURCE_REPO_URL as _SOURCE_REPO, is_lane_record, lane_title_parts, record_repos  # the one home of the lane tags and head refs, shared with the roadmap build
 from guard_pointer import (
     pointer_checkout,
 )
@@ -2411,10 +2411,11 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
 # ---- merge --role: the role is read from this session's own get_session record
 ROLE_TIERS = ("batch-runner", "lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
 LEASE_BATCH = lease.BATCH_HAT  # the hat whose lease proves the batch merge (decision lease; hooks/shared_names.py, the one home of the hat names)
-ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by the title of the own record
+ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by a cs-step tag of the own record
 STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges its own pull request
 STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standing session role (decision session-tiers; hooks/shared_names.py, the one home of the hat names)  # glossary-ok: session-tiers is the decision
 LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose lanes hold the lane merge role; merge.py LANE_MERGE_REPO reads the same constant
+ROLE_TAG_PREFIX = BUILD_TAG
 ROLE_REASON = (
     "merge-role-proof: this session's own record does not prove the merge role it claims. "
     "A batch runner, a coordinator, a triage and a consultant prove their merge right with the hat lease each holds, which the merge tool reads itself, so none of them records a role. "
@@ -2589,12 +2590,6 @@ def _tags_name_lane_merge_repo(tags) -> bool:
     return any(repo_tag_names(tag, LANE_MERGE_REPO) for tag in tags)
 
 
-def _record_proves_step(record, step: str) -> bool:
-    """True when the own record is a lane on `step` in LANE_MERGE_REPO: its title opens `Lane <step>:` and its sources name the repo."""
-    parts = lane_title_parts(record.get("title")) if isinstance(record, dict) else None
-    return bool(parts) and parts[0] == step and LANE_MERGE_REPO.lower() in record_repos(record)
-
-
 def _lease_names_for(role: str):
     """The lease names whose live hold by this session proves the merge role `role`: the batch runner's lease alone for the batch role (the
     one lease that proves the batch merge), any role lease for the standing role (the STANDING_HOLDERS leases and the batch runner's;
@@ -2608,9 +2603,8 @@ def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
     """Return the matched call when a segment runs the merge tool with a role the own record does not prove, else ''. Fails closed inside the
     clause: any error in the reads is a refusal, because the allow rule has no classifier behind it and the guard-wide crash path fails open.
     Only the lane role is recorded now (ruling 992a): a batch runner's or a standing session's role is the hat lease it holds, which merge/merge.py
-    reads, so the role flag is refused for every other tier whatever tag or lease the session has. A lane's call is proved by its own newest record: a title
-    `Lane <step>:` of its --step and session_context.sources naming the lane-merge repo (_record_proves_step). No tag is read. `cwd` is kept for the
-    callers' signature.
+    reads, so the role flag is refused for every other tier whatever tag or lease the session has. A lane's call is proved by a cs-build:lane tag of the own
+    newest record with the cs-step tag of its --step and a cs-repo tag naming the lane-merge repo. `cwd` is kept for the callers' signature.
     Cost: none for a call with no role flag; else, for a lane call, one transcript read, and no lease is read.
     A script a wrapper hands on (`bash -c`, `$(...)`: _nested_segments) is judged as a top-level call is; one nested deeper than
     MERGE_NEST_DEPTH that holds a role flag is refused."""
@@ -2628,9 +2622,10 @@ def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
             try:  # cost: one transcript read, only on a lane's role-flag call
                 from override import remote_session_id
                 own_id = remote_session_id()
-                record, _stale = own_session.session_record(transcript, own_id) if own_id and transcript else (None, False)
+                tags, _tagged_after = _own_session_read(transcript, own_id) if own_id and transcript else (None, False)
                 step = role_step_of(segment)
-                if step and _record_proves_step(record, step):
+                # a lane's step must be a cs-step tag of its own record, exactly, and its record must name the lane-merge repo
+                if tags is not None and ROLE_TAG_PREFIX + role in tags and step and STEP_TAG + step in tags and _tags_name_lane_merge_repo(tags):
                     continue
             except Exception:
                 pass
