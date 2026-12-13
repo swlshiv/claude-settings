@@ -970,10 +970,27 @@ def _segment_folders(segments, cwd: str, ends):
     return folders
 
 
+def _expand_home_and_pwd(path: str, folder) -> str:
+    """`path` with a leading `~`, `$HOME`, `${HOME}`, `$PWD` or `${PWD}` read as the folder it names: the home folder of the guard's own process, or the folder the
+    segment runs in (`folder`; `$PWD` stays unread when it is unknown). Any other variable or substitution is left as written."""
+    home = os.path.expanduser("~")
+    for word in ("$HOME", "${HOME}"):
+        if path == word or path.startswith(word + "/"):
+            path = home + path[len(word):]
+    if path == "~" or path.startswith("~/"):
+        path = home + path[1:]
+    if folder:
+        for word in ("$PWD", "${PWD}"):
+            if path == word or path.startswith(word + "/"):
+                path = folder + path[len(word):]
+    return path
+
+
 def _elsewhere(path: str, folder, member: str) -> bool:
     """True when the file `path` (read from `folder`) hangs from a folder that holds no suite table: another repo's file of the same name, which the rule
     leaves alone. A path that cannot be made absolute reads as this repo's, so the run is judged."""
-    if path.startswith(("$", "~")) or "$(" in path or "`" in path:   # a variable, a home folder or a substitution names a folder the guard cannot read: this repo's, so judged
+    path = _expand_home_and_pwd(path, folder)
+    if path.startswith(("$", "~")) or "$(" in path or "`" in path:   # any other variable, a user's home folder or a substitution names a folder the guard cannot read: this repo's, so judged
         return False
     if not os.path.isabs(path):
         if not folder:
