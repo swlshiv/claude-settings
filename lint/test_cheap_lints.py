@@ -123,10 +123,11 @@ def config_text(checks, diff=NO_KEY):
 
 
 def git_env(case):
-    """The environment of a cheap-lints run. The caller's variables that the tool reads for its own run are dropped.
+    """The environment of a cheap-lints run. The caller's variables that the tool reads for its own run are dropped: the GitHub
+    and gh ones (GH_REPO, GH_TOKEN, GH_HOST), so a case never reads this machine's gh login or repo.
     The temp files, the ci-job log and the step cache stay in the case folder."""
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("GITHUB_", "CI_JOB_")) and k not in ("PR_BODY", "VERDICT_LOG")}
+           if not k.startswith(("GITHUB_", "CI_JOB_", "GH_")) and k not in ("PR_BODY", "VERDICT_LOG")}
     env.update(TMPDIR=case, XDG_CACHE_HOME=case, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull,
                CLAUDE_CONFIG_DIR=os.path.join(case, "config"),  # an empty config dir: no global rules file points at a checkout
                PYTHONIOENCODING="utf-8")  # run_repo reads UTF-8; a Windows pipe is cp1252, where an em dash is byte 0x97
@@ -151,24 +152,38 @@ def new_case():
     return tempfile.mkdtemp(prefix="cheap_", dir=RUN_FOLDER)
 
 
-def run_in(case, text, script, args=(), body=None):
+def run_in(case, text, script, args=(), body=None, pr=None):
     """Run `script` with `args` in a fixture repo under `case` whose stamp.json is `text`. `body` is the PR_BODY the run gets;
-    None leaves PR_BODY unset. -> (exit code, output lines, stderr merged in)."""
-    return run_repo(make_fixture(case, text), case, script, args, body)
+    None leaves PR_BODY unset. `pr` is as in run_repo. -> (exit code, output lines, stderr merged in)."""
+    return run_repo(make_fixture(case, text), case, script, args, body, pr)
 
 
 # THE CPU WAIT AND THE DISK FLOOR, STOOD IN FOR THE PLAIN RUN (testing/cpu_wait.py; merge.refuse_full_disk). The full cheap-lints waits
 # for the CPU, and a --diff run reads the disk floor. A case here checks the rows and the verdicts, not this host's load or disks, so
 # every bin/cheap-lints run of the fixture goes under this stand-in: the wait returns at once, and the floor reads clear. Only the
 # CpuWaitAndDiskFloor class (below) runs the cheap-lints launcher that records the waits and the floor reads.
+# THE PR READ, STOOD IN TOO: the description of the open PR of HEAD (merge.Host.open_pr_of_head, one gh read) never reaches the network
+# from a case. CHEAP_PR_READ picks the answer: `none` (the default: no open PR), `stop` (a failed read, a merge.Stop) or `body` (an open PR
+# whose description is CHEAP_PR_BODY). Each read appends its sha to the file CHEAP_PR_LOG, when that is set, so a case counts the reads.
 CPU_DISK_STAND_IN = (
-    "import runpy, sys\n"
+    "import os, runpy, sys\n"
     "from unittest import mock\n"
     "for _p in (%r, %r, %r):\n"
     "    sys.path.insert(0, _p)\n"
     "import cpu_wait, guard_load_brake, merge\n"
     "mock.patch.object(guard_load_brake, 'wait_for_cpu', cpu_wait.Recorder()).start()\n"
     "mock.patch.object(merge, 'refuse_full_disk', lambda *args, **kwargs: None).start()\n"
+    "def _open_pr_of_head(self, sha):\n"
+    "    if os.environ.get('CHEAP_PR_LOG'):\n"
+    "        with open(os.environ['CHEAP_PR_LOG'], 'a', encoding='utf-8') as log:\n"
+    "            log.write(sha + chr(10))\n"
+    "    mode = os.environ.get('CHEAP_PR_READ', 'none')\n"
+    "    if mode == 'stop':\n"
+    "        raise merge.Stop('reading the pull requests of commit ' + sha + ' failed: stand-in')\n"
+    "    if mode == 'body':\n"
+    "        return {'body': os.environ['CHEAP_PR_BODY']}\n"
+    "    return None\n"
+    "mock.patch.object(merge.Host, 'open_pr_of_head', _open_pr_of_head, create=True).start()\n"
     "sys.argv = sys.argv[1:]\n"
     "runpy.run_path(sys.argv[0], run_name='__main__')\n"
 ) % (os.path.join(ROOT, "testing"), os.path.join(ROOT, "merge"), os.path.join(ROOT, "hooks"))
@@ -181,11 +196,28 @@ def cheap_argv(script, args=()):
     return [sys.executable, "-c", CPU_DISK_STAND_IN, CHEAP, *args]
 
 
-def run_repo(repo, case, script, args=(), body=None):
-    """Run `script` with `args` in the existing fixture repo `repo` of `case`. `body` as in run_in. -> (exit code, output lines)."""
+def pr_env(case, mode="none", body=""):
+    """The environment that sets the PR-read stand-in (CPU_DISK_STAND_IN) of a run in `case`: its answer `mode`, its `body`, and the log
+    of the shas it was asked for, in the case folder."""
+    return {"CHEAP_PR_READ": mode, "CHEAP_PR_BODY": body, "CHEAP_PR_LOG": os.path.join(case, "pr.log")}
+
+
+def pr_reads(case):
+    """-> the shas the PR-read stand-in was asked for in `case`, in order. None read: []."""
+    try:
+        with open(os.path.join(case, "pr.log"), encoding="utf-8") as f:
+            return f.read().split()
+    except FileNotFoundError:
+        return []
+
+
+def run_repo(repo, case, script, args=(), body=None, pr=None):
+    """Run `script` with `args` in the existing fixture repo `repo` of `case`. `body` as in run_in; `pr` is the environment of the
+    PR-read stand-in (pr_env), None for the default answer. -> (exit code, output lines)."""
     env = git_env(case)
     if body is not None:
         env["PR_BODY"] = body
+    env.update(pr or {})
     done = subprocess.run(cheap_argv(script, args), cwd=repo, env=env, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True, encoding="utf-8", timeout=120)
     return done.returncode, done.stdout.splitlines()
@@ -262,20 +294,29 @@ class CheapLints(unittest.TestCase):
                         "no line says the records step was not run for want of a PR body: %r" % lines)
 
     def test_records_step_without_a_pr_body_prints_each_owed_rules_checked_line(self):
-        case = new_case()
-        repo = owed_repo(case, head_files=owed_files(OWED_RECORD_CHANGED, OWED_CITES))  # both records change, their sentences do not
-        _, premise = owed_lines_run(repo, case)
-        self.assertEqual(sorted(ascii_text(premise)), sorted(ascii_text(OWED_LINES)),
-                         "premise: the lines mode does not owe both lines for this fixture: %a" % premise)
-        rc, lines = run_repo(repo, case, CHEAP)
-        not_run = [i for i, line in enumerate(lines) if RECORDS_STEP in line and "not run" in line]
-        self.assertTrue(not_run, "no not-run line for the records step with no PR body: %a" % lines)
-        missing = [line for line in OWED_LINES if line not in lines]
-        self.assertEqual(ascii_text(missing), [], "no owed line with no PR body: %a, in %a" % (missing, lines))
-        self.assertTrue(all(i > not_run[0] for i, line in enumerate(lines) if line in OWED_LINES),
-                        "an owed line is not under the not-run line: %a" % lines)
-        self.assertEqual(rc, 0, "exit %d with owed lines and no PR body: an owed line must not change the exit" % rc)
-        self.assertEqual([v for v in verdicts(lines) if v[0] == "fail"], [], "a fail line with owed lines and no PR body: %a" % lines)
+        """With no PR body, the records step is not run and the owed lines print under its not-run line, plain or under --diff. The
+        body is unset when no PR is open for HEAD and when the read of that PR fails. Each run reads the PR of HEAD once, for HEAD's sha."""
+        for label, args, mode in (("plain, no PR open for HEAD", [], "none"),
+                                  ("--diff, no PR open for HEAD", ["--diff", "main"], "none"),
+                                  ("--diff, the PR read fails", ["--diff", "main"], "stop")):
+            with self.subTest(run=label):
+                case = new_case()
+                repo = owed_repo(case, head_files=owed_files(OWED_RECORD_CHANGED, OWED_CITES),  # both records change, their sentences do not
+                                 diff=["Pass one", RECORDS_STEP])
+                _, premise = owed_lines_run(repo, case)
+                self.assertEqual(sorted(ascii_text(premise)), sorted(ascii_text(OWED_LINES)),
+                                 "premise: the lines mode does not owe both lines for this fixture: %a" % premise)
+                rc, lines = run_repo(repo, case, CHEAP, args=args, pr=pr_env(case, mode))
+                not_run = [i for i, line in enumerate(lines) if RECORDS_STEP in line and "not run" in line]
+                self.assertTrue(not_run, "no not-run line for the records step with no PR body: %a" % lines)
+                missing = [line for line in OWED_LINES if line not in lines]
+                self.assertEqual(ascii_text(missing), [], "no owed line with no PR body: %a, in %a" % (missing, lines))
+                self.assertTrue(all(i > not_run[0] for i, line in enumerate(lines) if line in OWED_LINES),
+                                "an owed line is not under the not-run line: %a" % lines)
+                self.assertEqual(rc, 0, "exit %d with owed lines and no PR body: an owed line must not change the exit" % rc)
+                self.assertEqual([v for v in verdicts(lines) if v[0] == "fail"], [], "a fail line with owed lines and no PR body: %a" % lines)
+                head = fixture_git(repo, case, "rev-parse", "HEAD")
+                self.assertEqual(pr_reads(case), [head], "the PR of HEAD was not read once, for HEAD's sha: %a" % pr_reads(case))
 
     def test_no_owed_record_prints_no_rules_checked_line(self):  # control: the same fixture with nothing owed prints no such line
         moved = owed_files(OWED_RECORD_CHANGED, OWED_CITES_CHANGED)
@@ -293,14 +334,21 @@ class CheapLints(unittest.TestCase):
                                 "no not-run line when %s: %a" % (label, lines))
 
     def test_records_step_with_a_pr_body_runs_and_its_verdict_counts(self):
-        with self.subTest(body="a non-empty body"):
-            rc, lines = run_in(new_case(), config_text([RECORDS_STEP]), CHEAP, body="Rules checked: a-record - no change\n")
-            self.assertEqual(rc, 0, "exit %d with a PR body: the body did not reach the records step, so it failed for want of one" % rc)
-            self.assertIn(("pass", RECORDS_STEP), verdicts(lines), "no `pass` line for the records step with a PR body: %r" % lines)
-        with self.subTest(body="an empty body"):
-            rc, lines = run_in(new_case(), config_text([RECORDS_STEP]), CHEAP, body="")
-            self.assertEqual(rc, 1, "exit %d with an empty PR body, want 1: an empty body is a body, so the step runs and its FAIL counts" % rc)
-            self.assertIn(("fail", RECORDS_STEP), verdicts(lines), "no `fail` line for the records step with an empty PR body: %r" % lines)
+        """The body the run gets reaches the records step, plain or under --diff: a body passes and an empty body fails. With PR_BODY
+        set, no PR read runs (pr_reads counts the stand-in's reads)."""
+        text = config_text([RECORDS_STEP], diff=[RECORDS_STEP])
+        for label, args in (("plain", []), ("--diff", ["--diff", "main"])):
+            with self.subTest(run=label, body="a non-empty body"):
+                case = new_case()
+                rc, lines = run_in(case, text, CHEAP, args=args, body="Rules checked: a-record - no change\n", pr=pr_env(case))
+                self.assertEqual(rc, 0, "exit %d with a PR body: the body did not reach the records step, so it failed for want of one" % rc)
+                self.assertIn(("pass", RECORDS_STEP), verdicts(lines), "no `pass` line for the records step with a PR body: %r" % lines)
+                self.assertEqual(pr_reads(case), [], "a PR read ran with PR_BODY set: %r" % pr_reads(case))
+            with self.subTest(run=label, body="an empty body"):
+                case = new_case()
+                rc, lines = run_in(case, text, CHEAP, args=args, body="", pr=pr_env(case))
+                self.assertEqual(rc, 1, "exit %d with an empty PR body, want 1: an empty body is a body, so the step runs and its FAIL counts" % rc)
+                self.assertIn(("fail", RECORDS_STEP), verdicts(lines), "no `fail` line for the records step with an empty PR body: %r" % lines)
 
     def test_extra_argument_exits_two_with_an_unknown_line(self):
         rc, lines = run_cheap(config_text(["Pass one"]), args=["main", "extra"])
@@ -354,6 +402,26 @@ class DiffFlag(unittest.TestCase):
                          "--diff main did not run exactly the readyDiffChecks rows: %r" % lines)
         self.assertEqual(rc, 0, "exit %d for --diff main with only passing rows, want 0: a row outside readyDiffChecks ran" % rc)
         self.assertIn("cheap-lints --diff: 2 of 2 checks pass against origin/main", lines, "no --diff summary line: %r" % lines)
+
+    def test_diff_runs_every_readyDiffChecks_row_of_the_repo_and_holds_the_four_new_checks(self):
+        """The rows of a --diff run are the repo's own stamp readyDiffChecks, read at test time, and the stamp holds the four checks
+        this change added. A fixture workflow holds one step per row, each passing (the records step needs the PR body), so the run
+        names each row it reads and no other. Red on a stamp that drops one of the four: the premise fails, named."""
+        new_rows = ("Glossary homes and avoided names", "Cost line pins", RECORDS_STEP, "Decisions on a concept page")
+        rows = real_ready_checks("readyDiffChecks")
+        for name in new_rows:
+            self.assertIn(name, rows, "the stamp's readyDiffChecks does not hold %r: a --diff run cannot run that check" % name)
+        steps = ""
+        for name in rows:
+            stub = "import os, sys; sys.exit(0 if os.environ.get('PR_BODY') else 1)" if name == RECORDS_STEP else "print('ok')"
+            steps += "      - name: %s\n        run: python3 -c \"%s\"\n" % (name, stub)
+        workflow = "name: diff rows fixture\non: push\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n" + steps
+        case = new_case()
+        repo = make_fixture(case, config_text(rows, diff=rows), workflow=workflow)
+        rc, lines = run_repo(repo, case, CHEAP, args=["--diff", "main"], body="Rules checked: a-record - no change\n")
+        self.assertEqual(sorted(self.rows_ran(lines)), sorted(("pass", name) for name in rows),
+                         "--diff main did not run exactly the stamp's readyDiffChecks rows, each passing: %r" % lines)
+        self.assertEqual(rc, 0, "exit %d for --diff main with every stamp row passing, want 0" % rc)
 
     def test_diff_with_no_readyDiffChecks_is_unknown_and_exits_two(self):
         with self.subTest(case="no readyDiffChecks key"):
@@ -452,13 +520,13 @@ def write_files(repo, names):
             f.write(text)
 
 
-def make_change(case, checks, breaking=True, origin=True, base_files=(), tip=None, head_files=()):
-    """A repo at <case>/repo: a base commit holding PROBE_WORKFLOW, the stamp for `checks` and `base_files`, then a head commit on it. The head
+def make_change(case, checks, breaking=True, origin=True, base_files=(), tip=None, head_files=(), diff=NO_KEY):
+    """A repo at <case>/repo: a base commit holding PROBE_WORKFLOW, the stamp for `checks` (and `diff`, when given, as readyDiffChecks) and `base_files`, then a head commit on it. The head
     writes `head_files` (as base_files does) and adds BROKEN when `breaking`, else note.txt, so its tree differs from the base's. With `origin`,
     origin/main names the base commit: a ref of this repo, with no remote. `tip` = (remove, add) makes origin/main name a commit T cut from the
     base instead: T removes and adds those files, so the checkout is behind the tip and the merge base of HEAD and origin/main is the base commit.
     -> (repo, the base commit's full sha, recorded as the commit is made)."""
-    repo = make_fixture(case, config_text(checks), workflow=PROBE_WORKFLOW.replace("__PROBE__", to_python_literal_path(os.path.join(case, "probe.log"))))
+    repo = make_fixture(case, config_text(checks, diff=diff), workflow=PROBE_WORKFLOW.replace("__PROBE__", to_python_literal_path(os.path.join(case, "probe.log"))))
     write_files(repo, base_files)
     fixture_git(repo, case, "add", "-A")
     fixture_git(repo, case, "commit", "-q", "-m", "base")
@@ -489,10 +557,11 @@ def owed_files(record_text, cites):
     return [("docs/decisions/%s.md" % slug, record_text) for slug in OWED_SLUGS] + [("CLAUDE.md", "\n\n".join(cites) + "\n")]
 
 
-def owed_repo(case, head_files=()):
+def owed_repo(case, head_files=(), diff=NO_KEY):
     """The repo at <case>/repo of an owed case: origin/main holds the base texts of owed_files, and the head commit on it writes `head_files`.
-    -> the repo's path."""
-    return make_change(case, ["Pass one", RECORDS_STEP], breaking=False, base_files=owed_files(OWED_RECORD, OWED_CITES), head_files=head_files)[0]
+    `diff` is the readyDiffChecks list, for a --diff run. -> the repo's path."""
+    return make_change(case, ["Pass one", RECORDS_STEP], breaking=False, base_files=owed_files(OWED_RECORD, OWED_CITES), head_files=head_files,
+                       diff=diff)[0]
 
 
 def owed_lines_run(repo, case):
@@ -853,10 +922,11 @@ def records_stub():
     return fixture_step(RECORDS_STEP)
 
 
-def real_ready_checks():
-    """merge.readyChecks of the repo's own .github/stamp.json: the list the ready run reads on this checkout."""
+def real_ready_checks(key="readyChecks"):
+    """merge.<key> of the repo's own .github/stamp.json: readyChecks, the list the ready run reads on this checkout, or readyDiffChecks,
+    the list `--diff` reads."""
     with open(REAL_CONFIG, encoding="utf-8") as f:
-        return json.load(f).get("merge", {}).get("readyChecks") or []
+        return json.load(f).get("merge", {}).get(key) or []
 
 
 def write_file(repo, rel, text):
