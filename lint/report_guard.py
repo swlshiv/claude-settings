@@ -1291,9 +1291,9 @@ def _is_noun_wait(text, found):
                 and not (nxt and nxt.group(1).lower() in _WAIT_PREPOSITIONS))
 
 
-def _first_wait(text):
+def _first_wait(text, waits=_UNSTARTED_WAIT_WORD_RE):
     """The first waiting word in text that is a wait, or None."""
-    for found in _UNSTARTED_WAIT_WORD_RE.finditer(text):
+    for found in waits.finditer(text):
         if not _is_noun_wait(text, found):
             return found
     return None
@@ -1301,7 +1301,12 @@ def _first_wait(text):
 
 # "none" or "nothing", bare, in bold or in parentheses, says no item waits.
 _UNSTARTED_NONE_RE = re.compile(r"[\s*(]*(?:none|nothing)\b", re.I)
-_UNSTARTED_STOP_RE = re.compile(r"\s*(?:\*\*(?:Done|Deviations|Input Needed|Next)\b|$)")
+# A `none` item that goes on is judged on the rest, by the words that say a named item is waiting now. "after", "once"
+# and "until" are left out: "none, all started after #12 merged" says what happened.
+_NONE_WAIT_WORD_RE = re.compile(
+    r"(?<![\w/.-])(?:wait\w*|await\w*|needs?|blocked|blocks?|pending|depends?|dependent|hold(?:s|ing)?|held)(?![\w/-])",
+    re.I)
+_UNSTARTED_STOP_RE = re.compile(r"\s*(?:[-*+]\s+)?(?:\*\*(?:Done|Deviations|Input Needed|Next)\b|$)")
 _BULLET_RE = re.compile(r"([ \t]*)[-*+]\s")
 # A shared file is `name.ext`, a build file with no extension, a dotfile, or a path with a slash. "e.g." and
 # "i.e." are not files, and neither are slash pairs such as "and/or" or a number pair such as "3679/3680".
@@ -1316,12 +1321,12 @@ _NOT_A_FILE = frozenset(("e.g", "i.e", "and/or", "either/or", "n/a", "w/o", "yes
 
 def _unstarted_item(block, found):
     """The Unstarted item's text: the rest of its line, then the wrapped or sub-bullet lines under it, up to
-    a blank line, a label, or a sibling bullet at its own indent or less. A bare `Unstarted:` line that is not
-    itself a bullet owns the bullets under it, at any indent."""
+    a blank line, a label, or a sibling bullet at its own indent or less. A bare `Unstarted:` line, bullet or
+    not, owns the bullets under it, at any indent."""
     lines = block[found.end():].split("\n")
     line = block[block.rfind("\n", 0, found.end()) + 1:].split("\n", 1)[0]
     base = len(line) - len(line.lstrip())
-    if not lines[0].strip() and not _BULLET_RE.match(line):
+    if not lines[0].strip():
         base = -1
     item = [lines[0]]
     for line in lines[1:]:
@@ -1448,6 +1453,15 @@ def _orders_the_item(rest):
 # A merge or landing of the lane's own earlier part ("until the main part lands", "after this part lands") is no other
 # lane's merge. A numbered part, a slice or a PR is another lane's and is not covered.
 _OWN_PART_RE = re.compile(r"\b(?:this|the\s+(?:main|first|earlier|previous|prior)|an?\s+earlier)\s+part\b", re.I)
+# A merge with no PR and no lane named before it is the lane's own, or too unclear to judge: "after merge", "once it
+# is merged", "until the merge". Any other word before the merge word ("the stamp merge", "those merges") names one.
+_OWN_MERGE_WORDS = frozenset((
+    "the", "it", "its", "it's", "it’s", "this", "my", "our", "own", "i", "we", "to", "be", "been", "is", "are", "was",
+    "gets", "get", "has", "have", "just", "already"))
+
+
+def _own_merge(between):
+    return all(w.lower() in _OWN_MERGE_WORDS for w in re.findall(r"[\w'’-]+", between))
 
 
 def _outside_paren(between):
@@ -1456,7 +1470,7 @@ def _outside_paren(between):
     return between.count(")") > between.count("(")
 
 
-def _wait_targets(unit):
+def _wait_targets(unit, waits=_UNSTARTED_WAIT_WORD_RE):
     """What the unit waits on: each PR number the item says it waits on, None for a PR with no number and for a
     merge or landing it waits on with no PR reference. A wait is a waiting word before the PR or merge, or the PR as
     the subject of a clause that puts it ahead of the item ("must merge first", "blocks it"). Backticked text is
@@ -1472,7 +1486,7 @@ def _wait_targets(unit):
                 ordered = True
         if not ordered and _MERGE_FIRST_RE.search(clause):
             targets.append(None)
-        wait = _first_wait(clause)
+        wait = _first_wait(clause, waits)
         if not wait or any(not clause[r.end():wait.start()].strip() for r in _PR_REF_NAMED_RE.finditer(clause)
                            if r.end() <= wait.start()):
             continue  # no waiting word, or the PR itself is what waits ("PR #N awaits review before it merges")
@@ -1486,7 +1500,7 @@ def _wait_targets(unit):
         else:
             merge = _MERGE_WORD_RE.search(tail)
             if (merge and not _waits_on_a_person(tail[:merge.start()]) and not _OWN_PART_RE.search(tail[:merge.start()])
-                    and not _outside_paren(tail[:merge.start()])):
+                    and not _outside_paren(tail[:merge.start()]) and not _own_merge(tail[:merge.start()])):
                 targets.append(None)
     return targets
 
@@ -1554,45 +1568,71 @@ def _unstarted_units(item):
     return units
 
 
-# A wait on the owner needs a shown ask (decision guard-remedy-not-to-owner). The owner is named by "owner" or "you",
-# or by a noun that is his to give: a yes, a pick, an answer, a ruling, a go-ahead, a sign-off or a choice. A bare noun
-# counts only after a determiner or a number ("the pick", "those answers", "4 answers") and only when no one else
-# owns it ("the coordinator's answer", "until backlog-health answers"). A verdict or a reply is the reviewer's or a
-# lane's, so it is no owner wait. Words he already gave are no wait for an ask: the owner's pause, order or freeze,
-# "held by your ruling", "because you said", "your 14:28 CST word". `_PERSON_WAIT_RE` stays the reader of the PR rules
-# and of the keep-going log, which this rule does not change.
-_OWNER_NAME_RE = re.compile(r"(?<![\w-])(?:owner|you|your|yours)(?![\w-])", re.I)
+# A wait on the owner needs a shown ask (decision guard-remedy-not-to-owner). The owner is named by "owner", "you",
+# "he" or "his", or by a noun that is his to give: a yes, a pick, an answer, a ruling, a go-ahead, a sign-off or a
+# choice. A bare noun counts only right after a determiner or a number ("the pick", "those answers", "4 answers"), or
+# for "pick" and "choice" one word after it ("a design pick"). A word between ("the triage answer") or a verb form
+# ("until the runner picks it up") is someone else's, so it passes. Words he already gave are no wait for an ask: his
+# pause, order or freeze, "held by your ruling", "because you said", a stamp ("your 14:28 CST word", "owner, 20:48 CST").
+# He is no waited-on party when another party acts and he only receives ("waits for the batch to reach your phone").
+# `_PERSON_WAIT_RE` stays the reader of the PR rules and of the keep-going log, which this rule does not change.
+_OWNER_NAME_RE = re.compile(r"(?<![\w-])(?:owner|you|your|yours|he|his|him)(?![\w-])", re.I)
 _OWNER_NOUN_RE = re.compile(
     r"(?<![\w-])(?:yes|picks?|answers?|rulings?|go-?ahead|sign-?offs?|choices?)(?![\w-])", re.I)
-_OWNER_NOUN_LEAD_RE = re.compile(
-    r"(?<![\w-])(?:the|a|an|that|this|those|these|any|no|its|their|one|two|three|four|five|six|\d+)\s+(?:\w+\s+)?$", re.I)
-_OTHERS_POSSESSIVE_RE = re.compile(r"([\w-]+)['’]s\s+(?:[\w-]+\s+)?$")
-_OWNER_GIVEN_AFTER_RE = re.compile(
-    r"(?:['’]s)?\s*(?:pause[ds]?|orders?|freeze|standing|brake|usage|override)\b"
-    r"|\s+(?:said|asked|typed|told|wrote|ruled|granted|named|mentioned|set|chose|picked|gave|stated)\b"
-    r"|\s+\d{1,2}:\d{2}\b", re.I)
-_ALREADY_GIVEN_BEFORE_RE = re.compile(r"\b(?:because|since|as)\b|\b(?:held|holds?|holding|gated|stuck|blocked)\s+(?:by|under)\b", re.I)
+_DETERMINER = r"(?:the|a|an|that|this|those|these|any|no|its|their|one|two|three|four|five|six|\d+)"
+_NOUN_LEAD_RE = re.compile(r"(?<![\w-])" + _DETERMINER + r"\s+$", re.I)
+_NOUN_LEAD_GAP_RE = re.compile(r"(?<![\w-])" + _DETERMINER + r"\s+[\w-]+\s+$", re.I)
+_GIVEN_NOUN_RE = re.compile(r"(?:pause[ds]?|orders?|freeze|standing|brake|usage|override)\b", re.I)
+_GIVEN_BY_NOUN_RE = re.compile(r"(?:rulings?|word|say-so)\b", re.I)  # given only after "by", "under", "per" or "since"
+_GIVEN_BY_RE = re.compile(r"\b(?:by|under|per|since|because(?:\s+of)?)\b", re.I)
+_GIVEN_VERB_RE = re.compile(
+    r"\s+(?:said|asked|typed|told|wrote|ruled|granted|named|mentioned|chose|picked|gave|stated|paused|froze|ordered"
+    r"|approved|decided|answered)\b", re.I)
+_STAMP_AFTER_RE = re.compile(r"(?:['’]s)?\s*,?\s*\d{1,2}:\d{2}\b")
+_OTHER_ACTS_RE = re.compile(r"\s*(?:for|on|until|till)\s+(.+?)\s+to\s+[a-z]+\b", re.I)
 
 
-def _waits_on_the_owner(unit):
+def _owner_ref_given(tail, found, noun=False):
+    """True when the owner reference in tail, found by a regex, is something he already gave, not a wait for it."""
+    after = tail[found.end():]
+    if _STAMP_AFTER_RE.match(after):
+        return True
+    if noun:  # "held by the ruling", "since the ruling"
+        return bool(_GIVEN_BY_RE.search(tail[:found.start()]) and _GIVEN_BY_NOUN_RE.match(found.group(0)))
+    possessive = found.group(0).lower() in ("your", "yours", "his") or after[:2] in ("'s", "’s")
+    word = re.match(r"(?:['’]s)?\s+(\S.*)", after, re.S)
+    if possessive and word:
+        if _GIVEN_NOUN_RE.match(word.group(1)):
+            return True
+        return bool(_GIVEN_BY_RE.search(tail[:found.start()]) and _GIVEN_BY_NOUN_RE.match(word.group(1)))
+    return bool(not possessive and _GIVEN_VERB_RE.match(after))
+
+
+def _owner_only_receives(tail, found):
+    """True for "waits for <others> to <act> ... you": another party acts and the owner is no one the wait is on."""
+    before = tail[:found.start()] + " "
+    other = _OTHER_ACTS_RE.match(before)
+    return bool(other and not _OWNER_NAME_RE.search(other.group(1)) and not _OWNER_NOUN_RE.search(other.group(1))
+                and not _JOINS_RE.search(before[other.end():]))  # "for the batch to finish and your pick" waits on him too
+
+
+def _waits_on_the_owner(unit, waits=_UNSTARTED_WAIT_WORD_RE):
     """True when a clause of the unit has a waiting word and then the owner, "you" or a noun that is his to give,
     and the words are a wait for his answer, not words he already gave."""
     masked = re.sub(r"`[^`\n]*`", lambda m: "x" * len(m.group(0)), unit)
     for clause in re.split(r"[;\n]|\.(?=\s)", masked):
-        for wait in _UNSTARTED_WAIT_WORD_RE.finditer(clause):
+        for wait in waits.finditer(clause):
             if _is_noun_wait(clause, wait):
                 continue
             tail = clause[wait.end():]
             for found in _OWNER_NAME_RE.finditer(tail):
-                if (not _OWNER_GIVEN_AFTER_RE.match(tail, found.end())
-                        and not _ALREADY_GIVEN_BEFORE_RE.search(clause[wait.start():wait.end() + found.start()])):
+                if not _owner_ref_given(tail, found) and not _owner_only_receives(tail, found):
                     return True
             for found in _OWNER_NOUN_RE.finditer(tail):
                 before = tail[:found.start()]
-                other = _OTHERS_POSSESSIVE_RE.search(before)
-                if (_OWNER_NOUN_LEAD_RE.search(before) and not (other and other.group(1).lower() != "owner")
-                        and not _ALREADY_GIVEN_BEFORE_RE.search(clause[wait.start():wait.end() + found.start()])
-                        and not _OWNER_GIVEN_AFTER_RE.match(tail, found.end())):
+                lead = _NOUN_LEAD_RE.search(before) or (
+                    found.group(0).lower() in ("pick", "choice") and _NOUN_LEAD_GAP_RE.search(before))
+                if lead and not _owner_ref_given(tail, found, noun=True):
                     return True
     return False
 
@@ -1604,9 +1644,10 @@ _ASK_WORD = r"(?:asked|ask|sent|posted|put|raised|saved|relayed|queued|sends?)"
 _ASK_WHEN = (r"(?:\d{1,2}:\d{2}|\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2})")
 _ASKED_ON_LINE_RE = re.compile(
     r"\bpage:\d+|\b(?:items?|cards?|questions?|picks?|answers?)\s*#?\d+|\bQ\d+\b|\bfb-[\w-]+|\bask-[\w-]+"
-    r"|\b" + _ASK_WORD + r"\b[^;.\n]{0,40}?\b" + _ASK_WHEN + r"|\b" + _ASK_WHEN + r"\b[^;.\n]{0,30}?\b" + _ASK_WORD + r"\b",
+    r"|\b" + _ASK_WORD + r"\b[^;.\n]{0,40}?\b" + _ASK_WHEN + r"|\b" + _ASK_WHEN + r"\b[^;.\n]{0,30}?\b" + _ASK_WORD + r"\b"
+    r"|\b" + _ASK_WORD + r"\s+(?:\w+\s+){0,2}?(?:to|with|through|via)\s+(?:the\s+)?(?:triage|coordinator|orchestrator|parent|page)\b",
     re.I)
-_NO_ASK_RE = re.compile(r"[\s>*_(\-]*(?:none|nothing|no\s+(?:question|ask)s?)\b", re.I)
+_NO_ASK_RE = re.compile(r"[\s>*_(\-]*(?:none|nothing|nil|n/a|no\s+(?:input|questions?|asks?)|not\s+needed)\b", re.I)
 # A lane's Input Needed may start "None" and still hold the ask: an open question, a question mark, a "Say ..." line, a
 # need for a ruling or pick, or the ask sent up to its coordinator, triage or the page.
 _ASK_PRESENT_RE = re.compile(
@@ -1615,32 +1656,43 @@ _ASK_PRESENT_RE = re.compile(
     r"|picks?\s+\d+)\b", re.I)
 
 
-def _owner_was_asked(unit, text):
-    """True when the report shows the owner was asked: the unit names where he was asked, or the report's Input
-    Needed holds an item that is not none ("None now" and "Nothing from you" are none), or a none that still holds
-    the ask (see _ASK_PRESENT_RE)."""
-    if _ASKED_ON_LINE_RE.search(unit):
-        return True
-    section = input_needed_section(text)
-    if has_input_needed(text) and not _NO_ASK_RE.match(section):
+def _asks_in(report):
+    """True when the report's Input Needed shows the owner was asked: an item that is not none ("None now" and
+    "Nothing from you" are none), or a none that still holds the ask (see _ASK_PRESENT_RE)."""
+    section = input_needed_section(report)
+    if has_input_needed(report) and not _NO_ASK_RE.match(section):
         return True
     return bool(_ASKED_ON_LINE_RE.search(section) or _ASK_PRESENT_RE.search(section))
 
 
-def unstarted_problem(text, spawned):
+def _owner_was_asked(unit, text, earlier=()):
+    """True when the unit names where the owner was asked, or this report's Input Needed shows the ask, or the
+    Input Needed of a reply this one corrects does (`earlier`: the replies of the same turn)."""
+    return bool(_ASKED_ON_LINE_RE.search(unit) or _asks_in(text) or any(_asks_in(r) for r in earlier))
+
+
+ITEM_NAME_MAX = 140  # characters of the refused item that a refusal quotes
+
+
+def unstarted_problem(text, spawned, earlier=()):
     """The refusal reason when a builder ran this turn and Next's `Unstarted:` line is missing, or when an item
     in the line, in any turn, waits on another lane's merge, PR or landing with no code need (a symbol or a path)
-    and no measured conflict (a file). Each item is judged alone. '' when the line is fine."""
+    and no measured conflict (a file), or waits on the owner with no ask shown. Each item is judged alone. A `none`
+    item that goes on is judged on what follows `none`. `earlier` holds the replies this one corrects, whose Input
+    Needed counts as shown. '' when the line is fine."""
     block = block_text(text, keep_indent=True)
     found = UNSTARTED_RE.search(block)
     if not found:
         return UNSTARTED_REASON if "builder" in spawned else ""
     for unit in _unstarted_units(_unstarted_item(block, found)):
-        targets = _wait_targets(unit)
-        if not _UNSTARTED_NONE_RE.match(unit) and targets and not _checkable_wait(unit, targets):
+        none = _UNSTARTED_NONE_RE.match(unit)
+        waits = _NONE_WAIT_WORD_RE if none else _UNSTARTED_WAIT_WORD_RE
+        unit = unit[none.end():] if none else unit
+        targets = _wait_targets(unit, waits)
+        if targets and not _checkable_wait(unit, targets):
             return UNSTARTED_FILE_REASON
-        if not _UNSTARTED_NONE_RE.match(unit) and _waits_on_the_owner(unit) and not _owner_was_asked(unit, text):
-            return UNSTARTED_OWNER_REASON
+        if _waits_on_the_owner(unit, waits) and not _owner_was_asked(unit, text, earlier):
+            return UNSTARTED_OWNER_REASON + ' The item: "%s"' % " ".join(unit.split())[:ITEM_NAME_MAX]
     return ""
 
 # parallelism-keep-going, logging only: a Next line that promises work in the future ("will start ... next turn") says the
@@ -3845,8 +3897,9 @@ def rewrite_problems(hook):
             return [MODELS_REASON % models] if WRONG_NAME_MARK in models else []
         if models:
             reasons.append(MODELS_REASON % models)
-        if unstarted_problem(text, spawned):
-            reasons.append(unstarted_problem(text, spawned))
+        unstarted = unstarted_problem(text, spawned, earlier_replies(records[idx + 1:], text))
+        if unstarted:
+            reasons.append(unstarted)
         answered = answered_problem(text)
         if answered:
             reasons.append(answered)
