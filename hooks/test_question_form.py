@@ -393,6 +393,9 @@ PAGE_VARIANTS = [
      (FORM_RULE, "Waiting")),
     ("an unlabelled context line beside the form passes",
      {"lines": [GOAL, PROBLEM, *BASED, DEPARTS, WAITING, "The lane merge-role-allow would do it."]}, None),
+    # The page reads the plain Goal label only. The bold form is read in a reply, never on the page.
+    ("a bold Goal label on a page decision is no Goal line", {"goal": GOAL.replace("Goal:", "**Goal:**", 1)},
+     (FORM_RULE, "no Goal line")),
 ]
 
 # Chat question text added after the form lines. The box has no Details, so an unlabelled line is refused there.
