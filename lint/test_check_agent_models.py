@@ -1457,6 +1457,13 @@ class JudgeCalls(unittest.TestCase):
                 "def _run(prompt, model):\n    return ['claude', '-p', '--model', model]\n")
         code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/decision_watch.py": text}, (self.PROSE_ROW,)))
         self.assertEqual((code, out), (0, ""), "the model caller's own argv is flagged: %r" % out)
+        # The same argv in a file that defines no invoke_model is no model caller. Its `model` is no literal, so it is unknown (exit 2).
+        plain = "def _run(prompt, model):\n    return ['claude', '-p', '--model', model]\n"
+        with self.subTest(file="defines no invoke_model"):
+            self.assertNotIn("def invoke_model", plain)
+            code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/other.py": plain}, (self.PROSE_ROW,)))
+            self.assertEqual(code, 2, "an argv model parameter in a file with no invoke_model is not unknown: %r" % out)
+            self.assertTrue(names_line(out, "hooks/other.py", line_of(plain, "'--model'")), "the unknown argv model is not named: %r" % out)
 
     def test_bin_script_without_an_extension_is_scanned_for_its_argv_model(self):
         # bin/hook-cap-test runs `claude -p --model MODEL` with no invoke_model. It has no .py extension, so it is found by shebang.
