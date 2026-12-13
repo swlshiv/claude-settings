@@ -713,7 +713,8 @@ class LaneTokenMask(unittest.TestCase):
 
 
 class LegsMatrix(unittest.TestCase):
-    """The `legs` step, run on the selector's matrix: it keeps the Windows entry and now the macOS entry too."""
+    """The `legs` step, run on the selector's matrix: it keeps only the macOS entry. The merge queue runs the Linux and Windows legs in
+    full (owner, 23:21 CST Dec 12, 2026), so the draft run repeats none of them."""
 
     def test_a_macos_list_keeps_a_macos_leg(self):
         sel = selector_outputs(WIN_FULL, MAC_FULL)
@@ -725,22 +726,30 @@ class LegsMatrix(unittest.TestCase):
         self.assertTrue(macos, "the legs step drops the macos-latest entry, so a draft PR that touches a macOS-tested file starts no macOS leg")
         self.assertEqual(json.loads(macos[0]["files"]), sorted(MAC_FULL))
 
-    def test_the_windows_entry_is_unchanged(self):
+    def test_the_windows_entry_is_dropped(self):
         sel = selector_outputs(WIN_FULL, MAC_ONE)
         code, err, out = legs_run(sel["matrix"])
         self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
-        want = [e for e in entries_of(sel["matrix"]) if e.get("os") == "windows-latest"]
         got = [e for e in entries_of(out.get("matrix")) if e.get("os") == "windows-latest"]
-        self.assertEqual(got, want, "the legs step changes the windows-latest entry")
+        self.assertEqual(got, [], "the legs step keeps the windows-latest entry, so the draft run repeats the Windows leg the merge queue runs")
         self.assertEqual(out.get("any"), "true")
 
-    def test_no_macos_files_means_no_macos_leg(self):
+    def test_only_the_macos_entry_is_kept(self):
+        sel = selector_outputs(WIN_ONE, MAC_ONE, LINUX_FIVE)
+        self.assertEqual(sorted({e.get("os") for e in entries_of(sel["matrix"])}), ["macos-latest", "ubuntu-latest", "windows-latest"],
+                         "the selector must list all three legs for this case to show a drop")
+        code, err, out = legs_run(sel["matrix"])
+        self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
+        kept = sorted({e.get("os") for e in entries_of(out.get("matrix"))})
+        self.assertEqual(kept, ["macos-latest"], "the legs step keeps a leg other than macOS: %r" % kept)
+
+    def test_windows_files_alone_start_no_leg(self):
         sel = selector_outputs(WIN_ONE, [])
         code, err, out = legs_run(sel["matrix"])
         self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
-        self.assertEqual([e for e in entries_of(out.get("matrix")) if e.get("os") == "macos-latest"], [],
-                         "the legs step writes a macos-latest entry with no macOS files")
-        self.assertEqual(out.get("any"), "true")
+        self.assertEqual(entries_of(out.get("matrix")), [],
+                         "the legs step keeps a leg for a draft that touches only Windows-tested files: the draft run keeps only the macOS leg")
+        self.assertEqual(out.get("any"), "false")
 
     def test_no_files_starts_no_leg(self):
         sel = selector_outputs([], [])
