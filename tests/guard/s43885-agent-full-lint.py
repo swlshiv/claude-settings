@@ -376,8 +376,11 @@ al_suite_add("agent-full-lint: a run of lint/test_ci_job.py with a class under c
              "compile-queue run -- python3 lint/test_ci_job.py Steps", False, cwd=AL_TABLE_CWD)
 # A path the guard cannot read a folder for (a substitution, a backtick, or a variable other than HOME and PWD) names this repo's
 # file, so it is judged. A path into another repo's folder, which holds no suite table, is that repo's file and passes.
+# `$REPO` is the variable the check cannot read. A `$PWD` path is expanded first (`_expand_home_and_pwd`), so the check never
+# sees its `$` and its case cannot tell the check apart from one without the `$` test.
 for _label, _command in (
         ("a $PWD path", "python3 $PWD/lint/test_ci_job.py"),
+        ("a $REPO path", "python3 $REPO/lint/test_ci_job.py"),
         ("a $(...) path", 'python3 "$(git rev-parse --show-toplevel)/lint/test_ci_job.py"'),
         ("a backtick path", "python3 `pwd`/lint/test_ci_job.py"),
 ):
