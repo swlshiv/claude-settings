@@ -2,7 +2,8 @@
 """Selects the test files a draft lane PR touches, for .github/workflows/lane-touched-tests.yml.
 
 The Linux and Windows lists hold only a test the pull request edits (owner, about 15:20 CST Dec 13, 2026). A test the change only
-reaches is named in the log and left to the merge queue's full run. The macOS list holds each selected test that is a macOS
+reaches is named in the log and left to the merge queue's full run, save one (owner, 17:45 CST Dec 13, 2026): a change that
+touches or deletes a guard module lists GUARD_FUZZ_SUITE on Linux. The macOS list holds each selected test that is a macOS
 subject, edited or reached: no other run before main is on macOS.
 
 Input (env): BASE_SHA, the PR's base commit. The checkout is at HEAD.
@@ -62,7 +63,8 @@ Each selected test then lands in one of these places, each printed with its reas
                   skipped on the Linux leg only, with its reason: the leg installs no Playwright, node_modules or pinned tools, and
                   a line led by `VAR=value` would run without those variables. The full checks job runs it.
   per OS          listed for an OS when a job of checks.yml at HEAD runs on that OS and names it (see os_runs), and on
-                  Linux and Windows only when the pull request edits it; skipped on each other OS, each skip with its reason
+                  Linux and Windows only when the pull request edits it (GUARD_FUZZ_SUITE: see above); skipped on each other OS,
+                  each skip with its reason
 An unreadable diff (no BASE_SHA, git fails) or a checks.yml it cannot read exits 1 and writes no output
 (decision ci-unknown-is-red). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
 flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block, or a run line that names a test after anything but
@@ -122,6 +124,11 @@ GUARD_TRIGGERS = (
 GREEN_HEAD_REFUSED = (".github/scripts/touched-tests.py", ".github/workflows/lane-touched-tests.yml", ".github/scripts/green-head.sh",
                       "hooks/mutate_guard.py", CI_PATH)
 FULL_SHA = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+
+# The suite that fuzzes every guard check, so a new check reaches it without an edit to it. A change to a guard module (a
+# GUARD_TRIGGERS path, or one of GUARD_MODULES) lists it on the Linux leg.
+GUARD_FUZZ_SUITE = "hooks/test_checks_never_raise.py"
+GUARD_MODULES = "hooks/guard*.py"
 
 # The section files of GUARD_SUITE, which runs them in its own globals.
 SECTION_GLOB = "tests/guard/*"
@@ -1055,6 +1062,11 @@ def main():
         found = sorted(added_candidates(tracked, cache=cache))
         print(f"added {', '.join(added)} -> {', '.join(found) if found else 'no test file reads the scope script'}")
         selected |= set(found)
+    fuzz = GUARD_FUZZ_SUITE in tracked and any(p in GUARD_TRIGGERS or fnmatch.fnmatchcase(p, GUARD_MODULES) for p in touched + deleted)
+    # A guard change that does not reach the suite adds it for the Linux leg alone: macOS keeps its own pick.
+    fuzz_only = fuzz and GUARD_FUZZ_SUITE not in selected
+    if fuzz:
+        selected.add(GUARD_FUZZ_SUITE)
     texts = os_runs()
     lists = {word: [] for word in texts}
     cmds = {word: {} for word in texts}
@@ -1099,7 +1111,9 @@ def main():
                 print(f"skip {test} on {word}: {CI_PATH} runs it on no {LABELS[word]} job")
                 continue
             if word != "macos":
-                left = None if edited else UNEDITED_WHY
+                left = None if edited or (fuzz and word == "linux" and test == GUARD_FUZZ_SUITE) else UNEDITED_WHY
+            elif fuzz_only and test == GUARD_FUZZ_SUITE:
+                left = "listed for a guard module change on the Linux leg alone"
             elif heavy:
                 left = heavy
             else:

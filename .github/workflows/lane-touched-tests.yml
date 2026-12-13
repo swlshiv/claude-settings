@@ -2,7 +2,7 @@ name: lane-touched-tests
 
 # A lane PR is a draft, and checks.yml skips its heavy jobs on a draft (decision draft-until-reviewed), so this workflow runs
 # tests before the ready mark. On Linux and Windows it runs the test files the pull request edits (owner, about 15:20 CST
-# Dec 13, 2026), so a red one shows before the merge queue. On macOS it runs each selected test that is a macOS subject: the
+# Dec 13, 2026), so a red one shows before the merge queue; a guard module change also runs the never-raise suite on Linux. On macOS it runs each selected test that is a macOS subject: the
 # queue never runs macOS, so the draft run is the only Mac test before main. Every job skips on a ready PR. It is not in
 # checks.yml, not in all-jobs-passed and not a required check. The selector is .github/scripts/touched-tests.py: it names each
 # test it does not run, and exits non-zero on a diff it cannot read, and on an unguarded POSIX-only call that a touched
