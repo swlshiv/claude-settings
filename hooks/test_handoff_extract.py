@@ -25,7 +25,7 @@ import handoff_extract  # noqa: E402  the module under test
 
 ROOT = _test_temp.run_folder()
 SID = "ext-session-0001"
-STAMP = "2026-12-01T17:14:00Z"   # a transcript stamp; the cases read its words, never the clock
+TRANSCRIPT_TIME = "2026-12-01T17:14:00Z"   # a transcript stamp; the cases read its words, never the clock
 HANDOFF_NAME = SID + ".md"
 TRANSCRIPT_NAME = "transcript-" + SID + ".jsonl"
 
@@ -38,18 +38,18 @@ def case_dir(name):
 
 def typed(text):
     """A typed owner turn: a user record whose content is the words."""
-    return {"type": "user", "message": {"content": text}, "timestamp": STAMP}
+    return {"type": "user", "message": {"content": text}, "timestamp": TRANSCRIPT_TIME}
 
 
 def mid_turn(text):
     """An owner message typed while the session ran: a queued_command attachment."""
-    return {"type": "attachment", "attachment": {"type": "queued_command", "prompt": text}, "timestamp": STAMP}
+    return {"type": "attachment", "attachment": {"type": "queued_command", "prompt": text}, "timestamp": TRANSCRIPT_TIME}
 
 
 def ask(tu):
     """The assistant's AskUserQuestion call with id `tu`."""
     return {"type": "assistant", "message": {"content": [
-        {"type": "tool_use", "id": tu, "name": "AskUserQuestion", "input": {"questions": []}}]}, "timestamp": STAMP}
+        {"type": "tool_use", "id": tu, "name": "AskUserQuestion", "input": {"questions": []}}]}, "timestamp": TRANSCRIPT_TIME}
 
 
 def tool_result(tu, text, is_error=False):
@@ -57,25 +57,25 @@ def tool_result(tu, text, is_error=False):
     block = {"type": "tool_result", "tool_use_id": tu, "content": text}
     if is_error:
         block["is_error"] = True
-    return {"type": "user", "message": {"content": [block]}, "timestamp": STAMP}
+    return {"type": "user", "message": {"content": [block]}, "timestamp": TRANSCRIPT_TIME}
 
 
 def write_call(tu, path, content):
     return {"type": "assistant", "message": {"content": [
         {"type": "tool_use", "id": tu, "name": "Write", "input": {"file_path": path, "content": content}}]},
-        "timestamp": STAMP}
+        "timestamp": TRANSCRIPT_TIME}
 
 
 def edit_call(tu, path, old, new):
     return {"type": "assistant", "message": {"content": [
         {"type": "tool_use", "id": tu, "name": "Edit", "input": {"file_path": path, "old_string": old, "new_string": new}}]},
-        "timestamp": STAMP}
+        "timestamp": TRANSCRIPT_TIME}
 
 
 def multi_edit_call(tu, path, edits):
     return {"type": "assistant", "message": {"content": [
         {"type": "tool_use", "id": tu, "name": "MultiEdit", "input": {"file_path": path, "edits": edits}}]},
-        "timestamp": STAMP}
+        "timestamp": TRANSCRIPT_TIME}
 
 
 def write_jsonl(folder, records, spaced=False):
@@ -183,14 +183,14 @@ def case_owner_messages_leave_out_tool_results_and_harness_text():
         tool_result("bash-1", "ls output: a.txt b.txt"),
         ask("ask-err"),
         tool_result("ask-err", "the tool failed", is_error=True),
-        {"type": "user", "isMeta": True, "message": {"content": "Time check-in: the session is idle"}, "timestamp": STAMP},
-        {"type": "user", "promptSource": "system", "message": {"content": "A scheduled check-in"}, "timestamp": STAMP},
+        {"type": "user", "isMeta": True, "message": {"content": "Time check-in: the session is idle"}, "timestamp": TRANSCRIPT_TIME},
+        {"type": "user", "promptSource": "system", "message": {"content": "A scheduled check-in"}, "timestamp": TRANSCRIPT_TIME},
         typed("Stop hook feedback:\nname the item in the inbox"),
         typed("[Request interrupted by user]"),
         {"type": "user", "isCompactSummary": True, "message": {"content": "This session is being continued from before."},
-         "timestamp": STAMP},
+         "timestamp": TRANSCRIPT_TIME},
         {"type": "attachment", "attachment": {"type": "queued_command", "prompt": "a peer's note",
-                                               "origin": {"kind": "peer"}}, "timestamp": STAMP},
+                                               "origin": {"kind": "peer"}}, "timestamp": TRANSCRIPT_TIME},
         typed("the owner's real line"),
     ], "# Handoff\n")
     got = kinds_and_words(text)
