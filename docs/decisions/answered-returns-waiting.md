@@ -6,8 +6,8 @@ A question that still waits on the owner does not stay in the Answered section. 
 something back waits in the "Waiting on triage" group until the page writer replies. The item then returns
 to its tier, where the owner reads it.
 
-An answer asked something back when it is a comment with no pick, "None of these" with a note, or a task
-answer with a note and a `done` that is not `true`.
+An answer asked something back when it is a comment with no pick, "None of these" with a note, a task
+answer with a note and a `done` that is not `true`, or a follow-up: any text sent beside a pick or beside Mark done.
 
 - The group covers: an open item whose saved answer asked something back and has no newer reply. A filed
   item with no newer reply stays in the group, since triage still owes the reply. A linked group with a
@@ -15,11 +15,11 @@ answer with a note and a `done` that is not `true`.
   group when no member is open.
 - The return covers: an open item whose saved answer asked something back, and whose reply is newer than
   that answer.
-- Neither covers: a plain option pick, a park answer, a closed item, an arbiter ruling or an item with
-  `waits`. These stay in Answered. A filed item with a newer reply stays in Answered, unless its answer is marked
-  `commentOnly` (a comment with no pick; owner, 2026-12-11 20:31 and 20:34 CST). A filed "None of these" with a note
+- Neither covers: a pick or Mark done sent with no text, a park answer, a close, a closed item, an arbiter ruling or
+  an item with `waits`. These stay in Answered. A filed item with a newer reply stays in Answered, unless its answer is
+  marked `commentOnly` (a comment with no pick; owner, 2026-12-11 20:31 and 20:34 CST) or `followup`. A filed "None of these" with a note
   still does. An answer saved before the mark existed stays in Answered once filed (note `old-comment-reads-none`).
-  So does an item on a lane whose `lastAnswer.at` equals the answer's `at`.
+  So does an item on a lane whose `lastAnswer.at` equals the answer's `at`, except for a follow-up.
 
 The owner's words, with their times:
 
@@ -49,6 +49,23 @@ The owner's rulings on the group, 2026-12-09 CST (design `waiting-card-combo`, t
 - Answer 10 (23:22 CST): opening a waiting question shows the thread and the reply box only.
 - Answer 11 (23:22 CST): None of these with a note goes to the group.
 
+## A kept pick (design `kept-pick-followup`, approved by the owner, Dec 13 CST 15:14)
+
+The owner's words, Dec 13 CST: "if there's a quesiton on an answreed item, that should mean it's not considered
+closed"; "that shouldn't be necessray if i've already picked an answer, it needs to be more complex than that". On the
+mockup, at 15:14: "this is exactly what i was looking for, perfect. good job". He picked the option "Back in its tier".
+
+- Any text sent beside a pick, or beside Mark done, is a follow-up (`followup: true` on the answer). The writer judges
+  whether it asks anything, and closes at once a note that asks nothing.
+- The pick stands and is acted on at once. Only the question stays open. The item is never asked to be picked again.
+- The card waits in "Waiting on triage" with its pick named. A reply brings it back to its tier with the pick shown as
+  made, never its options. "Change" opens the options; Send goes only with a different pick.
+- A kept pick counts as sent in the rail.
+- "That answers it" closes the item (`act: "close"`). "Reply" asks again.
+- The writer keeps `answers/<id>` until the item closes. No remedy deletes it when a newer reply lands.
+- A follow-up's later message makes an earlier reply no answer to it, so the item waits again.
+- A record saved before the mark keeps its old reading: a pick with a note asks nothing.
+
 ## Why
 
 - 2026-11-13: a stale saved answer kept an open item in Answered after the writer replied with a question, or
@@ -66,8 +83,8 @@ The owner's rulings on the group, 2026-12-09 CST (design `waiting-card-combo`, t
 
 Layer 1, the writer side. `skills/waiting-page/stale_pages.py` (the page writer's check) names an open item
 when its reply is newer than its kept saved answer, its saved answer asked something back (the same test as
-layer 2), the item has no `waits` (a malformed `waits` counts as one), and no routing holds it. A plain pick is
-never named.
+layer 2), the item has no `waits` (a malformed `waits` counts as one), and no routing holds it. A pick sent with no
+text, and a follow-up, are never named.
 
 - Line: `kept-answer: item <n> (<id>) is open and its reply is newer than answers/<id>`.
 - Remedy (skill `waiting-page`, "Route and close", `SKILL.md`): write the reply and `replied`, write the
@@ -79,34 +96,35 @@ that is not done closes with no reply.
 
 Layer 2, the page. `skills/waiting-page/page.html`:
 
-- `asksBack()` is true for a saved answer that is not a park answer, has a note (not the legacy note), and
-  is either `choice: "none"` on a decision or a task whose `done` is not `true`. A comment with no pick is
+- `asksBack()` is true for a saved answer that is not a park or close answer, has a note (not the legacy note), and
+  is marked `followup`, or is `choice: "none"` on a decision or a task whose `done` is not `true`. A comment with no pick is
   saved as `choice: "none"` with `commentOnly: true`, and the page draws no "None of these." for it.
 - `withTriage()` puts an item in the group: its answer asked something back, no reply is newer, it has no
   `waits` and it is not a ruling. It draws as one line. `inWait()` places that line: a linked group with an open
   member keeps the line in the group's frame in its tier, and with none open the line moves to "Waiting on triage".
 - A line opens to the owner's messages and the box "Add to your question". It has no
-  option to pick and no Change. The add re-reads the answer, saves `messages` (a list of {text, at}, first
+  option to pick. A kept pick's line also opens to the band that names the pick, with "Change". The add re-reads the answer, saves `messages` (a list of {text, at}, first
   the note), keeps `at`, and tells the session the added text only. The page's Send in the bottom bar takes this text too.
 - A card in a tier is marked "Your turn", a line "Triage's turn", and an answered card has no mark. Each
   word shows on the first mark of its kind, then the shape alone. The left list's chips carry no mark for
   "Your turn" (owner, 15:38 to 15:40 CST Dec 10, 2026: the pen on every chip was noise) and a disc on each
   "Triage's turn" chip, wherever it sits. The legend holds that one entry and shows only while a disc is on screen.
-- The rail's "N of M sent" counts a pick, a done task and a park. A comment sent with no pick does not count, and
+- The rail's "N of M sent" counts a pick, a done task, a kept pick and a park. A comment sent with no pick does not count, and
   its receipt reads "Comment sent. Waiting on triage." (owner, 16:09 CST Dec 10, 2026: it read as answered).
   "None of these" with a note is left uncounted for the same reason: the designer's recommendation, not yet ruled.
 - `superseded()` is true when the item is open (status not `closed`), not a ruling, has reply text, has no `waits` (a malformed
   one counts as `waits`), is not on a lane (a lane counts only when its `lastAnswer.at` equals the saved
   answer's `at`),
-  has no filing receipt at or after the answer (not checked for an answer marked `commentOnly`), its answer
-  asked something back, and `replied` is later than
-  the answer's `at`. Both times must read.
+  has no filing receipt at or after the answer (not checked for an answer marked `commentOnly` or `followup`), its
+  answer asked something back, and `replied` is later than
+  the answer's `at` (a follow-up: than its latest message too). Both times must read. A lane does not hold a follow-up.
 - A superseded answer is no saved answer. The card leaves the group and sorts into the open list in its place
-  (Blocking, Upcoming or Whenever), marked "New reply". Its thread still shows that answer as a "You" row.
-- A plain option pick never returns on the page, and layer 1 never names one.
+  (Blocking, Upcoming or Whenever), marked "New reply". Its thread still shows that answer as a "You" row. A kept
+  pick shows its band and his messages oldest first instead, with no options.
+- A pick sent with no text never returns on the page, and layer 1 never names one, nor a follow-up.
 - On load, an item that could supersede (open, reply newer than its answer, answer asks back) waits for its
   receipts before it sorts. Every other saved answer sorts at once. A filing receipt that arrives
-  keeps the item in Answered, unless the answer is marked `commentOnly`. Without one, the item stays in the open
+  keeps the item in Answered, unless the answer is marked `commentOnly` or `followup`. Without one, the item stays in the open
   list. So a card can move when its receipts arrive.
 
 ## Departs from the old behaviour
