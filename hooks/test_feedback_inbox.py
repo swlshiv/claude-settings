@@ -237,6 +237,8 @@ for _name in ("MAILBOX_REPO", "MAILBOX_CACHE"):
     os.environ.pop(_name, None)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+from app_notice_fixture import (  # noqa: E402  the one app block (testing/app_notice_fixture.py)
+    app_owner_content, app_prompt, app_view_content, app_view_prompt)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 import shared_names  # noqa: E402  the one home of the audit marker (EXPLORE_AUDIT_MARKER, hooks/shared_names.py)
 import limits  # noqa: E402  the one reader of hooks/limits.json (field_cap: the per-field rows)
@@ -1142,6 +1144,195 @@ def case_guard_router_home_names_the_tracked_ruling_homes():
           FIXTURE_RULING_HOME in reason, reason)
 
 
+# --------------------------------------------------------------------------- spare items (minute match)
+# An empty burst message counts as covered by an item whose id minute (fb-HHMM-N) is its heading's minute, when the
+# item sits lower in the file, under a later message. An item under a later message of the same minute never covers
+# it, and one item covers one message only. The heading that holds the item must be under 12 hours after the message.
+# The covering cases are red on the old code; the controls beside them pass on it.
+
+SPARE_DAY = "2026-12-12 %s CST (UTC-06:00)"  # a message heading's stamp, by its HH:MM
+
+
+def spare_header(hhmm):
+    return SPARE_DAY % hhmm
+
+
+def spare_stop(cfg, sid, rows):
+    """Writes the inbox from (HH:MM, text, items) rows and an empty handoff, then runs the guard. Two or more rows make
+    a burst, so a row with no items is an empty burst message."""
+    write_inbox(cfg, sid, [(spare_header(hhmm), text, items) for hhmm, text, items in rows])
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    return guard(cfg, sid)
+
+
+def no_items_for(reason, hhmm):
+    """How many reasons say the message stamped `hhmm` has no items. Each such reason opens with that stamp."""
+    return reason.count("the message at %s (" % spare_header(hhmm))
+
+
+def dated_stop(cfg, sid, rows):
+    """Writes the inbox from (when, text, items) rows, `when` being 'YYYY-MM-DD HH:MM' in CST, and an empty handoff,
+    then runs the guard. Use it where the rows span more than one day."""
+    write_inbox(cfg, sid, [("%s CST (UTC-06:00)" % when, text, items) for when, text, items in rows])
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    return guard(cfg, sid)
+
+
+def no_items_at(reason, when):
+    """How many reasons say the message stamped `when` ('YYYY-MM-DD HH:MM') has no items."""
+    return reason.count("the message at %s CST (UTC-06:00) (" % when)
+
+
+def case_spare_item_below_covers_its_empty_message():
+    """An empty burst message stamped 10:09 is covered by a `fb-1009-N` item under the later 10:20 message, so the Stop
+    passes. Controls, green on the old code too: an item of another minute does not cover it, and an item above it
+    never counts."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-below", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_silent("spare below: an item of the empty message's minute under a later message passes", p)
+    check("spare below: the 10:09 message is covered, so it is not reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-other-minute", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted", "- fb-1015-1 [note] -> noted")),
+    ))
+    expect_block("spare control: an item of another minute does not cover the 10:09 message", p)
+    check("spare control: the 10:09 message is still reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-above", (
+        ("10:05", "earlier message", ("- fb-1009-1 [note] -> noted",)),
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted",)),
+    ))
+    expect_block("spare control: an item above its message, of the message's minute, does not cover it", p)
+    check("spare control: the 10:09 message is still reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+
+
+def case_spare_items_cover_one_empty_message_each():
+    """Two empty burst messages stamped 10:09 need two items of that minute below them. One item covers one of the
+    two, so one is still reported. Two items cover both, and the Stop passes."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-pair-one", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09, no items", ()),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_block("spare pair, one item: blocks", p)
+    check("spare pair, one item: one of the two 10:09 messages is still reported",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-pair-two", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09, no items", ()),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [note] -> noted",
+                                   "- fb-1009-2 [note] -> noted")),
+    ))
+    expect_silent("spare pair, two items: both 10:09 messages are covered, so the Stop passes", p)
+    check("spare pair, two items: no 10:09 message is reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+
+
+def case_same_minute_block_keeps_its_own_item():
+    """Items under a later message of the same minute never cover an empty message, however many it holds. An empty
+    10:09 message above a 10:09 message with two items still blocks, and a 10:09 item under a 10:20 message covers it.
+    Control, green on the old code: one same-minute item does not cover it either."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "keeps-own-two", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09", ("- fb-1009-1 [note] -> noted", "- fb-1009-2 [note] -> noted")),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted",)),
+    ))
+    expect_block("same minute, two items: the items of a later 10:09 message do not cover the empty 10:09 message", p)
+    check("same minute, two items: the empty 10:09 message is still reported",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "keeps-own-one", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09", ("- fb-1009-1 [note] -> noted",)),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted",)),
+    ))
+    expect_block("same minute, one item: a later 10:09 item does not cover the empty 10:09 message", p)
+    check("same minute, one item: the empty 10:09 message is still reported",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "keeps-own-spare", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09", ("- fb-1009-1 [note] -> noted", "- fb-1009-2 [note] -> noted")),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted", "- fb-1009-3 [note] -> noted")),
+    ))
+    expect_silent("same minute, spare: a 10:09 item under the 10:20 message covers the empty 10:09 message", p)
+    check("same minute, spare: the empty 10:09 message is covered, so it is not reported",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+
+
+def case_spare_covers_only_within_twelve_hours():
+    """A spare covers an empty message only when its block's heading is under 12 hours after that message. An empty
+    12-12 10:09 message is not covered from under a 12-13 10:11 heading, so it still blocks. An empty 12-12 23:59
+    message is covered from under a 12-13 00:01 heading, 2 minutes later, so the Stop passes. That pass is a control:
+    the window must not cut a midnight crossing short."""
+    cfg = new_cfg()
+    p = dated_stop(cfg, "twelve-late", (
+        ("2026-12-12 10:09", "first message, no items", ()),
+        ("2026-12-13 10:11", "second message", ("- fb-1011-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_block("twelve hours: a spare under a heading 24 hours later blocks", p)
+    check("twelve hours: the 12-12 10:09 message is still reported as having no items",
+          no_items_at(block_reason(p) or "", "2026-12-12 10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = dated_stop(cfg, "twelve-midnight", (
+        ("2026-12-12 23:59", "first message, no items", ()),
+        ("2026-12-13 00:01", "second message", ("- fb-0001-1 [note] -> noted", "- fb-2359-1 [note] -> noted")),
+    ))
+    expect_silent("twelve hours: a 23:59 message is covered from under a 00:01 heading, so it passes", p)
+    check("twelve hours: the 12-12 23:59 message is not reported as having no items",
+          no_items_at(block_reason(p) or "", "2026-12-12 23:59") == 0, block_reason(p))
+
+
+def case_spare_item_keeps_its_home_check():
+    """A spare item is checked as any item is. A ruling homed to a tracked decision covers the empty 10:09 message,
+    and the Stop passes. A ruling homed to README.md, no ruling home, still blocks and names its id. The 10:09 message
+    it would cover is then not reported as having no items."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-home-ok", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [ruling] -> decisions/a-ruling.md")),
+    ))
+    expect_silent("spare home: a spare ruling homed to a tracked decision passes", p)
+    check("spare home: the tracked-decision spare covers the 10:09 message, so it is not reported",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-home-bad", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [ruling] -> README.md")),
+    ))
+    expect_block("spare home: a spare ruling homed to README.md blocks", p, named=("fb-1009-1",))
+    check("spare home: the 10:09 message is covered, so it is not reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+
+
+def case_spare_item_covers_only_its_own_empty_message():
+    """Two empty burst messages, at 10:09 and 10:20. An item of 10:09 under the later 10:30 message covers the 10:09
+    message only, so the 10:20 message is still reported."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-only-own", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message, no items", ()),
+        ("10:30", "third message", ("- fb-1030-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_block("spare only own: blocks", p)
+    reason = block_reason(p) or ""
+    check("spare only own: the 10:20 message is still reported as having no items",
+          no_items_for(reason, "10:20") == 1, reason)
+    check("spare only own: the 10:09 message is covered, so it is not reported",
+          no_items_for(reason, "10:09") == 0, reason)
+
+
 # --------------------------------------------------------------------------- page cases
 
 def transcript_of(cfg, sid):
@@ -1158,6 +1349,34 @@ def owner_rec(text, at=None):
     if at is not None:
         rec["timestamp"] = at
     return rec
+
+
+def owner_content_rec(content):
+    """An owner prompt as the transcript holds it: a typed user record with the message content given."""
+    return {"type": "user", "origin": {"kind": "human"}, "promptSource": "sdk", "turnOrigin": "human",
+            "message": {"role": "user", "content": content}}
+
+
+def app_owner_rec(text):
+    """An owner prompt an app block leads, as the transcript holds it: a typed user record whose content is the block and
+    the typed words as two text blocks (app_owner_content). The hook strips the block, so the typed words are the text."""
+    return owner_content_rec(app_owner_content(text))
+
+
+# A started session's seed: the brief the host writes as that session's first prompt. The host opens it with one of two
+# heads, Background or Task. Each head is cased below, so a head the guard misses fails its own check.
+SEED_BRIEF = ("Background (from the session that started this one):\n"
+              "Run the page check on the open item, then reply with the result.")
+TASK_SEED_BRIEF = ("Task (from the session that started this one):\n"
+                   "Run the page check on the open item, then reply with the result.")
+SEED_BRIEFS = (("background head", SEED_BRIEF), ("task head", TASK_SEED_BRIEF))
+
+
+def seed_app_rec(text):
+    """A started session's seed as the transcript holds it behind an app block: the host's record (turnOrigin
+    host_synthetic), not the owner's."""
+    return {"type": "user", "promptSource": "sdk", "turnOrigin": "host_synthetic",
+            "message": {"role": "user", "content": app_owner_content(text)}}
 
 
 def peer_rec(text, sender=None, shape="top"):
@@ -1575,6 +1794,13 @@ def case_page_each_identical_block_needs_its_own_send():
                         p, "fb-0958-8", "98")
     check("page: the first identical block passes, so its item is not named",
           "fb-0958-7" not in (block_reason(p) or ""), p.desc())
+    # The second owner record is an app-led prompt: it is a turn of its own, so it anchors the second block (debt
+    # feedback-guard-skips-app-strip). A send after the first record does not prove the second block.
+    p = page_run(new_cfg(), "page-kth-app",
+                 [("98: a", (PAGE_ITEM,)), ("98: a", ("- fb-0958-8 [page] -> page:98",))],
+                 [owner_rec("98: a"), send_rec("98: a"), app_owner_rec("98: a")])
+    expect_send_missing("page: the second identical block, its owner prompt app-led, has no send after it",
+                        p, "fb-0958-8", "98")
 
 
 def case_page_artifactdata_other_actions_block():
@@ -1643,13 +1869,42 @@ def case_page_owner_after_peer_passes():
                   p)
 
 
-def case_page_queued_owner_record_anchors():
-    """An owner message typed while the session runs is an attachment, not a user record. It anchors."""
+def case_page_queued_and_app_led_owner_records_anchor():
+    """An owner message typed while the session runs is an attachment, not a user record. It anchors. An owner prompt
+    that an app block leads anchors too (debt feedback-guard-skips-app-strip): its block is stripped, so its typed words
+    are the anchor's text, and a send before it does not count, as for any owner record."""
     p = page_run(new_cfg(), "page-queued", [("98: a", (PAGE_ITEM,))], [queued_rec("98: a")])
     expect_send_missing("page: a queued owner record with no send blocks", p, "fb-0958-7", "98")
     p = page_run(new_cfg(), "page-queued-send", [("98: a", (PAGE_ITEM,))],
                  [queued_rec("98: a"), send_rec("98: a")])
     expect_silent("page: a queued owner record with a later send passes", p)
+    p = page_run(new_cfg(), "page-app", [("98: a", (PAGE_ITEM,))], [app_owner_rec("98: a")])
+    expect_send_missing("page: an owner prompt an app block leads, with no send, blocks", p, "fb-0958-7", "98")
+    p = page_run(new_cfg(), "page-app-send", [("98: a", (PAGE_ITEM,))],
+                 [app_owner_rec("98: a"), send_rec("98: a")])
+    expect_silent("page: an owner prompt an app block leads, with a later send, passes", p)
+    p = page_run(new_cfg(), "page-app-early", [("98: a", (PAGE_ITEM,))],
+                 [send_rec("98: a"), app_owner_rec("98: a"), said_rec("Noted.")])
+    expect_send_missing("page: a send before an owner prompt an app block leads blocks", p, "fb-0958-7", "98")
+
+
+def expect_seed_anchors_nothing(name, p, item_id):
+    """No block names the item. The seed is no owner message, so the page check finds no owner record for its text and
+    stands down with a systemMessage that names the owner (expect_stand_down)."""
+    reason = block_reason(p) or ""
+    check("%s: does not block on %s" % (name, item_id), item_id not in reason, reason)
+    expect_stand_down(name, p, "owner")
+
+
+def case_app_led_seed_anchors_no_page_item():
+    """A started session's seed behind an app block is the session that started it speaking, not the owner, under either
+    head. An inbox block with the seed's text anchors no item: its record is on disk, and the page check reads it as no
+    owner message. Control: the owner's own prompt that an app block leads, with no send, still blocks."""
+    p = page_run(new_cfg(), "page-seed-control", [("98: a", (PAGE_ITEM,))], [app_owner_rec("98: a")])
+    expect_send_missing("page: control, an owner prompt an app block leads, with no send, blocks", p, "fb-0958-7", "98")
+    for head, brief in SEED_BRIEFS:
+        p = page_run(new_cfg(), "page-seed-" + head.split()[0], [(brief, (PAGE_ITEM,))], [seed_app_rec(brief)])
+        expect_seed_anchors_nothing("page: a %s seed behind an app block anchors no item" % head, p, "fb-0958-7")
 
 
 # --------------------------------------------------------------------------- page filing (the waiting copy)
@@ -2533,6 +2788,12 @@ def case_repo_send_before_the_owner_record_blocks():
                  [send_rec("acme/widgets rename"), owner_rec("rename"), said_rec("Noted.")])
     expect_repo_unsent("repo: a send naming the repo before the owner record", p, "fb-0958-21",
                        REPO_SLUG)
+    p = page_run(new_cfg(), "repo-app", [("rename", (REPO_ITEM,))], [app_owner_rec("rename")])
+    expect_repo_unsent("repo: an owner prompt an app block leads, with no send, blocks", p, "fb-0958-21", REPO_SLUG)
+    p = page_run(new_cfg(), "repo-app-early", [("rename", (REPO_ITEM,))],
+                 [send_rec("acme/widgets rename"), app_owner_rec("rename"), said_rec("Noted.")])
+    expect_repo_unsent("repo: a send before an owner prompt an app block leads does not prove the repo", p,
+                       "fb-0958-21", REPO_SLUG)
 
 
 def case_repo_send_naming_another_repo_blocks():
@@ -4802,8 +5063,42 @@ def case_typed_check_in_words_are_saved():
               captured_texts(cfg, sid))
 
 
-# Unruled, no ruling claimed: capture's prefix test drops any prompt that starts with an app block, whatever its record says.
-# So no case here pins an app-block prompt either way.
+def case_app_led_seed_is_not_saved():
+    """A started session's seed behind an app block is no typed word, under either head. With no transcript record on disk
+    to read, capture saves nothing. Control: the owner's typed words behind an app block, with no record, are saved once."""
+    for head, brief in SEED_BRIEFS:
+        for label, transcript in (("no transcript path", None), ("an empty transcript", "empty")):
+            cfg, sid = new_cfg(), "seed-capture"
+            path = None if transcript is None else transcript_lines(cfg)
+            p = capture_from(cfg, sid, app_prompt(brief), path)
+            check("app-led seed, %s, %s: hook ran" % (head, label), ran_central(p), p.desc())
+            check("app-led seed, %s, %s: not saved" % (head, label), captured_texts(cfg, sid) == [],
+                  captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "seed-capture-control"
+    p = capture_from(cfg, sid, app_prompt(TYPED_NOTE))
+    check("app-led typed words, no record: hook ran", ran_central(p), p.desc())
+    check("app-led typed words, no record: saved once", captured_texts(cfg, sid) == [TYPED_NOTE],
+          captured_texts(cfg, sid))
+
+
+def case_app_view_element_is_cut_with_its_block():
+    """An app block, the artifact view element, then the owner's words: capture saves the words alone, because the element
+    is cut with the block (_transcript.strip_view_note). The element with no words saves nothing. Each prompt's typed
+    record is on disk. Control: an app block then words, with no element, saves the words."""
+    for label, prompt, content, want in (
+            ("control, an app block then words", app_prompt(TYPED_NOTE), app_owner_content(TYPED_NOTE), [TYPED_NOTE]),
+            ("an app block, the view element, then words", app_view_prompt(TYPED_NOTE),
+             app_view_content(TYPED_NOTE), [TYPED_NOTE]),
+            ("an app block and the view element alone", app_view_prompt(), app_view_content(), [])):
+        cfg, sid = new_cfg(), "view-element"
+        p = capture_from(cfg, sid, prompt, transcript_lines(cfg, owner_content_rec(content)))
+        check("view element, %s: hook ran" % label, ran_central(p), p.desc())
+        check("view element, %s: saves %r" % (label, want), captured_texts(cfg, sid) == want, captured_texts(cfg, sid))
+
+
+# An app-led prompt's capture (the block stripped, nothing saved for an empty or notice rest) is pinned in
+# hooks/test_local_time.py (check_app_led_capture, check_nothing_saved). The app-led owner records of the Stop check are
+# in case_page_queued_and_app_led_owner_records_anchor and case_page_each_identical_block_needs_its_own_send.
 
 
 def case_unknown_check_saves_the_prompt():
@@ -7037,6 +7332,8 @@ CASES = (
     case_bash_tags_in_owner_text_are_filed,
     case_scheduled_check_in_is_not_saved,
     case_typed_check_in_words_are_saved,
+    case_app_led_seed_is_not_saved,
+    case_app_view_element_is_cut_with_its_block,
     case_unknown_check_saves_the_prompt,
     case_other_harness_records_are_not_saved,
     case_check_in_record_not_last_still_decides,
@@ -7084,6 +7381,12 @@ CASES = (
     case_guard_apple_tv_burst_names_where_items_go,
     case_guard_burst_heading_after_a_jotted_message_names_its_line,
     case_guard_router_home_names_the_tracked_ruling_homes,
+    case_spare_item_below_covers_its_empty_message,
+    case_spare_items_cover_one_empty_message_each,
+    case_same_minute_block_keeps_its_own_item,
+    case_spare_item_keeps_its_home_check,
+    case_spare_item_covers_only_its_own_empty_message,
+    case_spare_covers_only_within_twelve_hours,
     case_page_send_message_proof_passes,
     case_page_sendmessage_proof_passes,
     case_page_send_with_error_result_does_not_count,
@@ -7104,7 +7407,8 @@ CASES = (
     case_page_each_block_is_checked_in_its_turn,
     case_page_stand_down_does_not_turn_off_later_blocks,
     case_page_owner_after_peer_passes,
-    case_page_queued_owner_record_anchors,
+    case_page_queued_and_app_led_owner_records_anchor,
+    case_app_led_seed_anchors_no_page_item,
     case_page_each_identical_block_needs_its_own_send,
     case_page_artifactdata_other_actions_block,
     case_page_closed_item_is_never_checked,

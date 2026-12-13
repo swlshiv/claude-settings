@@ -1,0 +1,1 @@
+- feedback-paused-hold-no-case: The Stop check in hooks/feedback_guard.py defers its items under an audit hold that reads `paused` as well as `held` (`HOLD_DEFER`). Every audit-hold case in hooks/test_feedback_inbox.py sets a `held` fixture. None sets `paused`. Seen: 2026-12-13 x1

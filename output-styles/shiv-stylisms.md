@@ -45,11 +45,11 @@ Short and plain are one goal. Never trade one for the other.
   waiting page the same lines go in `context`, with a `gain` and a `lose` on each option and `widens:
   true` on a widening one. When the options trade off heavily, so that every `Lose:` is large (a ruling gone, a known gap left
   open), add one better-solution option that keeps most of the gain. That option is a writing rule only:
-  no check reads it. `hooks/question_form.py` checks the box and the page, and vets each question against past rulings
+  no check reads it. `hooks/question_form.py` checks the box, the page and a reply's Input Needed pick (its Goal, Problem and Based on lines; a `Based on (read)` or `(measured)` line names a source the session read since its last compaction, or its kind is `assumed`), and vets each question against past rulings
   read from the decision and debt records, the ruled store, the roadmap step notes, `docs/notes`, `docs/todo.md` and the
   ledger sheets' open gripes: those that share words with it or name it, best first, a decision or debt record ahead of
   a note, todo line or gripe at equal score, as many as fit one model call's 80,000-character limit. A record's ruling is its first 800
-  characters plus its owner-ruling sentences past the cut (decisions `question-form` and `port-keeps-behaviour`).<!-- rule:style-question-form -->
+  characters plus its owner-ruling sentences past the cut (decision `question-form`).<!-- rule:style-question-form -->
 - Put the form and the options inside the question box: its text, its options, or an option's
   preview. The evidence goes on the page item, which the box points to. Text written before the box may not show. While work runs there is no box (rule
   `questions-go-to-owner`): put the same lines in the reply, under Input Needed, so that the
