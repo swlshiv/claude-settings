@@ -2043,6 +2043,18 @@ class UnstartedItemsTests(unittest.TestCase):
                     out = self.verdict(reply.replace(self.DONE, done, 1), spawns)
                     self.assertIsNone(out, "%s in %s: the turn was refused: %r" % (cause, label, out))
 
+    def assert_no_unstarted_refusal(self, rows, turns=(BUILDER_TURN,)):
+        """Each (reply, cause) row must not block on an Unstarted reason, in each (label, spawns, done) turn. Another
+        guard's block of the same reply is not judged here."""
+        for reply, cause in rows:
+            for label, spawns, done in turns:
+                turn = reply.replace(self.DONE, done, 1)
+                with self.subTest(cause=cause, turn=label):
+                    out = self.verdict(turn, spawns)
+                    reason = (out or {}).get("reason", "")
+                    for unstarted in (RG.UNSTARTED_OWNER_REASON, RG.UNSTARTED_FILE_REASON):
+                        self.assertNotIn(unstarted, reason, "%s in %s: %r" % (cause, label, out))
+
     def test_un_shared_path_names_the_shared_file(self):
         # Control: the same wait with no file is refused.
         self.assert_refused_for_shared_file([
@@ -2703,8 +2715,19 @@ class UnstartedItemsTests(unittest.TestCase):
              "a date beside an asking word"),
             # Catches: words he already gave are no wait for an ask, so each row passes with no Input Needed.
             (self.DONE + "> **Next** Unstarted: lint-stub held by your ruling", "held by your ruling"),
+            # Catches: a clock time after the owner's answer marks that answer as given, so the wait on it passes.
+            (self.DONE + "> **Input Needed** None.\n"
+             "> **Next** Unstarted: lint-stub waits on the owner's 14:28 CST answer",
+             "the owner's answer at a clock time"),
             (self.DONE + "> **Next** Unstarted: lint-stub waits on the owner's pause", "the owner's pause"),
             (self.DONE + "> **Next** Unstarted: lint-stub waits, because you said so", "because you said"),
+        ], turns=ALL_TURNS)
+        # Catches: a "(no box: work runs)" note beside a pick is an ask, not a none, so it shows he was asked. The Pick
+        # check judges the pick's own form (a Departs from line, a send to the page writer), so this reads only the
+        # Unstarted reason.
+        self.assert_no_unstarted_refusal([
+            (asked + "(no box: work runs) Pick A or B?\n" + waits,
+             "an Input Needed item that holds a pick, with no box"),
         ], turns=ALL_TURNS)
 
     def test_un_control_waits_on_others_and_a_pr_with_an_owner_wait_keep_their_reasons(self):
