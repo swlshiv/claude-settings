@@ -6,7 +6,7 @@ returns ok. Neither has a command field, so neither runs guard_core.refuse, the 
 override (decision owner-override).
 
 An Agent spawn gets a model call only when it is an Explore spawn whose model field is missing or haiku (spawn_judged), or its
-brief names the waiting page (names_waiting_page, which adds PAGE_ITEM_CLAUSE to the prompt); every other spawn passes with no
+brief names the page (names_page, which adds PAGE_ITEM_CLAUSE to the prompt); every other spawn passes with no
 call (owner, 23:58 CST Dec 12, 2026; decision haiku-prompt-hooks).
 
 An AskUserQuestion box runs hooks/question_form.py chat_hit first. A hit refuses with the rule it
@@ -93,7 +93,7 @@ OK_SHAPE = {"ok": (True, False)}
 SPAWN_RULE, QUESTION_RULE = "spawn-judge", "question-judge"
 # The record each refusal cites. The spawn judge has its own; every other rule here (the model's question verdict
 # and the code rules question_form.chat_hit names) is the question reviewer's.
-SPAWN_CITE = "(decision haiku-prompt-hooks, the spawn judge refuses an audit Explore on haiku and a brief that orders a waiting-page item)"
+SPAWN_CITE = "(decision haiku-prompt-hooks, the spawn judge refuses an audit Explore on haiku and a brief that orders a page item)"
 QUESTION_CITE = "(decision question-reviewer-agent-hook, a question is reviewed before it reaches the owner)"
 REPLY_RULE = "page-reply-in-proportion"
 REPLY_CITE = "(decision page-reply-in-proportion, a reply on the page is in proportion to the owner's comment)"
@@ -277,7 +277,7 @@ def __getattr__(name):  # PEP 562: the module constant WIDENING_RULE costs no im
 # tool name -> (prompt, model, timeout, rule, fallback reason)
 JUDGES = {
     "Agent": (SPAWN_PROMPT, SPAWN_MODEL, None, SPAWN_RULE,  # None: main reads call_timeout() for this call
-              "the spawn breaks the Explore row of agent-model-cap or tells a lane to write a waiting-page item "
+              "the spawn breaks the Explore row of agent-model-cap or tells a lane to write a page item "
               "(an audit Explore: model sonnet or opus with effort high, and `" + EXPLORE_AUDIT_MARKER
               + "` on the brief's first non-blank line)."),
     "AskUserQuestion": (QUESTION_PROMPT, QUESTION_MODEL, None, QUESTION_RULE,
@@ -519,13 +519,14 @@ def opus_scope(text, context):
         return None
 
 
-# The waiting-page-item brief rule (rule questions-go-to-owner) is main's own prompt clause, read by the model. Code only picks
-# the briefs that get that call: a brief that names the waiting page. Measured on 4,584 real Agent briefs since Dec 6, 2026: 115
-# (2.5%) name a page item, so only those pay a call. A brief that does not name the page cannot order an item on it.
-NAMES_PAGE = re.compile(r"waiting[- ]?page|export_page", re.I)
+# The page-item brief rule (rule questions-go-to-owner) is PAGE_ITEM_CLAUSE, a prompt clause the model reads; it adds one
+# sentence to the spawn prompt. Code only picks the briefs that get that call: a brief that names the page. Measured by the
+# round-3 reviewer on 4,810 real Agent calls since Dec 6, 2026 (read Dec 13, 2026): 788 (16%) match NAMES_PAGE; with the
+# Explore spawns on haiku or no model, 906 (19%) reach the model. A brief that does not name the page cannot order an item on it.
+NAMES_PAGE = re.compile(r"waiting[- ]?page|export_page", re.I)  # glossary-ok: matches the words a brief uses
 BRIEF_WORDS_MIN = 60  # a non-Explore brief under this many words was never read for the rule
 PAGE_ITEM_CLAUSE = (
-    "\nThis brief names the waiting page, so judge one more rule. Flag a brief that tells a lane to write, post or add a "
+    "\nThis brief names the page, so judge one more rule. Flag a brief that tells a lane to write, post or add a "
     "waiting-page item: the lane puts its question in its report, and the orchestrator writes the item (rule "
     "questions-go-to-owner). A brief that forbids the lane to write a waiting-page item is fine; never flag it. A brief that only "
     "cites or reads an item, or says who else writes it, is fine. Block only on a clear breach; when unsure answer "
@@ -533,8 +534,8 @@ PAGE_ITEM_CLAUSE = (
 )
 
 
-def names_waiting_page(args):
-    """True for a spawn whose brief names the waiting page, so the model reads it for the page-item rule. Skips
+def names_page(args):
+    """True for a spawn whose brief names the page, so the model reads it for the page-item rule. Skips
     claude-code-guide, a resume, and a non-Explore brief under BRIEF_WORDS_MIN words, as main's prompt did, and any brief that is no string."""
     brief = args.get("prompt")
     kind = str(args.get("subagent_type")).strip().lower()
@@ -678,8 +679,8 @@ def main():
                 return 0
         if not isinstance(args, dict):
             raise ValueError("tool_input is not an object")
-        names_page = tool == "Agent" and names_waiting_page(args)
-        if tool == "Agent" and not (names_page or spawn_judged(args)):
+        page_named = tool == "Agent" and names_page(args)
+        if tool == "Agent" and not (page_named or spawn_judged(args)):
             return 0
         prompt, model, timeout, rule, fallback = JUDGES[tool]
         units = []  # (Unvetted marker text, words) of each question this call asks the owner
@@ -730,7 +731,7 @@ def main():
             if unreadable:
                 return unvetted(payload, tool, args, rule, "; ".join(unreadable), units)
         full = prompt % shown if shown else ""
-        if names_page:
+        if page_named:
             full += PAGE_ITEM_CLAUSE
         if reask:
             full += "\n" + NONE_DIRECTION_RULE  # after `%`, so the rule's text never meets the formatter
