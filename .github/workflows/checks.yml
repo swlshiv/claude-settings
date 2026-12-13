@@ -49,7 +49,7 @@ jobs:
   # since a cancelled run reads UNKNOWN and blocks merges. A failed read, or another daily still going, says skip=false: unknown runs
   # everything. It also writes queue_proven (owner, 23:21 CST Dec 12, 2026), true when a merge queue run of this very commit passed in
   # full. Scope turns pr_full off on it, so the daily skips the heavy jobs that queue run proved (the same jobs a pull request skips behind a
-  # merge queue) and runs the rest: the macOS jobs, the Windows guard shards 2 to 5 and merge shards 2 to 10, and the lint jobs checks, checks-2,
+  # merge queue) and runs the rest: the macOS jobs, the Windows guard shards 2 to 5 and merge shards 2 to 10, mutation-report (the queue never runs its steps), and the lint jobs checks, checks-2,
   # checks-3 and checks-debt-retire. A skipped job leaves the run a success, so stable (stable.yml) still moves on it. Any failed read writes false.
   # The job itself starts on every event and its steps run on a schedule only: a job-level `if` would leave it skipped,
   # and a skipped ancestor skips every job behind scope. Reads per daily: one schedule runs read, one push runs read per page of 100, up to 5 pages,
@@ -3082,7 +3082,9 @@ jobs:
   mutation-report:
     runs-on: ubuntu-latest
     needs: scope
-    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # The daily clause keeps it running on a daily whose head a queue run proved (pr_full false there): the queue never runs its steps
+    # (mutation_report is false on a merge_group), so that run proves nothing for it.
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && (needs.scope.outputs.pr_full != 'false' || github.event_name == 'schedule') }}
     timeout-minutes: 45
     permissions:
       contents: read

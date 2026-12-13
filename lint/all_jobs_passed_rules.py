@@ -37,6 +37,9 @@ SHORT_RUN_CLAUSE = f" && {SHORT_RUN_CONDITION}"
 PR_FULL_FLAG = "pr_full"
 PR_FULL_CONDITION = f"needs.scope.outputs.{PR_FULL_FLAG} != 'false'"
 PR_FULL_CLAUSE = f" && {PR_FULL_CONDITION}"
+# The one job the daily keeps running on a proven head (mutation-report: the queue never runs its steps) ends its if in this form instead: a pull request, a push and a
+# merge group read the same as the plain clause, since github.event_name is not schedule there.
+PR_FULL_DAILY_CLAUSE = f" && ({PR_FULL_CONDITION} || github.event_name == 'schedule')"
 QUEUE_DEFERRED_JOB = "queue-deferred"  # the marker job: it runs only when pr_full is false; the merge tool reads its check row (merge/merge.py QUEUE_DEFERRED_JOB)
 DELTA_CLAUSES = {CHECKS_JOB: (COMMENT_DELTA_CLAUSE,), CHECKS_DEBT_JOB: (COMMENT_DELTA_CLAUSE,),
                  "checks-2": (), "checks-3": (COMMENT_DELTA_CLAUSE,)}  # checks-3 carries the checks job-level if word for word; checks-2 holds no comment lint, so it has no clause and skips on the records-only skip alone (the key keeps it among the run-condition jobs off_problems reads)
@@ -109,16 +112,17 @@ class AllSucceeded(dict):
 def reads_pr_full(expr):
     """True when a job-level if ends in the fast-PR condition, alone or as the last `&&` term."""
     inner = unwrap(expr) or ""
-    return inner == PR_FULL_CONDITION or inner.endswith(PR_FULL_CLAUSE)
+    return inner == PR_FULL_CONDITION or inner.endswith(PR_FULL_CLAUSE) or inner.endswith(PR_FULL_DAILY_CLAUSE)
 
 
 def without_pr_full(expr):
     """`expr`, a job-level if (with its `${{ }}` when it has one), with the fast-PR clause taken off its end: `${{ E && PR_FULL }}` gives
     `${{ E }}`. An if without the clause comes back as it is."""
     inner = unwrap(expr)
-    if inner is None or not inner.endswith(PR_FULL_CLAUSE):
+    clause = next((c for c in (PR_FULL_CLAUSE, PR_FULL_DAILY_CLAUSE) if inner is not None and inner.endswith(c)), None)
+    if clause is None:
         return expr
-    rest = inner[:-len(PR_FULL_CLAUSE)]
+    rest = inner[:-len(clause)]
     return "${{ " + rest + " }}" if yaml_scalar(expr).startswith("${{") else rest
 
 

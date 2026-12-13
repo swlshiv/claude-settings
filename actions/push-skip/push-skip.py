@@ -63,6 +63,10 @@ BATCH_PREFIX = "batch-"
 MAIN = "main"
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 ROLLUP = "all-jobs-passed"
+# The jobs whose steps a merge queue run never runs (ci-scope.sh writes mutation_report false on a merge_group), so the strict reader asks no
+# step of them: the daily runs them itself. Every other suite job must have run a step of its own (ran_a_step).
+QUEUE_RUNS_NO_STEPS = ("mutation-report",)
+RUNNER_STEPS = ("Set up job", "Complete job")  # the steps the runner adds to every job, which conclude success when every step of the job skipped
 PR_HEAD_EVENT = "pull_request"  # the run that proves a pull request head
 PUSH_COMMIT_EVENT = "merge_group"  # the run that proves the push commit itself: the merge queue ran it as a group's head before main moved to it
 PROOF_EVENTS = (PR_HEAD_EVENT, PUSH_COMMIT_EVENT)  # the events whose full run of the workflow proves a commit; each runs read of a proof run takes its event from here
@@ -228,7 +232,9 @@ def proof_run_gap(env, sha, event, strict=False, api=None):
     whole run after a merge, which leaves the run cancelled and its jobs green. A merge queue run that was cancelled proves nothing.
     A run of another event is no proof for this commit, whatever it concluded.
     `strict` (the daily's reader, queue_run_proves) drops both excuses: a records-only run and a suite job that scope skipped are gaps, so the
-    run is green only when all-jobs-passed, scope and every suite job succeeded, since a daily that skips a suite must know it ran in full."""
+    run is green only when all-jobs-passed, scope and every suite job succeeded, since a daily that skips a suite must know it ran in full.
+    It also asks each suite job for a step of its own that succeeded (ran_a_step), since a job whose every step skipped still ends success;
+    QUEUE_RUNS_NO_STEPS names the job a queue never gives a step."""
     body = get("actions/runs", {"head_sha": sha, "event": event, "per_page": str(PAGE)}, env, api)
     page = body.get("workflow_runs") if isinstance(body, dict) else None
     if not isinstance(page, list):
@@ -259,6 +265,16 @@ def proof_run_gap(env, sha, event, strict=False, api=None):
     def skipped(name):
         return bool(conclusions(name)) and all(c == ("completed", "skipped") for c in conclusions(name))
 
+    def ran_a_step(name):
+        """True unless a job called `name` lists steps and none of its own concluded success. The runner's steps (RUNNER_STEPS, Post ...) are
+        no step of its own: a job whose steps all skipped still ends success with them. A job read with no steps list is not judged."""
+        for row in (j for j in jobs if j.get("name") == name):
+            steps = row.get("steps")
+            if isinstance(steps, list) and not any(isinstance(x, dict) and x.get("conclusion") == "success" and x.get("name") not in RUNNER_STEPS
+                                                   and not str(x.get("name") or "").startswith("Post ") for x in steps):
+                return False
+        return True
+
     if not strict and succeeded("scope") and succeeded(ROLLUP) and records_only_run(suite_jobs(env), skipped):
         return newest, None  # a records-only run: every suite job skipped, and the rollup's success is the proof
     skippable = scope_skips(env) if succeeded("scope") and not strict else frozenset()
@@ -268,6 +284,8 @@ def proof_run_gap(env, sha, event, strict=False, api=None):
         proven_skip = name in skippable and name != ROLLUP and skipped(name)
         if not succeeded(name) and not proven_skip:
             gaps.append("%s did not succeed" % name)
+        elif strict and name not in QUEUE_RUNS_NO_STEPS and not ran_a_step(name):
+            gaps.append("%s ran no step: every step of it was skipped" % name)
     return newest, "; ".join(gaps) if gaps else None
 
 

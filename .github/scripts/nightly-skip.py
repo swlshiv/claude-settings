@@ -13,10 +13,11 @@ Any read failure, a missing page, a red, cancelled or running daily, and no prio
 reason. The push runs read must reach the green daily: a full page of push runs that ends newer than it hides the pushes after it.
 
 It writes a second line, queue_proven=true|false (owner, 23:21 CST Dec 12, 2026). It is true only when a merge queue run of this very commit
-(HEAD_SHA) passed in full: all-jobs-passed, scope and every suite job succeeded, with none skipped (actions/push-skip/push-skip.py
-queue_run_proves, the one reader of a queue run's proof). The queue runs every job the daily runs except the macOS jobs and the Windows
-shards 2 to 10, so checks.yml turns the daily's heavy jobs off on a true line (scope's pr_full, ci-scope.sh) and the daily runs only what
-no queue run proved. It is independent of skip: a daily that skips whole never reads it, and every failed read, a red, cancelled or
+(HEAD_SHA) passed in full: all-jobs-passed, scope and every suite job succeeded, none skipped and each with a step of its own that ran
+(actions/push-skip/push-skip.py queue_run_proves, the one reader of a queue run's proof). The queue runs every job the daily runs except
+the macOS jobs, the Windows guard shards 2 to 5 and merge shards 2 to 10, and the steps of mutation-report (mutation_report is false on a
+merge_group, ci-scope.sh). So checks.yml turns the daily's heavy jobs off on a true line (scope's pr_full) except mutation-report, which
+keeps its own clause, and the daily runs only what no queue run proved. It is independent of skip: a daily that skips whole never reads it, and every failed read, a red, cancelled or
 missing queue run, and a head with no queue run (a direct push, an admin merge) write false, so the daily runs everything.
 
 It also prints `range: <green daily head>..<this head> (<N> merges)` to stdout and to $GITHUB_STEP_SUMMARY: N counts the push runs
@@ -26,7 +27,8 @@ the daily, the line says `at least N merges`. With none: `range: unknown (no gre
 Input (env): REPO (owner/name), HEAD_SHA, GITHUB_RUN_ID (this run, whose own record never blocks), GH_TOKEN. RUNS_JSON is a stand-in
 for the read: a JSON list of run records in the shape of the Actions runs API (lint/test_nightly_skip.py).
 Cost per daily, no file kept, no process kept: one schedule runs read, and one push runs read per 100 push runs back to the green daily
-(up to five pages). It reads no jobs: the run records and the head compare decide.
+(up to five pages). The skip decision reads no jobs: the run records and the head compare decide. The queue proof adds one runs read for
+the merge group runs of this head and, when it has one, one jobs read of the newest.
 """
 import functools
 import importlib.util
