@@ -29,7 +29,8 @@ GITHUB_REF under refs/heads/ with a branch name that is not empty and not main).
 A page moved off the tree is the exception: the check passes when it is missing, or exists only as a local copy that git
 does not track, on every run. A page is moved off the tree when it is listed: the root .gitignore, tracked by git, has an exact line
 for its path and no later `!` line for it. A pattern, a comment, a nested .gitignore, .git/info/exclude, an untracked .gitignore and
-a root outside git never list a page. A page that git tracks and that is stale is refused, listed or not.
+a root outside git never list a page. A page that git tracks and that is stale is refused, listed or not. A page that git tracks while the tracked root .gitignore lists it is refused too, stale or
+not, on every run: a merge that kept it, a forced add or a revert put it back, and the page lives on the branch `pages`.
 
 Sources, all read from the root:
   settings.json `hooks`   one row per registration (event, matcher, `if`, command or prompt).
@@ -147,18 +148,30 @@ def gitignore_lists(text, rel):
     return listed
 
 
-def page_listed_off_tree(rel):
-    """True when the page `rel` is moved off the tree: the root .gitignore has an exact line for it and no later `!` line
-    for it, git tracks that .gitignore, and the page is missing or git does not track it. The .gitignore text is read from
-    disk, so git is asked (once per run, by tracked_files) only for a page that the text lists."""
+def listed_tracked_files(rel):
+    """The set of tracked paths when the root .gitignore lists the page `rel` (gitignore_lists) and git tracks that .gitignore, else None. The .gitignore text
+    is read from disk, so git is asked (once per run, by tracked_files) only for a page that the text lists. The one reader of "the tree lists this page"."""
     try:
         text = read(".gitignore")
     except Unreadable:
-        return False
+        return None
     if not gitignore_lists(text, rel):
-        return False
+        return None
     held = tracked_files()
-    return held is not None and ".gitignore" in held and (rel not in held or not has_file(rel))
+    return held if held is not None and ".gitignore" in held else None
+
+
+def page_listed_off_tree(rel):
+    """True when the page `rel` is moved off the tree: the root .gitignore has an exact line for it and no later `!` line
+    for it, git tracks that .gitignore, and the page is missing or git does not track it."""
+    held = listed_tracked_files(rel)
+    return held is not None and (rel not in held or not has_file(rel))
+
+
+def page_tracked_though_listed(rel):
+    """True when git tracks the page `rel` and the tracked root .gitignore lists it: the page is back on the tree, by a merge that kept it, a forced add or a revert."""
+    held = listed_tracked_files(rel)
+    return held is not None and rel in held
 
 
 def flat(text):
@@ -1456,6 +1469,9 @@ def main(argv):
         if not problems and args.check:
             for rel, page in pages.items():
                 if page_listed_off_tree(rel):
+                    continue
+                if page_tracked_though_listed(rel):  # no run waives it: the listed page lives on the branch `pages`, and a tracked copy would put it back on main
+                    problems.append("%s is tracked, and .gitignore lists it: run git rm %s" % (rel, rel))
                     continue
                 state = "missing" if not has_file(rel) else "stale" if read(rel) != page else ""
                 # The merge tool rewrites the records page on the pull request head, so a pull request run or a dispatched lane run waives it.

@@ -325,7 +325,7 @@ ALARM_EVENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "a
 RECORDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint", "hook_catalog.py")  # the records-page generator; the tool brings it, a repo adds nothing
 sys.path.insert(0, os.path.dirname(RECORDS))
 try:
-    from hook_catalog import RECORDS_PAGE, GENERATED_PAGES, CONCEPTS_DIR, PAGE as CATALOG_PAGE, is_generated_page, is_concept_page, text_outside_block  # noqa: E402  the pages the generator writes; one home, so a conflict on the page is told from any other and page_only reads the generator's own list
+    from hook_catalog import RECORDS_PAGE, GENERATED_PAGES, CONCEPTS_DIR, PAGE as CATALOG_PAGE, is_generated_page, is_concept_page, text_outside_block, gitignore_lists  # noqa: E402  the pages the generator writes; one home, so a conflict on the page is told from any other and page_only reads the generator's own list
 except Exception as e:  # a missing or broken module: one line, no traceback when run; an ImportError when imported
     _why = "merge: cannot load the records generator, module hook_catalog (lint/hook_catalog.py): " + " ".join(f"{type(e).__name__}: {e}".split())
     if __name__ == "__main__":
@@ -3055,22 +3055,48 @@ def holds_base(wt, base_ref, sha, raise_unread=False):
         if state == "clean":
             return None, f"{base_ref} has commits {sha[:9]} lacks, and the merge of the two is clean"
         if state == "conflict":
+            try:
+                kept = set(files) <= set(off_main_pages(wt, base_ref))
+            except Stop:
+                kept = False
             return (f"{sha[:9]} does not hold {base_ref} at {tip[:9]}, and the merge of the two conflicts in {', '.join(files[:5])}"
-                    f"{' and more' if len(files) > 5 else ''}. Merge {base} into the branch, push, and run again. {BASE_CITE}"), None
+                    f"{' and more' if len(files) > 5 else ''}. Merge {base} into the branch, push, and run again. "
+                    f"{('Settle each conflict by `git rm ' + ' '.join(files) + '`: the .gitignore of ' + base_ref + ' lists those pages and ' + base_ref + ' holds none. ') if kept else ''}{BASE_CITE}"), None
         text = f"cannot read whether {sha[:9]} merges cleanly with {base_ref} at {tip[:9]}, so the result is unknown: {files[0]}. {BASE_CITE}"
     if raise_unread:
         raise Unread(text)
     return text, None
 
+def off_main_pages(wt, base_ref):
+    """-> the pages of `RECORDS_PAGE` and `CATALOG_PAGE` that the root .gitignore at the tip of `base_ref` lists and the tip lacks: CI writes them to the branch `pages`, so a head
+    must not hold one (the one reader of the line rule is hook_catalog `gitignore_lists`). [] when the tip has no .gitignore. A read that fails raises UnknownStop, never [].
+    Cost: one `git ls-tree`, and one `git show` when the tip has a .gitignore."""
+    pages = (RECORDS_PAGE, CATALOG_PAGE)
+    c, names = git(wt, "ls-tree", "--name-only", base_ref, "--", ".gitignore", *pages)
+    if c:
+        raise UnknownStop(f"cannot read which pages {base_ref} holds, so the pages it keeps off main are unknown {UNKNOWN_CITE}: {' '.join(names.split())[:200]}")
+    held = names.split()
+    if ".gitignore" not in held:
+        return []
+    c, text = git(wt, "show", f"{base_ref}:.gitignore")
+    if c:
+        raise UnknownStop(f"cannot read the .gitignore of {base_ref}, so the pages it keeps off main are unknown {UNKNOWN_CITE}: {' '.join(text.split())[:200]}")
+    return [p for p in pages if p not in held and gitignore_lists(text, p)]
+
 def page_conflict_only(wt, base_ref, sha):
-    """True when the merge of `sha` into the tip of `base_ref` conflicts on the records page and on no other path. Anything else is False: a clean merge, a
-    conflict that names another path as well, a conflict that names no path, and a read that could not run. The mistake it stops: a conflict on a
-    file that is not generated, healed by taking the base's side. GitHub's CONFLICTING flag names no path, so this read decides."""
+    """True when the merge of `sha` into the tip of `base_ref` conflicts on the records page and on no other path, or only on pages the base keeps off main (off_main_pages).
+    Anything else is False: a clean merge, a conflict that names another path as well, a conflict that names no path, and a read that could not run. The mistake it stops: a
+    conflict on a file that is not generated, healed by taking the base's side. GitHub's CONFLICTING flag names no path, so this read decides."""
     c, tip = git(wt, "rev-parse", base_ref)
     if c:
         return False
     state, files = merge_read(wt, tip.strip(), sha)
-    return state == "conflict" and files == [RECORDS_PAGE]
+    if state != "conflict":
+        return False
+    try:
+        return files == [RECORDS_PAGE] or set(files) <= set(off_main_pages(wt, base_ref))
+    except Stop:
+        return False
 
 def page_repair(wt, base_ref, info):
     """-> True when the pull request conflicts with the base on the records page alone, so a ready `--confirm` on the default base repairs it (heal_page, ruling 22e,
@@ -6960,18 +6986,39 @@ def take_base_page(wt, base_ref):
         f.write(page)
     return commit_claim(wt, None, VERIFIED_BASE_PAGE.format(ref=base_ref))
 
+def drop_pages(wt, base, branch, pages):
+    """The repair of a conflict on pages the base keeps off main (off_main_pages): origin/<base> merged into the head, each conflicted page removed (`git rm`), one merge commit. -> its sha.
+    The head's staged copy of a page (the generator's write) is discarded first. No page commit follows: the pages are not tracked after the merge. This merge is no clean merge of its
+    parents, so proven_head never carries a run over it: the pushed head needs a run of its own. Local only; a merge that does not conflict on exactly `pages` aborts and nothing is pushed."""
+    git(wt, "reset", "-q", "--hard", "HEAD")
+    git(wt, *identity(wt), "merge", "--no-ff", "--no-commit", "-q", f"origin/{base}")
+    stuck = conflicted(wt)
+    c, out = (0, "") if stuck and set(stuck) <= set(pages) else (1, f"the merge conflicts in {', '.join(stuck) or 'no named path'}")
+    if not c:
+        c, out = git(wt, "rm", "-q", "-f", "--", *stuck)
+    if not c:
+        c, out = git(wt, *identity(wt), "commit", "-q", "-m", base_merge_message(base, branch))
+    if c:
+        git(wt, "merge", "--abort")
+        raise Stop(f"the merge of origin/{base} into {branch} could not drop {', '.join(pages)}, so nothing was pushed {RECORDS_CITE}: {' '.join(out.split())[:200]}")
+    return git(wt, "rev-parse", "HEAD")[1]
+
 REPAIR_UNCHANGED = ("the rebuilt records page changes nothing after the base's page is taken and the base is merged in, so the repair would leave two commits, "
                     "not the three that carry the proof. Nothing was pushed. Merge the base into the branch by hand and run again " + RECORDS_CITE)
 
-def heal_page(wt, base, branch, base_ref, rebuilt, stands, page_conflict=False):
+def heal_page(wt, base, branch, base_ref, rebuilt, stands, page_conflict=False, drop=()):
     """The commits that heal the records page of a ready PR, made in `wt` and pushed by the caller. A page stale on
     the head's own tree (`rebuilt`: rebuild_records changed it, and left it staged) is one page-only commit. Then, when the head lacks the base tip
     and the merge is clean (`stands`) and the merged page would still be stale, the base is merged in (a merge commit) and the page rebuilt on that
     tree, one more page-only commit. The merge is made only when the page needs it. -> True when it made a commit.
     `page_conflict` (ruling 22e, decision records-index-at-merge): the head conflicts with the base on the records page alone. The head's own-tree page commit is
     skipped, and the heal is exactly three commits, the only form proven_head carries a proof over: the base's page (take_base_page), a clean merge of the base,
-    then the rebuilt page. A rebuild that changes nothing is a Stop (REPAIR_UNCHANGED): two commits would carry no proof, and nothing is pushed."""
+    then the rebuilt page. A rebuild that changes nothing is a Stop (REPAIR_UNCHANGED): two commits would carry no proof, and nothing is pushed.
+    `drop`: the pages the base keeps off main (off_main_pages) that the conflict names, so the base has no page to take: the repair is the one merge commit of drop_pages, with no page commit."""
     start = git(wt, "rev-parse", "HEAD")[1]
+    if page_conflict and drop:
+        drop_pages(wt, base, branch, drop)
+        return True
     if page_conflict:
         take_base_page(wt, base_ref)
         merge_base_in(wt, base, branch)
@@ -7193,8 +7240,9 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             heals = heal and (no_ci or not lint_lifted) and not (trailer or resumed) and not head_claim(wt)  # a head holding a claim this base does not resume keeps the refusal: a page commit on it would hide the claim. Under a list only a green proof heals: a run a lint PASS lifted is no proof
             if repair and not heals:  # the repair is a heal: where none is made, the conflict refuses with CONFLICT_STOP before any commit or push
                 raise Stop(CONFLICT_STOP)
+            dropped = off_main_pages(wt, base_ref) if repair and heals else []  # the pages the repair removes: the base holds none to take
             if heals:
-                if heal_page(wt, base, branch, base_ref, rebuilt, bool(stands), page_conflict=repair):
+                if heal_page(wt, base, branch, base_ref, rebuilt, bool(stands), page_conflict=repair, drop=dropped):
                     heal_sha = git(wt, "rev-parse", "HEAD")[1]
                     if info["merge_state"] == "BLOCKED" and (no_ci or proof == info["head"]):  # before the push: a head GitHub will not merge gets no commit. Above a carried proof BLOCKED is the commits' own pending check
                         raise Stop(f"#{n} reads BLOCKED. Nothing was pushed. {HEAL_BLOCKED if no_ci else HEAL_BLOCKED_LIST}")
@@ -7202,6 +7250,8 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                         raise Stop(stale_merge_text(n, base_ref, pushed=False) + f" {RECORDS_CITE}")
                     push_branch(wt, branch, cite=RECORDS_CITE)
                     say(f"merge: the records page {'conflict repaired' if repair else 'healed'} and pushed to {branch} at {heal_sha[:9]}. No check is waited on.")
+                    if dropped:  # the merge that removed the pages is no clean merge of the base, so the run of the head under it does not cover it (proven_head)
+                        raise Stop(f"the merge of {base_ref} dropped {', '.join(dropped)} from {branch}, and the head {heal_sha[:9]} is pushed with no run of its own. Nothing was merged. Run --confirm again when its checks are green {RECORDS_CITE}")
                     if queue:  # a queued pull request takes no push, and the queue takes a green head: GitHub showing the heal commit, then its own green run, are waited on outside the lock
                         def heal_waits():
                             wait_healed_head(host, n, heal_sha, branch)
