@@ -62,7 +62,7 @@ and the pagenotes file.
 
 Each UserPromptSubmit in a repo with a waiting page also prints the page-behind or freshness-unknown line, once per session
 per version of main's page.html (decision page-stale-publish; stale_pages.turn_line). Cost per prompt: a repo with no extras
-file takes a walk up to `.git`, a read of the layout file and one file check, with no git and no import of the page tool. A
+file takes a walk up to `.git` and one file check, with no git, no file read and no import of the page tool. A
 page's repo with nothing changed takes a few stats and no git. git runs only when the settings clone's origin/main ref or
 FETCH_HEAD, the repo's origin/roadmap ref, a packed-refs file or the local page stamp changed since the session's last
 check: then 2 read-only git starts, and <session_id>.pagecheck is rewritten. <session_id>.pageshown, the mark, gets one line
@@ -595,7 +595,9 @@ def page_behind_line(raw):
         hook = json.loads(raw.decode("utf-8"))
         cwd, base = hook.get("cwd"), _session_base(hook.get("session_id"))
         root = repo_root(cwd) if base and isinstance(cwd, str) and cwd else None
-        if root is None:
+        # The one check a repo with no page costs, the pre-filter session_start.sh makes. It also keeps waiting_page from
+        # reading the default branch's extras file through git.
+        if root is None or not os.path.isfile(os.path.join(root, ".claude", "layout-extras.json")):
             return
         top = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         lint, tool = os.path.join(top, "lint"), os.path.join(top, "skills", "waiting-page")
@@ -603,8 +605,7 @@ def page_behind_line(raw):
             return
         sys.path.insert(0, lint)
         import layout
-        # has_extras first: with no extras file, waiting_page reads the default branch through git.
-        url = layout.waiting_page(root) if layout.has_extras(root) else "unknown"
+        url = layout.waiting_page(root)
         if url == "unknown":
             return
         sys.path.insert(0, tool)  # stale_pages imports splice from its own folder
