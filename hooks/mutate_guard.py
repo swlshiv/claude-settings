@@ -3231,8 +3231,8 @@ MUTATIONS = [
      'guard_core.set_override_context(payload.get("session_id"), None, hook="call_judge.py")',
      "calljudge", "agent: one blanket one-act override, an agent's call leaves the deny"),
     ("call judge: the question judge runs on Sonnet",
-     'QUESTION_MODEL = "claude-opus-5-5"  # at the model\'s default effort',
-     'QUESTION_MODEL = "claude-sonnet-5-5"  # at the model\'s default effort',
+     'row="question reviewer", log_as=log_as)',
+     'row="agent spawn judge", log_as=log_as)',
      "calljudge", 'question: one model call, claude-opus-5-5'),
     # THE SPAWN FILTER (hooks/call_judge.py names_page and spawn_judged, and the two guards in main that call them).
     # One mutant per clause: the three skips of names_page (claude-code-guide, resume, non-string), its 60-word floor
@@ -5734,6 +5734,8 @@ GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "mer
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),
+                    # The judge rows: a copied judge reads its model and effort from this record, beside the copy (no pointer).
+                    os.path.join("docs", "decisions", "agent-model-cap.md"),
                     os.path.join("settings.json"),
                     # The LONG table and the selector it is checked against: hooks/guard_stream.py reads both from the clone beside its
                     # hooks folder, so a copy with neither reads the pointer clone's and its long suites come out wrong.
@@ -5746,12 +5748,13 @@ KEY_ONLY_FOLDERS = ("tests/guard",)
 
 def lay_out_guard_reads(root: str) -> None:
     """Copy into `root` the files of GUARD_READ_FILES, from the checkout, that a copied guard family reads from beside its
-    hooks folder: bin/sim-lease, the merge tool, the CI alarm's events and clear rule, hooks/shared_names.py, and
-    settings.json (the allow list the guard reads for an agent's MCP call). The folders of GUARD_READ_FOLDERS come
+    hooks folder: bin/sim-lease, the merge tool, the CI alarm's events and clear rule, hooks/shared_names.py,
+    docs/decisions/agent-model-cap.md (the judge rows), settings.json (the allow list the guard reads for an agent's
+    MCP call), and the LONG table and its selector (.github/scripts/suite-seconds.json, touched-tests.py). The folders of GUARD_READ_FOLDERS come
     from the callers, through `tracked_tree.copy_tracked` (git's own list, so no file is hand-picked). The simulator
     refusal imports janitor/sweep.py and fails open without it.
     A guard copy gets its own `root`. The override copies sit one folder below `work`, so `main` calls this
-    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, eight files (about 1012 KB), and
+    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, nine files (about 1125 KB), and
     `main` makes one more under `work`. The folders copy_tracked lays out add git's list (253 files, about 5.4 MB,
     at this commit) to each copy. They stay until the run ends, when `work` is removed. Without these, arms that
     read them fail on every mutant alike, and the clean-layout control (`run_controls`) reads red."""

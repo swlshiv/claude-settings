@@ -62,15 +62,15 @@ The plain asks (decision owner-override) are the owner's own words, so a model e
 grants anything, with one stderr line. model_ask() reads the owner's choice of one model of MODEL_FAMILIES (decision
 agent-model-cap, the owner's model name), Opus and Fable included: there is no keyword form for any of them. It tells a no
 from an error, because override.grant_model_ask keeps a held model on a no and ends it on an error. override.grant_model_ask
-calls it, from the prompt hook hooks/local_time.py, only for an owner prompt that names a model. Cost: one haiku call (low
-effort, OPUS_ASK_TIMEOUT s), none for any other prompt. override_ask() reads the owner's present ask to override a refusal and
+calls it, from the prompt hook hooks/local_time.py, only for an owner prompt that names a model. Cost: one model call (the
+local_time row's model and effort, OPUS_ASK_TIMEOUT s), none for any other prompt. override_ask() reads the owner's present ask to override a refusal and
 fails CLOSED through _ask_judge, which holds the one call. override.grant_override_ask calls it only for an owner prompt that
-carries the whole word `override` outside code spans, has no whole word `opus`, and passes the gates. Cost: one such haiku
+carries the whole word `override` outside code spans, has no whole word `opus`, and passes the gates. Cost: one such model
 call, none for any other.
 Its companion opus_scope() only narrows: for a plain ask that model_ask said yes to for Opus or Fable, that names no role,
 and that has earlier owner prompts, it names the roles those prompts name. It fails OPEN to every role (None) with one
 stderr line, because the rule is "scope from context, fall back to every role" (decision owner-override).
-Cost: one more haiku call (low effort, OPUS_SCOPE_TIMEOUT s) for such an ask, none for any other.
+Cost: one more model call (the local_time row's model and effort, OPUS_SCOPE_TIMEOUT s) for such an ask, none for any other.
 """
 import json
 import os
@@ -105,8 +105,10 @@ REPLY_NEIGHBOURS = ("style-full-detail-on-request", "style-keep-critical-full", 
 # command-hook-timeout row (ruling 86e). Each call waits that row's time left (call_timeout): the row less its margin row less
 # the time since the hook started, which ends the call before the app's cut and leaves its judge-call line, and a question's
 # refusal, room to print (ruling 92, pick 92b). The spawn call fails open on a timeout, the question call fails closed.
-SPAWN_MODEL = "claude-sonnet-5-5"
-QUESTION_MODEL = "claude-opus-5-5"  # at the model's default effort
+# Each judge's model and effort are its row of the model table (decision agent-model-cap), read when the call runs. SPAWN_ROW and QUESTION_ROW
+# key the JUDGES table, and judge_call below is the one place that passes each. The plain asks use the `local_time` row.
+SPAWN_ROW = "agent spawn judge"
+QUESTION_ROW = "question reviewer"
 QUESTION_MARGIN_ROW = "judge-margin-question"
 SPAWN_MARGIN_ROW = "judge-margin-spawn-check"
 
@@ -176,9 +178,8 @@ PAST_RULING_ITEM = (
     "also carries \"item\": 8, and \"questions\": the labels of every question the ruling covers, such as [\"Q2\"]. "
     "Never count the questions yourself."
 )
-# The question-judge call of lint/report_guard.py (a Stop whose reply asks the owner something): Sonnet. It waits the row's
+# The question-judge call of lint/report_guard.py (a Stop whose reply asks the owner something; its own row). It waits the row's
 # time left less limits row PAST_RULING_MARGIN_ROW (limits.judge_seconds_left, called there).
-PAST_RULING_MODEL = SPAWN_MODEL
 PAST_RULING_MARGIN_ROW = "judge-margin-past-ruling"
 # The seven items, then the eighth, a question to the owner is judged on: one text, for the chat box and the page.
 JUDGE_ITEMS = (
@@ -274,15 +275,15 @@ def __getattr__(name):  # PEP 562: the module constant WIDENING_RULE costs no im
     raise AttributeError("module %r has no attribute %r" % (__name__, name))
 
 
-# tool name -> (prompt, model, timeout, rule, fallback reason)
+# tool name -> (prompt, model row, timeout, rule, fallback reason)
 JUDGES = {
-    "Agent": (SPAWN_PROMPT, SPAWN_MODEL, None, SPAWN_RULE,  # None: main reads call_timeout() for this call
+    "Agent": (SPAWN_PROMPT, SPAWN_ROW, None, SPAWN_RULE,  # None: main reads call_timeout() for this call
               "the spawn breaks the Explore row of agent-model-cap or tells a lane to write a page item "
               "(an audit Explore: model sonnet or opus with effort high, and `" + EXPLORE_AUDIT_MARKER
               + "` on the brief's first non-blank line)."),
-    "AskUserQuestion": (QUESTION_PROMPT, QUESTION_MODEL, None, QUESTION_RULE,
+    "AskUserQuestion": (QUESTION_PROMPT, QUESTION_ROW, None, QUESTION_RULE,
                         "the question box misses an item of the question format."),
-    DATA_TOOL: (PAGE_PROMPT, QUESTION_MODEL, None, QUESTION_RULE,
+    DATA_TOOL: (PAGE_PROMPT, QUESTION_ROW, None, QUESTION_RULE,
                 "the waiting-page item misses an item of the question format."),
 }
 # The refusal of an ask's reply whose words the session never read.
@@ -436,14 +437,29 @@ def invoke_model(*args, **kwargs):
     return home(*args, **kwargs)
 
 
+def judge_call(row, prompt, timeout, log_as):
+    """The one model call of a JUDGES entry: its row's model and effort, with the row key written out for each judge so
+    lint/check_agent_models.py can read it."""
+    if row == SPAWN_ROW:
+        return invoke_model(prompt, timeout=timeout, shape=OK_SHAPE, row="agent spawn judge", log_as=log_as)
+    if row == QUESTION_ROW:
+        return invoke_model(prompt, timeout=timeout, shape=OK_SHAPE, row="question reviewer", log_as=log_as)
+    raise ValueError("no judge row %r: add its call here" % (row,))
+
+
+def _local_time_call(prompt, timeout, log_as):
+    """The one model call of the local_time row. A caller with no session id (a test) passes no `log_as`, so the call writes
+    no judge-call line; the row is written out in each call so lint/check_agent_models.py can read it."""
+    if log_as is None:
+        return invoke_model(prompt, timeout=timeout, shape=OK_SHAPE, row="local_time")
+    return invoke_model(prompt, timeout=timeout, shape=OK_SHAPE, row="local_time", log_as=log_as)
+
+
 def _ask_verdict(head, text, log_as=None):
     """The model's parsed answer, a dict with a true or false `ok`, to the owner's prompt `text` read under the prompt
     `head`: the one call of the plain asks. Raises ValueError for an error, a timeout or an answer with no true or false ok.
     `log_as` is (label, session id): the call then writes its judge-call line (decision_watch.invoke_model)."""
-    import decision_watch  # lazy: the one home of the model's name
-    extra = {} if log_as is None else {"log_as": log_as}  # a caller with no session id (a test) passes none
-    verdict, error = invoke_model(head + text, model=decision_watch.MODEL,
-                                  timeout=OPUS_ASK_TIMEOUT, shape=OK_SHAPE, effort="low", **extra)
+    verdict, error = _local_time_call(head + text, OPUS_ASK_TIMEOUT, log_as)
     if error:
         raise ValueError(" ".join(str(error).split()))
     ok = verdict.get("ok") if isinstance(verdict, dict) else None
@@ -502,13 +518,10 @@ def opus_scope(text, context, log_as=None):
     as the model's raw role strings (a list), or None for every role. Fails open to None with one stderr line: an
     error, a timeout or an odd answer. It does not filter: override._scoped_roles is the one filter, against ASK_ROLES."""
     try:
-        import decision_watch  # lazy: the one home of the model's name
         from override import ASK_ROLES  # the one home of the roles; a copy would drift
         prompt = (OPUS_SCOPE_PROMPT % ", ".join(ASK_ROLES) + text + "\n\nEarlier prompts:\n"
                   + "\n".join("- " + " ".join(entry.split()) for entry in context))
-        extra = {} if log_as is None else {"log_as": log_as}
-        verdict, error = invoke_model(prompt, model=decision_watch.MODEL, timeout=OPUS_SCOPE_TIMEOUT,
-                                      shape=OK_SHAPE, effort="low", **extra)
+        verdict, error = _local_time_call(prompt, OPUS_SCOPE_TIMEOUT, log_as)
         if error:
             raise ValueError(" ".join(str(error).split()))
         if verdict.get("ok") is not True:
@@ -685,7 +698,7 @@ def main():
         page_named = tool == "Agent" and names_page(args)
         if tool == "Agent" and not (page_named or spawn_judged(args)):
             return 0
-        prompt, model, timeout, rule, fallback = JUDGES[tool]
+        prompt, row, timeout, rule, fallback = JUDGES[tool]
         units = []  # (Unvetted marker text, words) of each question this call asks the owner
         reask = widening = False
         shown = ruled = ""  # `ruled` is the reply rule's text, set only when `replies` are judged
@@ -746,13 +759,12 @@ def main():
             if shown:
                 full += "\n" + REPLY_WITH_QUESTION + check
             else:
-                full, model, rule = check + REPLY_ANSWER, SPAWN_MODEL, REPLY_RULE
+                full, row, rule = check + REPLY_ANSWER, SPAWN_ROW, REPLY_RULE
                 fallback = "the reply is not in proportion to the owner's comment."
         if timeout is None:
             timeout = call_timeout(tool, started)  # read last: the reads above count against the time left
         try:
-            verdict, error = invoke_model(full, model=model, timeout=timeout, shape=OK_SHAPE, effort=None,
-                                          log_as=(tool, payload.get("session_id")))
+            verdict, error = judge_call(row, full, timeout, (tool, payload.get("session_id")))
         except Exception as exc:  # the model call's own modules did not load (a lost limits.py is one cause)
             if not units:
                 raise
