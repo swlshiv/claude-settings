@@ -26168,6 +26168,20 @@ class ReviewNoRestart(ReviewEnv):
             rc, out, err = self.run_args(*self.review_argv(*self.THREE_FAILED_ARGV, "4:reviewer:sonnet:PASS", grant=self.GRANT), host=host)
             self.assert_accepted(rc, out, err)
 
+    def test_replacement_8e_after_a_failed_fix_verifier_with_no_round_line_the_restart_refusal_names_the_round_the_earlier_records_give(self):
+        # The newest earlier record holds only a failed fix verifier and no round line, and the trees differ. The next round stands on the rounds the
+        # earlier records hold: the first record's round line sets it, so the refusal names the one after that line, not the one an empty record would give.
+        failed_fix = fix_verifier_line(verdict="FAIL", head="1e" * 20)
+        first = record_text(head="2d" * 20, rounds=("Round 1: reviewer, sonnet, FAIL",))
+        last = record_text(head=REVIEW_OLD_HEAD, rounds=(), fix=(failed_fix,))
+        host = self.host_with_trees({REVIEW_OLD_HEAD: SOURCE_TREE, self.head(): OTHER_TREE}, first, last)
+        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=host)
+        self.assert_refused(rc, out, err)
+        self.assertEqual(self.at(err, self.REMEDY_CARRY), -1, "the restart refusal offers carry by tree though the trees differ:\n" + err)
+        self.assertEqual(self.at(err, self.REMEDY_FIX), -1, "the restart refusal offers a fix verifier after a failed fix verifier:\n" + err)
+        self.assertIn("as round 2", err, "the next round after a round 1 in the earlier records is not named as round 2:\n" + err)
+        self.assertIn("last resort", err, "the restart refusal does not name the new branch as the last resort:\n" + err)
+
     def test_round3_1e_a_restart_whose_tree_read_is_unknown_offers_no_carry(self):
         # The earlier record reviewed REVIEW_OLD_HEAD, which has no commit read, so whether this head holds its tree is unknown. Carry by tree is not
         # offered on an unknown tree: the remedy names the unknown, and the fix verifier and the new branch stay as the rule gives them.
