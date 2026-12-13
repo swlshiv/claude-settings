@@ -1,7 +1,7 @@
 # Operating model
 
-Paste this into the project instructions. Replace each `<placeholder>`. The roster is not pasted: it lives on the record branch
-(`roster.md` is its form; ruling R22).
+Paste this into the project instructions. Replace each `<placeholder>`. The roster is not pasted: it is derived from the hat leases
+(`roster.md` is its form; decision `lease`, owner pick 15:41 CST Dec 11, 2026).
 
 ## Session tiers
 
@@ -20,8 +20,12 @@ A spawner is a session that starts its own agents. Each session role is a set of
   A lane is found by its `list_sessions` row: `name` or `branch` (its step), `originCwd`/`cwd` (the repo), `startedBy`/`parentSessionId` (the starter) and `prNumber`. Triage reads those rows to see each step is live.
   It plans, briefs, verifies and reports, and builds only as rule `roles-orchestrator-never-builds` allows. It builds what the owner asks of it and lands it on main. Long reads go to read-only agents: the red-run reads, each `merge --touches` read of an open PR, and audits. It keeps lane state, the briefs and the talk with the owner.
   Ad hoc lane. When the owner asks for a lane that has no step yet, the coordinator sends the new step to triage first, with the owner's words attached (Filing: only triage writes steps; owner, 2026-12-06 17:48 CST, typed in the question box). Then it starts the lane with `~/.claude/bin/lane-start`. If the app refuses a `start_session` call on a turn the owner did not type, the coordinator proposes the start card to the owner with `source_branch` and `branch_name` set. It never falls back to a start without them (decision `lanes-start-as-agents`; incident 2026-11-02 11:18 CST, three cards dropped both).
-- **Triage.** A standing session. It writes the roadmap. Only triage writes a new step,
-  merges two steps, changes the work order, or closes a step. Triage always writes the waiting page; in a run with one lane the lane wears triage's hat and writes it.
+- **Triage.** A standing session. It writes the roadmap. Only triage writes a new step, merges two steps, changes the work order, or closes a step. It never marks the repo rolled out.
+  The record branch, which holds the roadmap, the briefs and the role handoff notes, is never merged into main. Triage is its only writer: a guard refuses a push to it from any other session.
+  Triage finds parallel work for the coordinator to start and sends it the ready list.
+  Triage compacts in routine use. When it hands over to a successor, it writes a role handoff note (`templates/role-handoff.md`) in the record branch's `handoffs/` folder.
+  The page writer is whoever holds `lease/triage` (decision `lease`, "The page writer holds the triage lease"). The standing triage session keeps it. A lane takes `lease/triage` only when no Triage runs; in a run with one lane, the lane wears triage's hat and writes the page.
+  A lane sends its question to its parent in the same turn. Triage files a lane's question on the page (skill `waiting-page`).
   At triage start, when the repo has no waiting page, triage makes it, with no separate grant (skill
   `waiting-page`, "Make a repo's page").
   At each publish, triage builds the roadmap block from the head of the record branch, with `--block`
@@ -34,10 +38,10 @@ A spawner is a session that starts its own agents. Each session role is a set of
   `lane` when the page item has one, so it can list an item whose lane is gone.
   Triage is also the reader of the runner's `RUNNER-STATE` message: it saves the message to a file, runs
   `python3 skills/project-ops/scripts/check_runner_state.py message <file> <file of git show origin/roadmap:plans/runner-state.json>`,
-  commits the JSON body whole, without a code fence, as `plans/runner-state.json` and pushes it, and answers the runner with the commit. On a problem it commits nothing and sends the runner the printed lines (decision `runner-state-on-record`).
-  It runs `check_runner_state.py message <file> --first` only when that `git show` fails because the file is absent. On any other read error the state is unknown, and triage commits nothing and tells the runner. A `--first` send passes only as version 1.
+  commits the JSON body whole, without a code fence, as `plans/runner-state.json`, pushes it, and answers the runner with the commit. On a problem it commits nothing and sends the runner the printed lines.
+  It adds `--first` only when that `git show` fails because the file is absent. On any other read error the state is unknown: triage commits nothing and tells the runner (decision `runner-state-on-record`).
   The file also carries `landedPulls`: each pull request closed in the last 14 days whose base is the default
-  branch, with `number`, `branch`, `head` and `merged`, and `replacedBy` on a pull the tool closed as replaced (the number in its newest pointer comment, `Replaced by #N`). The build marks a step landed from it when no `Step:` trailer is on main.
+  branch (`number`, `branch`, `head`, `merged`, and `replacedBy` on a pull the tool closed as replaced). The build marks a step landed from it when no `Step:` trailer is on main.
   At each publish, triage also disposes each `stalled step:` line the build prints (the build exits 1 on one): a
   step with no live lane and no open PR becomes `todo` or `done`, or gets a `paused` field with who decides; an item
   is re-routed or closed. When triage marks a step `done`, its note gets the line
@@ -46,15 +50,13 @@ A spawner is a session that starts its own agents. Each session role is a set of
   Triage does not end its wake while such a line prints: the Stop hook (`lint/report_guard.py`)
   refuses to end a turn while the newest build output in the transcript has one. A second Stop is released only when
   the report's Input Needed section names every stalled step id and item number, which escalates it to the coordinator.
-  Triage, as the page writer, splices it into the repo's one page and
-  publishes it (skill `roadmap`). Triage reviews the whole roadmap at each batch merge and when the owner
+  Triage splices the block into the repo's one page and publishes it (skill `roadmap`). Triage reviews the whole roadmap at each batch merge and when the owner
   asks. At each review, triage reads standing sessions' `Recovered:` lines, counts their `Handoff gave:` lines, and brings the no-limit
   rotation ruling (claude-settings decision `session-tiers`) back to the owner if losses repeat.
-  Triage also writes the roster on the record branch (ruling R22, a respawn rewrites every session id at once)
-  and the rulings store, one file per owner ruling, from the owner's quoted words with their time (ruling R59,
-  a ruling governs at once; `lint/ruled_store.py` checks the store). It sends the coordinator the ready list.
+  Triage also writes the rulings store, one file per owner ruling, stating each ruling once, in plain words with its date, and keeping his exact words only for a grant (decision `cull-rules`; ruling R59,
+  a ruling governs at once; `lint/ruled_store.py` checks the store).
   It closes the build's stale drafts once, then at each batch (decision `stalled-steps`; step
-  `stale-draft-joint-pass`). It keeps the list of the sessions the coordinator starts.
+  `stale-draft-joint-pass`).
   It flags to the coordinator each lane whose step another step waits on, or that is on the express list (R55).
   It flags it only when the lane has sent no report or message since the last read (rulings R54 and R56 points 1 and 2). It writes each Opus grant on the step.
   It may run agents. It hands long reads to read-only agents: the whole-roadmap review, the proof for each close, and the reads for each outbox item. It writes the steps, the step closes and the page itself (rule `roles-orchestrator-never-builds`).
@@ -156,10 +158,12 @@ parent, or miss a message while busy.
      `role-handoff.md`, with that time. The file names each wait it handed over, the home of
      the open waiting-page items (the items collection, by URL, never each item), and each page to watch. It runs
      `python3 ~/.claude/skills/project-ops/scripts/check_handoff.py <file>` on the file and
-     fixes each problem before the successor starts.
+     fixes each problem before the successor starts. It then gives back its hat lease (`lease give <hat>`), so the successor can take it.
   4. The coordinator archives the old session, then the coordinator starts the successor from the hand-off file
-     and sends triage the new id in the same turn. Triage rewrites the roster line on the record
-     branch (ruling R22). The coordinator sends no broadcast. Sessions read the roster.
+     and sends triage the new id in the same turn. The successor takes its hat lease (`lease take <hat>`) at its
+     start. If the take reads `held` (the dead holder never gave back its lease), the coordinator asks the owner to
+     lift it (`lease lift <hat>`): only give back or the owner's lift ends a standing lease. No roster row is written;
+     the roster is the leases. The coordinator sends no broadcast. Sessions read the roster.
   5. The successor watches each page at once (`ArtifactComments` action `watch`, on each `Watch:` URL),
      before any other act. It reads each page's comments since the time in the hand-off file.
      It rewrites `owner` on each inherited open item to itself. An item's `owner` is the session
