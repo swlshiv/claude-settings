@@ -183,6 +183,28 @@ rr_allow("a comment-only reword in hooks/test_x.py with Red-run: none: x", VCS +
 # 5. A merge of main or a rebase onto main brings main's commits in, and they are not judged. The lane's own
 # untrailered test commit is judged, merged or rebased alike.
 rr_allow("a lane that merged main, which holds an untrailered test commit", VCS + " push", RR_MERGE)
+
+# A topic pushed without -u has no upstream. Its own untrailered test commit is on origin/topic, which a bare push reads as the
+# tracking ref. A remote named `2>&1` has no such ref, so the range falls back to the default base and judges that commit again.
+RR_SENT = os.path.join(RRROOT, "rr-sent")               # topic pushed without -u, holding its own untrailered test commit, then a clean commit
+
+
+def _build_red_run_sent():
+    remote = os.path.join(CMKREMOTE, os.path.basename(RR_SENT) + ".git")
+    make_repo(RR_SENT, RR_BASE)
+    os.makedirs(remote, exist_ok=True)
+    _cmk_run(remote, "init", "-q", "--bare")
+    _cmk_run(RR_SENT, "remote", "add", "origin", remote)
+    _cmk_run(RR_SENT, "push", "-q", "-u", "origin", "main")
+    _cmk_run(RR_SENT, "checkout", "-q", "-b", "topic")
+    _rr_commit(RR_SENT, {RR_TEST: RR_TEST_TEXT}, RR_SUBJECT)
+    _rr_run(RR_SENT, "push", "-q", "origin", "topic")
+    _rr_commit(RR_SENT, {"b.txt": "lane\n"}, "lane change")
+
+
+lazy_fixture([RR_SENT], _build_red_run_sent)
+rr_allow("push redirect: a bare push with a merged-output redirect, 2>&1, of a topic pushed without -u, holding its own sent test commit",
+         VCS + " push 2>&1", RR_SENT)
 rr_allow("a lane that rebased onto main, which holds an untrailered test commit", VCS + " push", RR_REBASE)
 rr_refuse("a lane's own untrailered test commit, then a merge of main that holds another", VCS + " push",
           RR_LANEMERGE)
