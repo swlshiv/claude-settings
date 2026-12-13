@@ -39,7 +39,7 @@ Building covers four principles: one home per capability, a port keeps behaviour
 <!-- concept-rulings:begin -->
 Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit f9f25b36148b46460f393b31e03fc19540de0277
+Built from records commit 6dd5be93a9c5c05cb27362a7af380ba15f0d964f
 
 - owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds — newer ruling: own-spawn-check-exempt-list
 - owner, 2026-11-14T20:17:00-06:00: `"I want max efficiency with no waste and remaining accurate at the fastest outcome possible that’s it."` — store own-goal-max-efficiency-accurate-fast
@@ -62,10 +62,10 @@ Built from records commit f9f25b36148b46460f393b31e03fc19540de0277
 - record, 2026-11-08: Checks share the clause parser, ruling text: `` The checks that read prose by sentence and clause use one module, `lint/_clause.py`. `` — checks-share-the-clause-parser, no step
 - record, no date: One shared parser, not four claim tools, ruling text: `One shared parser in claude-settings numbers every repo's records, in two shapes: the number in frontmatter, or in frontmatter and the filename.` — one-shared-record-stamp, no step
 - record, no date: Hooks share the transcript reader, ruling text: `` The Stop hooks read the transcript through one module, `lint/_transcript.py`. `` — hooks-share-the-transcript-reader, no step
-- record, 2026-11-25: "Briefs follow rulings." — restated-text-follows-home, no step
+- record, 2026-11-25: "Asked: how do briefs follow rulings?" — restated-text-follows-home, no step
 - record, 2026-11-25: "Plan agent and refuter." — restated-text-follows-home, no step
 - record, 2026-12-11: "Style ask as a shared space." — restated-text-follows-home, no step
-- record, 2026-12-12: "One shared space." — restated-text-follows-home, no step
+- record, 2026-12-12: "Asked: should there be one shared space?" — restated-text-follows-home, no step
 - record, 2026-12-12: "Plain writing stays the standard." — restated-text-follows-home, no step
 - record, 2026-12-12: "Rule wording names ASD-STE100." — restated-text-follows-home, no step
 - record, 2026-12-12: "Shared home for every token spot." — restated-text-follows-home, no step
