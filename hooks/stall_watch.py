@@ -1109,26 +1109,26 @@ def says_waiting(note):
     return summary is not None and summary.rstrip().endswith(AGENT_WAITING_TEXT)
 
 
-def closed_by_notice(text, keep_waiting=False):
+def closed_by_notice(text, keep_waiting=False, ends=TERMINAL):
     """The ids that text closes. A <task-notification> block with a terminal status closes its <task-id>.
     A terminal block with no <task-id> is a restart notice: it closes each '(task <id>)' it names. A
     reminder that says the background tasks 'are now stopped' closes each '(task <id>)' after that text.
     A non-terminal status closes nothing. With keep_waiting, a terminal notice whose summary ends with the waiting text
     (AGENT_WAITING_TEXT) closes nothing: the agent ended its turn but its own background work runs. Each test is a substring check before any regex, because the
-    scan runs on every tool call."""
+    scan runs on every tool call. ends names the statuses that count: a restart's stop is `stopped`."""
     ids = []
-    if RESTART_REMINDER in text:
+    if "stopped" in ends and RESTART_REMINDER in text:
         ids += RESTART_TASK.findall(text[text.index(RESTART_REMINDER):])
     if not TASK_NOTIFICATION_TAG:
         return ids
     for note in text.split(TASK_NOTIFICATION_TAG)[1:]:
         tid, st = TASK_ID.search(note), TASK_STATUS.search(note)
-        if st and st.group(1).strip().lower() in TERMINAL:
+        if st and st.group(1).strip().lower() in ends:
             if keep_waiting and says_waiting(note):
                 continue
             if tid:
                 ids.append(tid.group(1).strip())
-            else:
+            elif "stopped" in ends:
                 ids += RESTART_TASK.findall(note)
     return ids
 
@@ -1977,6 +1977,21 @@ def checked_in(agent, crossed, sent):
     return False
 
 
+def audit_hold_agent(call):
+    """The ids of the audit agents (a tuple) while the compaction-audit hold (flag `sent` or `paused`) holds the session,
+    else (). The hold is the only block while it holds, so a long-agent block does not ask for a second check-in on an
+    audit agent (decision precompact-handoff, item 21). Loaded by name and read only for an agent that has run past
+    AGENT_LONG, so an ordinary Stop starts no read. Never raises."""
+    try:
+        import reread_check
+        sid = call.get("session_id")
+        if reread_check.audit_flag_state(sid) in (reread_check.AUDIT_SENT, reread_check.ph.AUDIT_PAUSED):
+            return reread_check.audit_agent(call)
+    except Exception:
+        pass
+    return ()
+
+
 def agent_transcripts(session, agent, output):
     """The paths of a background agent's transcript, in the order to try: beside the session file
     (<dir>/<stem>/subagents/agent-<id>.jsonl), then the launch's outputFile. An id with a separator
@@ -2077,7 +2092,8 @@ def stop():
             real = path
             if path and base:
                 real = os.path.join(base, re.split(r"[\\/]", path)[-1])
-            if CI_CHECKIN_TOOLS and agent and began is not None and now - began >= long_age and not checked_in(job, began + long_age, sent):
+            if CI_CHECKIN_TOOLS and agent and began is not None and now - began >= long_age and not checked_in(job, began + long_age, sent) \
+                    and job not in audit_hold_agent(call):
                 long_rows.append('Agent "%s" (%s) has run %d min and has not finished%s.' % (
                     desc or "no description", job, (now - began) // 60,
                     "; it " + AGENT_WAITING_TEXT if waiting and AGENT_WAITING_TEXT else ""))
