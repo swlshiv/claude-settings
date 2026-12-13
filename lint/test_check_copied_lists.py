@@ -58,7 +58,13 @@ SHARED_HOME = ["--json", "--quiet"] + ["cpl-flag-%02d" % n for n in range(1, 11)
 SHARED_OWN = ["--json", "--quiet"] + ["own-flag-%02d" % n for n in range(1, 11)]  # 2 of 12 shared with SHARED_HOME
 SPECIAL = ["cpl#01", "cpl//02", "cpl/*03", "cpl'04"]  # comment openers and a lone apostrophe, all inside strings
 SCAN = SPECIAL + ["cpl-flag-%02d" % n for n in range(5, 13)]  # 12 strings, the SPECIAL ones included
-MARK = "# copy-of: hooks/home_flags.py: the merge guard keeps this copy until the import lands\n"
+# A home of 12 strings whose three longest are each split over two adjacent literals, inside their first 24 characters. Raw text
+# spells 9 of the 12 (a home needs 10), and the three longest keys, which may_hold asks for first, are all split.
+SPLIT_TWELVE = ["cpl-flag-%02d" % n for n in range(1, 10)] + ["cpl-split-value-one-%02d-tail" % n for n in range(10, 13)]
+assert all(len(s) > 24 for s in SPLIT_TWELVE[9:]), "the split strings are longer than their 24-character keys"
+SPLIT_HOME = "UV_FLAGS = [%s]\n" % ", ".join(
+    '"%s" "%s"' % (s[:10], s[10:]) if len(s) > 24 else '"%s"' % s for s in SPLIT_TWELVE)
+MARK ="# copy-of: hooks/home_flags.py: the merge guard keeps this copy until the import lands\n"
 WORKFLOW_PATH = ".github/workflows/checks.yml"
 WORKFLOW = "name: checks\non: push\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n" + "".join(
     "      - name: Suite %02d\n        run: python3 lint/test_suite_%02d.py\n" % (n, n) for n in range(1, 13))
@@ -224,21 +230,25 @@ class RetypedCopies(unittest.TestCase):
     a workflow's step names or run commands."""
 
     def test_retyped_copy_is_refused_for_each_kind(self):
-        kinds = [
-            ("list", "hooks/copy_flags.py", py_list("UV_FLAGS", TWELVE)),
-            ("set", "hooks/copy_flags.py", py_list("UV_FLAGS", TWELVE, "{", "}")),
-            ("tuple", "hooks/copy_flags.py", py_list("UV_FLAGS", TWELVE, "(", ")")),
-            ("dict keys", "hooks/copy_flags.py", py_dict("UV_FLAGS", TWELVE)),
-            ("JSON array", "config/copy_flags.json", json_array(TWELVE)),
-        ]
-        for index, (kind, path, text) in enumerate(kinds):
-            with self.subTest(kind=kind):
-                root, base = make_repo("kind%d" % index, base={HOME: py_list("UV_FLAGS", TWELVE)}, head={path: text})
-                rc, out = check_range(root, base)
-                self.assertEqual(rc, 1, out)
-                self.assertIn("%s:1: copied-lists:" % path, out)
-                self.assertIn("held by %s:1" % HOME, out)
-                self.assertIn("import or read the home", out)
+        # Each kind is a copy of a plain home, and of a home whose three longest strings are each split over two literals:
+        # a home found only through its joined text is still a home.
+        homes = [("plain", py_list("UV_FLAGS", TWELVE), TWELVE), ("split", SPLIT_HOME, SPLIT_TWELVE)]
+        for home_kind, home_text, items in homes:
+            kinds = [
+                ("list", "hooks/copy_flags.py", py_list("UV_FLAGS", items)),
+                ("set", "hooks/copy_flags.py", py_list("UV_FLAGS", items, "{", "}")),
+                ("tuple", "hooks/copy_flags.py", py_list("UV_FLAGS", items, "(", ")")),
+                ("dict keys", "hooks/copy_flags.py", py_dict("UV_FLAGS", items)),
+                ("JSON array", "config/copy_flags.json", json_array(items)),
+            ]
+            for index, (kind, path, text) in enumerate(kinds):
+                with self.subTest(home=home_kind, kind=kind):
+                    root, base = make_repo("kind-%s-%d" % (home_kind, index), base={HOME: home_text}, head={path: text})
+                    rc, out = check_range(root, base)
+                    self.assertEqual(rc, 1, out)
+                    self.assertIn("%s:1: copied-lists:" % path, out)
+                    self.assertIn("held by %s:1" % HOME, out)
+                    self.assertIn("import or read the home", out)
 
     def test_copy_of_workflow_step_names_is_refused(self):
         # A CRLF workflow reads as its LF text, so a CRLF home and a CRLF copy are refused as the LF ones are.
@@ -813,6 +823,7 @@ VALUE_HOME = (
     'AUG_TEXT += "-tail"\n'
     'CALL_TEXT = "cpl-call-bound-one"\n'  # a name last bound by a call is no constant
     'CALL_TEXT = str("cpl-call-bound-two")\n'
+    'SPLIT_TEXT = "cpl-split-" "value-one-two-three"\n'  # one value over two literals, split inside its first 24 characters
 )
 
 
@@ -846,6 +857,7 @@ class ValuesRefused(unittest.TestCase):
             ("second name of a chain, same name", "CHAIN_TWO", "page-chain", "CHAIN_TWO", None),
             ("bound twice, the last value", "OTHER_BOUND", "cpl-new-bound-two", "REBOUND_TEXT", "REBOUND_TEXT",
              'REBOUND_TEXT = "cpl-new-bound-two"'),
+            ("split over two literals, another name", "OTHER_SPLIT", "cpl-split-value-one-two-three", "SPLIT_TEXT", "SPLIT_TEXT"),
         ]
         for row in rows:
             kind, name, value, home_name, as_name = row[:5]
