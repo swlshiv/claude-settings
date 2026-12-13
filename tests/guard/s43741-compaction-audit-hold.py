@@ -437,22 +437,24 @@ def _ah_stop_with_report_runs_rewrite_check():
     return True, "after the report, Stop runs the rewrite check and blocks on the MISSING token"
 
 
-# A background worker that ended before the audit: the audit lists its id as MISSING. The agent is gone, so Stop requires
-# nothing of it; the reply's `#40001` token in the same list still blocks.
-AH_ENDED_AGENT = "b3d7e91f0c4a2e86"                 # a background worker's id; its completed notice is in the transcript
-AH_WORKER_INPUT = {"description": "worker", "prompt": "Write the report for the lane.", "run_in_background": True}
-AH_ENDED_REPLY = ("MISSING\n- `#40001` open PR with no line in the handoff\n- `%s` worker report not in the handoff\n"
+# A background agent that ended before the audit: the audit lists its id as MISSING. Stop still requires that token: the
+# audit's list is the word that counts, and only Stop's list of running agents drops an ended one (decision
+# precompact-handoff, item 4).
+AH_ENDED_AGENT = "b3d7e91f0c4a2e86"                 # a background agent's id; its completed notice is in the transcript
+AH_ENDED_INPUT = {"description": "lane report", "prompt": "Write the report for the lane.", "run_in_background": True}
+AH_ENDED_REPLY = ("MISSING\n- `#40001` open PR with no line in the handoff\n- `%s` agent report not in the handoff\n"
                   "DONE\n- `#40002` merged\n" % AH_ENDED_AGENT)
 
 
 @ah_timed
-def _ah_stop_skips_ended_agent_token():
-    """RED: a MISSING token that names a background agent which has ended is not required at Stop: the agent is gone, so its
-    token blocks nothing. The reply's `#40001` token still blocks (the control)."""
-    # scan_jobs counts a background agent only with status async_launched, so the worker's launch carries it.
+def _ah_stop_requires_ended_agent_token():
+    """RED: a MISSING token that names a background agent which has ended is still required at Stop, listed as MISSING and
+    not as a running agent. The reply's `#40001` token blocks too (the control). Red on the head code, which drops an ended
+    agent's token from the MISSING list."""
+    # scan_jobs counts a background agent only with status async_launched, so the agent's launch carries it.
     launch = ah_line("user", [{"type": "tool_result", "tool_use_id": "w1", "content": "Async agent launched. agentId: " + AH_ENDED_AGENT}],
                      AH_RUNNING, toolUseResult={"isAsync": True, "status": "async_launched", "agentId": AH_ENDED_AGENT})
-    lines = [ah_spawn("w1", AH_RUNNING, tool_input=AH_WORKER_INPUT), launch,
+    lines = [ah_spawn("w1", AH_RUNNING, tool_input=AH_ENDED_INPUT), launch,
              ah_notice(AH_ENDED_AGENT, AH_RUNNING), ah_spawn("t1", AH_RUNNING)]
     folder, cfg, where, flag, why = ah_setup("stop-ended", lines)
     if why:
@@ -466,9 +468,10 @@ def _ah_stop_skips_ended_agent_token():
     blocked, reason = ah_stop_block(ah_stop(folder, cfg, where))
     if not blocked or "#40001" not in reason:
         return False, "the control: Stop did not block on the reply's MISSING #40001 token: %r" % reason[:160]
-    if AH_ENDED_AGENT in reason:
-        return False, "Stop requires the MISSING token of a background agent that has ended: %r" % reason[:160]
-    return True, "Stop blocks on the MISSING #40001 token and not on the ended agent's MISSING token"
+    missing = "`%s` (%s)" % (AH_ENDED_AGENT, _hu_reread().REWRITE_WHY["missing"])
+    if missing not in reason:
+        return False, "Stop does not require the MISSING token of a background agent that has ended: %r" % reason[:160]
+    return True, "Stop requires the MISSING token of a background agent that has ended, and lists it as MISSING"
 
 
 @ah_timed
@@ -1302,8 +1305,8 @@ AH_CHECKS = (
      _ah_stop_passes_while_held),
     ("compaction-audit hold: after the report, Stop runs the rewrite check and blocks on a MISSING token",
      _ah_stop_with_report_runs_rewrite_check),
-    ("compaction-audit hold: Stop blocks on the reply's MISSING #40001 token and not on an ended agent's MISSING token",
-     _ah_stop_skips_ended_agent_token),
+    ("compaction-audit hold: Stop requires the MISSING token of a background agent that has ended, as the audit lists it",
+     _ah_stop_requires_ended_agent_token),
     ("compaction-audit hold: a background agent's completed notice with no reply opens the hold on the next call",
      _ah_gone_no_report_opens),
     ("compaction-audit hold: a completed audit followed by a later reported spawn opens the hold on the next call",
