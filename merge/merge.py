@@ -312,7 +312,7 @@ git push there (default_lock). Its proxy refuses a ref delete: the lock is relea
 Under a merge_queue rule on the base (Host.queue_rule, read under every merge.requiredChecks value) the merge call is an enqueue, not the PUT: after the same gates, on a green head only
 (no lane-lint lift), Host.enqueue sends the one GraphQL write, enqueuePullRequest at the proven head, and the run prints QUEUED_LINE and ends. A cloud session prints the MCP auto-merge call instead.
 `merge N --confirm` on a pull request the queue merged runs the after-merge steps alone (confirm_merged). It takes no merge lock; after_landed holds the clone's after-merge lock (after_merge_lock) around the local base and afterMerge, waiting for another run's turn at most AFTER_MERGE_LOCK_WAIT_SECONDS.
-An enqueue takes no merge lock (confirm): GitHub's queue orders the merges. Before it, enqueue_step test-merges the head with each queue entry's head (Host.queue_entries, `git merge-tree`) and refuses on a conflict, naming the entry and files. A PUT merge (no queue rule) takes the merge lock and stops at once on a live one. Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
+An enqueue holds the merge lock only around the record-number claim and its push (confirm), and takes none when nothing is claimed: GitHub's queue orders the merges. Before it, enqueue_step test-merges the head with each queue entry's head (Host.queue_entries, `git merge-tree`) and refuses on a conflict, naming the entry and files. A PUT merge (no queue rule) takes the merge lock and stops at once on a live one. Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
 """
 import argparse, ast, calendar, collections, concurrent.futures, contextlib, datetime, email.utils, fnmatch, functools, hashlib, importlib.util, inspect, io, json, math, os, pathlib, re, shlex, shutil, posixpath, signal, socket, subprocess, sys, tempfile, threading, time, urllib.parse, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
@@ -7057,7 +7057,7 @@ def lock_limit(name):
 
 def take_merge_lock(lock, base):
     """The one place the merge lock is taken: the PUT merge's, always for the fixed LOCK_TTL_SECONDS. A live lock stops the run at once (Held). An enqueue under a merge_queue rule
-    takes no merge lock (confirm): GitHub's queue orders the merges."""
+    holds it only around the record-number claim and its push (confirm): GitHub's queue orders the merges."""
     return lock.acquire(base, LOCK_TTL_SECONDS)
 
 def debt_check_lock_seconds():
@@ -7350,8 +7350,8 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
         return confirm_merged(root, cfg, n, host, info)
     lock.holder = {"pr": n, "branch": info["branch"], "session": session}
     lifts = {}  # each reason flag that lifts a check in this run, for the merge commit message
-    queued = bool(getattr(host, "queue_rule", lambda: None)())  # read before any lock: a run under a merge_queue rule enqueues and takes no merge lock, a PUT merge takes it. A failed read stops here, before any push. The read is kept for the run
-    token = None  # None: no lock is held (an enqueue, or a lock released before the draft step)
+    queued = bool(getattr(host, "queue_rule", lambda: None)())  # read before any lock: a run under a merge_queue rule takes the lock only around its claim (below), a PUT merge takes it here. A failed read stops here, before any push. The read is kept for the run
+    token = None  # None: no lock is held (a queue run before its claim, or a lock released after it or before the draft step)
     if not queued:
         with timed_phase("lock"):
             token = take_merge_lock(lock, base)
@@ -7469,7 +7469,14 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                 raise Stop(f"{info['head'][:7]} on {branch} holds a Record-claim, and {base} is not the default branch {STAMP_CITE}. Revert that commit and run again.")
             say(f"merge: {base} is not the default branch. Ids stay pending; nothing to claim.")
         else:
+            if queue and stamp_cfg:  # a queue run holds the merge lock for one span only: the record-number claim and its push, so two runs never claim one number (rule git-slug-then-claim-number)
+                with timed_phase("claim-lock"):
+                    token = take_merge_lock(lock, base)
+                host.before_wait = getattr(lock, "extend_for", None)
             trailer = do_claim(wt, stamp_cfg, base_ref) if stamp_cfg else None  # over a resumed claim too: a record still pending gets a claim commit of its own
+            if not trailer and token is not None:  # nothing was claimed: the lock is no longer needed
+                lock.release(base, token)
+                token = host.before_wait = None
             claimed = bool(resumed or trailer)
             if resumed and not trailer:
                 claim_sha = info["head"]
@@ -7507,6 +7514,9 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                     raise Stop(stale_merge_text(n, base_ref, pushed=False) + f" {RECORDS_CITE}")
                 push_branch(wt, branch)
                 pushed = True
+                if token is not None:  # the claim is on origin: no wait and no enqueue runs under the lock
+                    lock.release(base, token)
+                    token = host.before_wait = None
                 say(f"merge: {trailer or 'the records page'} pushed to {branch} at {claim_sha[:9]}.")
                 if no_ci:  # no run starts on the pushed commit, so there is no second step to wait for: the merge call names it once GitHub shows it
                     if queue:  # the wait is up to five minutes
