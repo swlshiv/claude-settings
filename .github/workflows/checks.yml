@@ -50,7 +50,7 @@ jobs:
   # everything. It also writes queue_proven (owner, 23:21 CST Dec 12, 2026), true when a merge queue run of this very commit passed in
   # full. Scope turns pr_full off on it, so the daily skips the heavy jobs that queue run proved (the same jobs a pull request skips behind a
   # merge queue) and runs the rest: the macOS jobs, the Windows guard shards 2 to 5 and merge shards 2 to 10, mutation-report (it keeps its job, and its action builds no report on a schedule), and the lint jobs checks, checks-2,
-  # checks-3 and checks-debt-retire. A skipped job leaves the run a success, so stable (stable.yml) still moves on it. Any failed read writes false.
+  # checks-3, checks-4 and checks-debt-retire. A skipped job leaves the run a success, so stable (stable.yml) still moves on it. Any failed read writes false.
   # The job itself starts on every event and its steps run on a schedule only: a job-level `if` would leave it skipped,
   # and a skipped ancestor skips every job behind scope. Reads per daily: one schedule runs read, one push runs read per page of 100, up to 5 pages,
   # no jobs read for the skip; the queue proof adds one runs read and, when the commit has a queue run, one jobs read.
@@ -117,7 +117,7 @@ jobs:
 
   # Decides which jobs and suites a run needs (.github/scripts/ci-scope.sh). Every other job
   # needs it. An error in the script turns every flag on, never off. A job behind a scope flag always runs; its steps skip when the flag is off.
-  # A draft PR runs this job too, with pr_full false (the fast-PR form, DRAFT below): every heavy job skips, and the lint family (`checks`, `checks-2`, `checks-3`) runs the
+  # A draft PR runs this job too, with pr_full false (the fast-PR form, DRAFT below): every heavy job skips, and the lint family (`checks`, `checks-2`, `checks-3`, `checks-4`) runs the
   # ready checks (merge.readyChecks), which `merge --ready` reads from this run instead of running them again on the Mac (decision lanes-run-no-full-ci-job).
   # It also skips on a daily run whose skip job said skip. The skip job runs on every event, and its steps run on a schedule only, so
   # off a schedule its skip output is empty. A failed skip job also has no skip output, which reads as not-skip, and !cancelled() keeps scope running.
@@ -651,7 +651,7 @@ jobs:
   checks-2:
     runs-on: ubuntu-latest
     # The Refusal settle through Verdict runner suites of the old `checks` job, split off for wall time (the old job took 38.2 min at the median). merge.lintJobs
-    # (.github/stamp.json) names checks, checks-2 and checks-3 as the lint family, so `ci-job checks --lint` plans the lint steps of all three.
+    # (.github/stamp.json) names checks to checks-4 as the lint family, so `ci-job checks --lint` plans the lint steps of all four.
     needs: [scope]
     # A comment-only delta does not start it: every step here carries the records-only guard, or is setup for one that does. The if is the run guard and the records-only skip alone.
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' }}
@@ -1197,7 +1197,7 @@ jobs:
           job: checks-debt-retire
 
   # The `checks` job split by test family, for wall time: it took 35.1 min over 161 serial steps in run 43234925158 (batch 103),
-  # and no one suite dominated. The lint steps stay in the lint family, `checks`, `checks-2` and `checks-3` (merge.lintJobs in .github/stamp.json;
+  # and no one suite dominated. The lint steps stay in the lint family, `checks` to `checks-4` (merge.lintJobs in .github/stamp.json;
   # merge.py's lane lint runs `bin/ci-job checks --lint`, which plans the family). This job holds the hooks/ suites. checks-rest holds the other suites.
   # lint/test_windows_split.py proves each old step still runs in exactly one of the three, with its `if:`, `shell:` and env.
   checks-hooks:
