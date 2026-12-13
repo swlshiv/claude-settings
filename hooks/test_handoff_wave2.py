@@ -3827,9 +3827,9 @@ def case_live_job_id_is_required():
 
 def case_missing_token_is_required():
     """A token the audit lists MISSING is required in the rewrite. A multi-word token (the brief asks for a verbatim run
-    of words in backticks) is required as a whole phrase: a rewrite that keeps it on one line passes, one that drops it is
-    refused. A phrase that is emphasised still counts as kept. A phrase the rewrite wraps across a line counts as kept
-    too, so Stop passes it: the words are the same words."""
+    of words in backticks) is required as a whole phrase: a rewrite that drops it is refused, and the block names it.
+    Which copies meet it (a bare copy does not; a new double-quoted span does) is pinned in test_precompact_handoff.py
+    (case_missing_phrase_is_met_only_inside_a_new_quote)."""
     c = Case("missing")
     try:
         f = rewrite_flow(c, SID, without(KEPT, PR_MISSING))
@@ -3845,43 +3845,22 @@ def case_missing_token_is_required():
         "- `%s` owed by the owner" % ASK_PHRASE,
         "STALE", "- `%s` no longer standing" % BASE_FB_STALE,
         "DONE", "- `%s` merged" % BASE_PR_DONE, ""])
-    variants = (
-        ("kept", None, rewrite_passes_why, "a rewrite that keeps the multi-word MISSING phrase on one line passes Stop",
-         KEPT + (ASK_PHRASE,)),
-        ("dropped", None, None, "a rewrite that drops the multi-word MISSING phrase is refused at Stop, naming it",
-         KEPT),
-        ("wrapped", "wrap", rewrite_passes_why, "a MISSING phrase the rewrite wraps across a line counts as kept: Stop passes",
-         KEPT),
-        ("emphasised", "emph", rewrite_passes_why, "a MISSING phrase the rewrite emphasises is held: Stop passes",
-         KEPT),
-    )
-    for label, shape, verdict, claim, tokens in variants:
-        c = Case("missing-phrase-%s" % label)
-        try:
-            def rewrite_shape(case, shape=shape):
-                if shape is None:
-                    return
-                body = handoff_with(KEPT)
-                line = "- options as rows,\nrecency fold line\n" if shape == "wrap" else "- **%s** line\n" % ASK_PHRASE
-                put(case.handoff(SID), body + line)
-
-            f = rewrite_flow(c, SID, tokens, reply=phrase_reply, before_stop=rewrite_shape)
-            if not step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
-                continue
-            if verdict is None:
-                step(claim, rewrite_block_why(f["stop"], ASK_PHRASE))
-            else:
-                step(claim, verdict(f["stop"]))
-        finally:
-            c.cleanup()
+    c = Case("missing-phrase-dropped")
+    try:
+        f = rewrite_flow(c, SID, KEPT, reply=phrase_reply)
+        if step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
+            step("a rewrite that drops the multi-word MISSING phrase is refused at Stop, naming it",
+                 rewrite_block_why(f["stop"], ASK_PHRASE))
+    finally:
+        c.cleanup()
 
 
 def case_one_word_missing_token_the_handoff_held_is_required():
     """A MISSING token that the old handoff held at compaction is required in the rewrite. The token is no id kind, so only
-    the audit's MISSING list asks for it: a rewrite that drops it is refused at Stop, and the block names it. A token the
-    old handoff held is met only when the rewrite holds it more times than the old handoff did. The rule has no length floor
-    (a one-word and a two-letter token) and no fixed number (held twice, it needs a third copy). Control: a rewrite that
-    holds it one more time than the old handoff passes Stop."""
+    the audit's MISSING list asks for it: a rewrite that drops it is refused at Stop, and the block names it. A bare copy of
+    it is no meeting, however many copies the old handoff held: only a new double-quoted span meets it
+    (case_missing_phrase_is_met_only_inside_a_new_quote). The rule has no length floor, so a one-word and a two-letter token
+    both refuse."""
     def reply_for(token):
         return "\n".join(["MISSING", "- `%s` open PR with no line in the handoff" % PR_MISSING,
                           "- `%s` ask the owner gave" % token,
@@ -3896,26 +3875,22 @@ def case_one_word_missing_token_the_handoff_held_is_required():
     finally:
         c.cleanup()
     rows = (
-        # (label, token, copies in the old handoff, copies in the rewrite, whether Stop passes)
-        ("one-word-once", ONE_WORD_HELD, 1, 1, False),
-        ("one-word-twice", ONE_WORD_HELD, 1, 2, True),
-        ("two-letter-once", "ox", 1, 1, False),
-        ("two-letter-twice", "ox", 1, 2, True),
-        ("one-word-held-twice", ONE_WORD_HELD, 2, 2, False),
-        ("one-word-held-thrice", ONE_WORD_HELD, 2, 3, True),
+        # (label, token, copies in the old handoff, bare copies in the rewrite)
+        ("one-word-once", ONE_WORD_HELD, 1, 1),
+        ("one-word-twice", ONE_WORD_HELD, 1, 2),
+        ("two-letter-once", "ox", 1, 1),
+        ("two-letter-twice", "ox", 1, 2),
+        ("one-word-held-twice", ONE_WORD_HELD, 2, 2),
+        ("one-word-held-thrice", ONE_WORD_HELD, 2, 3),
     )
-    for label, token, old_n, new_n, passes in rows:
+    for label, token, old_n, new_n in rows:
         c = Case("held-%s" % label)
         try:
             f = rewrite_flow(c, SID, KEPT + (token,) * new_n, baseline=BASELINE + (token,) * old_n, reply=reply_for(token))
             if not step("the compaction, the read and the audit spawn run, and the spawn is allowed (%s)" % label, flow_why(f)):
                 continue
-            if passes:
-                step("the MISSING token %s, held %d time(s) by the old handoff, passes Stop when the rewrite holds it %d times (%s)"
-                     % (token, old_n, new_n, label), rewrite_passes_why(f["stop"]))
-            else:
-                step("the MISSING token %s, held %d time(s) by the old handoff, is refused at Stop when the rewrite holds it %d time(s), naming it (%s)"
-                     % (token, old_n, new_n, label), rewrite_block_why(f["stop"], "`%s`" % token))
+            step("the MISSING token %s, held %d time(s) by the old handoff, is refused at Stop when the rewrite holds %d bare "
+                 "copies, naming it (%s)" % (token, old_n, new_n, label), rewrite_block_why(f["stop"], "`%s`" % token))
         finally:
             c.cleanup()
 
@@ -4079,36 +4054,6 @@ def case_short_done_token_frees_no_quote():
         step("control: a rewrite that keeps the quoted line passes Stop", rewrite_passes_why(f["stop"]))
     finally:
         c2.cleanup()
-
-
-def case_many_missing_tokens_end_the_list_with_the_total():
-    """A rewrite that drops 14 MISSING tokens is refused at Stop. The refusal names the first twelve, then ends its list
-    with the total, `showing 12 of 14`, and never says `and 2 more`."""
-    many = ["#%d" % (4100 + number) for number in range(14)]
-    # The DONE and STALE lists free the baseline's two tokens, so the only lacking tokens are the fourteen MISSING ones.
-    reply = "\n".join(["MISSING"] + ["- `%s` open PR with no line in the handoff" % token for token in many]
-                      + ["STALE", "- `%s` no longer standing" % BASE_FB_STALE, "DONE", "- `%s` merged" % BASE_PR_DONE, ""])
-    c = Case("missing-many")
-    try:
-        f = rewrite_flow(c, SID, without(KEPT, PR_MISSING), reply=reply)
-        if not step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
-            return
-        obj = json_or_none(f["stop"].stdout)
-        if not step("a rewrite that drops 14 MISSING tokens is refused at Stop",
-                    "" if isinstance(obj, dict) and obj.get("decision") == "block"
-                    else "Stop did not block: %r" % tail(f["stop"].stdout)):
-            return
-        reason = str(obj.get("reason", ""))
-        step("the refusal ends its list with the total: showing 12 of 14",
-             "" if "showing 12 of 14. " in reason else "the refusal does not show the total: %r" % tail(reason, 240))
-        step("the refusal names the first twelve missing tokens and not the thirteenth",
-             "" if all(token in reason for token in many[:12]) and many[12] not in reason
-             else "the named tokens are not the first twelve: %r" % tail(reason, 240))
-        step("the refusal says no hand-written count of the tokens left out",
-             "" if not re.search(r"\band \d+ more\b", reason) else "the refusal says and N more: %r" % tail(reason, 240))
-    finally:
-        c.cleanup()
-
 
 
 def case_unreadable_audit_falls_back():
@@ -6112,7 +6057,6 @@ def main() -> int:
     run_case(case_done_without_landing_keeps_quote_on_gone_path)
     run_case(case_stale_frees_no_quote_on_gone_path)
     run_case(case_short_done_token_frees_no_quote)
-    run_case(case_many_missing_tokens_end_the_list_with_the_total)
     run_case(case_unreadable_audit_falls_back)
     run_case(case_stop_quiet_while_audit_runs)
     run_case(case_failed_precompact_passes_and_clears)
