@@ -434,7 +434,7 @@ def capture(raw, stamp):
         print(not_saved("message", err))
         return
     if is_mid_turn_record(rec):
-        mark_mid_turn(hook.get("session_id"), stamp, prompt)
+        mark_mid_turn(hook.get("session_id"), stamp, words)
     try:
         bind_repo(hook.get("session_id"), hook.get("cwd"))
     except (OSError, ValueError) as e:  # the message is saved; only the repeat check loses this inbox
