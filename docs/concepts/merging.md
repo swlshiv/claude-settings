@@ -44,6 +44,7 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 - ruling: own-850-a-lane-lint-carries-clean-main-merge
 - ruling: own-791-2-narrow-revert-first
 - ruling: own-840-a-ready-merges-main-skip-page-commits
+- ruling: own-1072-skip-main-in-clean-merge
 - ruling: own-847-a-line-19-same-exception
 - ruling: own-846-a-clean-merge-main-no-verifier
 - ruling: own-823-b-revert-merge-lifts-red
@@ -106,10 +107,11 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 26300381e70e44bb33231bc5daf16d3df3b3b0a5
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit fda6fbb0eddf09540f0625fae7101a595bc138ca
+Built from records commit 38b41a2b1c8b0da27352ec8e5e356b7e74ee247c
 
+- owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
@@ -241,6 +243,7 @@ Built from records commit fda6fbb0eddf09540f0625fae7101a595bc138ca
 - record, no date: "Wrong session." — session-tiers, no step
 - record, 2026-11-15: "Delegation duties" — session-tiers, no step
 - record, 2026-11-10: "Work follows size" — session-tiers, no step
+- record, 2026-11-16: "A spawner builds what the owner asks, and lands it on main" — session-tiers, no step
 - record, 2026-11-10: "The owner talks in two places" — session-tiers, no step
 - record, 2026-10-29: "Triage feeds the lanes" — session-tiers, no step
 - record, 2026-10-29: "No owner step for work he signed off" — session-tiers, no step
