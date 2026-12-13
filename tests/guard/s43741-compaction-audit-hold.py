@@ -8,17 +8,19 @@ FAMILY = "compaction-audit"
 # denied owes the audit again. There is no release by time (decision precompact-handoff, item 21): an agent silent for
 # AUDIT_SILENCE_SECONDS (600 s, from the later of its spawn and its own transcript's mtime), an unreadable session
 # transcript and a TaskStop of the audit agent write `paused`, and so does a failed, killed or stopped end notice with no
-# reply; a notice after a TaskStop does not clear that pause. A restart does not reach the hold: no SessionStart entry that
-# runs --reorient matches `resume` (settings.json). A paused flag refuses every call,
-# names the owner's `override compaction-audit`, and only the owner's word ends it: no PostCompact, SessionEnd, sweep or
-# restart clears it. The guard's matcher (settings.json) holds no TaskStop, CronCreate or ScheduleWakeup, so no case pins
+# reply; a notice after a TaskStop does not clear that pause. A restart reaches the hold only through a restart notice in
+# the transcript that names the agent (`are now stopped`, then `(task <id>)`). No SessionStart entry that runs --reorient
+# matches `resume` (settings.json). A paused flag refuses every call and names the owner's `override compaction-audit`.
+# No path ends a pause: no PostCompact, SessionEnd, sweep or restart clears it, and the override lifts only the next
+# refusal, once; the flag still reads `paused`, so the call after it is refused again. The guard's matcher (settings.json)
+# holds no TaskStop, CronCreate or ScheduleWakeup, so no case pins
 # the guard passing one of them; a check-in's wake still runs a Stop, which pauses a still-silent agent (owner's page item
 # 1146). The cases below read the flag file's text, `paused`, not the constant's name, so a missing name is never their red.
 # The cases run the real guard as a subprocess (ca_call), and reread_check's --stop and its file hooks (ca_hook, ca_stop).
 # Every case runs on a synthetic clock: LOCAL_TIME_NOW, which local_time.clock() reads. Each case's first step asserts that
 # the flag holds right after the spawn (ah_spawn_held): a guard that clears the flag in the spawn's own call fails it.
 # Helpers: ca_copy, ca_config, ca_owed, ca_call, ca_hook, ca_crash_line, CA_* (section 43700); _decision, ov_want (35642,
-# 36421); hu_config (37949); _hu_reread (37949); cd_call, CD_FULL, CD_SWEEP (43721).
+# 36421); hu_config (37949); _hu_reread (37949); cd_call, CD_FULL, CD_SWEEP (43721); fg_restart_reminder (43502).
 AH_RULE = "compaction-audit"
 AH_NOW = "2026-11-30T18:00:00+00:00"        # LOCAL_TIME_NOW for every case
 AH_BASE = datetime(2026, 11, 30, 18, 0, 0)  # the same instant, naive, as the transcript stamps are cut from it
@@ -600,8 +602,8 @@ def _ah_no_transcript_path_clears_at_spawn():
 @ah_timed
 def _ah_held_refusal_names_no_release_hour():
     """RED: the held refusal names no clock hour for the hold to open. The hold has no release by time (decision
-    precompact-handoff, item 21): it ends at the report, the end notice or the owner's word, so a clock hour would promise
-    a release that does not come. Red on the old code, which names the hour its 20-minute cap opens the hold."""
+    precompact-handoff, item 21): it ends at the report or the end notice, so a clock hour would promise a release that does
+    not come. Red on the old code, which names the hour its 20-minute cap opens the hold."""
     lines = [ah_spawn("t1", AH_RUNNING)]
     folder, cfg, where, flag, why = ah_setup("expiry", lines)
     if why:
@@ -615,7 +617,7 @@ def _ah_held_refusal_names_no_release_hour():
         return False, "a Bash call while the audit agent runs: " + why
     if re.search(r"\d{1,2}:\d{2}", got[1]):
         return False, "the held refusal names a clock hour the hold opens at, which no release by time keeps: %s" % got[1][:160]
-    return True, "the held refusal names no clock hour: the hold ends at the report, the end notice or the owner's word"
+    return True, "the held refusal names no clock hour: the hold ends at the report or the end notice"
 
 
 @ah_timed
@@ -944,6 +946,28 @@ def _ah_stop_then_notice_pauses(status):
 
 
 @ah_timed
+def _ah_restart_notice_pauses():
+    """RED: a restart notice that names the audit agent (`are now stopped`, then `(task <id>)`), with no reply, pauses the
+    hold: the next call is refused naming the owner's override, and the flag reads paused. A control first: before the
+    notice, a running agent that is not silent holds the call, so the pause can only come from the notice. Red on the
+    mutant that drops the reminder path of stall_watch.closed_by_notice: the agent then reads as running and holds."""
+    folder, cfg, where, flag, why = ah_agent_setup("restart", AH_RUNNING, AH_RUNNING)
+    if why:
+        return False, why
+    why = ah_spawn_held(folder, cfg, where, flag)
+    if why:
+        return False, why
+    why = ah_held_refusal(folder, cfg, where)
+    if why:
+        return False, "control: a running audit agent does not hold the session before the restart notice: " + why
+    lines = [ah_spawn("t1", AH_RUNNING), ah_launch("t1", AH_AGENT, AH_RUNNING)]
+    ah_write_transcript(where, lines + [json.dumps(fg_restart_reminder([AH_AGENT]))])
+    ah_mtime(os.path.join(where, CA_TRANSCRIPT), 0)
+    why = ah_paused(folder, cfg, where, flag)
+    return (False, why) if why else (True, "a restart notice that names the audit agent pauses the hold: the next call is refused")
+
+
+@ah_timed
 def _ah_post_compact_keeps_pause():
     """RED: PostCompact does not end a pause: with the flag reading paused, PostCompact leaves it paused. Red on the old code,
     which writes the owed flag `1` over it."""
@@ -961,7 +985,7 @@ def _ah_post_compact_keeps_pause():
 
 @ah_timed
 def _ah_session_end_keeps_pause():
-    """RED: SessionEnd with reason clear does not delete a paused audit flag: the pause is the owner's to end. Red on the old
+    """RED: SessionEnd with reason clear does not delete a paused audit flag: no path ends a pause. Red on the old
     code, which removes the audit flag with the other flags of the old session."""
     folder, cfg, where, _flag, why = ah_setup("keep-end", None)
     if why:
@@ -1080,6 +1104,8 @@ AH_CHECKS = (
      _ah_fresh_agent_write_keeps_old_spawn_held),
     ("compaction-audit hold: a TaskStop of the audit agent pauses the hold, a killed or completed notice after it does not clear the pause, and a prefix id does not",
      _ah_task_stop_pauses),
+    ("compaction-audit hold: a restart notice that names the audit agent pauses the hold, and the pause holds",
+     _ah_restart_notice_pauses),
     ("compaction-audit hold: a failed audit agent's notice with no reply pauses the hold, and the pause holds",
      _ah_failed_notice_pauses),
     ("compaction-audit hold: a killed audit agent's notice with no reply pauses the hold, and the pause holds",
