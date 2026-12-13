@@ -44,23 +44,25 @@ def archive_case_name(name, tool):
     return name if tool == ARCHIVE_TOOL else name + " (desktop archive tool)"
 
 
-def archive_refuse(name, transcript, env_path, carries=(), lacks=(), agent_id=None, target=ROLE_OTHER, tools=ARCHIVE_TOOLS):
+def archive_refuse(name, transcript, env_path, carries=(), lacks=(), agent_id=None, target=ROLE_OTHER, tools=ARCHIVE_TOOLS,
+                   cwd=NOGIT):
     """An archive of the target the guard refuses, on each of `tools` (ARCHIVE_TOOLS by default): the same reason on both. The
     reason names its rule, never the tool. `lacks` adds fragments the reason must not hold, so a case can tell one refusal
     reason from another. `agent_id`, when given, makes the call an agent's, as the harness sends it. `target` is the
-    session the archive names. `tools` narrows the case to one tool, for a record only that tool's shape reads."""
+    session the archive names. `tools` narrows the case to one tool, for a record only that tool's shape reads. `cwd` is
+    the folder the guard runs in (NOGIT: no git tree)."""
     more = (lacks,) if isinstance(lacks, str) else tuple(lacks)
     for tool in tools:
-        add("lane-closes-after-records: " + archive_case_name(name, tool), "deny", rule=ARCHIVE_RULE, tool=tool, cwd=NOGIT,
+        add("lane-closes-after-records: " + archive_case_name(name, tool), "deny", rule=ARCHIVE_RULE, tool=tool, cwd=cwd,
             lacks=ARCHIVE_NAMED + more, carries=carries, transcript=transcript, env=ROLE_ENV, env_path=env_path,
             session_id=target, agent_id=agent_id)
 
 
-def archive_allow(name, transcript, env_path, agent_id=None, target=ROLE_OTHER, tools=ARCHIVE_TOOLS):
-    """An archive of the target the guard lets through silently, on each of `tools`. `agent_id`, `target` and `tools` as in
-    archive_refuse."""
+def archive_allow(name, transcript, env_path, agent_id=None, target=ROLE_OTHER, tools=ARCHIVE_TOOLS, cwd=NOGIT):
+    """An archive of the target the guard lets through silently, on each of `tools`. `agent_id`, `target`, `tools` and `cwd`
+    as in archive_refuse."""
     for tool in tools:
-        add("lane-closes-after-records: " + archive_case_name(name, tool), "allow", tool=tool, cwd=NOGIT, silent=True,
+        add("lane-closes-after-records: " + archive_case_name(name, tool), "allow", tool=tool, cwd=cwd, silent=True,
             transcript=transcript, env=ROLE_ENV, env_path=env_path, session_id=target, agent_id=agent_id)
 
 
@@ -216,14 +218,18 @@ DESK_TOOLS = (DESKTOP_ARCHIVE_TOOL,)  # a desktop-shaped record is read on the d
 DESK_LANE = "local_5a1e0d10-0000-4000-8000-00000000d501"  # the lane the archive names
 DESK_OTHER = "local_5a1e0d10-0000-4000-8000-00000000d502"  # another desktop session
 DESK_PARENT = "local_5a1e0d10-0000-4000-8000-00000000d503"  # the lane's parent session
+DESK_REPO = os.path.join(ROOT, "desk-repo")  # the git tree a desktop record names as its worktree, built by build_desk_repo
+DESK_BRANCH_BEHIND = "claude/desk-behind-x1"  # a branch at main's first commit: origin/main is ahead of it, on no pull request
+DESK_BRANCH_AHEAD = "claude/desk-ahead-x1"    # a branch with one commit on top of origin/main, on no pull request
 ARCHIVE_TAGS_PIN = ("no cs-step tag or no cs-repo tag",)  # the tags reason: a desktop record has no tags, so it never names one
 
 
-def desk_record(session, parent=None, branch=None, pr_number=None, pr_state=None):
-    """The get_session result of a desktop session: the keys the desktop tool returns, as bare JSON."""
+def desk_record(session, parent=None, branch=None, pr_number=None, pr_state=None, worktree="/work/desktop-lane"):
+    """The get_session result of a desktop session: the keys the desktop tool returns, as bare JSON. `worktree` is its
+    worktreePath, the folder the branch is read in when a case names a git tree there."""
     return json.dumps({"sessionId": session, "title": "a desktop lane session", "branch": branch, "prNumber": pr_number,
                        "prState": pr_state, "parentSessionId": parent, "isArchived": False, "isRunning": False,
-                       "worktreePath": "/work/desktop-lane", "isRemote": False, "state": "idle", "group": None})
+                       "worktreePath": worktree, "isRemote": False, "state": "idle", "group": None})
 
 
 def desk_call(tool_id, body, target=DESK_LANE):
@@ -247,7 +253,14 @@ ARCH_STEER_FIXTURES = {
     # Desktop-shaped records: a lane with its pull request OPEN, with a branch and no pull request, and MERGED and CLOSED;
     # and a session with no parentSessionId, which is not a lane.
     "desk-lane-open": desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=ARCH_BRANCH, pr_number=4681, pr_state="OPEN")),
-    "desk-lane-no-pr": desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=ARCH_BRANCH)),
+    # A lane on no pull request, its branch read in DESK_REPO: behind origin/main, or ahead of it. And the same behind lane
+    # in a folder that is no git tree, where the compare cannot run.
+    "desk-lane-no-pr-behind": desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=DESK_BRANCH_BEHIND,
+                                                          worktree=DESK_REPO)),
+    "desk-lane-no-pr-ahead": desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=DESK_BRANCH_AHEAD,
+                                                         worktree=DESK_REPO)),
+    "desk-lane-no-pr-no-tree": desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=DESK_BRANCH_BEHIND,
+                                                           worktree=NOGIT)),
     "desk-lane-merged": desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=ARCH_BRANCH, pr_number=4681, pr_state="MERGED")),
     "desk-lane-closed": desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=ARCH_BRANCH, pr_number=4681, pr_state="CLOSED")),
     "desk-not-lane": desk_call("d1", desk_record(DESK_LANE, branch=ARCH_BRANCH, pr_number=4681, pr_state="OPEN")),
@@ -558,10 +571,49 @@ ARCHIVE_READ_LACKS = (ARCHIVE_NOPR_PIN[0], ARCH_BRANCH)  # a read-failure refusa
 archive_refuse("a desktop-shaped record of a lane whose pull request is OPEN is refused for that pull request",
                archive_steer_path("desk-lane-open"), fake_gh_path(ARCHCLOSED), carries=ARCHIVE_OPEN_PIN,
                lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_TAGS_PIN, target=DESK_LANE, tools=DESK_TOOLS)
-archive_refuse("a desktop-shaped record of a lane with a branch and no pull request is refused for that missing pull request",
-               archive_steer_path("desk-lane-no-pr"), fake_gh_path(ARCHCLOSED), carries=ARCHIVE_NOPR_PIN,
+def build_desk_repo():
+    """The git tree the desktop cases read. main has two commits, and origin/main is its second: set with update-ref, never
+    pushed, so no real origin is read or moved. A branch at main's first commit is behind origin/main; a branch with one
+    commit of its own is ahead. A control reads both compares the cases assume, so a broken build stops the run."""
+    os.makedirs(DESK_REPO, exist_ok=True)
+    desk_git("init", "-q")
+    desk_git("symbolic-ref", "HEAD", "refs/heads/main")
+    desk_git(*IDENT, "commit", "-q", "--allow-empty", "-m", "fixture: main, first")
+    desk_git("branch", DESK_BRANCH_BEHIND)
+    desk_git(*IDENT, "commit", "-q", "--allow-empty", "-m", "fixture: main, second")
+    desk_git("update-ref", "refs/remotes/origin/main", "HEAD")
+    desk_git("checkout", "-q", "-b", DESK_BRANCH_AHEAD)
+    desk_git(*IDENT, "commit", "-q", "--allow-empty", "-m", "fixture: the lane's own commit")
+    desk_git("checkout", "-q", "main")
+    for branch, want in ((DESK_BRANCH_BEHIND, "0"), (DESK_BRANCH_AHEAD, "1")):
+        got = desk_git("rev-list", "--count", "origin/main.." + branch)
+        if got != want:
+            sys.exit("fixture setup failed: %r has %s commits past origin/main, want %s" % (branch, got, want))
+
+
+def desk_git(*args):
+    """One git call in the desk checkout. A call that fails stops the run: a broken build proves nothing."""
+    done = run_vcs(DESK_REPO, *args)
+    if done.returncode != 0:
+        sys.exit("fixture setup failed: git %s in %r: %s" % (" ".join(args), DESK_REPO, done.stderr.strip()))
+    return done.stdout.strip()
+
+
+lazy_fixture([DESK_REPO], build_desk_repo)
+# The desktop lane's branch is read locally, in the lane's worktree (or the repo the guard runs in), against origin/main.
+# A branch that is not ahead of origin/main has no commits of its own to strand, so the archive is allowed. The same lane
+# with its branch ahead is refused for that missing pull request. A read that cannot run keeps the refusal.
+archive_allow("a desktop-shaped record of a lane whose branch is behind origin/main, on no pull request, is allowed",
+              archive_steer_path("desk-lane-no-pr-behind"), fake_gh_path(ARCHCLOSED), target=DESK_LANE, tools=DESK_TOOLS,
+              cwd=DESK_REPO)
+archive_refuse("a desktop-shaped record of a lane whose branch is ahead of origin/main, on no pull request, is refused for that missing pull request",
+               archive_steer_path("desk-lane-no-pr-ahead"), fake_gh_path(ARCHCLOSED), carries=ARCHIVE_NOPR_PIN,
                lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_OPEN_PIN + ARCHIVE_TAGS_PIN + ARCHIVE_NO_BRANCH, target=DESK_LANE,
-               tools=DESK_TOOLS)
+               tools=DESK_TOOLS, cwd=DESK_REPO)
+archive_refuse("a desktop-shaped record of a lane whose branch is behind origin/main, on no pull request, is refused when no git tree can hold its read",
+               archive_steer_path("desk-lane-no-pr-no-tree"), fake_gh_path(ARCHCLOSED), carries=ARCHIVE_NOPR_PIN,
+               lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_OPEN_PIN + ARCHIVE_TAGS_PIN, target=DESK_LANE, tools=DESK_TOOLS,
+               cwd=NOGIT)
 archive_allow("a desktop-shaped record of a lane whose pull request was MERGED is allowed",
               archive_steer_path("desk-lane-merged"), fake_gh_path(ARCHCLOSED), target=DESK_LANE, tools=DESK_TOOLS)
 archive_allow("a desktop-shaped record of a lane whose pull request was CLOSED is allowed",
