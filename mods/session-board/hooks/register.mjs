@@ -512,8 +512,7 @@ async function loadDetail($, id, rows) {
 
 function boardText() {
   if (!board) return 'No board yet.'
-  // hidden counts unread keys, stale and bad ones too: N is then an upper bound, so the line says "up to".
-  const hidden = board.hidden > 0 ? `showing ${board.rows.length} of up to ${board.rows.length + board.hidden}` : ''
+  const hidden = board.hidden > 0 ? `+${board.hidden} more entries not read` : ''
   return [board.band, headerText(80), ...board.rows.map(r => rowText(r, 80)), hidden, board.note].filter(Boolean).join('\n')
 }
 
@@ -534,7 +533,7 @@ function paneTree($, e, Box, Text, Button) {
     onPress: () => { void openSession($, r.id) },
   }))
   const unseen = Math.max(0, board.rows.length - 40) + Math.max(0, board.hidden)
-  const more = unseen > 0 ? [line(`showing ${rows.length} of ${board.hidden > 0 ? 'up to ' : ''}${rows.length + unseen}`, true)] : []
+  const more = unseen > 0 ? [line(`+${unseen} more not shown`, true)] : []
   return Box({
     flexDirection: 'column',
     children: [line(board.band), line(headerText(cols), true), ...rows, ...more, ...(board.note ? [line(board.note, true)] : []), line('Press a number or a row to open one session.', true), refresh],
