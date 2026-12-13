@@ -1382,8 +1382,9 @@ def _run_concepts(check):
             emit("wrote %s\n" % rel)
     if check:
         lines = unlisted_decision_lines(pages)
-        emit("".join(lines))
-        code = max(code, 1 if lines else 0)
+        if lines:
+            emit("".join(lines))
+            code = max(code, 1)
     return code
 
 
@@ -1398,8 +1399,10 @@ def run_decisions_listed():
     nothing else: it reads the concept pages' member lines and the decision folders, so it reads no ruled store, no git and no generated block, and a stale page never fails it. A repo with no concept page returns 0."""
     pages = concept_pages()
     lines = unlisted_decision_lines(pages) if pages else []
+    if not lines:
+        return 0
     emit("".join(lines))
-    return 1 if lines else 0
+    return 1
 
 
 def pull_request_run():
