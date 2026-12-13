@@ -1844,7 +1844,7 @@ NO_WRITER_NOTE = "question not sent: this repo has no page writer"
 PARENT_TARGETS = set(layout.PARENT_TARGETS)
 # The pick refusal's lease remedy, on the key path with no usable key: a held lease/triage row with no send id, or no row.
 NO_ID_REMEDY = "lease/triage is held with no send id, so its holder gives it back and takes it once"
-NO_ROW_REMEDY = "no live lease/triage row was found, so take lease triage, write the item on the page, then give it back"
+NO_ROW_REMEDY = "no live lease/triage row was found, and the page takes an item from a session that will take lease triage and write it and give it back"
 # A "?" ends a question unless a word character follows it, so a URL query (a?b=1) never counts. Quoted
 # text, backticked text and a blockquoted line are past words, never a question asked now. A straight
 # quote, double or single, opens and closes only at a non-word edge, so a lone quote or an apostrophe
