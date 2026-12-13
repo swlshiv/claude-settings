@@ -516,9 +516,10 @@ test("strip polish: two sends: the first card's Undo ends 8 s after its own Send
 
 // The card's ready line at a phone width: it wraps to more lines and is never cut with an ellipsis (brief item 9, Dec 9, 2026 CST).
 test("the card's ready line wraps at 390 px and is never cut with an ellipsis", async (t) => {
-  const it = mk("ready-wrap", 1, { options: [opt("a", "Red"), opt("b", "Blue with a long label that cannot fit on one line of the ready note at 390 wide")] });
+  // A pick names each option by its title, shortened to 28 characters (pickName), so one pick is one line at 390. Three picks name three titles and wrap.
+  const it = mk("ready-wrap", 1, { multi: true, pick: null, options: [opt("a", "Open items older than a week"), opt("b", "Lost answers waiting a retry"), opt("c", "Picks that stood since a run")] });
   const page = await open(t, { items: [it], viewport: { width: 390, height: 844 } }); if (!page) return;
-  await choose(page, it, "b");
+  for (const k of ["a", "b", "c"]) await tick(page, it, k);
   await need(card(page, it).locator(".ready.on"), `No. ${it.n}'s ready line is not ready after a pick`);
   const ready = card(page, it).locator(".ready");
   const m = await ready.evaluate((e) => { const cs = getComputedStyle(e); return { overflow: cs.textOverflow, lh: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2, h: e.getBoundingClientRect().height, cut: e.scrollWidth > e.clientWidth + 1 }; });
@@ -629,6 +630,7 @@ const rowGeom = (page, id) => page.evaluate((cid) => {
     cardW: card.getBoundingClientRect().width, text: p.textContent.trim(), lines: new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size,
     cellH: p.parentElement.getBoundingClientRect().height, readyCentre: (b.top + b.bottom) / 2, readyTop: b.top, readyBottom: b.bottom,
     sendTop: s.top, sendBottom: s.bottom, sendCentre: (s.top + s.bottom) / 2, dividerTop: dest ? dest.getBoundingClientRect().top : null,
+    dividerShown: !!dest && dest.getClientRects().length > 0,
   };
 }, id);
 for (const scheme of ["light", "dark"]) {
@@ -649,15 +651,15 @@ for (const scheme of ["light", "dark"]) {
     assert.equal(g.lines, 1, `the short ready line "${g.text}" wraps, so the one-line case is not tested`);
     assert.ok(Math.abs(g.readyCentre - g.sendCentre) <= 2, `the ready text's centre is ${(g.readyCentre - g.sendCentre).toFixed(1)} px from Send's centre`);
   });
-  test(`strip polish: card row: Send sits at least 20 px above the Lands in rule, with an empty ready line and with a picked one, at 1100px, ${scheme} scheme`, async (t) => {
+  // Choice 13 of the card-shrink notes moves Lands in behind Details, so no Lands in rule sits under Send at rest. The 20 px gap has no rule to measure to.
+  test(`strip polish: card row: at rest no Lands in rule sits under Send, with an empty ready line and with a picked one, at 1100px, ${scheme} scheme`, async (t) => {
     const page = await open(t, { items: [SHORT_ROW], scheme, viewport: { width: 1100, height: 900 } }); if (!page) return;
     let g = await rowGeom(page, SHORT_ROW.id);
     assert.ok(g.cardW >= 700, `the card is ${g.cardW} px wide, under the 700 px where the line sits under the buttons`);
-    assert.ok(g.dividerTop !== null, "the card draws no Lands in rule to measure from");
-    assert.ok(g.dividerTop - g.sendBottom >= 20, `with an empty ready line, Send's bottom edge is ${(g.dividerTop - g.sendBottom).toFixed(1)} px above the Lands in rule, not 20 or more`);
+    assert.equal(g.dividerShown, false, "with an empty ready line, a Lands in rule draws under Send at rest, not behind Details");
     await tick(page, SHORT_ROW, "a");
     g = await rowGeom(page, SHORT_ROW.id);
-    assert.ok(g.dividerTop - g.sendBottom >= 20, `with a picked ready line, Send's bottom edge is ${(g.dividerTop - g.sendBottom).toFixed(1)} px above the Lands in rule, not 20 or more`);
+    assert.equal(g.dividerShown, false, "with a picked ready line, a Lands in rule draws under Send at rest, not behind Details");
   });
 }
 
@@ -9661,7 +9663,7 @@ for (const scheme of ["light", "dark"]) for (const width of [1280, 390]) {
 }
 
 for (const scheme of ["light", "dark"]) for (const width of SIZES) {
-  test(`the rail's related-item frames and chips fit the rail at ${width}px wide, ${scheme} scheme`, async (t) => {
+  test(`the rail's related-item frames and chips fit the rail at ${width}px wide, or none draw at 960 px and under, ${scheme} scheme`, async (t) => {
     const long = "A very long title that runs across the whole width of the rail and then some more ";
     const items = [1, 2, 3].map((n) => mk("pr-" + n, n, { group: "pair", title: long + n })).concat([mk("alone", 4, { title: long + "alone" })]);
     const page = await open(t, { items, scheme, viewport: { width, height: 900 }, groups: { pair: { title: "Answer these together", why: "Linked." } } }); if (!page) return;
@@ -9669,13 +9671,21 @@ for (const scheme of ["light", "dark"]) for (const width of SIZES) {
       const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right }; };
       const rail = document.querySelector(".rail"), ov = rail.getBoundingClientRect();
       const frames = [...rail.querySelectorAll(".pairchips")].map(r), chips = [...rail.querySelectorAll(".nchip")].map(r);
-      return { rail: r(rail), railW: ov.width, frames, chips, list: r(document.querySelector(".list")), sw: document.documentElement.scrollWidth, iw: innerWidth, stacked: innerWidth <= 960 };
+      const drawn = (e) => e.getClientRects().length > 0;
+      return { rail: r(rail), railW: ov.width, frames, chips, shownFrames: [...rail.querySelectorAll(".pairchips")].filter(drawn).length, shownChips: [...rail.querySelectorAll(".nchip")].filter(drawn).length, heads: rail.querySelectorAll(".ov-head").length, list: r(document.querySelector(".list")), sw: document.documentElement.scrollWidth, iw: innerWidth, stacked: innerWidth <= 960 };
     });
-    assert.ok(m.frames.length >= 1, "no related-item frame in the rail");
-    const slack = 1;
-    for (const f of m.frames) assert.ok(f.l >= m.rail.l - slack && f.r <= m.rail.r + slack, `a frame runs past the rail: ${JSON.stringify(f)} in ${JSON.stringify(m.rail)}`);
-    for (const c of m.chips) assert.ok(c.l >= m.rail.l - slack && c.r <= m.rail.r + slack, `a chip runs past the rail: ${JSON.stringify(c)} in ${JSON.stringify(m.rail)}`);
-    if (!m.stacked) { assert.ok(m.railW <= 240 + slack, "the rail grew past 240px: " + m.railW); assert.ok(m.rail.r <= m.list.l + slack, "the rail overlaps the cards"); }
+    // Choice 15 of the card-shrink notes: at 960 px and under the rail draws no number chips and no related-item frames; its tier heads stay.
+    if (m.stacked) {
+      assert.equal(m.shownChips, 0, `${m.shownChips} number chip(s) draw in the rail at ${width} px, not 0`);
+      assert.equal(m.shownFrames, 0, `${m.shownFrames} related-item frame(s) draw in the rail at ${width} px, not 0`);
+      assert.ok(m.heads >= 1, `the rail draws ${m.heads} tier heads at ${width} px, not 1 or more`);
+    } else {
+      assert.ok(m.frames.length >= 1, "no related-item frame in the rail");
+      const slack = 1;
+      for (const f of m.frames) assert.ok(f.l >= m.rail.l - slack && f.r <= m.rail.r + slack, `a frame runs past the rail: ${JSON.stringify(f)} in ${JSON.stringify(m.rail)}`);
+      for (const c of m.chips) assert.ok(c.l >= m.rail.l - slack && c.r <= m.rail.r + slack, `a chip runs past the rail: ${JSON.stringify(c)} in ${JSON.stringify(m.rail)}`);
+      assert.ok(m.railW <= 240 + slack, "the rail grew past 240px: " + m.railW); assert.ok(m.rail.r <= m.list.l + slack, "the rail overlaps the cards");
+    }
     assert.ok(m.sw <= m.iw, "the page scrolls sideways");
   });
 
@@ -9969,12 +9979,12 @@ test("a receipt with no Read by centres its label and Change on one line", async
   assert.ok(Math.abs(m[0] - m[1]) <= 2, "the label and Change are not level: " + m);
 });
 
-test("a related-item frame of seven wraps its chips on a phone and keeps each chip at 48px", async (t) => {
+// Choice 15 of the card-shrink notes: at 960 px and under the rail draws no number chips, so a frame of seven draws none on a phone.
+test("a related-item frame of seven draws none of its chips on a phone", async (t) => {
   const items = Array.from({ length: 7 }, (_, i) => mk("w-" + i, i + 1, { group: "seven", title: "Item " + i }));
   const page = await open(t, { items, viewport: { width: 390, height: 900 }, groups: { seven: { title: "Seven together", why: "Linked." } } }); if (!page) return;
-  const w = await page.evaluate(() => [...document.querySelectorAll(".rail .pairchips .nchip")].map((c) => Math.round(c.getBoundingClientRect().width)));
-  assert.equal(w.length, 7);
-  assert.ok(w.every((x) => x >= 48), "a chip shrank: " + w);
+  const shown = await page.evaluate(() => [...document.querySelectorAll(".rail .pairchips .nchip")].filter((c) => c.getClientRects().length > 0).length);
+  assert.equal(shown, 0, `${shown} of the frame's seven chips draw on a phone, not 0`);
 });
 
 // strip polish: the chip rows of the overview. One fixture for the chip-level cases: calm holds a loose chip and a frame of three directly in its
@@ -9989,52 +9999,36 @@ const stripItems = () => [
 ];
 const STRIP_GROUPS = { trio: { title: "Together", why: "Linked." }, bgrp: { title: "Beta together", why: "Linked." } };
 const stripPage = (t, width, scheme) => open(t, { items: stripItems(), groups: STRIP_GROUPS, scheme, viewport: { width, height: 900 }, hasTouch: width === 390 });
+// Choice 15 of the card-shrink notes: at 960 px and under the rail draws no number chips, so a chip claim has nothing to measure there. The strip cases
+// measure their chips at 390 (this check) and at 1100 (the side rail).
+const noChipDraws = async (page, width) => {
+  const n = await page.evaluate(() => [...document.querySelectorAll("#rail .nchip")].filter((c) => c.getClientRects().length > 0).length);
+  assert.equal(n, 0, `${n} number chips draw in the rail at ${width} px, not 0`);
+};
 
-// A framed chip sits level with the loose chips of its row, in a tier row and in a repo run.
-for (const scheme of ["light", "dark"]) for (const width of [390, 700]) {
-  test(`strip polish: chips level: every chip in a frame shares one vertical centre with the loose chips beside it, in a tier row and in a repo run, at ${width}px, ${scheme} scheme`, async (t) => {
-    const page = await stripPage(t, width, scheme); if (!page) return;
-    const frames = await page.evaluate(() => {
-      const box = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, mid: (b.top + b.bottom) / 2 }; };
-      return [...document.querySelectorAll("#rail .pairchips")].map((f) => {
-        const row = f.parentElement, fb = box(f);
-        const rowKind = row.classList.contains("rrun") ? "repo run" : row.classList.contains("chips-n") ? "tier row" : "other row";
-        const loose = [...row.children].filter((c) => c.classList.contains("nchip") && box(c).top < fb.bottom && fb.top < box(c).bottom);
-        return { rowKind, loose: loose.map((c) => ({ id: c.id, ...box(c) })), framed: [...f.querySelectorAll(".nchip")].map((c) => ({ id: c.id, ...box(c) })) };
-      });
-    });
-    assert.ok(frames.some((f) => f.rowKind === "tier row" && f.loose.length), "no frame sits in a tier row beside a loose chip");
-    assert.ok(frames.some((f) => f.rowKind === "repo run" && f.loose.length), "no frame sits in a repo run beside a loose chip");
-    for (const f of frames) for (const c of f.framed) for (const l of f.loose)
-      assert.ok(Math.abs(c.mid - l.mid) <= 1, `${c.id}, framed in a ${f.rowKind}, sits ${(c.mid - l.mid).toFixed(1)} px from ${l.id}, not level`);
+// Choice 15 of the card-shrink notes: at 960 px and under no number chip draws, so a framed chip has no loose neighbour to sit level with there. The side-rail
+// version (a frame beside a loose chip in one row, at 1280) is not kept: its precondition does not hold in the side rail, so no width tests the claim.
+for (const scheme of ["light", "dark"]) {
+  test(`strip polish: chips level: at 390 px no number chip draws, so no framed chip is measured beside a loose one, ${scheme} scheme`, async (t) => {
+    const page = await stripPage(t, 390, scheme); if (!page) return;
+    await noChipDraws(page, 390);
   });
 }
 
-// Adjacent chips on one line sit at least 8 px apart, outside a frame and inside one.
-for (const scheme of ["light", "dark"]) for (const width of [390, 700]) {
-  test(`strip polish: gap: adjacent chips on one line sit at least 8 px apart, outside a frame and inside one, at ${width}px, ${scheme} scheme`, async (t) => {
-    const page = await stripPage(t, width, scheme); if (!page) return;
-    const pairs = await page.evaluate(() => {
-      const out = [];
-      for (const row of document.querySelectorAll("#rail .chips-n, #rail .rrun, #rail .pairchips")) {
-        const kids = [...row.children].filter((c) => c.classList.contains("nchip") || c.classList.contains("pairchips"));
-        for (let i = 1; i < kids.length; i++) {
-          const a = kids[i - 1].getBoundingClientRect(), b = kids[i].getBoundingClientRect();
-          if (a.top < b.bottom && b.top < a.bottom) out.push({ inside: row.classList.contains("pairchips"), gap: +(b.left - a.right).toFixed(1), at: kids[i].id || kids[i].className });
-        }
-      }
-      return out;
-    });
-    assert.ok(pairs.some((p) => p.inside), "no two chips inside a frame sit on one line");
-    assert.ok(pairs.some((p) => !p.inside), "no two chips outside a frame sit on one line");
-    for (const p of pairs) assert.ok(p.gap >= 8, `${p.inside ? "two chips inside a frame" : "two chips in a row"} sit ${p.gap} px apart, not 8 or more (${p.at})`);
+// Adjacent chips on one line sit at least 8 px apart. Choice 15 as above: at 390 px no chip draws, so there is no gap to measure. The side-rail gap was
+// not kept: its precondition (two framed chips on one line at 1280) does not hold in the side rail, so no width tests the claim.
+for (const scheme of ["light", "dark"]) {
+  test(`strip polish: gap: at 390 px no number chip draws, so no gap between adjacent chips is measured, ${scheme} scheme`, async (t) => {
+    const page = await stripPage(t, 390, scheme); if (!page) return;
+    await noChipDraws(page, 390);
   });
 }
 
 // Every chip is at least 56 px wide, framed or loose.
-for (const scheme of ["light", "dark"]) for (const width of [390, 700]) {
+for (const scheme of ["light", "dark"]) for (const width of [390, 1280]) {
   test(`strip polish: width: every chip in the rail is at least 56 px wide, framed or loose, at ${width}px, ${scheme} scheme`, async (t) => {
     const page = await stripPage(t, width, scheme); if (!page) return;
+    if (width <= 960) return noChipDraws(page, width);
     const chips = await page.evaluate(() => [...document.querySelectorAll("#rail .nchip")].map((c) => ({ id: c.id, w: c.getBoundingClientRect().width })));
     assert.equal(chips.length, 9, `the rail draws ${chips.length} chips, not the 9 of the fixture`);
     for (const c of chips) assert.ok(c.w >= 56, `${c.id} is ${c.w.toFixed(1)} px wide, not 56 or more`);
@@ -10065,7 +10059,7 @@ test("an option that widens a shared tool says it goes against the uniform rulin
   const page = await open(t, { items: [it] }); if (!page) return;
   const a = card(page, it).locator('label.opt[for="o-wide-q-a"]'), b = card(page, it).locator('label.opt[for="o-wide-q-b"]');
   assert.equal(await a.locator(".widens").count(), 1, "the widening option carries no label");
-  assert.equal((await a.locator(".widens").innerText()).trim(), "Against your ruling: change the repo, not the shared tool");
+  assert.equal((await a.locator(".widens").innerText()).trim(), "Goes against your ruling: a repo changes to fit a shared tool, never the tool to fit a repo");
   assert.equal(await b.locator(".widens").count(), 0, "an option that does not widen is labelled");
 });
 
@@ -11736,7 +11730,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 800 
     await moveBtn(page, items[1], "d", "down").click(); await same("Down");
     const first = moveBtn(page, items[1], "a", "up");
     await first.focus(); await page.keyboard.press("Enter"); await same("Up on the first");
-    await tick(page, items[1], "d"); base = await geo(page);
+    // The pick is all ticked already, so the star tap ticks nothing. A tick that adds a box may take room (choice 19), and the loop above re-bases on it.
     await takePick(page, items[1]); await same("a tap on the stars of a ranked item");
   });
 }
@@ -12387,15 +12381,15 @@ test("the comment thread draws its newest message first, above the older ones", 
   assert.ok(newest < first, `the newest reply sits at ${newest}, after the earlier reply at ${first}: the thread draws oldest first`);
 });
 
-test("on a phone, the first question draws before any run of number chips", async (t) => {
+// Choice 15 of the card-shrink notes: at 960 px and under no run of number chips draws, so none comes before the first question.
+test("on a phone no run of number chips draws, so the first question is not preceded by any", async (t) => {
   const page = await open(t, { viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
   const m = await page.evaluate(() => {
-    const chip = document.querySelector(".chips-n .nchip"), card = document.querySelector('[id^="item-"]');
-    return { chips: document.querySelectorAll(".chips-n .nchip").length, chip: chip ? chip.getBoundingClientRect().top + scrollY : null, card: card ? card.getBoundingClientRect().top + scrollY : null };
+    const card = document.querySelector('[id^="item-"]');
+    return { chips: [...document.querySelectorAll(".chips-n .nchip")].filter((c) => c.getClientRects().length > 0).length, card: card ? card.getBoundingClientRect().top + scrollY : null };
   });
-  assert.ok(m.chips > 0, "no number chips drew at 390 wide, so the order cannot be read");
   assert.ok(m.card !== null, "no question card drew at 390 wide");
-  assert.ok(m.chip > m.card, `the number chips (top ${Math.round(m.chip)} px) come before the first question (top ${Math.round(m.card)} px) at 390 wide`);
+  assert.equal(m.chips, 0, `${m.chips} number chips draw at 390 wide, not 0`);
 });
 
 test("the newest reply never folds: a long current reply shows whole, with no Show more button", async (t) => {
@@ -12552,7 +12546,8 @@ test("a lane shows 'waits on lane <slug>' as one text run in the top row, after 
 // Brief item 4 (the approved mockup, header line 2; ruling 8, Dec 9, 2026 CST): the header is two lines. Line 1 is the title. Line 2 holds the turn
 // mark, the stake or the deadline, and the small facts, all below the title. Both fixtures are read at 1280 px with a fixed clock, so a deadline's
 // text does not move with the real time.
-test("the card header is two lines: the title, then one line with the turn mark, the stake or deadline and the small facts", async (t) => {
+// Choice 19 of the card-shrink notes: the number and the facts share the top row, and the title runs under them.
+test("the card header's top row holds the turn mark, the stake or deadline and the small facts, and the title runs under that row", async (t) => {
   const blocking = mk("hdr-hold", 1, { holds: "A lane waits.", minutes: 3, added: ASKED_AFTER_SEND });
   const upcoming = mk("hdr-due", 2, { by: "2026-12-12T00:00:00Z", minutes: 3, added: ASKED_AFTER_SEND });
   const page = await open(t, { items: [blocking, upcoming], clock: "2026-12-10T12:00:00Z" }); if (!page) return;
@@ -12562,7 +12557,7 @@ test("the card header is two lines: the title, then one line with the turn mark,
     await need(c.getByText("about 3 min", { exact: true }), `No. ${it.n} draws no small fact on its header`);
     const title = await laBox(c.locator(".title")), turn = await laBox(c.locator(".turn")), st = await laBox(c.locator(stake));
     const mins = await laBox(c.getByText("about 3 min", { exact: true }));
-    assert.ok(title.bottom <= turn.top + 1, `No. ${it.n}: the turn mark sits at ${Math.round(turn.top)}, above the title's end at ${Math.round(title.bottom)}`);
+    assert.ok(title.top >= turn.bottom - 1, `No. ${it.n}: the title starts at ${Math.round(title.top)}, above the top row's end at ${Math.round(turn.bottom)}`);
     assert.ok(Math.abs(st.top - turn.top) <= 2, `No. ${it.n}: the stake is at ${Math.round(st.top)}, not on the turn mark's line at ${Math.round(turn.top)}`);
     assert.ok(Math.abs(mins.top - turn.top) <= 2, `No. ${it.n}: the small facts are at ${Math.round(mins.top)}, not on the turn mark's line at ${Math.round(turn.top)}`);
   }
@@ -12595,8 +12590,8 @@ test("on an open card the panel sits after the stake lines and under the options
   await laText(page, it);
   const title = await laBox(c.locator(".title")), holds = await laBox(c.locator(".stake.holds")), due = await laBox(c.locator(".stake.due"));
   const th = await laBox(laPanel(page, it)), ctx = await laBox(c.getByText("Which colour?", { exact: true })), opts = await laBox(c.locator(".opts"));
-  // Brief item 4: the stake and the deadline share header line 2, below the title, so they sit side by side and not stacked.
-  assert.ok(title.bottom <= holds.top + 1 && title.bottom <= due.top + 1, "the stake lines are not first under the title");
+  // Brief item 4: the stake and the deadline share the header's top row, side by side, and not stacked. Choice 19 of the card-shrink notes puts that row above the title.
+  assert.ok(holds.bottom <= title.top + 1 && due.bottom <= title.top + 1, "the stake lines are not on the top row above the title");
   assert.ok(Math.abs(holds.top - due.top) <= 2, "the stake and the deadline are stacked, not on the header's line 2");
   assert.ok(th.top >= due.bottom - 1, `the panel starts at ${th.top}, above the last stake line's end at ${due.bottom}`);
   // Ruling 2 (Dec 9, 2026 CST; answer 2 at 23:22 CST): the back-and-forth with triage sits under the choices, so the panel starts below them.
@@ -14111,9 +14106,15 @@ test("each rail row is 44px tall or more on a coarse pointer, and 32px on a fine
 
 // The rail's chips are 32px on a fine pointer and 44px on a coarse one. Fine stays exactly 32px.
 for (const width of [390, 1280]) {
-  test(`each rail chip is 44px tall or more on a coarse pointer, and 32px on a fine one, at ${width} wide`, async (t) => {
+  test(`each rail chip is 44px tall or more on a coarse pointer, and 32px on a fine one, at ${width} wide; at 960 px and under none draws`, async (t) => {
     const items = [DECISION, TASK, mk("pair-a", 3, { group: "pair" }), mk("pair-b", 4, { group: "pair" })];
     const page = await open(t, { items, hasTouch: true, viewport: { width, height: 900 } }); if (!page) return;
+    // Choice 15 of the card-shrink notes: at 960 px and under the rail draws no number chips, so there is no chip to measure.
+    if (width <= 960) {
+      const shown = await page.evaluate(() => [...document.querySelectorAll("#rail .nchip")].filter((c) => c.getClientRects().length > 0).length);
+      assert.equal(shown, 0, `${shown} rail chip(s) draw at ${width} wide, not 0`);
+      return;
+    }
     assert.equal(await coarse(page), true, "the touch page does not match pointer: coarse, so the touch rule is not tested");
     assert.ok((await railChips(page).count()) >= 4, `the rail draws ${await railChips(page).count()} chips, under 4, so the measure is empty`);
     assert.ok((await page.locator("#rail .pairchips .nchip").count()) >= 2, "the rail draws no grouped pair, so the pair chips are not measured");
