@@ -6964,9 +6964,20 @@ def ready_page_state(root, n, host):
 LOCK_TTL_SECONDS = 1200  # unmeasured. confirm waits on no CI run under the lock. extend_for lengthens it for a rate wait and before each undo check (UNDO_CHECK_LOCK_SECONDS), so a crashed run frees the lock in 20 minutes before the first check and about 65 minutes once the undo check began, at any merge.deadlineMinutes
 UNDO_CHECK_LOCK_SECONDS = 3600  # unmeasured: undo_check has no time bound of its own. The lock covers this long before each call of it
 
-ENQUEUE_LOCK_WAIT_SECONDS = limits.limit("enqueue-lock-wait-seconds")  # an enqueue run meets a live lock and waits this long for it, then refuses as a PUT merge does at once; the row holds the measure
-ENQUEUE_LOCK_POLL_SECONDS = limits.limit("enqueue-lock-poll-seconds")  # the pause between two takes of the wait above (the lock's own pause)
-AFTER_MERGE_LOCK_WAIT_SECONDS = limits.limit("after-merge-lock-wait")  # one after-merge run waits this long for another's turn at the local base and afterMerge on this clone; the row holds the measure
+# The three merge-lock waits live in hooks/limits.json, each row holding its measure. They are read where used, never at import, so merge.py loads
+# in a tree that has no limits file (the lane lint's tool copy). A missing file or row stops the run that needs the wait, and says why.
+# ENQUEUE_LOCK_WAIT_SECONDS: an enqueue run meets a live lock and waits this long for it, then refuses as a PUT merge does at once.
+# ENQUEUE_LOCK_POLL_SECONDS: the pause between two takes of that wait (the lock's own pause).
+# AFTER_MERGE_LOCK_WAIT_SECONDS: one after-merge run waits this long for another's turn at the local base and afterMerge on this clone.
+LOCK_LIMIT_ROWS = {"ENQUEUE_LOCK_WAIT_SECONDS": "enqueue-lock-wait-seconds", "ENQUEUE_LOCK_POLL_SECONDS": "enqueue-lock-poll-seconds",
+                   "AFTER_MERGE_LOCK_WAIT_SECONDS": "after-merge-lock-wait"}
+
+def lock_limit(name):
+    """The value of the merge-lock wait `name` (a key of LOCK_LIMIT_ROWS): a module attribute of that name when one is set, else its row of hooks/limits.json.
+    The module's `__getattr__` (below) serves the same names, so `merge.ENQUEUE_LOCK_WAIT_SECONDS` reads its row on first look."""
+    if name in globals():
+        return globals()[name]
+    return limits.limit(LOCK_LIMIT_ROWS[name])
 
 def take_merge_lock(lock, base, patient=False):
     """The one place the merge lock is taken, for every path (confirm, the re-take after a wait), always for the fixed LOCK_TTL_SECONDS.
@@ -6974,8 +6985,11 @@ def take_merge_lock(lock, base, patient=False):
     pause, and the last Held stops the run as before. The wait ends at the first of two bounds: the monotonic deadline ENQUEUE_LOCK_WAIT_SECONDS from the first try (each try makes two
     remote reads, so a count of pauses alone would run longer), and the count of tries, ENQUEUE_LOCK_WAIT_SECONDS // ENQUEUE_LOCK_POLL_SECONDS. The count is what ends a run whose pause
     sleeps no real time (a test lock's stubbed pause, on a frozen clock). Any other stop ends the wait at once. Not patient (a PUT merge): the first Held stops."""
-    tries = ENQUEUE_LOCK_WAIT_SECONDS // ENQUEUE_LOCK_POLL_SECONDS if patient else 0
-    deadline = time.monotonic() + ENQUEUE_LOCK_WAIT_SECONDS
+    tries, deadline, wait_seconds, poll_seconds = 0, 0, 0, 0  # a PUT merge reads no row: the first Held stops it
+    if patient:
+        wait_seconds, poll_seconds = lock_limit("ENQUEUE_LOCK_WAIT_SECONDS"), lock_limit("ENQUEUE_LOCK_POLL_SECONDS")
+        tries = wait_seconds // poll_seconds
+        deadline = time.monotonic() + wait_seconds
     said = False
     while True:
         try:
@@ -6985,10 +6999,10 @@ def take_merge_lock(lock, base, patient=False):
             if tries <= 0 or time.monotonic() >= deadline:
                 raise
             if not said:
-                say(f"merge: {e}\nmerge: this run enqueues, which holds the lock about 20 s, so it waits up to {ENQUEUE_LOCK_WAIT_SECONDS} s for it.")
+                say(f"merge: {e}\nmerge: this run enqueues, which holds the lock about 20 s, so it waits up to {wait_seconds} s for it.")
                 said = True
             tries -= 1
-            getattr(lock, "pause", time.sleep)(ENQUEUE_LOCK_POLL_SECONDS)
+            getattr(lock, "pause", time.sleep)(poll_seconds)
 
 def debt_check_lock_seconds():
     """The lock covers one Retire suite's bound before each debt_check: lint/check_debt_retire.py TIMEOUT, read at call time, never a copy."""
@@ -7590,7 +7604,7 @@ def after_merge_lock(root, wait=None):
     Yields True with the lock held, False when it stayed held for `wait` s (the body then does none of it). An unreadable git dir yields True with no lock and says so: the
     install keeps its own lock (merge/install_from_main.sh), so the run is no worse than before this lock. Per clone, because the local base is the clone's.
     The lock is janitor/agent_end_reap's `_log_lock`: of the repo's flock helpers (hooks/guard_core, hooks/ci_wake and hooks/compile_queue hold the others) it is the one that takes any path (it names a log, but locks `<path>.lock`) and a deadline of the caller's, and raises LogWaitTimeout when that passes; `wait` sets the deadline. The OS drops the lock when the run dies."""
-    wait = AFTER_MERGE_LOCK_WAIT_SECONDS if wait is None else wait
+    wait = lock_limit("AFTER_MERGE_LOCK_WAIT_SECONDS") if wait is None else wait
     c, common = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
     if c or not common.strip():
         say("merge: the git dir of this clone cannot be read, so the after-merge steps run with no lock.")
@@ -7633,7 +7647,7 @@ def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, l
     elif PAGE_FILE in names.split("\0"):
         say(f'merge: #{n} changes {PAGE_FILE}: republish each live waiting page now (skill waiting-page, "Update a repo\'s pages"), and put "republished: <pages>" or a reason in the report.')
     ok = True
-    wait = AFTER_MERGE_LOCK_WAIT_SECONDS
+    wait = lock_limit("AFTER_MERGE_LOCK_WAIT_SECONDS")
     try:  # the wait below can last this long inside the merge lock, so the lock covers it first, as before an undo check
         extend_lock(lock, wait)
     except NetStop as e:  # the merge has landed, so the run goes on: it waits for no other run on a merge lock that could expire (one try, no wait)
@@ -7758,7 +7772,9 @@ def review_policy(kind, guard):
 def __getattr__(name):
     """REVIEW_FIX_GUARD_MODEL, the model every fix verifier runs (owner item 444 a; decision pr-review-record): the round row's fallback in the
     guard, read on use so this file holds no copy and does not load the guard at import. The checks read review_round_model, which also reads the record's row.
-    REVIEW_POLICY_FALLBACK, the review rows' built-in rule, is read the same way."""
+    REVIEW_POLICY_FALLBACK, the review rows' built-in rule, is read the same way. The three merge-lock waits (LOCK_LIMIT_ROWS) read their limits row on use too."""
+    if name in LOCK_LIMIT_ROWS:
+        return lock_limit(name)
     if name == "REVIEW_FIX_GUARD_MODEL":
         import guard as hook_guard
         return hook_guard.ROLE_ROUND_FALLBACK[(REVIEW_ROLES[0], REVIEW_FIX_ROW, "other")]
