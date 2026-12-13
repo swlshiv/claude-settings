@@ -109,7 +109,7 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 <!-- concept-rulings:begin -->
 Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit f1a62e94bc7f4c628a0e484daa39fd9702dc8bc0
+Built from records commit 3d00136407ce8e6c468d2dee90ef68c72623a451
 
 - owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
@@ -191,7 +191,7 @@ Built from records commit f1a62e94bc7f4c628a0e484daa39fd9702dc8bc0
 - record, 2026-10-30: Which acts auto mode allows with no ask, ruling text: `Owner, 2026-10-30 16:24 CDT, relayed by the coordinator session: the auto-mode classifier keeps refusing the coordinator's routine acts, which the owner always …` — auto-mode-owner-acts, no step
 - record, 2026-11-23: A bare merge in a merge-tool repo is denied, ruling text: `` Orchestrator call (lane bare-gh-merge-ask), changed by the owner's sort of 2026-11-23 11:07 CST (decision `guards-never-ask`). `` — bare-merge-asks, no step
 - record, no date: A merge config change that needs new tool code lands in two pull requests, ruling text: `A pull request may change the merge config alone when the merge tool on the stable branch already reads each value and key it adds.` — config-lands-after-its-reader, no step
-- record, 2026-10-10: Every PR opens as a draft, and CI skips drafts, except the touched tests, ruling text: `Owner, 2026-10-10 and 2026-10-13: every PR opens as a draft, and CI skips draft PRs.` — draft-until-reviewed, no step
+- record, 2026-10-10: Every PR opens as a draft, and a draft runs the lint jobs and the touched tests, ruling text: `Owner, 2026-10-10 and 2026-10-13: every PR opens as a draft.` — draft-until-reviewed, no step
 - record, 2026-10-15: A passing round or fix check ends the review, and a guard or check change whose round 3 fails gets the net-value test, ruling text: `Owner, 2026-10-15 12:00 CDT.` — hold-unsafe-after-round-3, no step
 - record, 2026-11-23: A non-draft PR that is red and idle for 2 hours returns to draft, ruling text: `Owner ruling R6, typed 2026-11-23 10:54 CST.` — idle-red-pr-returns-to-draft, no step
 - record, 2026-11-15: main branch protection, ruling text: `` `main` of swlshiv/claude-settings requires no status check. `` — main-branch-protection, no step
