@@ -6867,11 +6867,12 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         self.assertIn("Unvetted guard", self.reason(out), out)
         self.assertEqual(len(self.model_calls()), 1)
 
-    # Two git starts: the one this claim already counted, and the ruled store's ls-tree (one start when the roadmap ref is absent).
-    def test_a_relayed_question_costs_two_git_processes_and_one_model_call(self):
+    # Three git starts: the roadmap read, the ruled store's ls-tree (one start when the roadmap ref is absent), and the key
+    # path's one git for-each-ref for the live lease row. The stub counts starts only, so the argv is not checked here.
+    def test_a_relayed_question_costs_three_git_processes_and_one_model_call(self):
         self.stop(self.ci, RELAY, answer=tcj.ALLOW)
         self.assertEqual(len(self.model_calls()), 1)
-        self.assertEqual(self.git_starts(), 2)
+        self.assertEqual(self.git_starts(), 3)
 
     def test_a_prose_question_costs_two_git_processes_and_one_model_call(self):
         self.stop(self.ci, PROSE_Q, answer=tcj.ALLOW)
@@ -8404,7 +8405,8 @@ class MistakeNamesGuardTests(unittest.TestCase):
 
 # The cost of one Stop (the past-ruling check, which reads the ruled store and the roadmap through git and makes one model
 # call). A reply that relays questions makes one past-ruling model call for all of them, and two git processes: the
-# ruled-store ls-tree and the roadmap cat-file. A reply with no question starts nothing. Each judged call, an allow or a
+# ruled-store ls-tree and the roadmap cat-file. On the key path (no meta/page read) a pick also starts one git for-each-ref
+# for the live lease/triage row, so three. A reply with no question starts nothing. Each judged call, an allow or a
 # refusal, appends its judge-call line to guard.log under the config dir (a refusal its deny line too), and writes no
 # other file (ruling 107a, owner 23:12 CST Dec 4, 2026).
 
@@ -8439,18 +8441,25 @@ class CostTests(unittest.TestCase):
         run = self.stop(self.ci, DONE_ONLY, [[{"ok": True}, None]])
         self.assertEqual((run["models"], run["children"], run["files"]), ([], [], []))
 
-    def test_a_reply_with_one_question_costs_one_model_call_and_two_git_reads(self):
+    def assert_three_git_reads(self, run):
+        """The key path reads the live lease/triage row once, with one git for-each-ref start (report_guard's
+        _triage_send_id, through own_session._lease_rows). With the ruled-store ls-tree and the roadmap cat-file, three."""
+        self.assertEqual(cost_probe.names(run["children"]), ["git", "git", "git"],
+                         "three children, the ruled-store ls-tree, the roadmap cat-file and the lease row's for-each-ref; "
+                         "got %r" % run["children"])
+        self.assertEqual(sum("for-each-ref" in argv for argv in run["children"]), 1,
+                         "the lease row is read by one git for-each-ref start; got %r" % run["children"])
+
+    def test_a_reply_with_one_question_costs_one_model_call_and_three_git_reads(self):
         run = self.stop(self.ci, RELAY, [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "one question, one past-ruling call; got %r" % run["models"])
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
-                         "two children, the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
+        self.assert_three_git_reads(run)
         self.assert_one_judge_call_line(run)
 
-    def test_two_relayed_questions_cost_one_model_call_and_two_git_reads(self):
+    def test_two_relayed_questions_cost_one_model_call_and_three_git_reads(self):
         run = self.stop(self.ci, TWO_QUESTIONS, [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "both questions share one past-ruling call; got %r" % run["models"])
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
-                         "two children, the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
+        self.assert_three_git_reads(run)
         self.assert_one_judge_call_line(run)
 
     def test_a_refused_relayed_question_blocks_once_and_appends_one_guard_log_line(self):

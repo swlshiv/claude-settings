@@ -480,6 +480,22 @@ class LeaseWriterTests(PickFixture, unittest.TestCase):
         self.assertEqual(cost_probe.names(log.argvs), ["git"],
                          "the key path with a live lease started %r, not one git read of the lease row" % (log.argvs,))
 
+    def test_lw_red_a_lease_read_that_raises_refuses_as_with_no_row(self):
+        # Catches: a lease read that raises ending the key path with a pass. The Stop check's caller swallows an error, so a
+        # raise lets the question pass. Control: the key with no lease row refuses, and a raising read refuses the same way.
+        root = self.lease_root("read_raises", None)
+        baseline = self.question_refusal(root, [])
+        self.assertIn(FIXTURE_WRITER, baseline,
+                      "scope: the key path with no lease row does not refuse naming the key: %s" % baseline)
+        with mock.patch.object(own_session, "_lease_rows", side_effect=OSError("the lease read failed")) as read:
+            try:
+                refusal = self.question_refusal(root, [])
+            except Exception:  # the Stop check's caller swallows an error, so the question passes
+                refusal = ""
+        self.assertTrue(read.called, "scope: the lease read was not reached on the key path")
+        self.assertNotEqual(refusal, "", "a lease read that raised let the question pass")
+        self.assertEqual(refusal, baseline, "a lease read that raised changed the refusal: %s" % refusal)
+
 
 class DesktopSendTests(PickFixture, unittest.TestCase):
     """A desktop session's send reaches the page writer when the send's own result says so. The fixture is a desktop
