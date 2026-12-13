@@ -837,7 +837,7 @@ NO_POINTER_EXCEPTIONS = (
     ("mods/decision-watch/hooks/register.mjs", "$.model.complete", "a mod runs inside the app and cannot read the table", "decision watch mod", "call scan"),
     ("mods/plain-diff/hooks/register.mjs", "$.model.complete", "a mod runs inside the app and cannot read the table", "plain-diff mod note", "call scan"),
     ("settings.json", "CLAUDE_CODE_SUBAGENT_MODEL", "the app reads the env before any code runs", OWN_NAME, "call scan"),
-    ("settings.json", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "the app reads the env before any code runs; a Workflow agent runs the subagent model", "CLAUDE_CODE_SUBAGENT_MODEL", "call scan"),
+    ("settings.json", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "the app reads the env before any code runs; a Workflow agent runs the agent model", "CLAUDE_CODE_SUBAGENT_MODEL", "call scan"),
     ("settings.json", "fallbackModel", SETTING_WHY, OWN_NAME, "call scan"),
     ("settings.json", "advisorModel", SETTING_WHY, OWN_NAME, "call scan"),
     ("skills/ci-hygiene/SKILL.md", "reviewer:sonnet:", "the merge tool's `--fix-check` value requires the model word", "round:reviewer:fix verifier:other", "prose"),
@@ -847,8 +847,8 @@ NO_POINTER_EXCEPTIONS = (
     ("CLAUDE.md", "Sonnet is the ceiling, except Plan", SHORTER, "-", "held"),
     ("CLAUDE.md", "Reviewers run Sonnet from round 2 on", HOLD, "-", "held"),
     (".claude/CLAUDE.md", "Any session may run, without asking the owner first, a short `claude -p` run on the owner's own login with model Haiku", HOLD, "-", "held"),
-) + _words("hooks/call_judge.py", "the Explore spawn judge tests a spawn's model field against the two models an audit Explore may run",
-           ("explore_off_model", "sonnet", "opus")) \
+) + _words("hooks/call_judge.py", "the Explore spawn judges test a spawn's model field against the models an audit Explore may run and the plain Explore's model",
+           ("explore_off_model", "sonnet", "opus"), ("spawn_judged", "haiku")) \
   + _words("hooks/config_watch.py", "it reads settings files for a cap above Sonnet, the ceiling, and compares the name",
            ("first_sight_silent", "sonnet"), ("cap_lift_value", "sonnet"), ("lift_candidate", "sonnet")) \
   + _words("hooks/guard.py", "the guard refuses a Fable spawn by its name", ("judge", "fable")) \
@@ -947,6 +947,7 @@ def exception_problems(rows, entries=NO_POINTER_EXCEPTIONS):
 # reader takes a sentence of a live Markdown file that says which model a role or judge runs.
 FAMILY_ALT = "|".join(MODEL_FAMILIES)
 WHOLE_NAME = re.compile(r"^\s*(?:(%s)|claude-(%s)-[\w.-]+)(?:\[\w+\])?\s*$" % (FAMILY_ALT, FAMILY_ALT), re.IGNORECASE)
+# copy-of: lint/check_glossary.py: the config suffixes this reader scans, a subset of the suffixes that check reads (SCRIPT); it has no list of its own to read
 CONFIG_SUFFIXES = (".json", ".sh", ".yml", ".yaml", ".ps1", ".toml")
 QUOTED_NAME = re.compile(r"""(['"])\s*(?:(%s)|claude-(%s)-[\w.-]+)(?:\[\w+\])?\s*\1""" % (FAMILY_ALT, FAMILY_ALT), re.IGNORECASE)
 CODE_FIX = "Read its row (judge_model_effort in hooks/guard_agent_spawn.py), or name an exception in NO_POINTER_EXCEPTIONS with why no pointer works."
