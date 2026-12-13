@@ -63,9 +63,6 @@ BATCH_PREFIX = "batch-"
 MAIN = "main"
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 ROLLUP = "all-jobs-passed"
-# The jobs whose steps a merge queue run never runs (ci-scope.sh writes mutation_report false on a merge_group), so the strict reader asks no
-# step of them: the daily runs them itself. Every other suite job must have run a step of its own (ran_a_step).
-QUEUE_RUNS_NO_STEPS = ("mutation-report",)
 RUNNER_STEPS = ("Set up job", "Complete job")  # the steps the runner adds to every job, which conclude success when every step of the job skipped
 PR_HEAD_EVENT = "pull_request"  # the run that proves a pull request head
 PUSH_COMMIT_EVENT = "merge_group"  # the run that proves the push commit itself: the merge queue ran it as a group's head before main moved to it
@@ -132,6 +129,25 @@ def _suite_jobs(file):
     if not suites:
         raise Unknown("%s yields no suite job" % file)
     return suites
+
+
+@functools.lru_cache(maxsize=None)
+def _proof_jobs(file):
+    """The jobs the daily skips on a queue run's proof: those whose job-level if carries the fast-PR clause and not the daily clause
+    (rules.queue_proof_jobs). Unknown when the workflow cannot be read or yields none, since an empty list would let any run stand."""
+    try:
+        with open(file, encoding="utf-8") as handle:
+            names = tuple(_rules().queue_proof_jobs(handle.read()))
+    except Exception as ex:
+        raise Unknown("the queue proof jobs could not be read from %s (%s: %s)" % (file, type(ex).__name__, ex))
+    if not names:
+        raise Unknown("%s yields no job the daily skips on a queue proof" % file)
+    return names
+
+
+def proof_jobs(env):
+    """The jobs the strict reader judges: under GITHUB_WORKSPACE, or this repo's own when that is unset."""
+    return _proof_jobs(os.path.join(env.get("GITHUB_WORKSPACE") or ROOT, workflow_path(env)))
 
 
 def suite_jobs(env):
@@ -232,9 +248,9 @@ def proof_run_gap(env, sha, event, strict=False, api=None):
     whole run after a merge, which leaves the run cancelled and its jobs green. A merge queue run that was cancelled proves nothing.
     A run of another event is no proof for this commit, whatever it concluded.
     `strict` (the daily's reader, queue_run_proves) drops both excuses: a records-only run and a suite job that scope skipped are gaps, so the
-    run is green only when all-jobs-passed, scope and every suite job succeeded, since a daily that skips a suite must know it ran in full.
-    It also asks each suite job for a step of its own that succeeded (ran_a_step), since a job whose every step skipped still ends success;
-    QUEUE_RUNS_NO_STEPS names the job a queue never gives a step."""
+    run is green only when all-jobs-passed, scope and every job it judges succeeded, since a daily that skips a suite must know it ran in full.
+    It judges only the jobs the daily skips on this proof (proof_jobs, read from checks.yml), and asks each for a step of its own that
+    succeeded (ran_a_step), since a job whose every step skipped still ends success."""
     body = get("actions/runs", {"head_sha": sha, "event": event, "per_page": str(PAGE)}, env, api)
     page = body.get("workflow_runs") if isinstance(body, dict) else None
     if not isinstance(page, list):
@@ -266,26 +282,26 @@ def proof_run_gap(env, sha, event, strict=False, api=None):
         return bool(conclusions(name)) and all(c == ("completed", "skipped") for c in conclusions(name))
 
     def ran_a_step(name):
-        """True unless a job called `name` lists steps and none of its own concluded success. The runner's steps (RUNNER_STEPS, Post ...) are
-        no step of its own: a job whose steps all skipped still ends success with them. A job read with no steps list is not judged."""
-        for row in (j for j in jobs if j.get("name") == name):
-            steps = row.get("steps")
-            if isinstance(steps, list) and not any(isinstance(x, dict) and x.get("conclusion") == "success" and x.get("name") not in RUNNER_STEPS
-                                                   and not str(x.get("name") or "").startswith("Post ") for x in steps):
-                return False
-        return True
+        """True when every job called `name` lists steps and one of its own concluded success. The runner's steps (RUNNER_STEPS, Post ...) are
+        no step of its own: a job whose steps all skipped still ends success with them. A job with no steps list, or a null one, is no proof."""
+        rows = [j for j in jobs if j.get("name") == name]
+        return bool(rows) and all(
+            isinstance(row.get("steps"), list) and any(
+                isinstance(x, dict) and x.get("conclusion") == "success" and x.get("name") not in RUNNER_STEPS
+                and not str(x.get("name") or "").startswith("Post ") for x in row["steps"]) for row in rows)
 
     if not strict and succeeded("scope") and succeeded(ROLLUP) and records_only_run(suite_jobs(env), skipped):
         return newest, None  # a records-only run: every suite job skipped, and the rollup's success is the proof
     skippable = scope_skips(env) if succeeded("scope") and not strict else frozenset()
     gaps = [] if not strict or succeeded("scope") else ["scope did not succeed"]
-    for name in (ROLLUP,) + suite_jobs(env):
+    # The strict reader judges the rollup and the jobs the daily skips on this proof (proof_jobs); a job the daily still runs is no part of it.
+    for name in (ROLLUP,) + (proof_jobs(env) if strict else suite_jobs(env)):
         # A suite job the run skipped is proven by the map and this run's scope job. The rollup is never skippable: it must succeed.
         proven_skip = name in skippable and name != ROLLUP and skipped(name)
         if not succeeded(name) and not proven_skip:
             gaps.append("%s did not succeed" % name)
-        elif strict and name not in QUEUE_RUNS_NO_STEPS and not ran_a_step(name):
-            gaps.append("%s ran no step: every step of it was skipped" % name)
+        elif strict and name != ROLLUP and not ran_a_step(name):
+            gaps.append("%s ran no step of its own: its steps list is missing, or every step of it was skipped" % name)
     return newest, "; ".join(gaps) if gaps else None
 
 

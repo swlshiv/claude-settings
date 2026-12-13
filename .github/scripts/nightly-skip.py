@@ -13,11 +13,13 @@ Any read failure, a missing page, a red, cancelled or running daily, and no prio
 reason. The push runs read must reach the green daily: a full page of push runs that ends newer than it hides the pushes after it.
 
 It writes a second line, queue_proven=true|false (owner, 23:21 CST Dec 12, 2026). It is true only when a merge queue run of this very commit
-(HEAD_SHA) passed in full: all-jobs-passed, scope and every suite job succeeded, none skipped and each with a step of its own that ran
-(actions/push-skip/push-skip.py queue_run_proves, the one reader of a queue run's proof). The queue runs every job the daily runs except
-the macOS jobs, the Windows guard shards 2 to 5 and merge shards 2 to 10, and the steps of mutation-report (mutation_report is false on a
-merge_group, ci-scope.sh). So checks.yml turns the daily's heavy jobs off on a true line (scope's pr_full) except mutation-report, which
-keeps its own clause, and the daily runs only what no queue run proved. It is independent of skip: a daily that skips whole never reads it, and every failed read, a red, cancelled or
+(HEAD_SHA) passed in full: all-jobs-passed and scope succeeded, and so did each job the daily skips on this proof, none skipped and each
+with a step of its own that ran (actions/push-skip/push-skip.py queue_run_proves, the one reader of a queue run's proof; the jobs it judges
+are the needed jobs whose if ends in the fast-PR clause, read from checks.yml by lint/all_jobs_passed_rules.py queue_proof_jobs). A job the
+daily still runs is not judged: the macOS jobs, the Windows guard shards 2 to 5 and merge shards 2 to 10 (a merge group never starts them),
+the lint jobs, and mutation-report, which keeps its job on the daily but builds no report there (its action skips on a schedule, and its
+steps never run on a merge_group either). On a true line scope writes pr_full false (ci-scope.sh), so the daily skips the judged jobs and
+runs the rest. It is independent of skip: a daily that skips whole never reads it, and every failed read, a red, cancelled or
 missing queue run, and a head with no queue run (a direct push, an admin merge) write false, so the daily runs everything.
 
 It also prints `range: <green daily head>..<this head> (<N> merges)` to stdout and to $GITHUB_STEP_SUMMARY: N counts the push runs
