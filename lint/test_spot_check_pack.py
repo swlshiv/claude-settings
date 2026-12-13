@@ -774,6 +774,7 @@ class PackModeTests(unittest.TestCase):
         rc, text = pack_cli(repo, side, self.out)
         self.assertEqual(rc, 2, text)
         self.assertIn("unknown:", text)
+        self.assertIn("git fetch origin main", text, "the no-ancestor refusal does not name the remedy:\n" + text)
         self.assertEqual(glob.glob(os.path.join(self.out, "pack-*.md")), [])
 
     def test_a_since_equal_to_head_stops_with_exit_2(self):
