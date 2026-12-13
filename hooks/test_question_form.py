@@ -5554,7 +5554,58 @@ def case_git_read_on_the_fallback_passes_no_tree_key():
     check("git read fallback: _git returns what subprocess.run returned", result is answer, repr(result))
 
 
+def case_offers_options_reads_keys_not_list_items():
+    # Two lower-case keys offer a pick, one key does not, and a bullet with a colon is a list item, never a key
+    # (decision question-form). Head-only: offers_options is the PR's reader, so main has no name to call.
+    import question_form as QF
+    lower = "Keep the caps?\na) about 2x\nb) under 80%"
+    one = "Keep the caps?\na) about 2x"
+    listed = "Which files?\n- a: 3 files\n- b: 4 files"
+    check("offers options: two lower-case keys offer a pick", QF.offers_options(lower), lower)
+    check("offers options: one key offers no pick", not QF.offers_options(one), one)
+    check("offers options: a bullet with a colon is a list item, not a key", not QF.offers_options(listed), listed)
+
+
+def case_reply_form_hit_reads_bulleted_form_lines():
+    # A bulleted Goal and Problem line is read as a line, so the first miss is the missing Based on line.
+    import question_form as QF
+    section = ("Two ways:\n- Goal: the stamp check runs in the lint job\n"
+               "- Problem (risk): the pick needs your word\nA (my pick): fold\nB: add")
+    rule, miss = QF.reply_form_hit(section)
+    check("reply form: bulleted Goal and Problem lines are read, so the first miss is the Based on line",
+          miss == "no Based on line", (rule, miss))
+
+
+def case_based_source_hit_names_and_reads_sources():
+    # A Based on (read) or (measured) line names a source a read of this session holds: none names none; texts None
+    # (the transcript unreadable) passes a named source; kinds assumed, notes and ruling are not checked; a run id is a token.
+    import question_form as QF
+    read = "Two ways:\nBased on (read): the report guard reads it (hooks/guard.py:120)"
+    bare = "Two ways:\nBased on (measured): the lint job passed"
+    run = "Two ways:\nBased on (measured): the lint job passed (run 123456)"
+    check("based source: a line that names no source is refused",
+          "names no source" in QF.based_source_hit(bare, ["docs/todo.md"]), QF.based_source_hit(bare, ["docs/todo.md"]))
+    check("based source: a source a read holds passes", QF.based_source_hit(read, ["hooks/guard.py"]) == "",
+          QF.based_source_hit(read, ["hooks/guard.py"]))
+    check("based source: a source no read holds is refused",
+          "has not read" in QF.based_source_hit(read, ["docs/todo.md"]), QF.based_source_hit(read, ["docs/todo.md"]))
+    check("based source: reads unknown passes a named source", QF.based_source_hit(read, None) == "",
+          QF.based_source_hit(read, None))
+    check("based source: reads unknown still refuses a line with no source",
+          "names no source" in QF.based_source_hit(bare, None), QF.based_source_hit(bare, None))
+    for kind in ("assumed", "notes", "ruling"):
+        text = "Two ways:\nBased on (%s): the lint job passed" % kind
+        check("based source: a %s premise is not checked for a source" % kind,
+              QF.based_source_hit(text, ["docs/todo.md"]) == "", QF.based_source_hit(text, ["docs/todo.md"]))
+    check("based source: a run id is a source token a read must hold",
+          QF.based_source_hit(run, ["gh run view 123456"]) == "", QF.based_source_hit(run, ["gh run view 123456"]))
+    check("based source: a run id no read holds is refused",
+          "has not read" in QF.based_source_hit(run, ["docs/todo.md"]), QF.based_source_hit(run, ["docs/todo.md"]))
+
+
 def main():
+    names = sys.argv[1:]
+    ran = 0
     for case in (case_named_rulings_bulleted_line_is_read, case_named_rulings_ruled_id_by_bare_slug,
                  case_named_rulings_ruled_id_by_prefixed_slug, case_named_rulings_other_slug_names_none,
                  case_ruling_time_is_the_rulings_own_date, case_past_ruling_text_drops_orders_the_phrase_list_lacks,
@@ -5694,11 +5745,19 @@ def main():
                  case_parked_line_with_a_slug_id_passes_on_meta_page,
                  case_parked_line_with_a_repeated_id_is_refused_on_meta_page,
                  case_parked_list_delete_passes_on_meta_page,
-                 case_parked_list_null_passes_on_meta_page):
+                 case_parked_list_null_passes_on_meta_page,
+                 case_offers_options_reads_keys_not_list_items,
+                 case_reply_form_hit_reads_bulleted_form_lines,
+                 case_based_source_hit_names_and_reads_sources):
+        if names and case.__name__ not in names:
+            continue
+        ran += 1
         try:
             case()
         except Exception as exc:
             check(case.__name__, False, "raised %s: %s" % (type(exc).__name__, exc))
+    if names and ran != len(names):
+        FAILED.append("no such case among %s" % ", ".join(names))
     print("FAIL: %d failed" % len(FAILED) if FAILED else "all checks passed")
     return 1 if FAILED else 0
 
