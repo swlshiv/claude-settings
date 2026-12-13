@@ -52,6 +52,8 @@ AL_FORMS = (
     ("a cheap-lints call after a newline", "Bash", "python3 hooks/test_limits.py\n~/.claude/bin/cheap-lints main", False),
     ("a cheap-lints call run in the background", "Bash", "~/.claude/bin/cheap-lints main", True),
     ("a cheap-lints call inside verdict", "Bash", "verdict ~/.claude/bin/cheap-lints main", False),
+    ("a cheap-lints call under compile-queue run", "Bash", "compile-queue run -- bin/cheap-lints", False),
+    ("a cheap-lints call under red-run", "Bash", "red-run x -- bin/cheap-lints", False),
     ("a cheap-lints call after a quoted # that is no comment", "Bash", 'echo "step 1 # check" && ~/.claude/bin/cheap-lints main', False),
     ("a cheap-lints call after an apostrophe in unquoted text", "Bash", "echo Don't stop && ~/.claude/bin/cheap-lints main", False),
     ("a merge with --fast-checks", "Bash", "bin/merge 4101 --fast-checks", False),
@@ -77,6 +79,8 @@ AL_AGENT_ALLOWED = (
     ("a grep for the name", "Bash", 'grep -rn "cheap-lints" docs/decisions'),
     ("a commit message that names the command", "Bash", 'git commit --allow-empty -m "barred: ~/.claude/bin/cheap-lints main"'),
     ("a PowerShell string that names the command", "PowerShell", 'Write-Output "run ~/.claude/bin/cheap-lints main"'),
+    ("the diff-scoped cheap-lints run under compile-queue run", "Bash", "compile-queue run -- bin/cheap-lints --diff origin/main"),
+    ("compile-queue waits", "Bash", "compile-queue waits"),
 )
 
 
@@ -245,7 +249,7 @@ for _label, _tool, _command, _background, _carries in AL_SUITE_FORMS:
 for _label, _tool, _command in AL_SUITE_ALLOWED:
     al_suite_add("agent-full-lint: %s from an agent is allowed" % _label, "allow", _tool, _command, False)
 
-# A LONG suite: a whole file over LONG_SUITE_SECONDS in .github/scripts/suite-seconds.json, read from that table. A file whose
+# A LONG suite: a whole file that .github/scripts/suite-seconds.json lists, read from that table. A file whose
 # row says draft is proved by the draft pull request's run, so its remedy names the draft run and the `<Class>` form. A file
 # that the draft run skips, such as skills/waiting-page/test_export_page.py, is proved by the merge queue alone, so its remedy
 # names the merge queue. Each pins its side with `lacks`, since both remedies carry the word draft.
@@ -358,6 +362,36 @@ al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py under red
              carries=LONG_DRAFT_CARRIES, lacks=("merge queue",), cwd=AL_TABLE_CWD)
 al_suite_add("agent-full-lint: a run of lint/test_ci_job.py with a class under red-run from an agent is allowed", "allow", "Bash",
              "~/.claude/bin/red-run b9b0b88518 --add lint/test_ci_job.py -- python3 lint/test_ci_job.py Steps", False, cwd=AL_TABLE_CWD)
+
+# compile-queue runs the command after its `--`, as red-run does: that command's run is judged, and a runner inside a runner is unwrapped
+# again. A nested red-run comes after compile-queue's `--`, so the second `--` is the one that counts.
+al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py under compile-queue run from an agent is refused", "deny", "Bash",
+             "compile-queue run -- python3 lint/test_ci_job.py", False, carries=LONG_DRAFT_CARRIES, lacks=("merge queue",), cwd=AL_TABLE_CWD)
+al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py under compile-queue run, nested in red-run, from an agent is refused",
+             "deny", "Bash", "compile-queue run -- red-run b9b0b88518 --add lint/test_ci_job.py -- python3 lint/test_ci_job.py", False,
+             carries=LONG_DRAFT_CARRIES, lacks=("merge queue",), cwd=AL_TABLE_CWD)
+al_suite_add("agent-full-lint: a run of lint/test_ci_job.py with a class under compile-queue run from an agent is allowed", "allow", "Bash",
+             "compile-queue run -- python3 lint/test_ci_job.py Steps", False, cwd=AL_TABLE_CWD)
+# A path the guard cannot read a folder for (a variable, a home folder, a substitution, a backtick) names this repo's file, so it is judged.
+# A path into another repo's folder, which holds no suite table, is that repo's file and passes.
+for _label, _command in (
+        ("a $PWD path", "python3 $PWD/lint/test_ci_job.py"),
+        ("a $(...) path", 'python3 "$(git rev-parse --show-toplevel)/lint/test_ci_job.py"'),
+        ("a ~ path", "python3 ~/.claude/lint/test_ci_job.py"),
+        ("a backtick path", "python3 `pwd`/lint/test_ci_job.py"),
+):
+    al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py by %s from an agent is refused" % _label, "deny", "Bash", _command,
+                 False, carries=LONG_DRAFT_CARRIES, lacks=("merge queue",), cwd=AL_TABLE_CWD)
+al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py by a path in another repo from an agent is allowed", "allow", "Bash",
+             "python3 /other/repo/lint/test_ci_job.py", False, cwd=AL_TABLE_CWD)
+# node reads its flags before the file. A value flag after the file is the file's own argument, so it narrows nothing. The same two flags
+# before the file are the allowed forms above.
+for _label, _command in (
+        ("--test-name-pattern=x", "node --test skills/roadmap/tests/page.test.mjs --test-name-pattern=x"),
+        ("--test-name-pattern x", "node --test skills/roadmap/tests/page.test.mjs --test-name-pattern x"),
+):
+    al_suite_add("agent-full-lint: a whole-file run of skills/roadmap/tests/page.test.mjs with %s after the file from an agent is refused" % _label,
+                 "deny", "Bash", _command, False, carries=AL_NO_CASE_CARRIES + ("--test-name-pattern",), cwd=AL_TABLE_CWD)
 
 # A long file run from a folder with no table is no LONG suite there: the rule reads the table beside the folder, and this one has none.
 al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py in a folder with no table from an agent is allowed", "allow",
