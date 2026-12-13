@@ -2827,6 +2827,8 @@ class ConceptPage(unittest.TestCase):
                 self.assertIn("\n" + self.built_from(self.head(root)) + "\n", read(path), "the written page does not record its store commit")
                 code, out = self.cli(root, "--check")
                 self.assertEqual(code, 0, "--concepts --check on a fresh page with every decision on it should exit 0, got %d (stdout %r)" % (code, out))
+                code, out, err = generator(root, "--decisions-listed")
+                self.assertEqual(code, 0, "--decisions-listed on a fresh page with every decision on it should exit 0, got %d (output %r)" % (code, out + err))
 
     # The plain check, with no --concepts, is the one CI runs, so it must catch a stale concept page too.
     def test_plain_check_exits_1_and_names_a_stale_concept_page(self):
@@ -2845,6 +2847,8 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(code, 1, "plain --check on a page whose block is stale should exit 1, got %d (output %r)" % (code, out + err))
         self.assertIn(self.FIXTURE_PAGE, out + err, "plain --check should name the stale concept page, got %r" % (out + err))
         self.assertEqual(read(path), edited, "plain --check should leave the page's bytes alone")
+        code, out, err = generator(root, "--decisions-listed")
+        self.assertEqual(code, 0, "--decisions-listed reads no page block, so a stale concept page exits 0, got %d (output %r)" % (code, out + err))
 
     def test_plain_check_exits_0_on_a_fresh_concept_page(self):
         root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
@@ -2891,6 +2895,10 @@ class ConceptPage(unittest.TestCase):
                 self.assertEqual(code, 1, "--concepts --check with a decision on no page should exit 1, got %d (stdout %r)" % (code, out))
                 self.assertIn("decision orphan-decision is a member of no concept page", out, "--concepts --check should name the decision on no page, got %r" % out)
                 self.assertNotIn("shared-decision", out, "a decision on two pages is on a page, so the check should not name it (stdout %r)" % out)
+                code, out, err = generator(root, "--decisions-listed")
+                self.assertEqual(code, 1, "--decisions-listed with a decision on no page should exit 1, got %d (output %r)" % (code, out + err))
+                self.assertIn("decision orphan-decision is a member of no concept page", out + err, "--decisions-listed should name the decision on no page, got %r" % (out + err))
+                self.assertNotIn("shared-decision", out + err, "a decision on two pages is on a page, so --decisions-listed should not name it (output %r)" % (out + err))
 
     # CI runs the plain check (checks.yml), which reaches the same decision check as --concepts --check does.
     def test_plain_check_exits_1_and_names_a_decision_on_no_page(self):
@@ -2902,7 +2910,7 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(code, 1, "plain --check with a decision on no page should exit 1, got %d (output %r)" % (code, out + err))
         self.assertIn("orphan-decision", out + err, "plain --check should name the decision on no page, got %r" % (out + err))
 
-    # Read C is opt-in: a repo that keeps no concept page is not checked for the index, under either check.
+    # Read C is opt-in: a repo that keeps no concept page is not checked for the index, under any of the three checks (--concepts --check, the plain check, --decisions-listed).
     def test_a_repo_with_decisions_and_no_concept_page_passes_both_checks(self):
         rows = {
             "no docs/concepts folder": {".claude/layout-extras.json": ROLLED_OUT_EXTRAS,
@@ -2921,6 +2929,8 @@ class ConceptPage(unittest.TestCase):
                 self.assertEqual(generator(root)[0], 0, "scope: the plain write should write the records page")
                 code, out, err = generator(root, "--check")
                 self.assertEqual(code, 0, "plain --check with decisions and no concept page should exit 0, got %d (output %r)" % (code, out + err))
+                code, out, err = generator(root, "--decisions-listed")
+                self.assertEqual(code, 0, "--decisions-listed with no concept page should exit 0, got %d (output %r)" % (code, out + err))
 
     def test_concepts_rewrites_only_the_block(self):
         tail = "Tail text the rewrite must keep.\n"

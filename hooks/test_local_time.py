@@ -5253,10 +5253,10 @@ def case_mail_list_is_cut_to_the_stdout_cap():
           "no m-0001 line among %d lines" % len(lines))
     kept = [line for line in lines if line.startswith("mail: m-")]
     last = lines[-1] if lines else ""
-    match = re.match(r"^\[(\d+) more not shown: run `mail read` to list them all\]$", last)
-    check("mail cut: the last line says how many are not shown and where to list them", match is not None,
+    match = re.match(r"^showing (\d+) of 80: run `mail read` to list them all$", last)
+    check("mail cut: the last line says how many are shown, of how many, and where to list them", match is not None,
           "last line=%r" % last)
-    check("mail cut: the count not shown is the messages left out", match is not None and int(match.group(1)) == 80 - len(kept),
+    check("mail cut: the count shown is the messages kept", match is not None and int(match.group(1)) == len(kept),
           "last line=%r, %d message lines kept" % (last, len(kept)))
 
 
@@ -5272,8 +5272,9 @@ def case_mail_list_of_three_and_none_print_whole():
     shown = [line.split()[1] for line in proc.stdout.splitlines() if line.startswith("mail: m-")]
     check("mail cut control: all three messages print", shown == ["m-0001", "m-0002", "m-0003"],
           "printed %r" % (shown,))
-    check("mail cut control: no line says messages are not shown", "more not shown" not in proc.stdout,
-          "stdout=%r" % proc.stdout[-200:])
+    showing_lines = [line for line in proc.stdout.splitlines() if line.startswith("showing ")]
+    check("mail cut control: an uncut list prints no showing line", not showing_lines,
+          "showing line=%r" % (showing_lines,))
     none = mail_cut_run(0)
     if none is None:
         check("mail cut control: the empty run finishes within 30 s", False, "timed out after 30 s")

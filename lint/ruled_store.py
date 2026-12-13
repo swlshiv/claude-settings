@@ -567,7 +567,7 @@ def session_lines(repo_dir, printed="", share=1):
     command line. Never raises.
     An entry line grows with the refs it supersedes, which have no count limit. Plain stdout has one cap for the whole
     start (the stdout row of hooks/limits.json), so hook_text.fit cuts the entry lines to the room PRINTED leaves, one SHARE
-    of it: the header and the command line stay, then the first entries, then a line that counts the rest. Without hook_text
+    of it: the header and the command line stay, then the first entries, then the line that gives their total. Without hook_text
     the lines print whole."""
     try:
         opened = open_entries(ruled_entries(repo_dir), repo_dir)
