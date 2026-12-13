@@ -12863,12 +12863,14 @@ class QueueClash(RecordsEnv):
 
     def test_a_clean_entry_ahead_lets_the_head_enqueue(self):
         # The head and the entry ahead add different files, so git's merge-tree finds no clash: the entry is clean for the head, and the head enqueues.
+        # The clone lacks the entry's head until the run fetches it: the run fetches the branch heads before the lock, then reads the entry.
         self.on("feat", {"head-only.txt": "the head's side\n"})
         entry = self.queue_entry("queued-c", {"entry-only.txt": "the entry's side\n"})
         self.host.queue_ahead = [(9, entry)]
         head = self.head()
-        sh(self.co, "git", "fetch", "-q", "origin")
-        self.assertEqual(merge.conflicting_files(self.co, head, entry)[0], "clean", "fixture: the head and the entry do not merge clean")
+        self.assertEqual(merge.missing_commits(self.co, entry), [entry], "fixture: the clone already holds the entry's head, so the run need not fetch it")
+        sh(self.other, "git", "fetch", "-q", "origin")  # the fixture's check reads in the second clone; the clone under test keeps no entry head
+        self.assertEqual(merge.conflicting_files(self.other, head, entry)[0], "clean", "fixture: the head and the entry do not merge clean")
         rc, out = self.run_merge("7", "--confirm", "--head", head)
         self.assertEqual(rc, 0, "a head that merges clean with an entry ahead was refused:\n" + out)
         self.assertEqual(self.host.enqueued, [(7, head)], "the head did not enqueue behind a clean entry ahead:\n" + out)
@@ -12900,8 +12902,8 @@ class QueueClash(RecordsEnv):
         self.assertIn("HTTP 502", out, "the refusal does not carry the reason the queue read failed:\n" + out)
 
     def test_a_head_the_clone_cannot_fetch_refuses_and_enqueues_nothing(self):
-        # The entry ahead names a head that no branch of origin holds. queue_clash fetches the branch heads once, still has no commit to
-        # test-merge with, and so cannot rule a clash out: the enqueue is refused, names the entry, and enqueues nothing.
+        # The entry ahead names a head that no branch of origin holds. The run fetches the branch heads before the lock; queue_clash does no
+        # fetch. No commit to test-merge with is found, so a clash cannot be ruled out: the enqueue is refused, names the entry, and enqueues nothing.
         missing = "f" * 40
         self.host.queue_ahead = [(9, missing)]
         head = self.head()
