@@ -3337,7 +3337,7 @@ MUTATIONS = [
      '    if True:\n        return False',
      "guard", "lane-start-settings: lane tag with no source_url is denied"),
     ("lane-floor: is_lane_create_session never reads the standing marker, so every create_session is a lane start",
-     '    return not (lines and lines[0].startswith(STANDING_BRIEF_MARKER))',
+     '    return not (lines and opens_standing_brief(lines[0]))',
      '    return True',
      "guard", "lane-start-settings: standing coordinator start with no model and no source_url is allowed"),
     # ---- lane-title-slug. A lane create_session's title opens with `Lane <branch slug>:`. guard.py lane_title_hit reads the
