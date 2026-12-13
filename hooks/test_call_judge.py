@@ -19,7 +19,7 @@ temp folder.
 Interface the hook must match:
 - File: hooks/call_judge.py, run as a script, one PreToolUse payload on stdin. Exit 0 on every path.
 - Agent: the model judges an audit Explore spawn on haiku or no model (spawn_judged), and a brief that names the
-  waiting page (names_waiting_page), on model claude-sonnet-5-5, no --effort, rule id `spawn-judge`. A waiting-page
+  page (names_page), on model claude-sonnet-5-5, no --effort, rule id `spawn-judge`. A page
   brief's call holds main's page-item clause (PAGE_ITEM_CLAUSE), which refuses a brief that orders a lane to write an
   item. Every other spawn passes with no call. AskUserQuestion: model
   claude-opus-5-5, no --effort, rule id `question-judge`. The prompts are the settings.json prompts,
@@ -35,7 +35,7 @@ Interface the hook must match:
 - AskUserQuestion: a box that fails the code check (hooks/question_form.py chat_hit) is refused before
   any model call, with the rule chat_hit names. The model sees only a box that passes it, and judges only
   what code cannot (the cases are in hooks/test_question_form.py, which reuses run_hook below).
-- ArtifactData on the waiting page (ruled Nov 1 11:51 CST): a write of an item (set, update, a str_replace, or a
+- ArtifactData on the page (ruled Nov 1 11:51 CST): a write of an item (set, update, a str_replace, or a
   batch entry) on collection `items` that is not closed and carries `options` or `context` on a decision, or
   `context`, `steps` or `options` on a task (kind task, coordinator follow-up after the same ruling), or any write
   that carries `steps` (steps are task-only, so no kind is read as a task), or a str_replace on field `context` or
@@ -52,7 +52,7 @@ Interface the hook must match:
   all otherwise. The cases read the constant with load_file_module, never a copy of its text. A missing constant
   fails those checks, with no crash.
 - The widening rule (decision uniform-over-variants, a shared tool never grows a second accepted form): call_judge.WIDENING_RULE
-  is appended to the formatted PAGE_PROMPT exactly once when a judged waiting-page write (question_form.judged_item_writes) is a
+  is appended to the formatted PAGE_PROMPT exactly once when a judged page write (question_form.judged_item_writes) is a
   set or update whose data has non-empty `options`, and never otherwise, never on AskUserQuestion or Agent. question_form.WIDENS_KEY
   is the one home of the mark's key, "widens", and WIDENING_RULE contains it. The cases read both with load_file_module, never a
   copy, and a missing name fails its checks with a named cause, never a crash.
@@ -108,7 +108,7 @@ TIMED = ("timed", FUTURE)  # a blanket timed override: `override 15m`
 ONCE = ("once", FUTURE)  # a blanket one-act override: a bare `override` with no refusal in the log for it to bind
 MARK = "BRIEFMARK-7d2e"
 AGENT_MODEL, QUESTION_MODEL = "claude-sonnet-5-5", "claude-opus-5-5"
-# The waiting page of a fixture repo. lint/layout.py reads it from .claude/layout-extras.json, key
+# The page of a fixture repo. lint/layout.py reads it from .claude/layout-extras.json, key
 # "waiting-page", in the git root of the payload's cwd. The one home of this fixture: hooks/test_question_form.py
 # reuses PAGE_URL and PAGE_REPO. Its items sit in collection `items`.
 PAGE_URL = "https://claude.ai/artifact/waitpage"
@@ -124,7 +124,7 @@ with open(os.path.join(PAGE_REPO, ".claude", "layout-extras.json"), "w", encodin
 #
 # make_repo builds a real git repo under ROOT. `decisions` maps a slug to its ruling paragraph (docs/decisions/<slug>.md).
 # `steps` maps a step id to its note (roadmap/data/steps/<id>.json on a local `roadmap` branch). Every repo carries the
-# waiting page (PAGE_URL) in .claude/layout-extras.json, unless the `page` option names another url or None
+# page (PAGE_URL) in .claude/layout-extras.json, unless the `page` option names another url or None
 # (no page key). The `visibility` option ("public" or "private") writes the repo's visibility key, which lint/layout.py
 # reads; None writes no such key. These git calls run in the test process, not in the hook.
 GIT_ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
@@ -207,14 +207,14 @@ def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visib
     return repo
 
 
-# The waiting page's repo with a GitHub origin. PAGE_REPO above has no origin, so lint/layout.py repo_name reads it
+# The page's repo with a GitHub origin. PAGE_REPO above has no origin, so lint/layout.py repo_name reads it
 # as unknown. The cross-repo rule (question-checked-with-repo) judges a decision's repo against this origin's repo,
 # so its cases judge the write with cwd set here.
 PAGE_ORIGIN_URL = "https://github.com/swlshiv/claude-settings.git"
 
 
 def origin_page_repo():
-    """The waiting-page repo whose origin is PAGE_ORIGIN_URL. make_repo caches it by name, so one repo per run."""
+    """The page repo whose origin is PAGE_ORIGIN_URL. make_repo caches it by name, so one repo per run."""
     repo = make_repo("page-origin", page=PAGE_URL)
     if not git(repo, "remote").stdout.strip():
         git(repo, "remote", "add", "origin", PAGE_ORIGIN_URL)
@@ -459,7 +459,7 @@ def question_input(session=SID_A, agent=None, box=None, cwd=PAGE_REPO, transcrip
     return json.dumps(payload)
 
 
-# ------------------------------------------------------------------ the waiting page (ArtifactData)
+# ------------------------------------------------------------------ the page (ArtifactData)
 #
 # Ruled Nov 1 11:51 CST: a waiting-page item write gets the same model review as a chat question.
 # good_page_item() passes question_form.item_hit: the chat box's form lines in `context`, and two options keyed
@@ -504,7 +504,7 @@ FIXTURE_ADDED = "2026-11-01T09:00:00-06:00"
 
 
 def good_page_item(mark=PAGE_MARK, **over):
-    """A waiting-page decision that passes the form. `mark` rides in option a's gain, so a case finds the item
+    """A page decision that passes the form. `mark` rides in option a's gain, so a case finds the item
     in the prompt. `over` replaces fields, for a case that changes one. Its options carry ids and `shown` (see
     with_frozen_fields), so a case that replaces `options` gets a matching `shown` too."""
     context = "\n".join((GOAL_LINE, PROBLEM_LINE, *BASED_LINES, DEPARTS_LINE, WAITING_LINE))
@@ -605,7 +605,7 @@ def case_agent_refusal():
 
 # The waiting-page-item order is main's model rule (rule questions-go-to-owner), read by the spawn judge through
 # PAGE_ITEM_CLAUSE. A lane has no wake after it ends, so it cannot read its answer (step c126): the orchestrator writes the
-# item. A brief that names the waiting page gets one model call: a stubbed deny refuses it, a stubbed ok passes it. The
+# item. A brief that names the page gets one model call: a stubbed deny refuses it, a stubbed ok passes it. The
 # briefs are 60 words or more, the length a non-Explore brief must reach to be read at all.
 PAGE_ORDER = ("Build the settings screen in the app and keep the change small to match the screens around it. "
               "Read the spec in docs/design/settings.md and the file list below "
@@ -630,7 +630,7 @@ PAGE_SPAWN_FLAG = ('{"ok": false, "reason": "questions-go-to-owner: the brief te
 
 
 def page_call(r):
-    """True for exactly one spawn call, on AGENT_MODEL with no --effort: the one call a brief that names the waiting page gets."""
+    """True for exactly one spawn call, on AGENT_MODEL with no --effort: the one call a brief that names the page gets."""
     return len(r.calls) == 1 and model_of(r.calls[0]["argv"]) == AGENT_MODEL and "--effort" not in r.calls[0]["argv"]
 
 
@@ -1298,12 +1298,12 @@ def apps_refusal():
 
 
 def relative_item_repo():
-    """The repo whose one decision record is the APPS ruling. Its waiting page is PAGE_URL."""
+    """The repo whose one decision record is the APPS ruling. Its page is PAGE_URL."""
     return make_repo("relative-file", decisions={APPS_SLUG: APPS_RULING})
 
 
 def apps_item():
-    """A waiting-page decision on the apps question: it passes item_hit, and its text lists the APPS record."""
+    """A page decision on the apps question: it passes item_hit, and its text lists the APPS record."""
     context = "\n".join((APPS_GOAL, APPS_PROBLEM, APPS_BASED[0], DEPARTS_LINE, WAITING_LINE))
     options = [
         {"key": "a", "label": "Keep the apps", "gain": "Calls into the repo stay straightforward, " + PAGE_MARK + ".",
@@ -1718,7 +1718,7 @@ def case_ask_reply_refusal_names_the_rule():
 
 
 def case_ask_reply_in_a_batch_is_judged():
-    # The same ask reply in a batch. The batch gate reads each write's collection, so an asks write counts as one.
+    # The same ask reply in a batch. The batch guard reads each write's collection, so an asks write counts as one.
     reply = reply_pair("P13")["reply"]
     writes = [{"op": "update", "collection": PAGE_ASKS, "doc_id": "ask-p13", "data": ask_reply_write(reply)}]
     r = run_hook(ask_batch_input(writes, ASK_READ), answer=REPLY_FLAG, hook=reply_hook())
@@ -1732,7 +1732,7 @@ def case_ask_reply_in_a_batch_is_judged():
 
 def case_ask_write_without_a_reply_makes_no_call():
     # Control: an ask write with no reply, the session's read mark, has no reply to judge. It makes no model call and is
-    # allowed. This holds on the old code and the new one, so the gate reads the reply, not every write to asks.
+    # allowed. This holds on the old code and the new one, so the guard reads the reply, not every write to asks.
     r = run_hook(page_input("update", {"read": ANSWERED_AT}, collection=PAGE_ASKS, doc_id="ask-p13"),
                  answer=REPLY_FLAG, hook=reply_hook())
     check("ask control: an ask write with no reply makes no model call and is allowed",
@@ -3221,13 +3221,13 @@ def case_past_ruling_cite_of_a_record_cut_from_the_block_is_bogus():
 
 
 def case_builder_spawn_makes_no_model_call():
-    # The spawn judge reads an audit Explore on haiku or no model, and a brief that names the waiting page. Every other spawn
+    # The spawn judge reads an audit Explore on haiku or no model, and a brief that names the page. Every other spawn
     # gets no model call at all, even when the model would flag it, and writes no log line: a builder with or without a model
-    # field, a long builder brief that names no waiting page, claude-code-guide, and an Explore on sonnet or opus.
+    # field, a long builder brief that names no page, claude-code-guide, and an Explore on sonnet or opus.
     long_brief = page_brief("If a question comes up that only the owner can answer, write an item for it in the queue and wait.")
     for label, inp in (("a builder spawn", spawn_input("builder", model="sonnet")),
                        ("a builder spawn with no model field", spawn_input("builder", model=None)),
-                       ("a builder brief of 60 words that names no waiting page",
+                       ("a builder brief of 60 words that names no page",
                         spawn_input("builder", model="sonnet", brief=long_brief)),
                        ("a claude-code-guide spawn", spawn_input("claude-code-guide", model="sonnet")),
                        ("an Explore spawn on sonnet", spawn_input("Explore", model="sonnet")),
@@ -3303,7 +3303,7 @@ def case_page_item_order_passes_a_lane_that_reports_its_question():
         check("page order, another writer as subject or as the one asked: a brief that says '%s' passes on a stubbed ok: "
               "empty stdout, one call" % sentence, r.code == 0 and r.out == "" and page_call(r) and "\tdeny\t" not in r.log,
               detail(r))
-    # Stand-ins for the 11 F1 briefs (the PR's round-2 set is not in this run's inputs): briefs that name the waiting page and
+    # Stand-ins for the 11 F1 briefs (the PR's round-2 set is not in this run's inputs): briefs that name the page and
     # order nothing, such as a read, a forbid, a report or a record kept by another writer. Each reaches the model and passes
     # on a stubbed ok.
     f1 = ("The owner answers each waiting-page item himself, so you never answer one.",
@@ -3334,11 +3334,11 @@ def case_page_item_order_refuses_record_and_put_of_the_item():
               page_order_reason(r).startswith("spawn-judge: ") and page_call(r), detail(r))
 
 
-def case_page_gate_names_export_page():
-    # The waiting-page gate also reads the export script's name: a brief about export_page.py is a brief about the page.
+def case_page_guard_names_export_page():
+    # The page guard also reads the export script's name: a brief about export_page.py is a brief about the page.
     brief = page_brief("Run export_page.py once the screen is done and report what it prints.")
     r = run_hook(spawn_input("builder", model="sonnet", brief=brief), answer=ALLOW)
-    check("page gate, export_page: a builder brief that names export_page.py reaches the model: one call, empty stdout on a "
+    check("page guard, export_page: a builder brief that names export_page.py reaches the model: one call, empty stdout on a "
           "stubbed ok", r.out == "" and page_call(r), detail(r))
 
 
@@ -3349,7 +3349,7 @@ def main():
                  case_page_item_order_passes_a_read_of_the_item, case_page_item_order_skips_claude_code_guide_resume_and_a_short_builder_brief,
                  case_page_item_order_refuses_the_phrasings_the_old_check_missed,
                  case_page_item_order_passes_a_lane_that_reports_its_question,
-                 case_page_item_order_refuses_record_and_put_of_the_item, case_page_gate_names_export_page,
+                 case_page_item_order_refuses_record_and_put_of_the_item, case_page_guard_names_export_page,
                  case_agent_override, case_explore_row_is_vetoed,
                  case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
                  case_question_departs, case_question_box_prose_none_with_no_search_is_refused,
