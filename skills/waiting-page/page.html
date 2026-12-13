@@ -447,7 +447,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 /* Words with a time behind them: the age, the due line, a message's writer. The time shows over their row on hover, focus or a tap, in the shape of the Send reason, and takes no room.
    The tip hangs from the row, not from the word, so it never leaves the card. A touch target of 44px reaches past the text. */
 .top, .msgwho { position: relative; }
-.age { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+.age { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: start; cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
 .agetip { display: none; position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 4; width: max-content; max-width: min(32ch, 100%); padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); box-shadow: 0 4px 12px color-mix(in srgb, #000 20%, transparent); font-size: 13.5px; }
 .age:focus .agetip, .age[aria-expanded="true"] .agetip { display: block; }
 @media (hover: hover) { .age:hover .agetip { display: block; } }
@@ -2652,8 +2652,9 @@ function buildCard(it) {
   const top = h("div", { class: "top" }, num,
     byWait ? h("span", { class: "ans" }, h("span", { class: "t" }, "Sent" + (fmt(lastOf(it).at) ? " " + fmt(lastOf(it).at) : "")))
     : saved ? h("span", { class: "ans" + (rc.filed ? " filed" : "") }, "Sent ", h("span", { class: "t" }, fmt(savedOf(it).at))) : h("span", {}, validT(it.added) ? tapTip("age-" + it.id, waited(it.added), "Added " + fmt(it.added)) : null));
-  // The stake leads the age: what waits on this, or the deadline.
-  if (!saved && it.holds) top.lastChild.before(h("span", { class: "stake holds" }, glyph("holds"), h("span", {}, it.holds)));
+  // The stake leads the age: what waits on this, or the deadline. An item that lists its `stops` names those, with its holds sentence behind a tap.
+  const stopped = stopsOf(it);
+  if (!saved && it.holds) top.lastChild.before(h("span", { class: "stake holds" }, glyph("holds"), h("span", {}, stopped.length ? tapTip("holds-" + it.id, "Stops " + andList(stopped), it.holds) : it.holds)));
   if (!saved && it.by && validT(it.by)) {
     const left = Date.parse(it.by) - Date.now();
     top.lastChild.before(h("span", { class: "stake due" }, glyph("due"), h("span", {}, tapTip("due-" + it.id, left >= 0 ? "Due in " + span(left) + "." : "Overdue by " + span(left) + ".", "Due " + fmt(it.by)))));
