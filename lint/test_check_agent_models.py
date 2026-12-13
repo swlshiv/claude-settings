@@ -1369,15 +1369,27 @@ class ModCopies(unittest.TestCase):
         self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
 
     def test_comment_opener_inside_a_string_does_not_hide_the_mod_call(self):
-        text = self.mod("'sonnet'", lines=('  const url = "http://example.test";',))
-        code, out = self.run_mod(text)
-        self.assertEqual(code, 1, "a `//` inside a string hides the mod call: %r" % out)
-        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+        # `//` and `/*` inside a string are text: an opener there must open no comment that hides the call after it.
+        for line, opener in (('  const url = "http://example.test";', "//"), ('  const glob = "src/*.js";', "/*")):
+            with self.subTest(opener=opener):
+                text = self.mod("'sonnet'", lines=(line,))
+                code, out = self.run_mod(text)
+                self.assertEqual(code, 1, "a `%s` inside a string hides the mod call: %r" % (opener, out))
+                self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
 
     def test_lone_quote_in_a_comment_does_not_hide_the_mod_call(self):
         text = self.mod("'sonnet'", lines=("  // don't send this text",))
         code, out = self.run_mod(text)
         self.assertEqual(code, 1, "a lone quote in a comment hides the mod call: %r" % out)
+        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+
+    def test_lone_quote_in_template_text_does_not_hide_the_mod_call(self):
+        # The apostrophe is text of a template literal, so it opens no string: the call after it on the same line is read.
+        text = ("export default function register($) {\n"
+                "  const doc = `don't`; const r = $.model.complete({ model: 'sonnet', prompt: 'p', maxTokens: 20 });\n"
+                "  return r;\n}\n")
+        code, out = self.run_mod(text)
+        self.assertEqual(code, 1, "a lone quote in a template's text hides the mod call on its line: %r" % out)
         self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
 
     def test_model_call_text_in_a_multi_line_template_literal_is_no_call(self):
