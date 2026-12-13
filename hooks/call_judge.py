@@ -522,7 +522,7 @@ def opus_scope(text, context):
 # The waiting-page-item brief rule (rule questions-go-to-owner), kept from main's SPAWN_PROMPT as a code check: a brief that tells
 # a lane to write, post or add a waiting-page item is refused with no model call, because the lane puts its question in its
 # report and the orchestrator writes the item. A brief that forbids it passes. A clause is read up to the next sentence break.
-PAGE_ITEM = re.compile(r"waiting[- ]page\s+items?", re.I)
+PAGE_ITEM = re.compile(r"waiting[- ]page\s+items?|\bitems?\s+(?:on|to|onto|in|for)\s+(?:the\s+)?waiting[- ]page", re.I)
 PAGE_ITEM_VERB = re.compile(r"\b(?:write|writes|post|posts|add|adds|update|updates|create|creates|file|files|publish|set)\b", re.I)
 PAGE_ITEM_NEGATION = re.compile(r"\b(?:never|not|no|without|don't|doesn't|cannot|can't|forbid\w*|barred?|refrain\w*)\b|n't\b", re.I)
 PAGE_ITEM_REASON = ("a spawn brief never tells a lane to write, post or add a waiting-page item: the lane puts its question in its "
