@@ -5293,6 +5293,28 @@ class SessionLine(unittest.TestCase):
         self.assert_turn_ran(quiet)
         self.assertEqual(self.git_calls(log), [], "a quiet turn in a repo whose default branch holds no page started git")
 
+    def session_folder(self, name):
+        """The folder of the session file `name`, which a turn wrote under this case's temp folder."""
+        for dirpath, _dirs, files in os.walk(self.tmp.name):
+            if name in files:
+                return dirpath
+        self.fail("no session file %s: the turn wrote none" % name)
+
+    def test_3_a_failed_mark_write_leaves_the_next_turn_printing(self):
+        root = self.root()
+        self.roadmap(root, self.record(self.other_blob))
+        quiet = self.root("quiet")
+        self.roadmap(quiet, self.record(self.main_blob))
+        self.assert_turn_ran(self.turn(quiet, "turn-probe"))  # a current page writes the session's check file and no mark
+        mark = os.path.join(self.session_folder("turn-probe.pagecheck"), "turn-a.pageshown")
+        os.mkdir(mark)  # a folder stands where the mark file goes, so the mark cannot be written
+        failed = self.turn(root, "turn-a")
+        self.assertEqual(failed.returncode, 0, "the turn with a failed mark exited %d: %s" % (failed.returncode, failed.stderr))
+        self.assertTrue(failed.stdout.startswith("Local time: "), "the turn with a failed mark printed no time line first:\n" + failed.stdout)
+        os.rmdir(mark)
+        retry = self.turn(root, "turn-a")
+        self.assert_one_behind_line(retry)
+
 
 if __name__ == "__main__":
     unittest.main()
