@@ -44,12 +44,14 @@ later phase wait on purpose, so flagging them would cry wolf); and steps that
 entered the top TOP open places in the last day without a "Placed ahead of" line.
 
 The upkeep list also names each step marked doing or active that has no live lane session and no open
-pull request, so triage can set it back (step roadmap-matches-lanes). A step is live when a session in
-the live file's "sessions" list is not archived (any other status counts) and carries both
-the tag cs-repo:<this repo's GitHub name> and the tag cs-step:<step id>, or when an open pull request's
-branch equals the step id or lane/<step id>. The step id matches exactly; the GitHub name ignores case. A session row
-with no tags key, or null tags, has no tags. The cs-repo tag is needed because list_sessions is
-account-wide and step ids repeat across repos. A step whose status is none of todo, ready, blocked, folded,
+pull request, so triage can set it back (step roadmap-matches-lanes). A step is live when a lane in the live
+file's "sessions" list that is not archived (any other status counts) works it, or when an open pull request's
+branch equals the step id or lane/<step id>. A lane is read as the guards read it (lane_reading): its title
+`Lane <slug>: <topic>` names its step, its session_context sources name its repo, and a live hat-lease holder is no
+lane. A step whose `lane` field names the session is held too. The step id matches exactly; the GitHub name ignores
+case. The repo is needed because list_sessions is account-wide and step ids repeat across repos. A lane whose repo
+or step cannot be told, or a sessions list whose rows carry no title, reads the row unknown when a step would be
+listed. A step whose status is none of todo, ready, blocked, folded,
 doing, active or done is listed as unknown status. The row reads one unknown entry, never an empty list, when the live
 file is missing or unreadable; its readAt is not an ISO time, has no time zone, is over STALE_LIVE_MINUTES
 old or is more than FUTURE_MINUTES ahead; it has no sessions list; the repo's GitHub name cannot be read;
@@ -89,15 +91,17 @@ unlaned's: the branch, bare or as lane/<id>, equals a live session step. On each
 from the pull's posted review log. A present key must be a JSON bool (`null` and text are not); absent means false. A
 pull row with a non-bool value is skipped, so the stale-draft, pair, unlaned and lanes-to-archive rows read unknown.
 
-The row "lanes to archive" (idle_lanes) lists each completed or review-ready lane session whose steps have all landed, or whose pull an open or
+The row "lanes to archive" (idle_lanes) lists each completed or review-ready lane whose step has landed, or whose pull an open or
 merged pull replaced whatever its step status, and that no open pull (on lane_head_refs) or open page item holds; `merge --idle-lanes` prints the same list. An idle lane
-not to archive now reads `hold (<reason>; lane <session id>)` and is left out of the row's count. The reason is no
-cs-step tag, a step unproven on main, or a step whose `lane` is the session and that is still doing or active and not
+not to archive now reads `hold (<reason>; lane <session id>)` and is left out of the row's count. The reason is a
+step unproven on main, or a step whose `lane` is the session and that is still doing or active and not
 landed; the last clears when the step's status is set to todo or done. A lane whose pull an open or merged pull replaced reads none of these holds.
-A lane that waits (step not done, open pull, open item) prints no line. A lane tagged `cs-archive-ready:<slug>` whose
-`roadmap/outbox/<slug>-handoff.md` is not on the record branch carries a `HOLD: handoff <slug> is not on the record
-branch` flag (a bad slug, or a handoff read that fails, reads the lane unknown); the merge summary then reads
-`N lanes to archive, M held`, N counting only the clear lanes. Cost: one batched `git cat-file --batch-check`, none with no tagged lane.
+A lane that waits (step not done, open pull, open item) prints no line. An idle lane whose repo or step cannot be told
+reads `unknown (<why>; lane <session id>)`. A listed lane whose `roadmap/outbox/<slug>-handoff.md` (its title's slug)
+is not on the record branch carries a `HOLD: handoff <slug> is not on the record branch` flag (a handoff read that
+fails reads the lane unknown); the merge summary then reads `N lanes to archive, M held`, N counting only the clear
+lanes. Cost: one batched `git cat-file --batch-check`, none with no lane to list; and the hat lease reads of
+hat_holders when a lane row names a parent_session_id or an open item names a session role.
 
 This script goes red (step roadmap-pr-without-step) when a todo step is named by an open pull: it prints
 "todo step with an open PR: <id> (#N)" per pair, writes the page, then exits 1. Without a usable readAt and pulls read (sessions are not
@@ -180,8 +184,8 @@ SCANNED, and writes no page.
 
 Cost per build: about six git processes, one read of each scanned file, one page written. No
 watcher, no timer, no log. The stale-step row adds no git process, file, timer or log to the build. It
-adds to triage's publish, already running: one more list_sessions walk (every page) and three more
-fields (id, session_status, tags) per session in the live file it already writes. The lane board and nudge rows
+adds to triage's publish, already running: one more list_sessions walk (every page) and the session
+fields (id, session_status, title, session_context, parent_session_id) per session in the live file it already writes. The lane board and nudge rows
 (ruling R54 and R56) add one more per session (updated_at) and one optional key (lastReadAt), and no process, file,
 log or timer. The page-ruling row adds
 one read of the waiting page's items (n, status, home) to that same publish. This script adds no git
@@ -260,7 +264,7 @@ SESSION_BUCKETS = ("SESSION_STATUS_BUCKET_WORKING", "SESSION_STATUS_BUCKET_BLOCK
 # The buckets that mark a lane as done working: only these two can list a lane to archive.
 IDLE_BUCKETS = SESSION_BUCKETS[2:4]
 # The buckets of a lane that has ended: it holds no step for the ready, doing or draft rule (coordinator, 14:40 CST Nov 7).
-# Idle and review ready lanes stay live. A waiting-page item's lane (laneTags) is unchanged.
+# Idle and review ready lanes stay live. An ended lane still holds a waiting-page item's lane.
 ENDED_BUCKETS = SESSION_BUCKETS[3:5]
 # A waiting-page item in one of these statuses no longer holds its lane. The page writes open and closed only
 # (skill waiting-page, the database), so any other status holds.
@@ -274,7 +278,7 @@ NUDGE_LINE = "lanes to nudge"
 # A WORKING lane whose session updated_at is older than this reads silent. Unmeasured: 60 is a guess at an hour of no
 # session activity, not read from how long working lanes go quiet; revise it once the ages are on record.
 LANE_SILENT_MINUTES = 60  # time-pinned-ok: only changes which lanes the board prints as silent, no verdict reads it
-# A lane tagged ARCHIVE_READY_TAG:<slug> is listed with IDLE_HOLD when its handoff is not on the record branch. merge
+# A lane to archive is listed with IDLE_HOLD when the handoff of its title's slug is not on the record branch. merge
 # --idle-lanes counts the held lanes by IDLE_HOLD_MARK, the text every such entry holds.
 IDLE_HANDOFF = "roadmap/outbox/%s-handoff.md"
 IDLE_HOLD = "HOLD: handoff %s is not on the record branch"
@@ -325,8 +329,9 @@ LINT = HERE.parent.parent / "lint"
 sys.path.insert(0, str(HERE.parent.parent / "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import git_reads  # noqa: E402  the one home of a checkout's GitHub repo, shared with the guard (hooks/git_reads.py)
-from shared_names import (  # noqa: E402,F401  REPO_TAG: test_build pins build.REPO_TAG to the shared object  the one home of the tag names and lane head refs, shared with the guard (hooks/shared_names.py)
-    ARCHIVE_READY_TAG, BUILD_TAG, LANE_TAG, REPO_TAG, STEP_TAG, TOPIC_TAG, lane_head_refs, repo_tag_names,
+import lease  # noqa: E402  the one home of a lease: a hat is its lease (hooks/lease.py)
+from shared_names import (  # noqa: E402,F401  repo_tag_names: test_build pins it to the shared object  the lane title, lane mark, source repo and head ref readings, shared with the guard (hooks/shared_names.py)
+    STANDING_BRIEF_HATS, is_lane_record, lane_head_refs, lane_title_parts, record_repos, repo_tag_names,
 )
 sys.path.insert(0, str(LINT))
 try:
@@ -336,13 +341,6 @@ try:
     import spot_check_pack  # noqa: E402  the one home of the pack tally line the spot-check row prints (lint/spot_check_pack.py)
 finally:
     sys.path.remove(str(LINT))
-
-
-def step_tag_ids(tags):
-    """The step ids the cs-step: tags name, stripped as the guard reads them, never empty. The one home both the live
-    read (sessionSteps, liveSteps) and idle_lanes call."""
-    stripped = [t.strip() for t in tags if isinstance(t, str)]
-    return {t[len(STEP_TAG):].strip() for t in stripped if t.startswith(STEP_TAG)} - {""}
 
 
 def git(repo, *args, stdin=None, err=None):
@@ -838,25 +836,87 @@ def health(repo, extra, where, slug, branch):
 
 
 def session_row_ok(row):
-    """The shape a sessions row must have to be read: a string id and session_status, and tags absent or a list. One home for live_work's keep and live_ledger's lane reason."""
+    """The shape a sessions row must have to be read: a string id and session_status, and each of tags (a list), title (text) and
+    session_context (an object) absent, null or of that type. One home for live_work's keep and live_ledger's lane reason."""
     return (isinstance(row.get("id"), str) and isinstance(row.get("session_status"), str)
-            and (row.get("tags") is None or isinstance(row["tags"], list)))
+            and all(row.get(key) is None or isinstance(row[key], kind)
+                    for key, kind in (("tags", list), ("title", str), ("session_context", dict))))
 
 
-def live_work(path, steps, slug=None):
+def hat_holders(repo):
+    """{hat: the ids that hold its live lease} on origin of the checkout `repo` (hooks/lease.py), or None when the leases cannot
+    be read. A holder's `local` id counts too. Cost: one ls-remote, then at most 3 git starts for each hat lease present."""
+    try:
+        present = lease.tips(str(repo), "origin", "")
+        held = {}
+        for hat in lease.HATS:
+            if hat in present:
+                record = lease.record_of(str(repo), "origin", hat, present[hat])
+                if not record.released:
+                    held[hat] = {record.fields.get("holder"), record.fields.get("local")} - {None}
+        return held
+    except lease.Unknown:
+        return None
+
+
+def lane_reading(row, slug, holders):
+    """What the sessions row `row` (not archived) is to the repo `slug`: None for no lane of it, else {"id", "session_status",
+    "status_bucket", the JOINT_SESSION_KEYS the row has, "slug", "topic", "others", "hat", "why"}. A lane is a title of lane
+    form, or a record shared_names.is_lane_record marks. Its step is its title's slug and its repos are session_context's
+    sources. `why` says why its steps cannot be told (no source repo, or a lane by its parent alone), else None. `hat` is
+    True for a hat-lease holder (`holders`): with no lane title it is no lane, and no holder is ever a lane to archive. A
+    lane whose sources name only other repos is no lane of this one."""
+    parts = lane_title_parts(row.get("title"))
+    if not (parts or is_lane_record(row)):
+        return None
+    repos = record_repos(row)
+    hat = row["id"] in holders
+    if (repos and slug.lower() not in repos) or (hat and not parts):
+        return None
+    why = None
+    if not repos:
+        why = "a lane names no GitHub repo in its session_context"
+    elif not parts:
+        why = "a lane has no lane title, so its steps cannot be told"
+    bucket = row.get("status_bucket")
+    return {"id": row["id"], "session_status": row["session_status"],
+            "status_bucket": bucket if isinstance(bucket, str) else None,
+            "slug": parts[0] if parts else None, "topic": parts[1] if parts else "",
+            "others": sorted(repos - {slug.lower()}), "hat": hat, "why": why,
+            **{k: row[k] for k in JOINT_SESSION_KEYS if k in row}}
+
+
+def step_lanes(steps):
+    """{session id: step ids}: each step's `lane` field (stripped). The record's own binding of a step to a session, so a lane
+    that works a second step holds it although its title names one."""
+    out = {}
+    for k, d in sorted((steps or {}).items()):
+        lane = d.get("lane")
+        if isinstance(lane, str) and lane.strip():
+            out.setdefault(lane.strip(), []).append(k)
+    return out
+
+
+def live_work(path, steps, slug=None, repo=None):
     """window.ROADMAP_BUILD.live: the publisher's threads, pull requests and branches, or why unknown.
 
     Shape: {"readAt": ISO, "threads"?: [{"title", "state", "lastActivity"?, "step"?, "pr"?}],
     "pulls": [{"number", "title", "branch"?, "draft"?, "createdAt"?, "held"?, "reviewLog"?, "url"?, "checks"?}], "branches"?: [{"name", "updatedAt"?}],
-    "sessions"?: [{"id", "session_status", "tags"?}]} (triage copies the list_sessions rows, every page;
-    list_sessions omits the tags key on a tagless session, so a missing or null tags reads as no tags).
+    "sessions"?: [{"id", "session_status", "title", "session_context", "parent_session_id"?}]} (triage copies the
+    list_sessions rows, every page).
     A file with no pulls list reads unknown, so a dropped key never shows as "none". A file with no threads list stays
     valid: `threads` is None and `threadsWhy` says why, so only the thread count reads unknown (never zero) and `strays`
     holds that reason. An entry with the wrong shape is counted in `skipped`, never dropped silently. A step a thread
-    names that is not an open step is listed in `strays`. One list of lane rows (not archived, carrying this repo's
-    cs-repo tag) feeds liveness: `sessionSteps` holds their step ids and `laneTags` their topic and build tags, for an
-    item's lane; `liveSteps` holds the step ids of those rows not ended (ENDED_BUCKETS), for a step's lane and a
-    draft; `liveRows` maps each such row's session id to its step ids, so a reader can leave one lane's own row out.
+    names that is not an open step is listed in `strays`. One list of lanes (lane_reading over the rows not archived),
+    `lanes`, feeds liveness. A lane's steps are its title's slug and each step whose `lane` field names it (step_lanes; any
+    row not archived, a lane or not, holds those). `sessionSteps` holds those step ids and `laneTopics` the lane titles'
+    topics, for an item's lane; `liveSteps` holds the step ids of the rows not ended (ENDED_BUCKETS), for a step's lane and
+    a draft; `liveRows` maps each such row's session id to its step ids, so a reader can leave one lane's own row out.
+    `lanesWhy` says why some lane not ended cannot be told (lane_reading, or no row carries a title), so no step or draft
+    may read free; `itemLanesWhy` is the same over every lane not archived, for an item's lane, which an ended lane still
+    holds. `titlesWhy` is set when rows exist and none carries a title: the publisher did not copy it. `hats` is
+    hat_holders(`repo`), read only when an open item's lane is a session role or a lane row names a parent_session_id (a
+    session another started, which may be a standing session), and None when unread.
     `staleWhy` says why the live reading is unknown, or None. `pullWhy` says why the todo-with-open-PR line reads
     unknown, or None; it reads only readAt and the pulls list, never the sessions.
     A live file with no sessions list still renders Live work.
@@ -864,7 +924,6 @@ def live_work(path, steps, slug=None):
     row, the stalled items and the lanes-to-archive row: `pageItems` holds the rows, or None with `itemsWhy` saying why
     they read unknown. `lane` is where the item's answer went (text, or null for none) and `owner` is the session that
     reads the answer; a row keeps each only when the file has the key.
-    `laneTags` holds the cs-topic: and cs-build: tags of the live sessions, for lane_live.
     Two more optional keys feed the lanes-to-archive row (idle_lanes): a sessions row's `status_bucket` (list_sessions'
     enum name; missing reads as not completed) and a pulls row's `head` (the head commit sha). `laneSessions` holds the
     kept session rows, or None. Old files without them read as before. A sessions row's `updated_at` (ISO time, text;
@@ -948,7 +1007,8 @@ def live_work(path, steps, slug=None):
             strays.append("%s (%s)" % (sid, row["title"]))
     threads.sort(key=lambda r: (STATES.index(r["state"]), r.get("title")))
     why, session_steps, live_steps, live_rows, lane_rows = [], [], [], {}, None  # the first reason wins
-    lane_tags = []  # the cs-topic: and cs-build: tags of the same live sessions, for lane_live
+    lanes, lane_topics, hats = [], [], None
+    lanes_why, item_lanes_why, titles_why = None, None, None
     if read.startswith("unknown"):
         why.append(read)
     else:
@@ -968,23 +1028,34 @@ def live_work(path, steps, slug=None):
     else:
         before = len(skipped)
         sessions = keep("session", raw["sessions"], session_row_ok)
-        # list_sessions is account-wide and step ids repeat across repos, so a session counts only with this repo's tag.
-        # GitHub names ignore case, so the slug compare does too.
-        ours = lambda t: repo_tag_names(t, slug)
-        # One filtered list of lane rows (not archived, this repo's tag) feeds every liveness reading: sessionSteps and
-        # laneTags for items, liveSteps for steps and drafts. Only liveSteps drops the ended rows (ENDED_BUCKETS).
-        rows = [r for r in sessions if r["session_status"] != ARCHIVED_SESSION and any(map(ours, r.get("tags") or []))]
-        tags = [t for r in rows for t in r.get("tags") or [] if isinstance(t, str)]
-        session_steps = sorted(step_tag_ids(tags))
-        live_rows = {r["id"]: sorted(step_tag_ids(r.get("tags") or [])) for r in rows
-                     if r.get("status_bucket") not in ENDED_BUCKETS}
+        # list_sessions is account-wide and step ids repeat across repos, so a lane counts only with this repo's source.
+        rows = [r for r in sessions if r["session_status"] != ARCHIVED_SESSION]
+        items = raw.get("items") if isinstance(raw.get("items"), list) else []
+        role_item = any(isinstance(r, dict) and r.get("status") != "closed" and r.get("lane") in STANDING_BRIEF_HATS for r in items)
+        if repo is not None and (role_item or any(r.get("parent_session_id") and is_lane_record(r) for r in rows)):
+            hats = hat_holders(repo)
+        holders = {sid for ids in (hats or {}).values() for sid in ids}
+        lanes = [lane for lane in (lane_reading(r, slug, holders) for r in rows) if lane]
+        if rows and not any("title" in r for r in rows):
+            titles_why = "unknown (no sessions row carries a title: the live file must copy title and session_context)"
+        ended = {r["id"] for r in rows if r.get("status_bucket") in ENDED_BUCKETS}
+        item_lanes_why = titles_why or next(("unknown (%s; lane %s)" % (l["why"], l["id"]) for l in lanes if l["why"]), None)
+        lanes_why = titles_why or next(("unknown (%s; lane %s)" % (l["why"], l["id"])
+                                        for l in lanes if l["why"] and l["id"] not in ended), None)
+        bound = step_lanes(steps)
+        held = {r["id"]: set(bound.get(r["id"], [])) for r in rows}
+        for lane in lanes:
+            if not lane["why"]:
+                held[lane["id"]].add(lane["slug"])
+        session_steps = sorted(set().union(*held.values())) if held else []
+        live_rows = {sid: sorted(ids) for sid, ids in held.items() if ids and sid not in ended}
         live_steps = sorted({k for ids in live_rows.values() for k in ids})
-        lane_tags = sorted({t for t in tags if t.startswith((TOPIC_TAG, BUILD_TAG))})
-        lane_rows = [{"id": r["id"], "session_status": r["session_status"], "tags": r.get("tags") or [],
-                          "status_bucket": r.get("status_bucket") if isinstance(r.get("status_bucket"), str) else None,
-                          "updated_at": r.get("updated_at") if isinstance(r.get("updated_at"), str) else None,
-                          **{k: r[k] for k in JOINT_SESSION_KEYS if k in r}}
-                         for r in sessions]
+        lane_topics = sorted({l["topic"] for l in lanes if not l["why"] and l["topic"]})
+        lane_rows = [{"id": r["id"], "session_status": r["session_status"],
+                      "status_bucket": r.get("status_bucket") if isinstance(r.get("status_bucket"), str) else None,
+                      "updated_at": r.get("updated_at") if isinstance(r.get("updated_at"), str) else None,
+                      **{k: r[k] for k in JOINT_SESSION_KEYS if k in r}}
+                     for r in sessions]
         if len(skipped) > before:
             why.append("unknown (%d session rows skipped)" % (len(skipped) - before))
     if pulls_skipped:
@@ -1013,7 +1084,8 @@ def live_work(path, steps, slug=None):
     return {"read": read, "threads": threads if has_threads else None,
             "threadsWhy": None if has_threads else THREADS_MISSING_WHY, "pulls": sorted(pulls, key=lambda r: r["number"]),
             "branches": branches, "skipped": skipped, "strays": strays,
-            "sessionSteps": session_steps, "liveSteps": live_steps, "liveRows": live_rows, "laneTags": lane_tags, "staleWhy": stale_why, "pullWhy": pull_why,
+            "sessionSteps": session_steps, "liveSteps": live_steps, "liveRows": live_rows, "laneTopics": lane_topics, "staleWhy": stale_why, "pullWhy": pull_why,
+            "lanes": lanes, "lanesWhy": lanes_why, "itemLanesWhy": item_lanes_why, "titlesWhy": titles_why, "hats": hats,
             "pageItems": page_items, "itemsWhy": items_why, "laneSessions": lane_rows,  # glossary-ok: the returned key stays laneSessions, the name its readers use
             "landedPulls": landed_pulls, "keepSessions": keep, "keepWhy": keep_why,
             "lastReadAt": raw.get("lastReadAt")}
@@ -1129,6 +1201,7 @@ def live_ledger(path, work):
         list_why = LANE_WHY_NO_NAME
     else:
         list_why = None
+    lanes_why = work.get("lanesWhy")  # a lane that cannot be told may hold any branch no known lane holds
     work["laneWhy"] = None
     for pull in work["pulls"]:
         row = rows.get(pull["number"])
@@ -1142,6 +1215,8 @@ def live_ledger(path, work):
             branch = pull.get("branch")
             no_branch = not (isinstance(branch, str) and branch)  # with no branch no lane's hold can be told, so it is unknown, never absent
             lane_why = list_why or (LANE_WHY_NO_BRANCH if no_branch else None)
+            if not lane_why and not live_lane_holds(work, branch):
+                lane_why = lanes_why
             if lane_why:
                 pull.update(act=LEDGER_LANE_UNKNOWN, owner="unknown")
                 work["laneWhy"] = work["laneWhy"] or lane_why
@@ -1310,7 +1385,7 @@ def main(argv=None):
     slug, found = github_slug(repo, extra), homes(repo)
     info["records"] = records(repo, found, slug, args.main_branch)
     info["health"] = health(repo, extra, where, slug, args.main_branch)
-    info["live"] = live_ledger(args.live, live_work(args.live, data["steps"] if data else None, slug))
+    info["live"] = live_ledger(args.live, live_work(args.live, data["steps"] if data else None, slug, repo))
     marks = add_marks(marks, pull_landed_marks(repo, ref, data["steps"] if data else None, info["live"]))
     info["landed"] = marks
     info["stalled"] = (stalled(data["steps"], marks, info["live"]) if data else
@@ -1785,8 +1860,12 @@ def stale_drafts(work, rest=None, now=None, source=LIVE_FILE_SOURCE, repo=None, 
     marks = {} if marks_why else {p["number"]: p for p in work["pulls"]}
     times, _ = branch_commit_times(repo, [p["branch"] for p in old if head_is_base(p, slug)])
     titles = {p["number"]: p["title"] for p in rows}
+    table = draft_table(rows, now, lanes, marks, marks_why, times, slug)
+    lanes_why = lanes.get("lanesWhy")
+    if lanes_why and any(row["verdict"] != "fresh" and row["lane"] not in ("live", "held") for row in table):
+        return ["unknown (sessions not read: %s; REST read: %d stale-looking drafts)" % (unknown_inner(lanes_why), len(old))]
     out = []
-    for row in draft_table(rows, now, lanes, marks, marks_why, times, slug):
+    for row in table:
         # A pull the batch runner holds or whose review log is posted waits on a named owner, not forgotten.
         if row["verdict"] == "fresh" or row["lane"] in ("live", "held"):
             continue
@@ -1837,20 +1916,20 @@ def waits_on_closed_pulls(open_, work, repo=None, ref=None):
 
 
 def lane_live(work, lane, item=False):
-    """True when `lane` has live work: a live session of this repo carries cs-step:<lane>, or an open pull's branch
-    is `<lane>` or `lane/<lane>`. An item's lane (`item=True`, a waiting-page item's answer route) is also live on
-    cs-topic:<lane> and cs-build:<lane>, so a topic lane or a tier such as batch-runner counts. A step never is: a
-    topic session does not work one step, and every lane session carries cs-build:lane. The caller has checked
-    live_why(work) first. A step's lane session counts unless it has ended (liveSteps)."""
-    tags = work["laneTags"]
+    """True when `lane` has live work: a live lane of this repo works the step `lane` (liveSteps), or an open pull's branch
+    is `<lane>` or `lane/<lane>`. An item's lane (`item=True`, a waiting-page item's answer route) is also live on a lane
+    title's topic, and, for a session role, on a live hat lease, so a topic lane or a tier such as batch-runner counts.
+    A step never is: a topic does not work one step. The caller has checked live_why(work) first. A step's lane counts
+    unless it has ended (liveSteps)."""
     held = work["sessionSteps"] if item else work["liveSteps"]  # an ended lane holds no step, but still holds its item
-    return (lane in held or (item and (TOPIC_TAG + lane in tags or BUILD_TAG + lane in tags))
+    return (lane in held or (item and (lane in work["laneTopics"] or bool((work["hats"] or {}).get(lane))))
             or any(p.get("branch") in lane_head_refs(lane) for p in work["pulls"]))
 
 
 def laneless(open_, marks, work):
     """(why, [(id, fix)]): each doing or active step with no live lane and no open PR, in step order. `why` is the
-    reason the live read is unknown, else None, and then the list is the answer. `fix` is "todo", or the landed
+    reason the live read is unknown, or some lane cannot be told and a step would be listed (lanesWhy), else None, and then
+    the list is the answer. `fix` is "todo", or the landed
     marks (a list of "#N") when the step landed on main. A step with an unknown status is never listed here."""
     why = live_why(work)
     if why:
@@ -1861,6 +1940,8 @@ def laneless(open_, marks, work):
             if k in marks and is_feel(d) and device_check(d) != "valid":
                 continue  # the device row lists it; it must not read "set to done" before a device check
             out.append((k, marks[k] if k in marks else "todo"))
+    if out and work["lanesWhy"]:  # a lane that cannot be told may hold any of them
+        return work["lanesWhy"], []
     return None, out
 
 
@@ -1904,18 +1985,35 @@ def pause_why(step):
     return None
 
 
-def stalled_items(work):
-    """([{"n", "lane"}], None) for the open waiting-page items whose lane has no live work, else (None, why). An
-    open item whose row has no `lane` key reads unknown, never zero: the publisher has not said where its answer
-    went. A null lane names no lane and is never stalled."""
+def items_unread(work):
+    """Why the open waiting-page items cannot be read, or None: the live read is unknown, the items list is, or an open row
+    has no `lane` key (the publisher has not said where its answer went). Whether an item's lane is live is no part of it."""
     why = live_why(work) or (work or {}).get("itemsWhy")
     if why:
+        return why
+    if any(r["status"] != "closed" and "lane" not in r for r in work["pageItems"]):
+        return "unknown (an open items row has no lane key)"
+    return None
+
+
+def stalled_items(work):
+    """([{"n", "lane"}], None) for the open waiting-page items whose lane has no live work, else (None, why). An
+    open item whose row has no `lane` key reads unknown, never zero (items_unread). A null lane names no lane and is never
+    stalled. A stalled item reads unknown too while some lane cannot be told, or when its lane is a session role that no
+    hat lease can show (itemLanesWhy, hats)."""
+    why = items_unread(work)
+    if why:
         return None, why
-    rows = work["pageItems"]
-    if any(r["status"] != "closed" and "lane" not in r for r in rows):
-        return None, "unknown (an open items row has no lane key)"
-    return [{"n": r["n"], "lane": r["lane"]} for r in rows
-            if r["status"] != "closed" and r["lane"] and not lane_live(work, r["lane"], item=True)], None
+    stalled_rows = [{"n": r["n"], "lane": r["lane"]} for r in work["pageItems"]
+                    if r["status"] != "closed" and r["lane"] and not lane_live(work, r["lane"], item=True)]
+    if stalled_rows and work["itemLanesWhy"]:
+        return None, work["itemLanesWhy"]
+    # A session role is live by its hat lease. One with no hat (the arbiter), or leases that cannot be read, cannot be told.
+    unread = [r["lane"] for r in stalled_rows
+              if r["lane"] in STANDING_BRIEF_HATS and (r["lane"] not in lease.HATS or work["hats"] is None)]
+    if unread:
+        return None, "unknown (no hat lease tells whether a %s session is live)" % unread[0]
+    return stalled_rows, None
 
 
 def stalled(steps, marks, work):
@@ -1992,7 +2090,7 @@ def ready_steps(steps, work, marks=None, marks_why=None):
     unanswered item), and it has not landed on main (`marks`; the landed upkeep rows name it). A todo step with an
     unusable phase is not listed; its id goes in `unknown`. `steps` is None only when `why` says a read is unknown,
     never []: the live read, or main (`marks_why`, landed_marks' why), since then no step can be shown landed."""
-    _, why = stalled_items(work)  # live_why, then itemsWhy, then an open row with no lane key
+    why = items_unread(work)
     if not why and marks_why:
         why = "unknown (%s)" % marks_why
     if why:
@@ -2009,6 +2107,8 @@ def ready_steps(steps, work, marks=None, marks_why=None):
             unknown.append(k)
         elif d["phase"] == "now":
             out.append(next_act(k, d, None, read))
+    if out and work["lanesWhy"]:  # a lane that cannot be told may hold any of them
+        return {"why": work["lanesWhy"], "steps": None, "unknown": []}
     return {"why": None, "steps": out, "unknown": unknown}
 
 
@@ -2328,28 +2428,31 @@ def kept_hold(reason, sid):
 
 def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=None, record_ref=None, trailer_ids=None):
     """Entries for each idle lane of this repo, sorted: `<session id> (<steps>; topic <topic or ->)` to archive, or
-    `hold (<reason>; lane <session id>)` for a lane not to archive now: no cs-step tag, a step that is neither on the
-    record branch nor named by a Step trailer on main (that reason ends `; also tagged <tags>` when the lane carries
-    another repo's cs-repo tag), or a record-branch step whose `lane` is this session and that is still doing or active
+    `hold (<reason>; lane <session id>)` for a lane not to archive now: a step that is neither on the
+    record branch nor named by a Step trailer on main (that reason ends `; its sources also name <repos>` when the lane
+    names another repo too), or a record-branch step whose `lane` is this session and that is still doing or active
     and not landed (this hold clears when the step's status is set to todo or done; a lane whose pull an open or merged pull replaced has none of these holds). A lane that waits (step not done, open pull, open
-    item) has no line. `unknown (<why>)` is only for a whole read that could not run.
+    item) has no line. An idle lane whose repo or step cannot be told reads `unknown (<why>; lane <session id>)`; a
+    bare `unknown (<why>)` is only for a whole read that could not run, a sessions list with no title among its rows
+    (titlesWhy) included.
 
-    A session is listed only when it carries cs-build:lane and this repo's cs-repo tag, is not archived, has status
-    bucket completed or review ready, and names at least one cs-step with every one of them landed (a Step trailer
+    The lanes are work["lanes"] (lane_reading): a lane of this repo that is not archived and holds no hat lease. It is
+    listed only when it has status bucket completed or review ready and its step has landed (a Step trailer
     on main, or status done; a step off the record branch counts only by its trailer), or has a pull that an open or merged pull replaced (superseded_marks),
-    whatever its step status. It is held back by an open pull on one of its steps' head refs (lane_head_refs) unless
+    whatever its step status. It is held back by an open pull on its step's head refs (lane_head_refs), or on those of
+    another open step whose `lane` names it, unless
     that pull is a draft whose head sha is already in the default branch, and by an open waiting-page item whose
-    `lane` is one of its steps, or whose `owner` is the session itself (the item is the lane's own question); only
+    `lane` is its step, or whose `owner` is the session itself (the item is the lane's own question); only
     status `closed` releases an item. When no live
     lane row of this repo carries a SESSION_BUCKETS name, the list reads unknown. `marks_why` is landed_marks' why:
     when main could not be read, no step can be shown landed, so the list reads unknown. `trailer_ids` is the set of
     step ids named by a Step trailer on main; left out, it is read from main when a lane's step is off the record branch.
 
-    A listed lane tagged cs-archive-ready:<slug> is held, `HOLD: handoff <slug> is not on the record branch` after its
-    entry, when roadmap/outbox/<slug>-handoff.md is no file on `record_ref` (the record branch as a git ref). A slug that
-    is empty, holds `/`, `..` or a line break, or whose file cannot be read (or with no `record_ref`) reads the lane
-    unknown, never clear. The page row lists a held lane's flagged entry like any other and keeps no count of its own.
-    Cost: one batched `git cat-file --batch-check` for all tagged lanes, none with no tagged lane.
+    A listed lane is held, `HOLD: handoff <slug> is not on the record branch` after its entry, when
+    roadmap/outbox/<slug>-handoff.md, the slug its title names, is no file on `record_ref` (the record branch as a git
+    ref). A file that cannot be read (or no `record_ref`) reads the lane unknown, never clear. The page row lists a held
+    lane's flagged entry like any other and keeps no count of its own.
+    Cost: one batched `git cat-file --batch-check` for all listed lanes, none with no lane to list.
 
     A lane that passes every test above except an open pull, and whose only holders are stale drafts (stale_draft_pull),
     reads `joint (close #<n> ...; archive archive/<branch> ...; archive lane <session id>)` instead of nothing: the
@@ -2360,11 +2463,12 @@ def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=Non
     A session the live file's keepSessions names (owner keeps it) and that would be read as idle prints one
     `hold (kept: <reason>; lane <id>)` line, never a lane line. A keepSessions that could not be read makes the whole list
     unknown. A live lane row whose `unarchived_epoch` is an int below 0 makes the whole list unknown.
-    Cost: it reads the live file's rows already loaded, and runs no process and opens no file of its own. A joint
-    lane tagged cs-archive-ready:<slug> takes the handoff check above like a plain entry: it adds the one batched
-    `git cat-file`, and its joint line ends with the HOLD flag when the handoff is not on the record branch.
+    No joint line prints while some lane cannot be told (lanesWhy): that lane may hold a draft's branch.
+    Cost: it reads the live file's rows already loaded, and opens no file of its own. A joint lane takes the handoff
+    check above like a plain entry, and its joint line ends with the HOLD flag when the handoff is not on the record
+    branch.
     """
-    why = live_why(work)
+    why = live_why(work) or work["titlesWhy"]
     if why:
         return [why]
     if work.get("keepWhy"):
@@ -2391,13 +2495,10 @@ def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=Non
     # pull that puts the step in marks does not end it: the draft may be its follow-up.
     doing_open = [k for k, d in steps.items() if isinstance(d.get("status"), str)
                   and d["status"].strip().casefold() in LIVE_STATUS]
-    # repo_tag_names takes the tag as the guard reads it, unstripped; the other tags are read stripped.
-    ours = [row for row in work.get("laneSessions") or []
-            if LANE_TAG in [t.strip() for t in row["tags"] if isinstance(t, str)]
-            and any(repo_tag_names(t, slug) for t in row["tags"])]
-    live = [row for row in ours if row["session_status"] != ARCHIVED_SESSION]
+    live = [lane for lane in work["lanes"] if not lane["hat"]]  # a hat-lease holder is no lane to archive
     if live and not any(row.get("status_bucket") in SESSION_BUCKETS for row in live):
         return ["unknown (no live lane session row carries a status_bucket enum name)"]
+    bound = step_lanes(steps)
     kept = work.get("keepSessions") or {}
     for row in live:
         epoch = row.get("unarchived_epoch")
@@ -2405,19 +2506,17 @@ def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=Non
         if row["id"] not in kept and type(epoch) is int and epoch < 0:
             return ["unknown (session %s has an unarchived_epoch below 0: %r)" % (row["id"], epoch)]
     out, listed = [], []
-    for row in ours:
-        tags = [t.strip() for t in row["tags"] if isinstance(t, str)]
-        if row["session_status"] == ARCHIVED_SESSION or row.get("status_bucket") not in IDLE_BUCKETS:
+    for row in live:
+        if row.get("status_bucket") not in IDLE_BUCKETS:
             continue
         sid = row["id"]
         if sid in kept:
             out.append(kept_hold(kept[sid], sid))
             continue
-        mine = sorted(step_tag_ids(tags))
-        if not mine:
-            # The archive guard (hooks/guard_merge.py) refuses a lane with no cs-step tag, so archiving is not the act.
-            out.append("hold (no cs-step tag; lane %s)" % sid)
+        if row["why"]:
+            out.append("unknown (%s; lane %s)" % (row["why"], sid))
             continue
+        mine = [row["slug"]]
         absent = [k for k in mine if k not in steps]
         if absent and trailer_ids is None:
             found = step_trailers(repo, ref) if ref else None
@@ -2426,19 +2525,21 @@ def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=Non
             trailer_ids = {t[0] for t in found}
         unproven = [k for k in absent if k not in trailer_ids]
         if unproven:
-            others = sorted({t for t in tags if t.startswith(REPO_TAG) and not repo_tag_names(t, slug)})
             out.append("hold (step %s not on the record branch and no Step trailer on main%s; lane %s)" % (
-                " ".join(unproven), "; also tagged " + " ".join(others) if others else "", sid))
+                " ".join(unproven), "; its sources also name " + " ".join(row["others"]) if row["others"] else "", sid))
             continue
         if any(k in steps and steps[k].get("status") != "done" and k not in marks for k in mine):
             continue
-        heads = {name for k in mine for name in lane_head_refs(k)}
+        # An open pull of a second step the record binds to this lane (step_lanes) holds it too.
+        worked = mine + [k for k in bound.get(sid, []) if steps[k].get("status") != "done" and k not in marks]
+        heads = {name for k in worked for name in lane_head_refs(k)}
         blocking = [p for p in work["pulls"] if p.get("branch") in heads and not head_landed(p)]
         # The guard counts a pull on a `-*` variant of a head ref (on_lane_form) as the lane's own, so one that the
         # landed-draft release leaves, draft or ready, is not closed by the joint line and blocks it.
         beside = [p for p in work["pulls"] if p.get("branch") not in heads and on_lane_form(p.get("branch"), mine)
                   and not head_landed(p)]
-        joint = joint_pulls(row, blocking, work, read, doing_open) if blocking and not beside else None
+        # A lane that cannot be told may hold a draft's branch, so no joint line closes one then.
+        joint = joint_pulls(row, blocking, work, read, doing_open) if blocking and not beside and not work["lanesWhy"] else None
         if blocking and joint is None:
             continue
         if any(r.get("lane") in mine or r.get("owner") == sid for r in open_items):
@@ -2456,28 +2557,18 @@ def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=Non
                 " ".join("#%d" % p["number"] for p in joint),
                 " ".join(sorted({"archive/" + p["branch"] for p in joint})), sid)
         else:
-            topic = next((t[len(TOPIC_TAG):].strip() for t in tags if t.startswith(TOPIC_TAG) and t[len(TOPIC_TAG):].strip()), "-")
-            entry = "%s (%s; topic %s)" % (row["id"], " ".join(mine), topic)
+            entry = "%s (%s; topic %s)" % (sid, " ".join(mine), row["topic"] or "-")
         # A joint line archives the lane too, so it takes the same handoff check as a plain entry.
-        slugs = [t[len(ARCHIVE_READY_TAG):].strip() for t in tags if t.startswith(ARCHIVE_READY_TAG)]
-        bad = [s for s in slugs if not s or "/" in s or ".." in s or "\n" in s or "\r" in s]
-        if bad:
-            out.append("unknown (archive slug %r is not a plain name; lane %s)" % (bad[0], row["id"]))
-        elif slugs:
-            listed.append((row["id"], entry, slugs))
-        else:
-            out.append(entry)
-    asks = [(sid, s, "%s:%s" % (record_ref, IDLE_HANDOFF % s)) for sid, _, slugs in listed for s in slugs]
-    found = cat_check(repo, [ask for _, _, ask in asks]) if asks and record_ref else None if asks else []
-    held = {}
-    for (sid, s, _), row in zip(asks, found or []):
-        if not (row and row[1] == "blob"):
-            held.setdefault(sid, []).append(IDLE_HOLD % s)
-    for sid, entry, _ in listed:
+        listed.append((sid, entry, row["slug"]))
+    asks = ["%s:%s" % (record_ref, IDLE_HANDOFF % lane_slug) for _, _, lane_slug in listed]
+    found = cat_check(repo, asks) if asks and record_ref else None if asks else []
+    for n, (sid, entry, lane_slug) in enumerate(listed):
         if found is None:
             out.append("unknown (the handoff on the record branch could not be read; lane %s)" % sid)
+        elif found[n] and found[n][1] == "blob":
+            out.append(entry)
         else:
-            out.append(" ".join([entry, *held.get(sid, [])]))
+            out.append("%s %s" % (entry, IDLE_HOLD % lane_slug))
     return sorted(out)
 
 
@@ -2613,7 +2704,7 @@ def idle_lanes_report(repo, live, record_branch=None, main_branch="main"):
     marks, _strays, unread = landed_marks(repo, ref, main_branch, steps)
     extra, _where = extras(repo, source)
     slug = github_slug(repo, extra)
-    work = live_work(live, steps, slug)
+    work = live_work(live, steps, slug, repo)
     marks = add_marks(marks, pull_landed_marks(repo, ref, steps, work))
     return idle_lanes(work, steps, marks, slug, repo, main_branch, unread, source.ref)
 
