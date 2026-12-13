@@ -3,7 +3,8 @@ name: lane-touched-tests
 # A lane PR is a draft, and checks.yml skips its heavy jobs on a draft (decision draft-until-reviewed), so a test that
 # fails on macOS alone first shows in the batch. This workflow runs only the test files a draft touches, on macOS only
 # (owner, 23:21 CST Dec 12, 2026: the merge queue's run repeats the Linux and Windows legs in full, and it never runs macOS,
-# so the draft run is the only Mac test before main). Every job skips on a ready PR. It is not in checks.yml,
+# so the draft run is the only Mac test before main). The one exception is a Linux leg for a file that a `Red-run: ci-pending:`
+# commit of the pull request names, since that file's red run is this run's. Every job skips on a ready PR. It is not in checks.yml,
 # not in all-jobs-passed and not a required check. The selector is .github/scripts/touched-tests.py: it names each
 # touched test it does not run, and exits non-zero on a diff it cannot read, and on an unguarded POSIX-only call that a touched
 # heavy suite adds.
@@ -140,14 +141,35 @@ jobs:
       # so a draft that touches no macOS-tested file starts no macOS runner. `any` is true when a leg is left. An entry for
       # the Windows or Linux leg is dropped, since the merge queue runs both in full (owner, 23:21 CST Dec 12, 2026). The selector
       # still lists them, and its exit on an unguarded POSIX-only call that a touched heavy suite adds still stops the touched job.
-      # To run another leg again, add its runner name to this list; the run job's steps for it stay.
+      # One exception: a Linux entry stays, trimmed to the files that a `Red-run: ci-pending:` line in BASE_SHA..PR_HEAD names,
+      # because that file's red run is the draft run's. A range git cannot read fails the step.
       - name: Keep the legs this workflow runs
         id: legs
         shell: bash
         env:
           MATRIX: ${{ steps.select.outputs.matrix }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          python -c 'import json, os; m = json.loads(os.environ["MATRIX"]); inc = [e for e in m["include"] if e["os"] in ("macos-latest",)]; open(os.environ["GITHUB_OUTPUT"], "a", newline="\n").write("matrix=" + json.dumps({"include": inc}) + "\nany=" + ("true" if inc else "false") + "\n")'
+          python -c '
+          import json, os, sys
+          sys.path.insert(0, "lint")
+          from check_red_run import PENDING, git
+          log = git(".", "log", "--no-merges", "--format=%B", os.environ["BASE_SHA"] + ".." + os.environ["PR_HEAD"])
+          found = (PENDING.match(line.rstrip()) for line in log.splitlines())
+          pending = {line.group(1).strip().removeprefix("./") for line in found if line}
+          inc = []
+          for entry in json.loads(os.environ["MATRIX"])["include"]:
+              if entry["os"] == "macos-latest":
+                  inc.append(entry)
+              elif entry["os"] == "ubuntu-latest":
+                  files = [f for f in json.loads(entry["files"]) if f in pending]
+                  if files:
+                      commands = json.loads(entry["commands"])
+                      inc.append(dict(entry, files=json.dumps(files), commands=json.dumps({f: commands[f] for f in files})))
+          with open(os.environ["GITHUB_OUTPUT"], "a", newline="\n") as out:
+              out.write("matrix=" + json.dumps({"include": inc}) + "\nany=" + ("true" if inc else "false") + "\n")
+          '
 
   run:
     # A Linux shard's entry has a name (`ubuntu-latest, shard 1 of 3`, or `ubuntu-latest, guard shard 1 of 4` for the whole guard suite), so each shard's check run has its own name; the merge tool reads each by its ubuntu token.
