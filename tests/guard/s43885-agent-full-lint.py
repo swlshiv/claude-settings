@@ -162,6 +162,13 @@ AL_SUITE_FORMS = (
     ("janitor/test_sweep.py by python3 with its output redirected and a trailing & then echo $!", "Bash",
      "python3 janitor/test_sweep.py > /tmp/x 2>&1 & echo $!", False, SUITE_CLASS),
     ("hooks/test_install_src.sh by sh with a trailing & then echo $!", "Bash", "sh hooks/test_install_src.sh & echo $!", False, SUITE_CASE),
+    # GUARD_FAMILY=fixtureless is the opt-in family whose whole run is 517 to 557 s on a runner: naming it narrows nothing.
+    ("hooks/test_guard.py with GUARD_FAMILY=fixtureless alone", "Bash", "GUARD_FAMILY=fixtureless python3 hooks/test_guard.py", False,
+     ("GUARD_FAMILY=fixtureless",)),
+    ("hooks/test_guard.py with GUARD_FAMILY=fixtureless exported in another segment", "Bash",
+     "export GUARD_FAMILY=fixtureless && python3 hooks/test_guard.py", False, ("GUARD_FAMILY=fixtureless",)),
+    ("hooks/test_guard.py with GUARD_FAMILY=fixtureless set in PowerShell", "PowerShell",
+     "$env:GUARD_FAMILY='fixtureless'; python3 hooks/test_guard.py", False, ("GUARD_FAMILY=fixtureless", "$env:GUARD_FAMILY")),
 )
 
 # A run that names its narrowing, and text that only names a suite. Each is allowed from an agent.
@@ -204,18 +211,24 @@ AL_SUITE_ALLOWED = (
      "export MUTATE_ONLY=check-tail; python3 hooks/test_guard.py"),
     ("hooks/test_guard.py narrowed by a PowerShell env assignment in another segment", "PowerShell",
      "$env:GUARD_FAMILY='stream'; python3 hooks/test_guard.py"),
+    # The opt-in family with its own narrowing: MUTATE_ONLY beside it runs the cases it names. A family name that only starts
+    # with fixtureless is another name, so it narrows nothing to the opt-in family and passes as a narrowing of its own.
+    ("hooks/test_guard.py narrowed by GUARD_FAMILY=fixtureless with MUTATE_ONLY", "Bash",
+     "GUARD_FAMILY=fixtureless MUTATE_ONLY=check-tail python3 hooks/test_guard.py"),
+    ("hooks/test_guard.py narrowed by GUARD_FAMILY=fixtureless-x", "Bash", "GUARD_FAMILY=fixtureless-x python3 hooks/test_guard.py"),
 )
 
 
-def al_suite_add(name, expected, tool, command, background, carries=(), agent=True):
-    """One case on a shell call that runs or names a HEAVY suite. A refused case carries the rule and the fragments its reason
-    must hold; an allowed case prints nothing. `agent` False is the session itself, which the rule never judges."""
+def al_suite_add(name, expected, tool, command, background, carries=(), agent=True, lacks=()):
+    """One case on a shell call that runs or names a HEAVY or LONG suite. A refused case carries the rule and the fragments its
+    reason must hold, and lacks the fragments it must not hold; an allowed case prints nothing. `agent` False is the session
+    itself, which the rule never judges."""
     fields = {"command": command}
     if background:
         fields["run_in_background"] = True
         fields["description"] = AL_UNTIL
     if expected == "deny":
-        kind = {"rule": AL_RULE, "carries": carries}
+        kind = {"rule": AL_RULE, "carries": carries, "lacks": lacks}
     else:
         kind = {"silent": True}
     who = {"agent_id": AGENT_ID_VALUE, "agent_type": "general-purpose"} if agent else {}
@@ -229,6 +242,28 @@ for _label, _tool, _command, _background, _carries in AL_SUITE_FORMS:
 for _label, _tool, _command in AL_SUITE_ALLOWED:
     al_suite_add("agent-full-lint: %s from an agent is allowed" % _label, "allow", _tool, _command, False)
 
+# A LONG suite: a whole file over LONG_SUITE_SECONDS in .github/scripts/suite-seconds.json, read from that table. A file whose
+# row says draft is proved by the draft pull request's run, so its remedy names the draft run and the `<Class>` form. A file
+# that the draft run skips, such as skills/waiting-page/test_export_page.py, is proved by the merge queue alone, so its remedy
+# names the merge queue. Each pins its side with `lacks`, since both remedies carry the word draft.
+LONG_DRAFT_CARRIES = ("draft", "<Class>")
+for _label, _command, _carries, _lacks in (
+        ("lint/test_ci_job.py by python3", "python3 lint/test_ci_job.py", LONG_DRAFT_CARRIES, ("merge queue",)),
+        ("lint/test_ci_job.py after a cd into its folder", "cd lint && python3 test_ci_job.py", LONG_DRAFT_CARRIES, ("merge queue",)),
+        ("skills/waiting-page/test_export_page.py by python3", "python3 skills/waiting-page/test_export_page.py", ("merge queue",),
+         ("draft pull request's run runs",)),
+):
+    al_suite_add("agent-full-lint: a whole-file run of %s from an agent is refused" % _label, "deny", "Bash", _command, False,
+                 carries=_carries, lacks=_lacks)
+
+# A long suite narrowed to one class, or to one test of it, is a narrowing: the same forms as a HEAVY unittest file.
+for _label, _command in (("lint/test_ci_job.py narrowed to a class", "python3 lint/test_ci_job.py Steps"),
+                         ("lint/test_ci_job.py narrowed to a test", "python3 lint/test_ci_job.py "
+                          "Steps.test_a_passing_step_passes_and_the_job_exits_zero")):
+    al_suite_add("agent-full-lint: %s from an agent is allowed" % _label, "allow", "Bash", _command, False)
+
 # The session itself runs the whole suite: the rule judges an agent's call only.
 al_suite_add("agent-full-lint: a whole-file run of hooks/test_guard.py from the session itself is allowed", "allow", "Bash",
              "python3 hooks/test_guard.py", False, agent=False)
+al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py from the session itself is allowed", "allow", "Bash",
+             "python3 lint/test_ci_job.py", False, agent=False)
