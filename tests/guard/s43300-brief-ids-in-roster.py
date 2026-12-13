@@ -17,7 +17,7 @@ import lease_fixture  # the lease record fixtures (testing/lease_fixture.py): ea
 # id still denies, because it is a bare id.
 ROSTER_RULE = "brief-ids-in-roster"
 ROSTER_SEND = "mcp__claude-code-remote__send_message"
-ROSTER_TITLE = "Lane brief-ids-from-roster: check the ids a brief names"
+ROSTER_TITLE = "Lane brief-ids-from-roster: check-the-ids-a-brief-names"
 ROSTER_GRANT = "Grant: owner 20:41 CST Nov 13, the roster check"
 ROSTER_TASK = "Task: step brief-ids-from-roster "
 GRANT_TASK = ROSTER_GRANT + "\n" + ROSTER_TASK

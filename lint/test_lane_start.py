@@ -334,8 +334,9 @@ class LaneStartHelper(unittest.TestCase):
 
     def carrier_transcript(self, step, repo=OWNER_REPO):
         """A transcript whose whole list read shows one live lane, CARRIER_ID, on `step` in `repo`."""
-        row = {"id": CARRIER_ID, "title": "a lane session", "session_status": "SESSION_STATUS_RUNNING",
-               "tags": ["cs-build:lane", "cs-step:" + step, "cs-repo:" + repo]}
+        # The lane's step is the slug its title opens with, and its repo is its sources' (tags are retired).
+        row = {"id": CARRIER_ID, "title": "Lane %s: carried-topic" % step, "session_status": "SESSION_STATUS_RUNNING",
+               "session_context": {"sources": [{"git_repository": {"url": "https://github.com/" + repo}}]}}
         path = os.path.join(self.work, "carrier-%s.jsonl" % step)
         write_list_transcript(path, [row])
         return path

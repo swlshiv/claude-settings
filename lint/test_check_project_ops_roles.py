@@ -693,6 +693,43 @@ class TriageHat(unittest.TestCase):
                                      "%s has no `## %s` section" % (TRIAGE_BRIEF, heading))
 
 
+class StandingMarker(unittest.TestCase):
+    """A standing session's brief opens with the standing-brief marker, STANDING_BRIEF_MARKER in hooks/shared_names.py. A
+    create_session whose prompt opens with it is no lane start, so the triage and batch-runner briefs must open with it.
+    Each pin reads the live file, its first non-blank line; no fixture."""
+
+    def marker(self):
+        import importlib.util
+        path = os.path.join(ROOT, "hooks", "shared_names.py")
+        self.assertTrue(os.path.isfile(path), "hooks/shared_names.py is missing")
+        spec = importlib.util.spec_from_file_location("shared_names_under_test", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        marker = getattr(module, "STANDING_BRIEF_MARKER", None)
+        self.assertIsInstance(marker, str, "hooks/shared_names.py defines no STANDING_BRIEF_MARKER string")
+        self.assertTrue(marker.strip(), "STANDING_BRIEF_MARKER is blank")
+        return marker
+
+    def first_line(self, rel):
+        text = read_live(os.path.join(ROOT, *rel.split("/")))
+        for line in text.splitlines():
+            if line.strip():
+                return line.strip()
+        return ""
+
+    def assert_opens_with_marker(self, rel):
+        marker = self.marker()
+        first = self.first_line(rel)
+        self.assertTrue(first.startswith(marker),
+                        "%s opens with %r, not the standing-brief marker %r" % (rel, first[:40], marker))
+
+    def test_triage_brief_opens_with_the_standing_marker(self):
+        self.assert_opens_with_marker(TRIAGE_BRIEF)
+
+    def test_batch_runner_brief_opens_with_the_standing_marker(self):
+        self.assert_opens_with_marker(TEMPLATES + "/brief-batch-runner.md")
+
+
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 

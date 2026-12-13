@@ -7,13 +7,14 @@ FAMILY = "brief-ids-in-roster"  # the role-word brief cases, and the decision re
 #    is unchanged.
 # 2. A send_message whose target session_id is not in the roster for the sender's repo is refused (rule
 #    target-id-in-roster). The roster is the live hat leases on origin (refs/remotes/origin/lease/<hat>), plus the ids
-#    the sender's own transcript shows from list_sessions, get_session and create_session results tagged with the
-#    sender's cs-repo. A CLAUDE.md hand row is no roster, and a lane's id on a lane notes line is no row either.
+#    the sender's own transcript shows from list_sessions, get_session and create_session results whose sources (or
+#    source_url) name the sender's repo. Tags are retired, so no fixture here holds one. A CLAUDE.md hand row is no
+#    roster, and a lane's id on a lane notes line is no row either.
 # 3. The decision record holds the owner's words, the ruling's time, the SessionStart roster and the target check.
 #
 # The fixtures are section 43300's roster repos (roster_repo, ROSTER_REPO, ROSTER_FULL, ROSTER_EMPTY, ROSTER_UNREADABLE)
 # and section 13406's transcript helpers (role_use, role_result, role_record, role_call, role_wrapped). Each transcript
-# case runs as a sender whose own record carries the cs-repo tag of the roster repo's origin, so the origin and the record
+# case runs as a sender whose own record names the roster repo's origin in its sources, so the origin and the record
 # agree. Every case that is not a log check is judged by the real guard as a child run (decide), so a deny that is
 # missing shows as "expected deny, got allow", an assert, and never as a crash.
 
@@ -45,10 +46,12 @@ roster_send("brief-ids-in-roster: a Batch runner brief whose wrong id sits in do
 # ---- Part 2: the target check. A send_message whose target id is not in the sender's roster is refused.
 FAMILY = "target-id-in-roster"
 TARGET_RULE = "target-id-in-roster"
-TGT_SELF = "session_ROSTERSELF01"  # the sender: its own record carries the cs-repo tag of the roster repo's origin
+TGT_SELF = "session_ROSTERSELF01"  # the sender: its own record's sources name the roster repo's origin
 TGT_SELF_ENV = {"CLAUDE_CODE_REMOTE_SESSION_ID": "cse_ROSTERSELF01"}
-TGT_REPO_TAG = "cs-repo:" + "/".join(LANE_ORIGINS[LANE_REPO].split("/")[-2:])  # the tag of ROSTER_REPO's origin
-TGT_OTHER_TAG = "cs-repo:example-org/other-repo"  # a repo the sender is not in
+TGT_REPO_URL = LANE_ORIGINS[LANE_REPO]  # the origin of ROSTER_REPO, the repo a session's sources name
+TGT_SOURCES = [{"git_repository": {"url": TGT_REPO_URL}}]
+TGT_OTHER_URL = "https://github.com/example-org/other-repo"  # a repo the sender is not in
+TGT_OTHER_SOURCES = [{"git_repository": {"url": TGT_OTHER_URL}}]
 TGT_NEAR_LANE = ROSTER_LANE[:-1] + "8"  # the lane's id with its last character changed (ROSTER_LANE ends in 9)
 TGT_MESSAGE = "Status: PR 12 merged."  # no lane opener, so no brief rule reads it
 TGT_DIR = os.path.join(ROOT, "targetrec")
@@ -60,24 +63,25 @@ def tgt_path(name):
 
 
 def tgt_list(tool_id, rows, wrapped=True):
-    """A list_sessions result in the ccr.data shape: its rows, each with an id and its tags. `wrapped` returns it as
-    another session's text comes back, inside the untrusted wrapper, and False returns the bare JSON."""
-    body = json.dumps({"ccr": {"data": [{"id": sid, "session_status": "SESSION_STATUS_RUNNING", "tags": tags}
-                                        for sid, tags in rows], "has_more": False}})
+    """A list_sessions result in the ccr.data shape: its rows, each an id and the repos its session_context.sources
+    name (no tags key: tags are retired). `wrapped` returns it as another session's text comes back, inside the untrusted
+    wrapper, and False returns the bare JSON."""
+    body = json.dumps({"ccr": {"data": [stepdup_row(sid, "SESSION_STATUS_RUNNING", None, title="a lane", sources=sources)
+                                        for sid, sources in rows], "has_more": False}})
     return [role_use(tool_id, LIST_SESSIONS), role_result(tool_id, role_wrapped(body) if wrapped else body)]
 
 
-def tgt_get(tool_id, sid, tags):
-    """A get_session result for another session, `sid`, whose record carries `tags`."""
+def tgt_get(tool_id, sid, sources):
+    """A get_session result for another session, `sid`, whose record names `sources` as its repos."""
     return [role_use(tool_id, GET_SESSION, {"session_id": sid}),
-            role_result(tool_id, role_wrapped(role_record(tags, sid, "a lane")))]
+            role_result(tool_id, role_wrapped(role_record(None, sid, "a lane", True, sources)))]
 
 
-def tgt_create(tool_id, tags, sid, line=False):
-    """A create_session call with `tags`, and its result naming the new session `sid`: as JSON, or as the
-    `Created session <id>` line when `line` is set."""
+def tgt_create(tool_id, source_url, sid, line=False):
+    """A create_session call that names `source_url` as its repo, and its result naming the new session `sid`: as JSON,
+    or as the `Created session <id>` line when `line` is set."""
     body = "Created session " + sid if line else json.dumps({"id": sid})
-    return [role_use(tool_id, CREATE_SESSION, {"tags": tags}), role_result(tool_id, body)]
+    return [role_use(tool_id, CREATE_SESSION, {"title": "a lane", "source_url": source_url}), role_result(tool_id, body)]
 
 
 # ---- Local ids. A Mac desktop session's id is `local_<uuid>`, and the roster reads it as a cloud `session_<id>` is read,
@@ -104,17 +108,17 @@ def build_local_roster():
 
 lazy_fixture([ROSTER_LOCAL], build_local_roster)
 
-TGT_OWN = role_call("own", ["cs-build:coordinator", TGT_REPO_TAG], session=TGT_SELF, title="the sender")
+TGT_OWN = [role_use("own", GET_SESSION), role_result("own", role_record(None, TGT_SELF, "the sender", True, TGT_SOURCES))]
 TGT_LINES = {
     "own-only": TGT_OWN,
-    "list-same": TGT_OWN + tgt_list("l1", [(ROSTER_LANE, ["cs-build:lane", TGT_REPO_TAG])]),
-    "list-same-bare": TGT_OWN + tgt_list("l1", [(ROSTER_LANE, ["cs-build:lane", TGT_REPO_TAG])], wrapped=False),
-    "list-other": TGT_OWN + tgt_list("l1", [(ROSTER_LANE, ["cs-build:lane", TGT_OTHER_TAG])]),
-    "get-same": TGT_OWN + tgt_get("g1", ROSTER_LANE, ["cs-build:lane", TGT_REPO_TAG]),
-    "create-same": TGT_OWN + tgt_create("c1", ["cs-build:lane", TGT_REPO_TAG], ROSTER_LANE),
-    "create-other": TGT_OWN + tgt_create("c1", ["cs-build:lane", TGT_OTHER_TAG], ROSTER_LANE),
-    "list-local-same": TGT_OWN + tgt_list("l2", [(ROSTER_LOCAL_LANE, ["cs-build:lane", TGT_REPO_TAG])]),
-    "create-local-line-same": TGT_OWN + tgt_create("c2", ["cs-build:lane", TGT_REPO_TAG], ROSTER_LOCAL_LANE, line=True),
+    "list-same": TGT_OWN + tgt_list("l1", [(ROSTER_LANE, TGT_SOURCES)]),
+    "list-same-bare": TGT_OWN + tgt_list("l1", [(ROSTER_LANE, TGT_SOURCES)], wrapped=False),
+    "list-other": TGT_OWN + tgt_list("l1", [(ROSTER_LANE, TGT_OTHER_SOURCES)]),
+    "get-same": TGT_OWN + tgt_get("g1", ROSTER_LANE, TGT_SOURCES),
+    "create-same": TGT_OWN + tgt_create("c1", TGT_REPO_URL, ROSTER_LANE),
+    "create-other": TGT_OWN + tgt_create("c1", TGT_OTHER_URL, ROSTER_LANE),
+    "list-local-same": TGT_OWN + tgt_list("l2", [(ROSTER_LOCAL_LANE, TGT_SOURCES)]),
+    "create-local-line-same": TGT_OWN + tgt_create("c2", TGT_REPO_URL, ROSTER_LOCAL_LANE, line=True),
 }
 TGT_PARENT = "session_PARENT01"  # the parent_session_id that role_record writes into every own record
 
@@ -145,7 +149,7 @@ tgt_send("target-id-in-roster: a target in no source is refused while the sender
          ROSTER_WRONG, transcript=tgt_path("own-only"), env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(ROSTER_WRONG,))
 tgt_send("target-id-in-roster: a lane id that sits only on a lane notes line is refused", "deny", ROSTER_LANE,
          carries=TGT_RECORD_ROWS, lacks=(ROSTER_LANE,))
-tgt_send("target-id-in-roster: a lane id seen only on a list row tagged with another repo is refused", "deny",
+tgt_send("target-id-in-roster: a lane id seen only on a list row sourced in another repo is refused", "deny",
          ROSTER_LANE, transcript=tgt_path("list-other"), env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(ROSTER_LANE,))
 tgt_send("target-id-in-roster: a target one character off a listed id is refused", "deny", TGT_NEAR_LANE,
          transcript=tgt_path("list-same"), env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(TGT_NEAR_LANE,))
@@ -161,21 +165,21 @@ tgt_send("target-id-in-roster: a target that holds a hat lease is allowed", "all
 # The full roster's arbiter is a CLAUDE.md hand row with no lease, so it is no roster row and the target is refused.
 tgt_send("target-id-in-roster: the full roster's arbiter, a hand row with no lease, is refused", "deny", ROSTER_ARBITER,
          cwd=ROSTER_FULL, carries=tuple(FULL_IDS), lacks=(ROSTER_ARBITER,))
-tgt_send("target-id-in-roster: a lane seen on a list row tagged with the sender's repo is allowed", "allow", ROSTER_LANE,
+tgt_send("target-id-in-roster: a lane seen on a list row whose sources name the sender's repo is allowed", "allow", ROSTER_LANE,
          transcript=tgt_path("list-same"), env=TGT_SELF_ENV)
-tgt_send("target-id-in-roster: a lane seen on a bare list row tagged with the sender's repo is allowed", "allow", ROSTER_LANE,
+tgt_send("target-id-in-roster: a lane seen on a bare list row whose sources name the sender's repo is allowed", "allow", ROSTER_LANE,
          transcript=tgt_path("list-same-bare"), env=TGT_SELF_ENV)
-tgt_send("target-id-in-roster: a lane seen on a get_session record tagged with the sender's repo is allowed", "allow",
+tgt_send("target-id-in-roster: a lane seen on a get_session record whose sources name the sender's repo is allowed", "allow",
          ROSTER_LANE, transcript=tgt_path("get-same"), env=TGT_SELF_ENV)
-tgt_send("target-id-in-roster: a lane seen on a create_session result tagged with the sender's repo is allowed", "allow",
+tgt_send("target-id-in-roster: a lane seen on a create_session result that names the sender's repo is allowed", "allow",
          ROSTER_LANE, transcript=tgt_path("create-same"), env=TGT_SELF_ENV)
 # The parent. The alias and the id the sender's own get_session names as its parent pass, with no list read.
 tgt_send("target-id-in-roster: the parent alias @parent is allowed", "allow", "@parent", cwd=ROSTER_REPO)
 tgt_send("target-id-in-roster: the parent alias parent is allowed", "allow", "parent", cwd=ROSTER_REPO)
 tgt_send("target-id-in-roster: the parent id that the sender's own get_session names is allowed", "allow", TGT_PARENT,
          transcript=tgt_path("own-only"), env=TGT_SELF_ENV)
-# A lane the sender created passes whatever cs-repo tag it carries: the create_session result is the sender's own sighting.
-tgt_send("target-id-in-roster: a lane the sender created, tagged with another repo's cs-repo, is allowed", "allow",
+# A lane the sender created passes whatever repo its sources name: the create_session result is the sender's own sighting.
+tgt_send("target-id-in-roster: a lane the sender created, naming another repo, is allowed", "allow",
          ROSTER_LANE, transcript=tgt_path("create-other"), env=TGT_SELF_ENV)
 # Local ids. A local row that a roster names passes, as a cloud row does. A local id one character off a row, or in no
 # roster source, is refused, as an unlisted cloud id is.
@@ -191,7 +195,7 @@ tgt_send("target-id-in-roster: a local id in no roster source is refused", "deny
 tgt_send("target-id-in-roster: a wrong cloud id against a roster with a local lease is refused, and the refusal prints the local lease",
          "deny", ROSTER_WRONG, cwd=ROSTER_LOCAL, carries=(ROSTER_LOCAL_ID,), lacks=(ROSTER_WRONG,))
 # A local lane the sender saw on a list row, or made with a Created session line, passes as a cloud lane does.
-tgt_send("target-id-in-roster: a local lane seen on a list row tagged with the sender's repo is allowed", "allow",
+tgt_send("target-id-in-roster: a local lane seen on a list row whose sources name the sender's repo is allowed", "allow",
          ROSTER_LOCAL_LANE, transcript=tgt_path("list-local-same"), env=TGT_SELF_ENV)
 tgt_send("target-id-in-roster: a local lane the sender created, its result a Created session line, is allowed", "allow",
          ROSTER_LOCAL_LANE, transcript=tgt_path("create-local-line-same"), env=TGT_SELF_ENV)

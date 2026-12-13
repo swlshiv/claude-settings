@@ -1103,13 +1103,24 @@ add("floor: start_session naming sonnet is allowed", "allow",
 # (decision agent-model-cap, the floor). Failure classes: a false allow (a haiku session slips
 # through because only start_session was judged), a false deny (sonnet, opus or no model refused).
 CREATE_SESSION_CALL = "mcp__claude-code-remote__create_session"
+# The standing-session brief marker: a create_session whose prompt's first non-blank line starts with it is a standing
+# session's start, and no lane start (tags are retired). The floor judges every create_session, so these cases use a
+# standing prompt and keep the lane-start rules out of their verdicts. The constant is read from the copy under test; a
+# tree with none falls back to the value the sections pin. Section 29666 and later sections read it from here.
+import importlib.util as _standing_ilu
+_standing_spec = _standing_ilu.spec_from_file_location(
+    "shared_names_standing", os.path.join(os.path.dirname(GUARD), "shared_names.py"))
+_standing_names = _standing_ilu.module_from_spec(_standing_spec)
+_standing_spec.loader.exec_module(_standing_names)
+STANDING_BRIEF = getattr(_standing_names, "STANDING_BRIEF_MARKER", "Standing brief:")
+STANDING_START_PROMPT = STANDING_BRIEF + " triage the inbox.\nDo the task."
 for _model in ("haiku", "claude-haiku-5-5", "Claude-HAIKU-5-5", ["haiku"]):
     add("floor: create_session naming %r is denied" % (_model,), "deny", "agent-model-floor",
-        tool=CREATE_SESSION_CALL, prompt="x", model=_model)
+        tool=CREATE_SESSION_CALL, prompt=STANDING_START_PROMPT, model=_model)
 for _model in ("sonnet", "claude-sonnet-5-5", "opus", "claude-opus-5-5"):
     add("floor: create_session naming %s is allowed" % (_model,), "allow",
-        tool=CREATE_SESSION_CALL, prompt="x", model=_model)
-add("floor: create_session with no model is allowed", "allow", tool=CREATE_SESSION_CALL, prompt="x")
+        tool=CREATE_SESSION_CALL, prompt=STANDING_START_PROMPT, model=_model)
+add("floor: create_session with no model is allowed", "allow", tool=CREATE_SESSION_CALL, prompt=STANDING_START_PROMPT)
 
 # ---- The Agent brief checks have one home. spawn_brief_hits (hooks/guard.py) gives the hits judge() gives for the same Agent
 # input, and the brief printer calls it too (decision lane-brief-from-step, plan R1). judge() refuses on its first hit, so the

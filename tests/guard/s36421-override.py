@@ -400,6 +400,38 @@ def settings_denies_no_name_kill():
 LOG_CHECKS_EXTRA.append(("override: settings.json denies neither pkill nor killall", settings_denies_no_name_kill))
 
 
+# The trust card (rule trust-card-in-build, decision session-tiers): a session's call that opens the owner's card is refused
+# with no override, a one-act override lifts that one call, and the next call is refused again. The session's own record
+# is a get_session read with no tags key, the way a new record reads, since tags are retired.
+OV_TRUST_TOOL = "mcp__claude-code-remote__confirm_repository_trust"
+OV_TRUST_INPUT = {"content_digest": "0" * 64}
+OV_TRUST_RULE = "trust-card-in-build"
+
+
+def ov_trust_check():
+    """The owner types `override`: one trust-card call is lifted once, then it is refused again (decision owner-override).
+    The story runs on one fixed clock, so no real time is read."""
+    config, session = ov_config("trust-once"), "ov-trust-once"
+
+    def call(seconds):
+        return lambda: ov_call(OV_TRUST_TOOL, OV_TRUST_INPUT, NOGIT, config, session, seconds, env=ROLE_ENV,
+                               transcript=role_path("no-tags-key"))
+
+    ok, why = ov_story([("with no override", call(0), "deny", OV_TRUST_RULE)])
+    if not ok:
+        return False, why
+    note = ov_type(config, session, "override")
+    ok, why = ov_story([("first call, under the override", call(60), "allow", OV_TRUST_RULE),
+                        ("second call, override spent", call(120), "deny", OV_TRUST_RULE)], note)
+    if not ok:
+        return False, why
+    return True, "a trust-card call is refused, allowed once under the override, then refused again"
+
+
+LOG_CHECKS_EXTRA.append(("trust-card-in-build: a one-act override lets through a trust-card call once, then it is refused again",
+                         ov_trust_check))
+
+
 # The refusal of an Opus spawn above its row is liftable (an override lifts it like any other refusal of
 # agent-model-cap), while the same rule's ask on a settings write stays outside every override (ov_role_acts
 # and ov_cap_shell_acts below). Each story first wants the refusal with no override.

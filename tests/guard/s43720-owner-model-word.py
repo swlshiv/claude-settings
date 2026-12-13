@@ -69,6 +69,18 @@ def omw_file(name, records):
 
 
 OMW_OWNER_HAIKU = omw_file("owner-haiku", [omw_user(OMW_HAIKU), omw_asst("Running the audit.")])
+# The owner's haiku turn, then a whole list read of the repo with no live session on the lane start's step. A start whose
+# title holds a step needs that proof (lane-step-dup part one), so a lane start that must pass reads it here.
+OMW_OWNER_HAIKU_LISTED = os.path.join(OMW_DIR, "owner-haiku-listed.jsonl")
+
+
+def _build_owner_haiku_listed():
+    """The owner turn, the prior-work run and a whole list read with no carrier, one JSON record per line."""
+    records = [json.dumps(record) for record in [omw_user(OMW_HAIKU), omw_asst("Running the audit.")] + OMW_RUN]
+    write(OMW_OWNER_HAIKU_LISTED, "\n".join(records + list(stepdup_list("omw-list", []))) + "\n")
+
+
+lazy_fixture([OMW_OWNER_HAIKU_LISTED], _build_owner_haiku_listed)
 OMW_FULL_HAIKU = omw_file("full-owner-haiku", [omw_user("Use sonnet for the audit.")]
                           + [omw_asst("x" * 1000) for _ in range(OMW_FULL_LINES)]
                           + [omw_user(OMW_HAIKU)])
@@ -175,9 +187,9 @@ add("owner-model-word: control, an Agent spawn on opus is refused when the owner
 # ---- A lane start takes the same word. Its floor is judged with the lane-start rules; every other lane rule still holds.
 # _lsp_fields (section 43500) is the one home of a passing lane start: the Grant line, the title and the effort are set.
 add("owner-model-word: a lane start on haiku is allowed when the owner's latest turn names haiku", "allow",
-    tool=LANE_TOOL, cwd=LANE_REPO, transcript=OMW_OWNER_HAIKU, **_lsp_fields(model="haiku"))
+    tool=LANE_TOOL, cwd=LANE_REPO, transcript=OMW_OWNER_HAIKU_LISTED, **_lsp_fields(model="haiku"))
 add("owner-model-word: twin, a lane start on sonnet is allowed with the same owner turn", "allow",
-    tool=LANE_TOOL, cwd=LANE_REPO, transcript=OMW_OWNER_HAIKU, **_lsp_fields(model="sonnet"))
+    tool=LANE_TOOL, cwd=LANE_REPO, transcript=OMW_OWNER_HAIKU_LISTED, **_lsp_fields(model="sonnet"))
 add("owner-model-word: control, a lane start on haiku is refused when the owner's turns name no model", "deny",
     "agent-model-floor", tool=LANE_TOOL, cwd=LANE_REPO, transcript=OMW_PLAIN, **_lsp_fields(model="haiku"))
 

@@ -9,4 +9,4 @@ FAMILY = "lane-step-dup-pr"
 # pin is judged. The pin's value is LANE_EFFORT_FIELD (section 29666), the default effort of steppr_create in section
 # 42910, so the cases there pass the pin.
 steppr_create("a create_session with effort high that holds a step an open pull request holds is refused under lane-step-dup, and names the pull request",
-              "deny", fake_gh_path(ARCHOPEN), effort="high", carries=(STEPPR_PR, "has the head of step"))
+              "deny", fake_gh_path(STEPPR_OPEN), effort="high", carries=(STEPPR_PR, "has the head of step"))

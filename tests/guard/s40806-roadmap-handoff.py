@@ -167,21 +167,25 @@ HANDOFF_REPO = {
                             [[("put", "roadmap/outbox/outbox-a-handoff.md", "a new\n")]], no_tip=True),
 }
 
-# The lane records these cases name. A record's slug comes from its own cs-step tags, so each tag set is its own record.
+# The lane records these cases name. A lane's slug is the one its record's title opens with (`Lane <slug>: <topic>`); tags
+# are retired (owner, 16:04 CST Dec 12), so each title is its own record. A record with a parent id and no lane title is a lane.
 HAND_LINES = {
-    "hand-two": role_call("g1", ["cs-build:lane", "cs-step:outbox-a", "cs-step:outbox-e", "cs-repo:o/r"]),
-    "hand-long": role_call("g1", ["cs-build:lane", "cs-step:" + LONG_SLUG, "cs-repo:o/r"]),
-    "hand-slash": role_call("g1", ["cs-build:lane", "cs-step:a/b", "cs-repo:o/r"]),
-    "hand-dotdot": role_call("g1", ["cs-build:lane", "cs-step:..", "cs-repo:o/r"]),
-    "hand-empty": role_call("g1", ["cs-build:lane", "cs-step:", "cs-repo:o/r"]),
-    "hand-untagged": role_call("g1", ["cs-repo:o/r"]),
-    "hand-title": role_call("g1", ["cs-repo:o/r"], title="handed to cs-build:lane"),
-    "hand-other": role_call("g1", LANE_TAGS, session=ROLE_OTHER),
-    "hand-tagged-after": role_call("g1", LANE_TAGS) + role_tag_call("t1"),
-    # A set_session_tags call that names no sessions may have named this one, so it voids the lane's proof too.
-    "hand-tags-no-ids": role_call("g1", LANE_TAGS) + role_tag_call("t1", ids=False),
-    # A tag call on another session leaves the lane's own proof current: only a call that names this session voids it.
-    "hand-then-other-tags": role_call("g1", LANE_TAGS) + role_tag_call("t1", session=ROLE_OTHER),
+    "hand-two": role_call("g1", None, title="Lane outbox-e: handoff-two"),
+    "hand-a": role_call("g1", None, title="Lane outbox-a: handoff-a"),
+    "hand-long": role_call("g1", None, title="Lane " + LONG_SLUG + ": handoff-long"),
+    "hand-slash": role_call("g1", None, title="Lane a/b: handoff-slash"),
+    "hand-dotdot": role_call("g1", None, title="Lane ..: handoff-dotdot"),
+    "hand-empty": role_call("g1", None, title="Lane : handoff-empty"),
+    # No lane title and no parent: no lane, so no lane's handoff push is judged for it.
+    "hand-untagged": role_call("g1", None, parent=False),
+    "hand-title": role_call("g1", None, title="handed to cs-build:lane", parent=False),
+    "hand-other": role_call("g1", None, title="Lane outbox-a: handoff-a", session=ROLE_OTHER),
+    # Tags are retired, so a set_session_tags call, on the own session or naming none, voids nothing: the lane's own handoff
+    # is still allowed after it (red on the code that let such a call void the proof).
+    "hand-tagged-after": role_call("g1", None, title="Lane outbox-a: handoff-a") + role_tag_call("t1"),
+    "hand-tags-no-ids": role_call("g1", None, title="Lane outbox-a: handoff-a") + role_tag_call("t1", ids=False),
+    # A tag call on another session leaves the lane's own proof current, as it did.
+    "hand-then-other-tags": role_call("g1", None, title="Lane outbox-a: handoff-a") + role_tag_call("t1", session=ROLE_OTHER),
 }
 _CLASH = sorted(set(HAND_LINES) & set(ROLE_LINES))
 if _CLASH:
@@ -197,7 +201,7 @@ record_allow("roadmap-one-writer handoff: a lane's own handoff, pushed by its so
              VCS + " push origin lane/outbox-a:roadmap", LANE, cwd=HANDOFF_REPO["modify-own"])
 record_allow("roadmap-one-writer handoff: a lane's own new handoff file is allowed",
              HANDOFF_PUSH, LANE, cwd=HANDOFF_REPO["add-own"])
-record_allow("roadmap-one-writer handoff: a handoff for a lane's second cs-step slug is allowed",
+record_allow("roadmap-one-writer handoff: a handoff for the slug the lane's title names is allowed, though its branch names another",
              HANDOFF_PUSH, role_path("hand-two"), cwd=HANDOFF_REPO["add-e"])
 record_allow("roadmap-one-writer handoff: a handoff for a 32-character slug is allowed",
              HANDOFF_PUSH, role_path("hand-long"), cwd=HANDOFF_REPO["long-slug"])
@@ -246,11 +250,11 @@ record_refuse("roadmap-one-writer handoff: a rename into the own handoff path is
               HANDOFF_PUSH, LANE, cwd=HANDOFF_REPO["rename-into-own"])
 record_refuse("roadmap-one-writer handoff: a slug with / from the branch is refused",
               HANDOFF_PUSH, LANE, cwd=HANDOFF_REPO["slash-branch"])
-record_refuse("roadmap-one-writer handoff: a slug with / from a cs-step tag is refused",
+record_refuse("roadmap-one-writer handoff: a slug with / from the lane's title is refused",
               HANDOFF_PUSH, role_path("hand-slash"), cwd=HANDOFF_REPO["slash-tag"])
-record_refuse("roadmap-one-writer handoff: a slug with .. from a cs-step tag is refused",
+record_refuse("roadmap-one-writer handoff: a slug with .. from the lane's title is refused",
               HANDOFF_PUSH, role_path("hand-dotdot"), cwd=HANDOFF_REPO["dotdot-tag"])
-record_refuse("roadmap-one-writer handoff: an empty slug from a cs-step tag is refused",
+record_refuse("roadmap-one-writer handoff: an empty slug from the lane's title is refused",
               HANDOFF_PUSH, role_path("hand-empty"), cwd=HANDOFF_REPO["empty-tag"])
 record_refuse("roadmap-one-writer handoff: a push with no changed paths is refused",
               HANDOFF_PUSH, LANE, cwd=HANDOFF_REPO["no-diff"])
@@ -280,13 +284,13 @@ sh("roadmap-one-writer handoff: a forced push of the own handoff is refused, by 
    VCS + " push --force origin HEAD:roadmap", "deny", rule="force-push", transcript=LANE, env=ROLE_ENV, cwd=HANDOFF_REPO["modify-own"])
 record_refuse("roadmap-one-writer handoff: a coordinator's push of a handoff is refused",
               HANDOFF_PUSH, role_path("coordinator"), cwd=HANDOFF_REPO["modify-own"])
-record_refuse("roadmap-one-writer handoff: a session with no cs-build tag is refused a handoff push",
+record_refuse("roadmap-one-writer handoff: a session with no lane title and no parent is refused a handoff push",
               HANDOFF_PUSH, role_path("hand-untagged"), cwd=HANDOFF_REPO["modify-own"])
-record_refuse("roadmap-one-writer handoff: a lane record with a set_session_tags call after it is refused",
-              HANDOFF_PUSH, role_path("hand-tagged-after"), cwd=HANDOFF_REPO["modify-own"])
-record_refuse("roadmap-one-writer handoff: a lane record with a set_session_tags call that names no sessions is refused, "
-              "it may have named this one",
-              HANDOFF_PUSH, role_path("hand-tags-no-ids"), cwd=HANDOFF_REPO["modify-own"])
+record_allow("roadmap-one-writer handoff: a lane's own handoff is allowed after a set_session_tags call on its own session, "
+             "as tags are retired and no call voids the proof",
+             HANDOFF_PUSH, role_path("hand-tagged-after"), cwd=HANDOFF_REPO["modify-own"])
+record_allow("roadmap-one-writer handoff: a lane's own handoff is allowed after a set_session_tags call that names no sessions",
+             HANDOFF_PUSH, role_path("hand-tags-no-ids"), cwd=HANDOFF_REPO["modify-own"])
 record_allow("roadmap-one-writer handoff: a lane's own handoff is allowed after a tag call on another session",
              HANDOFF_PUSH, role_path("hand-then-other-tags"), cwd=HANDOFF_REPO["modify-own"])
 record_refuse("roadmap-one-writer handoff: a lane tag in a record's title is not a proof",
@@ -309,8 +313,8 @@ record_allow("roadmap-one-writer handoff: a lane's own handoff pushed with --set
              VCS + " push --set-upstream origin HEAD:roadmap", LANE, cwd=HANDOFF_REPO["modify-own"])
 record_allow("roadmap-one-writer handoff: a lane's own handoff pushed to HEAD:refs/heads/roadmap is allowed",
              VCS + " push origin HEAD:refs/heads/roadmap", LANE, cwd=HANDOFF_REPO["modify-own"])
-record_allow("roadmap-one-writer handoff: the own handoff pushed from a detached HEAD, with a cs-step tag naming "
-             "its slug, is allowed", HANDOFF_PUSH, role_path("hand-two"), cwd=HANDOFF_REPO["detached-own"])
+record_allow("roadmap-one-writer handoff: the own handoff pushed from a detached HEAD, with a lane title naming "
+             "its slug, is allowed", HANDOFF_PUSH, role_path("hand-a"), cwd=HANDOFF_REPO["detached-own"])
 
 # Pushes the handoff allow must not reach: a range that hides a file in an earlier commit, tags, and a lease, pinned
 # to a sha or with --force-if-includes.
@@ -342,7 +346,7 @@ record_refuse("roadmap-one-writer handoff: a lane's own handoff push with no ori
 # every spawn.
 HANDOFF_SPAWNS = ("rev-list --parents refs/remotes/", "diff-tree --stdin", "symbolic-ref -q --short HEAD")
 HANDOFF_COST_LABEL = ("roadmap-one-writer: a lane's handoff push spawns the range read and the path read, and the "
-                      "branch read only when no cs-step tag names its slug; a push by another session or to another "
+                      "branch read only when no lane title names its slug; a push by another session or to another "
                       "branch spawns none of the three")
 
 
@@ -382,7 +386,7 @@ def handoff_push_cost_case():
     # label, command, transcript, checkout, the verdict, and the counts of HANDOFF_SPAWNS the check must spawn.
     rows = (
         ("a lane's handoff", HANDOFF_PUSH, LANE, HANDOFF_REPO["modify-own"], "allow", (1, 1, 1)),
-        ("a lane's handoff named by a cs-step tag", HANDOFF_PUSH, role_path("hand-two"), HANDOFF_REPO["add-e"],
+        ("a lane's handoff named by its title", HANDOFF_PUSH, role_path("hand-two"), HANDOFF_REPO["add-e"],
          "allow", (1, 1, 0)),
         ("a lane's handoff for another lane's slug", HANDOFF_PUSH, LANE, HANDOFF_REPO["add-other"], "deny", (1, 1, 1)),
         ("a lane's push to lane/foo", VCS + " push origin lane/foo", LANE, HANDOFF_REPO["modify-own"], "allow",

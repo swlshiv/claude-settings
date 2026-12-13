@@ -50,14 +50,14 @@ def lane_cost_check(label, body, want_git, want_decision):
     LOG_CHECKS_EXTRA.append((label, check))
 
 
-lane_cost_check("lane-repo-tag: a lane create_session starts one git process, to read the origin",
+lane_cost_check("lane-start-settings: a lane create_session with no tag starts one git process, to read the checkout's repo",
                 {"tool_name": LANE_TOOL, "session_id": "lane-cost-lane", "cwd": LANE_REPO,
                  "tool_input": {"title": LANE_TITLE, "prompt": LANE_PROMPT, "effort": LANE_EFFORT_FIELD,
-                                "tags": OWN_LANE_TAGS, "model": "sonnet", "source_url": LANE_SOURCE_URL}}, 1, "allow")
-lane_cost_check("lane-repo-tag: a non-lane create_session starts no git process",
+                                "model": "sonnet", "source_url": LANE_SOURCE_URL}}, 1, "allow")
+lane_cost_check("lane-start-settings: a standing create_session starts no git process",
                 {"tool_name": LANE_TOOL, "session_id": "lane-cost-triage", "cwd": LANE_REPO,
-                 "tool_input": {"prompt": "/effort high", "tags": ["cs-build:triage"]}}, 0, "allow")
-lane_cost_check("lane-repo-tag: a Read call starts no git process",
+                 "tool_input": {"prompt": STANDING_START_PROMPT}}, 0, "allow")
+lane_cost_check("lane-start-settings: a non-lane Read call starts no git process",
                 {"tool_name": "Read", "session_id": "lane-cost-read", "cwd": LANE_REPO,
                  "tool_input": {"file_path": os.path.join(LANE_REPO, "README.md")}}, 0, "allow")
 
@@ -146,12 +146,13 @@ add("lane-start-settings: lane tag among several tags with a model and a source_
     tags=["cs-repo:" + ARCH_REPO_SETTINGS, "cs-step:lane-start-settings", "cs-build:lane"],
     model="sonnet", source_url=LANE_SOURCE_URL,
     transcript=role_path("lane-start-listed"), env_path=fake_gh_path(LANE_START_GH))
-add("lane-start-settings: coordinator call with no model and no source_url is allowed", "allow",
-    tool=LANE_TOOL, tags=["cs-build:coordinator"], prompt="do the task")
-add("lane-start-settings: triage call with no model and no source_url is allowed", "allow",
-    tool=LANE_TOOL, tags=["cs-build:triage"], prompt="do the task")
-add("lane-start-settings: batch-runner call with no model and no source_url is allowed", "allow",
-    tool=LANE_TOOL, tags=["cs-build:batch-runner"], prompt="do the task")
+# A standing session's start opens with the standing marker, so it is no lane start and needs no model or source_url.
+add("lane-start-settings: standing coordinator start with no model and no source_url is allowed", "allow",
+    tool=LANE_TOOL, prompt=STANDING_START_PROMPT)
+add("lane-start-settings: standing triage start with no model and no source_url is allowed", "allow",
+    tool=LANE_TOOL, prompt=STANDING_START_PROMPT)
+add("lane-start-settings: standing batch-runner start with no model and no source_url is allowed", "allow",
+    tool=LANE_TOOL, prompt=STANDING_START_PROMPT)
 
 
 # The settings rule's own contract: a call with no lane tag is not judged (lane_start_settings_hit's docstring). The judge
@@ -173,17 +174,17 @@ def _guard_under_test():
 
 
 def lane_settings_direct_case():
-    """A call with no lane tag reads no missing settings, whatever it leaves out. The scope is asserted first: the
-    coordinator input must not be a lane start. The control beside it is a lane start with no model or source_url,
-    which must read both."""
+    """A standing start reads no missing settings, whatever it leaves out. The scope is asserted first: the standing
+    input must not be a lane start. The control beside it is a lane start with no model or source_url, which must read
+    both. Tags are retired, so the lane start is the call with no marker, not the call with a tag."""
     guard = _guard_under_test()
-    coordinator = {"tags": ["cs-build:coordinator"], "prompt": "do the task"}
+    coordinator = {"prompt": STANDING_START_PROMPT}
     if guard.is_lane_create_session(LANE_TOOL, coordinator):
-        return False, "scope: the coordinator tag reads as a lane start, so this case proves nothing"
+        return False, "scope: the standing marker reads as a lane start, so this case proves nothing"
     got = guard.lane_start_settings_hit(LANE_TOOL, coordinator)
     if got:
-        return False, "lane_start_settings_hit reads %r for a call with no lane tag, want an empty reading" % got
-    lane = {"tags": ["cs-build:lane"], "prompt": "do the task"}
+        return False, "lane_start_settings_hit reads %r for a standing start, want an empty reading" % got
+    lane = {"prompt": "do the task"}
     if not guard.is_lane_create_session(LANE_TOOL, lane):
         return False, "control: the lane tag reads as no lane start, so the control proves nothing"
     control = guard.lane_start_settings_hit(LANE_TOOL, lane)
@@ -209,9 +210,8 @@ add("floor lane: a lane create_session on haiku is denied with the lane remedy, 
 add("floor lane: a lane refused below the floor names source_url in its reason", "deny",
     "agent-model-floor", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
     model="haiku", source_url=LANE_SOURCE_URL, carries="source_url")
-add("floor lane: an upper-case lane tag on haiku gets the lane remedy", "deny", "agent-model-floor",
-    tool=LANE_TOOL, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["CS-BUILD:LANE", "cs-repo:" + ARCH_REPO_SETTINGS],
+add("floor lane: a lane start with no tag, and no marker, on haiku gets the lane remedy", "deny", "agent-model-floor",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="haiku", source_url=LANE_SOURCE_URL, carries="model sonnet", lacks=LANE_FLOOR_LACKS)
 add("floor lane: a lane tag given as one string on haiku gets the lane remedy", "deny", "agent-model-floor",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags="cs-build:lane",
@@ -225,9 +225,9 @@ for _name, _call in (
         ("Task", dict(tool="Task", prompt="do it", model="haiku")),
         ("start_session", dict(tool="mcp__ccd_session__start_session", initiation="user_asked", prompt="x",
                                model="haiku")),
-        ("create_session with no tags", dict(tool=CREATE_SESSION_CALL, prompt="x", model="haiku")),
-        ("create_session with a triage tag", dict(tool=CREATE_SESSION_CALL, prompt="x", model="haiku",
-                                                  tags=["cs-build:triage"]))):
+        ("standing create_session", dict(tool=CREATE_SESSION_CALL, prompt=STANDING_START_PROMPT, model="haiku")),
+        ("standing create_session with a triage tag", dict(tool=CREATE_SESSION_CALL, prompt=STANDING_START_PROMPT,
+                                                           model="haiku", tags=["cs-build:triage"]))):
     add("floor remedy: %s on haiku keeps the no-model remedy" % _name, "deny", "agent-model-floor",
         carries="let the default apply", **_call)
 

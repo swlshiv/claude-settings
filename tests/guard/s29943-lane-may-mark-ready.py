@@ -20,6 +20,7 @@ LANE_READY_FORM = os.path.join(ROOT, "lane-ready-form")        # its head is lan
 LANE_READY_OTHER = os.path.join(ROOT, "lane-ready-other")      # its head is another step's branch
 LANE_READY_PREFIX = os.path.join(ROOT, "lane-ready-prefix")    # its head is a prefix of the step's slug, not the slug
 LANE_READY_BROKEN = os.path.join(ROOT, "lane-ready-broken")    # every gh call answers with a failure
+LANE_READY_RECORD = role_path("lane-step-tagged")              # the lane's own record with the tags the ready mark reads (section 13406)
 
 
 def _build_lane_ready_gh():
@@ -41,23 +42,23 @@ def lane_ready_path(folder):
 
 # Case 1 (red on the old guard): the lane's own step, and the head is the step's branch.
 sh("merge-role-proof: a lane marks its own lane PR ready with --role lane --step <its step> <pr> --ready is allowed",
-   LANE_READY_NOW, "allow", silent=True, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   LANE_READY_NOW, "allow", silent=True, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=LANE_READY_RECORD,
    env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
 # Case 1b (red on the old guard): the same, with the head in the lane/<step> form.
 sh("merge-role-proof: a lane marks its lane PR ready when the head is lane/<its step>, the other form of its branch, is allowed",
-   LANE_READY_NOW, "allow", silent=True, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   LANE_READY_NOW, "allow", silent=True, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=LANE_READY_RECORD,
    env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
 
 # Case 2 (control, green on the old guard): the same lane on a pull request whose head is not its step's branch is refused.
 sh("merge-role-proof: a lane marks a lane PR ready when its head is another step's branch is refused",
-   LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=LANE_READY_RECORD,
    env_path=lane_ready_path(LANE_READY_OTHER), config=LT_EMPTY)
 sh("merge-role-proof: a lane marks a lane PR ready when its head is a prefix of its step's slug is refused",
-   LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=LANE_READY_RECORD,
    env_path=lane_ready_path(LANE_READY_PREFIX), config=LT_EMPTY)
 # A pull request read that cannot run is refused, whatever rule names it: the guard fails closed.
 sh("merge-role-proof: a lane marks a lane PR ready when the pull request read fails is refused",
-   LANE_READY_NOW, "deny", rule="merge-role-proof", cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   LANE_READY_NOW, "deny", rule="merge-role-proof", cwd=LANE_REPO, env=LANE_READY_ENV, transcript=LANE_READY_RECORD,
    env_path=lane_ready_path(LANE_READY_BROKEN), config=LT_EMPTY)
 # The step must prove itself: no --step is refused, and so is a --step the lane's record does not carry, even when the head is that branch.
 sh("merge-role-proof: a lane marks a lane PR ready with no --step is refused",
@@ -69,7 +70,7 @@ sh("merge-role-proof: a lane marks a lane PR ready with a --step its record does
 
 # Controls (green on the old guard): --confirm is judged as before, so the lane ready change does not widen it.
 sh("merge-role-proof: a lane's --confirm of its own lane PR, in its own checkout, is allowed as before",
-   LANE_READY_CONFIRM, "allow", silent=True, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   LANE_READY_CONFIRM, "allow", silent=True, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=LANE_READY_RECORD,
    env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
 sh("merge-confirm-repo: a lane's --confirm run from another repo's checkout is refused as before",
    LANE_READY_CONFIRM, "deny", rule=REPO_RULE, cwd=REPO_A, env=LANE_READY_ENV, transcript=role_path("lane-step"),
