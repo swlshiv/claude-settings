@@ -66,7 +66,7 @@ def refuter_name_check():
 # The owner's real decision file: each role, with the first word of its Model cell.
 ROLE_REAL_WANT = {"Explore": "haiku", "claude-code-guide": "haiku", "test-author": "haiku",
                   "reviewer": "haiku", "record-writer": "haiku", "builder": "sonnet", "Plan": "opus",
-                  "designer": "opus", "design-reviewer": "opus", REFUTER: "opus", "general-purpose": "sonnet",
+                  "designer": "opus", "design-reviewer": "sonnet", REFUTER: "opus", "general-purpose": "sonnet",
                   "claude": "sonnet"}
 # Bytes that are not text, so no reader can take the decision file as a table.
 ROLE_TABLE_UNREADABLE = b"# Agent model cap\n\xff\xfe\x80 not text\n"
@@ -259,11 +259,13 @@ role_opus_refuse("role-model: a role with no row on opus is denied under agent-m
                "scout", "opus", "Look around.")
 role_opus_refuse("role-model: reviewer on opus with Round 3 of 3 is denied under agent-model-cap (item 127)",
                "reviewer", "opus", "Round 3 of 3. Re-check the diff.")
-# Standing grants stay allowed on Opus (rule 9d): Plan and the design reviewer. A builder's third round has no grant,
-# so its Opus spawn is refused like any builder's.
+# Standing grants stay allowed on Opus (rule 9d): Plan. The design reviewer has none, and it runs Sonnet at high effort.
+# A builder's third round has no grant, so its Opus spawn is refused like any builder's.
 role_model_allow("role-model: Plan on opus is allowed (standing grant)", "Plan", "opus", "Plan the change.")
-role_model_allow("role-model: design-reviewer on opus is allowed (standing grant)", "design-reviewer", "opus",
-                 "Review the mockup.")
+role_opus_refuse("role-model: design-reviewer on opus is refused (no standing grant, ruling 15:49 CST Dec 12, 2026)",
+                 "design-reviewer", "opus", "Review the mockup.")
+role_model_allow("role-model: design-reviewer on sonnet is allowed (its row, the control beside the refusal)", "design-reviewer",
+                 "sonnet", "Review the mockup.")
 role_opus_refuse("role-model: builder on opus with Round 3 of 3 is denied under agent-model-cap (no builder grant)",
                  "builder", "opus", "Round 3 of 3. Finish the fix.")
 # The refuter's grant (page item 279, pick d): an Agent or Task spawn on Opus is allowed. Failure class: a false deny,
@@ -417,9 +419,47 @@ workflow_refuse("role-model: Workflow Explore on sonnet with a variable brief is
                 rule=ROLE_MODEL_RULE, carries=BRIEF_LITERAL_REMEDY, lacks=ROLE_LACKS)
 
 # H4: a call whose agentType the scan cannot read is skipped, not judged as general-purpose (guard.py spawn_inputs).
-# A shorthand agentType is unread, so the designer and design-reviewer rows pass on opus.
-workflow_allow("role-model: Workflow designer and design-reviewer on opus, a shorthand agentType in a loop, are allowed",
-               "for (const agentType of ['designer', 'design-reviewer']) agent(`Review the screen.`, {agentType, model: 'opus'});")
+# A shorthand agentType in a `for (const agentType of [...])` loop of string literals is read from the loop, one spawn per role, and
+# each spawn is judged as a plain spawn is (decision agent-model-cap). The design reviewer runs Sonnet and has no Opus grant (ruling
+# 15:49 CST Dec 12, 2026), so the loop's design-reviewer spawn is refused on opus, while its designer spawn is not. The refusal names
+# the loop's line and the role. The loop starts on line 3, below a two-line template literal, so a count that drops the lines a
+# string holds names line 1 and fails here.
+workflow_refuse("role-model: Workflow designer and design-reviewer on opus in a shorthand agentType loop is denied for the design reviewer",
+                "const note = `one\ntwo`;\n"
+                "for (const agentType of ['designer', 'design-reviewer']) agent(`Review the screen.`, {agentType, model: 'opus'});",
+                carries="The loop at line 3 of the script binds the role design-reviewer.")
+# The `agentType: role` form binds the key to the loop's variable, so the loop's literal roles are read the same way: refused.
+workflow_refuse("role-model: Workflow agentType: role loop over a literal design-reviewer on opus is denied",
+                "for (const role of ['design-reviewer']) agent(`Review the screen.`, {agentType: role, model: 'opus'});")
+# The designer's row is opus, so a loop of the designer alone is allowed: each spawn is judged on its own row.
+workflow_allow("role-model: Workflow designer-only loop on opus, a shorthand agentType, is allowed (the designer's row is opus)",
+               "for (const agentType of ['designer']) agent(`Review the screen.`, {agentType, model: 'opus'});")
+# Two loops that bind one name, each over its own role: the designer on opus, then the design reviewer on sonnet. Each call is judged
+# by its own loop's role, so both are allowed. Read as one set of roles, the designer's call would be judged as a design reviewer on
+# opus, and refused.
+workflow_allow("role-model: Workflow designer on opus, then design-reviewer on sonnet, in two loops over one agentType, is allowed",
+               "for (const agentType of ['designer']) agent(`Review the screen.`, {agentType, model: 'opus'});\n"
+               "for (const agentType of ['design-reviewer']) agent(`Review the screen.`, {agentType, model: 'sonnet'});")
+# A role list held in a variable is not a literal, so the loop is unread and its call is allowed (pinned to main, as the variable
+# agentType case below it is).
+workflow_allow("role-model: Workflow loop over a variable role list on opus, a shorthand agentType, is allowed (pinned to main)",
+               "const roles = ['designer', 'design-reviewer'];\n"
+               "for (const agentType of roles) agent(`Review the screen.`, {agentType, model: 'opus'});")
+# The `.map` and `.forEach` forms of a literal role list bind the name to each role, as the for-of loop does: the designer-only
+# map is allowed on opus, and a design reviewer in a forEach is refused on opus.
+workflow_allow("role-model: Workflow designer-only map on opus, a shorthand agentType, is allowed (the designer's row is opus)",
+               "['designer'].map((agentType) => agent(`Review the screen.`, {agentType, model: 'opus'}));")
+workflow_refuse("role-model: Workflow design-reviewer in a forEach on opus, a shorthand agentType, is denied",
+                "['design-reviewer'].forEach((agentType) => agent(`Review the screen.`, {agentType, model: 'opus'}));")
+# The same literal role list through `.map` binds the name as the forEach does, so the map callback is refused too, in both
+# its parenthesised and its bare-parameter shapes. Without `map` in the loop read, each one is allowed.
+workflow_refuse("role-model: Workflow design-reviewer in a map on opus, a shorthand agentType, is denied",
+                "['design-reviewer'].map((agentType) => agent(`Review the screen.`, {agentType, model: 'opus'}));")
+workflow_refuse("role-model: Workflow design-reviewer in a map with a bare arrow parameter on opus, a shorthand agentType, is denied",
+                "['design-reviewer'].map(agentType => agent(`Review the screen.`, {agentType, model: 'opus'}));")
+# The `.flatMap` callback is read with the same loop shapes: an async function parameter binds the name, so the design reviewer is refused.
+workflow_refuse("role-model: Workflow design-reviewer in a flatMap with an async function on opus, a shorthand agentType, is denied",
+                "['design-reviewer'].flatMap(async function (agentType) { return agent(`Review the screen.`, {agentType, model: 'opus'}); });")
 # A spread of an object the scan cannot read hides the agentType, so the call is skipped and not judged as general-purpose.
 workflow_allow("role-model: Workflow opus agent() with a spread and no literal agentType is skipped, and allowed",
                "const base = {};\n"
@@ -1924,7 +1964,7 @@ add("prior-work: a designer spawn whose none found for its words is allowed when
 add("prior-work: a refuter spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn(REFUTER, "opus", "Refute the plan."))
 add("prior-work: a design-reviewer spawn with no Prior work line is allowed", "allow",
-    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("design-reviewer", "opus", "Review the mockup."))
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("design-reviewer", "sonnet", "Review the mockup."))
 # Only a reader's spawn is exempt (rule spawn-searches-existing-builds). A Plan spawn and a spawn with no subagent_type are
 # judged, since neither is a reader. A `plugin:` prefix does not hide a reader's role, and a `plugin:` builder is still judged.
 add("prior-work: a Plan spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
