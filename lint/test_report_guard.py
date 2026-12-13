@@ -4337,7 +4337,9 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     def lane_record(self, tags=(), parent=PARENT, title=None):
         """This session's own get_session result. A lane is a record with a parent id, or a title that opens with
         `Lane <slug>:`. Tags are retired (owner ruling, 16:04 CST Dec 12), so a tag marks nothing."""
-        ccr = {"id": self.LANE_ID, "tags": list(tags), "parent_session_id": parent}
+        ccr = {"id": self.LANE_ID, "parent_session_id": parent}
+        if tags:  # a fixture omits the tags key unless it names a tag (tags are retired; the key is read only when present)
+            ccr["tags"] = list(tags)
         if title is not None:
             ccr["title"] = title
         return self.call("mcp__claude-code-remote__get_session", {"session_id": self.LANE_ID},

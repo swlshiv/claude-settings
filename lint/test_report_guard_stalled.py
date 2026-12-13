@@ -145,7 +145,9 @@ def verdict_build_run(log_path):
 
 def own_record(session_id, tags, parent=None):
     """This session's own get_session result, read with no argument: the record the own-record reader takes."""
-    ccr = {"id": session_id, "tags": list(tags)}
+    ccr = {"id": session_id}
+    if tags:  # no tags key when no tag is named: tags are retired, and the key is read only when present
+        ccr["tags"] = list(tags)
     if parent:
         ccr["parent_session_id"] = parent
     return tool_pair("mcp__claude-code-remote__get_session", {}, json.dumps({"ccr": ccr}))
