@@ -153,8 +153,10 @@ def scope_skips(env):
     return _scope_skips(os.path.join(env.get("GITHUB_WORKSPACE") or ROOT, workflow_path(env)))
 
 
-def get(path, query, env):
-    api = _nightly_skip()
+def get(path, query, env, api=None):
+    """One GET of the repo's REST API. `api` is the module with API and api_get that reads it: nightly-skip.py's by default, or the caller's own
+    (the daily passes its own reader, so one reader serves both and a test's stand-in for it reaches here)."""
+    api = api or _nightly_skip()
     url = "%s/repos/%s/%s" % (api.API, env["REPO"], path)
     if query:
         url += "?" + urllib.parse.urlencode(query)
@@ -216,7 +218,7 @@ def skipped_only(runs, name):
     return bool(rows) and all(r.get("conclusion") == "skipped" for r in rows)
 
 
-def proof_run_gap(env, sha, event):
+def proof_run_gap(env, sha, event, strict=False, api=None):
     """(run, gap) for the newest checks run of the commit `sha` with `event`, one of PROOF_EVENTS: gap is None when it is green, else the
     reason it proves nothing. run is None when the commit has no such run. Raises Unknown on a read that cannot be judged. `sha` is a
     pull request head (PR_HEAD_EVENT), or the push commit itself (PUSH_COMMIT_EVENT), which a merge queue ran as a group's head. Green:
@@ -224,8 +226,10 @@ def proof_run_gap(env, sha, event):
     So is a records-only run: scope and all-jobs-passed succeeded and every suite job was skipped. A newest run that concluded cancelled
     counts too when those job checks pass, for a pull request run only (CANCEL_PROOF_EVENTS): the cancel-on-close workflow cancels the
     whole run after a merge, which leaves the run cancelled and its jobs green. A merge queue run that was cancelled proves nothing.
-    A run of another event is no proof for this commit, whatever it concluded."""
-    body = get("actions/runs", {"head_sha": sha, "event": event, "per_page": str(PAGE)}, env)
+    A run of another event is no proof for this commit, whatever it concluded.
+    `strict` (the daily's reader, queue_run_proves) drops both excuses: a records-only run and a suite job that scope skipped are gaps, so the
+    run is green only when all-jobs-passed, scope and every suite job succeeded, since a daily that skips a suite must know it ran in full."""
+    body = get("actions/runs", {"head_sha": sha, "event": event, "per_page": str(PAGE)}, env, api)
     page = body.get("workflow_runs") if isinstance(body, dict) else None
     if not isinstance(page, list):
         raise Unknown("the runs read has no workflow_runs list")
@@ -240,7 +244,7 @@ def proof_run_gap(env, sha, event):
     allowed = [("completed", "success")] + [("completed", "cancelled")] * (event in CANCEL_PROOF_EVENTS)
     if (newest.get("status"), newest.get("conclusion")) not in allowed:
         return newest, "its newest run is %s/%s" % (newest.get("status"), newest.get("conclusion"))
-    jobs_body = get("actions/runs/%s/jobs" % newest.get("id"), {"per_page": str(PAGE)}, env)
+    jobs_body = get("actions/runs/%s/jobs" % newest.get("id"), {"per_page": str(PAGE)}, env, api)
     jobs = jobs_body.get("jobs") if isinstance(jobs_body, dict) else None
     if not isinstance(jobs, list) or not all(isinstance(j, dict) for j in jobs):
         raise Unknown("the jobs read has no jobs list")
@@ -255,16 +259,28 @@ def proof_run_gap(env, sha, event):
     def skipped(name):
         return bool(conclusions(name)) and all(c == ("completed", "skipped") for c in conclusions(name))
 
-    if succeeded("scope") and succeeded(ROLLUP) and records_only_run(suite_jobs(env), skipped):
+    if not strict and succeeded("scope") and succeeded(ROLLUP) and records_only_run(suite_jobs(env), skipped):
         return newest, None  # a records-only run: every suite job skipped, and the rollup's success is the proof
-    skippable = scope_skips(env) if succeeded("scope") else frozenset()
-    gaps = []
+    skippable = scope_skips(env) if succeeded("scope") and not strict else frozenset()
+    gaps = [] if not strict or succeeded("scope") else ["scope did not succeed"]
     for name in (ROLLUP,) + suite_jobs(env):
         # A suite job the run skipped is proven by the map and this run's scope job. The rollup is never skippable: it must succeed.
         proven_skip = name in skippable and name != ROLLUP and skipped(name)
         if not succeeded(name) and not proven_skip:
             gaps.append("%s did not succeed" % name)
     return newest, "; ".join(gaps) if gaps else None
+
+
+def queue_run_proves(env, api=None):
+    """(proven, reason) for the daily (nightly-skip.py): True when a merge queue run of the commit HEAD_SHA itself passed in full, so the suites
+    that run ran there on this very tree. Strict (proof_run_gap): no records-only run, no suite job skipped by scope. A read that cannot be
+    judged raises Unknown, and the caller says false."""
+    if not env.get("GH_TOKEN") or not env.get("REPO") or not env.get("HEAD_SHA"):
+        raise Unknown("no GH_TOKEN, REPO or HEAD_SHA to read the merge queue run with")
+    run, gap = proof_run_gap(env, env["HEAD_SHA"], PUSH_COMMIT_EVENT, strict=True, api=api)
+    if gap:
+        return False, gap if run is None else "the %s run %s is not covered, %s" % (run.get("event"), run.get("id"), gap)
+    return True, "the %s run %s of this head passed in full" % (run.get("event"), run.get("id"))
 
 
 def read_heads(env):

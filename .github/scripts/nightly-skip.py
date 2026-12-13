@@ -12,6 +12,13 @@ visible success and scope reads its output. skip=true only when ALL of these hol
 Any read failure, a missing page, a red, cancelled or running daily, and no prior daily write skip=false and say "unknown" or the
 reason. The push runs read must reach the green daily: a full page of push runs that ends newer than it hides the pushes after it.
 
+It writes a second line, queue_proven=true|false (owner, 23:21 CST Dec 12, 2026). It is true only when a merge queue run of this very commit
+(HEAD_SHA) passed in full: all-jobs-passed, scope and every suite job succeeded, with none skipped (actions/push-skip/push-skip.py
+queue_run_proves, the one reader of a queue run's proof). The queue runs every job the daily runs except the macOS jobs and the Windows
+shards 2 to 10, so checks.yml turns the daily's heavy jobs off on a true line (scope's pr_full, ci-scope.sh) and the daily runs only what
+no queue run proved. It is independent of skip: a daily that skips whole never reads it, and every failed read, a red, cancelled or
+missing queue run, and a head with no queue run (a direct push, an admin merge) write false, so the daily runs everything.
+
 It also prints `range: <green daily head>..<this head> (<N> merges)` to stdout and to $GITHUB_STEP_SUMMARY: N counts the push runs
 created after the green daily (the newest successful daily other than this run); when the push read is a full page that never reached
 the daily, the line says `at least N merges`. With none: `range: unknown (no green daily)`.
@@ -21,9 +28,12 @@ for the read: a JSON list of run records in the shape of the Actions runs API (l
 Cost per daily, no file kept, no process kept: one schedule runs read, and one push runs read per 100 push runs back to the green daily
 (up to five pages). It reads no jobs: the run records and the head compare decide.
 """
+import functools
+import importlib.util
 import json
 import os
 import sys
+import types
 import urllib.parse
 import urllib.request
 
@@ -32,6 +42,9 @@ API = "https://api.github.com"
 PAGE = 100  # the runs page size
 MAX_RUN_PAGES = 5  # push run pages read at most; a daily this far behind runs everything
 MAX_PUSH_RUNS = 100  # more merges than this since the green daily and the daily runs everything
+
+
+PUSH_SKIP = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "actions", "push-skip", "push-skip.py")
 
 
 class Unknown(Exception):
@@ -177,6 +190,25 @@ def decide(runs, head, self_id=None):
         len(since), r.get("id"))
 
 
+@functools.lru_cache(maxsize=None)
+def _push_skip():
+    """push-skip.py is the one home of a queue run's proof. Its name has a hyphen, so it loads by path; it loads this file the same way."""
+    spec = importlib.util.spec_from_file_location("push_skip", PUSH_SKIP)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def queue_proven(env):
+    """(proven, reason): whether a merge queue run of this head passed in full. Any failure to judge, a read error included, is (False, reason).
+    The reads go through this file's api_get (looked up when called), so one reader serves the daily and its tests."""
+    reader = types.SimpleNamespace(API=API, api_get=lambda url, token: api_get(url, token))
+    try:
+        return _push_skip().queue_run_proves(env, reader)
+    except Exception as ex:  # push-skip's Unknown, a record shape the read did not expect, or a module that does not load: all unknown
+        return False, "unknown (%s: %s)" % (type(ex).__name__, ex)
+
+
 def emit(line, summary):
     print(line)
     if summary:
@@ -198,7 +230,10 @@ def main(env=None):
     except Unknown as ex:
         skip = False
         emit("nightly-skip: unknown (%s), so the daily runs everything" % ex, summary)
-    line = "skip=%s\n" % str(skip).lower()
+    # The stand-in runs (RUNS_JSON) hold no queue run, so a stand-in read never reaches the live read of one.
+    queued, why = (False, "stand-in run records hold no merge queue run") if env.get("RUNS_JSON") is not None else queue_proven(env)
+    emit("nightly-skip: queue_proven=%s (%s)" % (str(queued).lower(), why), summary)
+    line = "skip=%s\nqueue_proven=%s\n" % (str(skip).lower(), str(queued).lower())
     out = env.get("GITHUB_OUTPUT")
     if out:
         with open(out, "a", encoding="utf-8") as f:
