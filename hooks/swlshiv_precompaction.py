@@ -530,9 +530,11 @@ def _owner_quotes(session_id, transcript):
         import handoff_extract
         with open(handoff_path(session_id), "r", encoding="utf-8", errors="replace") as f:
             text = f.read()
-        found = handoff_extract.owner_quotes(transcript, text) if transcript else []
+        parents = [p for p in (find_transcript(sid) for sid in handoff_extract.inherited_ids(text)) if p]
+        found = handoff_extract.owner_quotes(transcript, text, parents) if transcript else []
         return [[span, kept_tokens(line)] for span, line in found][:handoff_extract.QUOTES_KEPT]
-    except Exception:
+    except Exception as e:
+        sys.stderr.write("swlshiv_precompaction: the owner's quotes could not be read, so none is stored: %s\n" % e)
         return []
 
 
@@ -561,8 +563,19 @@ def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, f
     os.replace(tmp, path)
 
 
+def _from_agent(payload):
+    """reread_check.from_agent, the one home of the test: `agent_id`, or an agent's transcript path. Falls back to
+    `agent_id` alone when that module cannot load."""
+    try:
+        from reread_check import from_agent
+        return from_agent(payload)
+    except Exception as e:
+        sys.stderr.write("swlshiv_precompaction: could not tell an agent from the main session: %s\n" % e)
+        return bool(payload.get("agent_id"))
+
+
 def run_precompact(payload):
-    if payload.get("agent_id"):
+    if _from_agent(payload):
         # An agent's payload carries its parent's session_id; a write here would overwrite the parent's digest.
         return 0
     session_id = payload.get("session_id", "")
@@ -571,8 +584,7 @@ def run_precompact(payload):
     repo_top = _repo_top_level(cwd)
     ensure_handoff_dir(session_id)
     try:
-        from reread_check import from_agent
-        if session_id and not from_agent(payload):   # an agent shares its parent's session_id
+        if session_id:
             drop_plan_reads(session_id)
     except Exception as e:
         sys.stderr.write("swlshiv_precompaction: could not drop the plan reads: %s\n" % e)
@@ -1946,6 +1958,8 @@ def goal_order_line(payload, state, now=None):
 
 
 def run_nudge(payload):
+    if _from_agent(payload):
+        return 0   # an agent's Stop shares its parent's session_id: its nudge state and rewrite order are the parent's
     try:
         record_dir(payload.get("session_id", ""), payload.get("cwd"))
     except Exception as e:
