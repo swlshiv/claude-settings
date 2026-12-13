@@ -434,6 +434,12 @@ workflow_refuse("role-model: Workflow agentType: role loop over a literal design
 # The designer's row is opus, so a loop of the designer alone is allowed: each spawn is judged on its own row.
 workflow_allow("role-model: Workflow designer-only loop on opus, a shorthand agentType, is allowed (the designer's row is opus)",
                "for (const agentType of ['designer']) agent(`Review the screen.`, {agentType, model: 'opus'});")
+# Two loops that bind one name, each over its own role: the designer on opus, then the design reviewer on sonnet. Each call is judged
+# by its own loop's role, so both are allowed. Read as one set of roles, the designer's call would be judged as a design reviewer on
+# opus, and refused.
+workflow_allow("role-model: Workflow designer on opus, then design-reviewer on sonnet, in two loops over one agentType, is allowed",
+               "for (const agentType of ['designer']) agent(`Review the screen.`, {agentType, model: 'opus'});\n"
+               "for (const agentType of ['design-reviewer']) agent(`Review the screen.`, {agentType, model: 'sonnet'});")
 # A role list held in a variable is not a literal, so the loop is unread and its call is allowed (pinned to main, as the variable
 # agentType case below it is).
 workflow_allow("role-model: Workflow loop over a variable role list on opus, a shorthand agentType, is allowed (pinned to main)",
