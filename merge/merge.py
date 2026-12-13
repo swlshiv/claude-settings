@@ -633,7 +633,7 @@ def route_template(path):
 
 HOSTS_MADE = []  # every real Host this run made (Host.__init__), so route_cost_line reads their counts once at the end
 
-QUEUE_COMMENT_DAYS = 7  # the queue hint reads no review record or lint comment older than this (comment_floor)
+QUEUE_COMMENT_DAYS = 7  # time-pinned-ok: the window only sets how far back the advisory queue hint reads, and no merge check reads it; the queue hint reads no review record or lint comment older than this (comment_floor)
 
 def route_cost_line(hosts):
     """-> one line, `merge: gh calls N: <method> <route>: <count>, ...` (the biggest route first), summed over `hosts`; None when no call was made. The run's cost,
