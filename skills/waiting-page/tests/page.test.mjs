@@ -755,7 +755,7 @@ test("a saved answer from an earlier page shows as a receipt and nothing is writ
   assert.deepEqual(await page.evaluate(() => window.__log), []);
 });
 
-test("an answered card without a filing shows Filing pending with its send time, never waited", async (t) => {
+test("an answered card without a filing shows Filing pending with its send time, never waited, and its rail chip reads sent", async (t) => {
   const page = await open(t, { answers: SAVED_A }); if (!page) return;
   const c = card(page, DECISION);
   const ans = (await c.locator(".ans").textContent()).trim();
@@ -763,15 +763,17 @@ test("an answered card without a filing shows Filing pending with its send time,
   assert.match(ans, /^Filing pending, sent Oct \d+, \d\d:\d\d C[DS]T$/);
   assert.doesNotMatch(await c.locator(".top").textContent(), /waited|Added/i);
   assert.equal(await c.locator(".ans.filed").count(), 0);
-  assert.match(await page.locator("#c-" + DECISION.id).getAttribute("aria-label"), /answered, filing pending$/);
+  const chip = await page.locator("#c-" + DECISION.id).getAttribute("aria-label");
+  assert.match(chip, /, sent$/, `the rail chip of No. ${DECISION.n} reads "${chip}", not sent`);
 });
 
-test("an answered item with a filed receipt shows one line in the Answered section, with its home and its rail chip filed", async (t) => {
+test("an answered item with a filed receipt shows one line in the Answered section, with its home and its rail chip sent", async (t) => {
   const page = await open(t, { items: [TASK, DECISION], answers: SAVED_A, receipts: { [DECISION.id]: { read: "2026-10-26T02:00:00Z", filed: "2026-10-26T03:00:00Z" } } }); if (!page) return;
   await mustHave(page, `#tier-answered #line-${DECISION.n}`, `the one line of No. ${DECISION.n} in the Answered section`);
   assert.match((await page.locator(`#tier-answered #line-${DECISION.n}`).textContent()) || "", /c1/, `the line of No. ${DECISION.n} does not name its home c1`);
   assert.match((await page.locator(`#tier-answered #line-${DECISION.n}`).textContent()) || "", /You picked:?\s*Red/i, `the line of No. ${DECISION.n} does not say what he picked, in words`);
-  assert.match(await page.locator("#c-" + DECISION.id).getAttribute("aria-label"), /answered, filed$/);
+  const chip = await page.locator("#c-" + DECISION.id).getAttribute("aria-label");
+  assert.match(chip, /, sent$/, `the rail chip of No. ${DECISION.n} reads "${chip}", not sent`);
   assert.match(await page.locator("#c-" + DECISION.id).getAttribute("class"), /filed/);
 });
 
@@ -7965,44 +7967,16 @@ test("ask-phase-out: a closed item with a closed time draws no line in the Answe
   assert.equal(await page.locator(`#tier-answered #line-${AP_CLOSED.n}`).count(), 0, `a line of No. ${AP_CLOSED.n}, a closed item, is in the Answered section`);
 });
 
-test("ask-phase-out: a closed item draws no Answered line, and opening its row behind the closed-replies fold in the replies strip writes dismissed with update on items, sets and deletes nothing", async (t) => {
-  const page = await open(t, { items: [AP_OPEN, AP_CLOSED] }); if (!page) return;
-  await mustHave(page, `#item-${AP_OPEN.id}`, `the open No. ${AP_OPEN.n} on the page`);
-  assert.equal(await page.locator(`#tier-answered #line-${AP_CLOSED.n}`).count(), 0, `a line of No. ${AP_CLOSED.n}, a closed item, is in the Answered section`);
-  await stripMust(page);
-  // A closed item's reply sits behind one fold row in the strip: the row is there before the press, and the reply's row only after it.
-  await mustHave(page, "#rs-closed", "fold row for closed replies in the replies strip");
-  await page.click("#rs-closed");
-  const row = stripRow(page, `No. ${AP_CLOSED.n}`);
-  assert.equal(await row.count(), 1, `the strip has no row for No. ${AP_CLOSED.n} behind its fold`);
-  await headOf(row).click();
-  await apWaitUpdates(page, "items", 1);
-  const ups = await apWrites(page, "items");
-  assert.equal(ups.length, 1, `opening the row made ${ups.length} update writes on items, not one`);
-  assert.equal(ups[0].id, AP_CLOSED.id, `opening the row updated ${ups[0].id}, not ${AP_CLOSED.id}`);
-  assert.deepEqual(Object.keys(ups[0].body), ["dismissed"], `the update writes ${Object.keys(ups[0].body).join(", ")}, not only dismissed`);
-  assert.match(ups[0].body.dismissed, DIS_ISO, `dismissed is not an ISO time: ${ups[0].body.dismissed}`);
-  assert.deepEqual(await apBad(page, "items"), [], "opening the row made a set or a delete on items");
-});
-
-// Closed replies fold behind one row, after the open replies. Their rows draw only once that row opens, and the press itself writes nothing.
-test("replies strip: two closed replies fold behind one row, the open reply stays above it, and the closed replies draw only once the row opens", async (t) => {
+// A closed item leaves the page, read or not (owner, 13:05 CST Dec 13), so its replies draw no row and no fold row in the strip.
+test("replies strip: two closed replies draw no row and no fold row, and the open reply is the strip's only row", async (t) => {
   const shutTwo = mk("ap-closed-two", 82, { status: "closed", closed: "2026-11-09T16:00:00Z", home: "step:ask-phase-out", reply: "Filed as step ask-phase-out, too." });
   const page = await open(t, { items: [TASK, STRIP_ITEM, AP_CLOSED, shutTwo], answers: answerOf(STRIP_ITEM, "a") }); if (!page) return;
   await stripMust(page);
-  await mustHave(page, "#rs-closed", "fold row for closed replies in the replies strip");
-  const foldWords = ((await page.locator("#rs-closed").textContent()) || "").replace(/\s+/g, " ").trim();
-  assert.equal(foldWords, "2 replies on closed items", `the fold row reads "${foldWords}", not "2 replies on closed items"`);
-  const shownBefore = await stripOf(page).locator("li.rs-row").count();
-  assert.equal(shownBefore, 1, `the strip draws ${shownBefore} reply rows before the fold opens, not 1: a closed reply is not behind the fold`);
-  const kids = stripOf(page).locator("li");
-  assert.match(await kids.nth(0).textContent(), new RegExp(`No\\. ${STRIP_ITEM.n}`), "the open reply is not the first row of the strip, above the fold");
-  assert.equal(await kids.nth(1).getAttribute("class"), "rs-closed", "the fold row is not the strip's second row, right after the open reply");
-  await page.click("#rs-closed");
-  assert.equal(await page.locator("#rs-closed").getAttribute("aria-expanded"), "true", "the fold row does not read expanded after its press");
-  assert.equal(await stripRow(page, `No. ${AP_CLOSED.n}`).count(), 1, `No. ${AP_CLOSED.n} is not drawn once the fold opens`);
-  assert.equal(await stripRow(page, `No. ${shutTwo.n}`).count(), 1, `No. ${shutTwo.n} is not drawn once the fold opens`);
-  assert.deepEqual(await apWrites(page, "items"), [], "pressing the fold row wrote to items");
+  // Scope first: the open reply is drawn, so the absences below are real.
+  await need(stripRow(page, `No. ${STRIP_ITEM.n}`), `the strip has no row for the open No. ${STRIP_ITEM.n}`);
+  assert.equal(await page.locator("#rs-closed").count(), 0, "the strip has a fold row for closed replies");
+  assert.equal(await stripRow(page, `No. ${AP_CLOSED.n}`).count(), 0, `the strip draws a row for the closed No. ${AP_CLOSED.n}`);
+  assert.equal(await stripRow(page, `No. ${shutTwo.n}`).count(), 0, `the strip draws a row for the closed No. ${shutTwo.n}`);
 });
 
 // The reply list shows the rows that fit about 60% of a short screen, hides the rest whole, and holds no scroll box of its own,
@@ -8083,12 +8057,12 @@ test("replies strip: a sender shows once per run of rows, on the first row of ea
   assert.deepEqual(senders, ["lane alpha: ", null, "lane beta: "], `the senders on the rows are ${JSON.stringify(senders)}, not one per run of rows`);
 });
 
-test("replies strip: Show all draws every row, and opens the closed replies its count includes", async (t) => {
+// A closed item leaves the page, read or not (owner, 13:05 CST Dec 13), so the count holds the open replies only.
+test("replies strip: Show all draws every open reply, and its count holds no closed one", async (t) => {
   const its = manyReplies(CUT_ROWS);
   const page = await open(t, { items: [TASK, ...its, AP_CLOSED], answers: replyAnswers(its), viewport: PHONE }); if (!page) return;
   await stripMust(page);
-  // The count holds the open replies and the closed one behind the fold.
-  const rows = CUT_ROWS + 1;
+  const rows = CUT_ROWS;
   await mustHave(page, "#rs-all", "Show all in the replies strip");
   const label = ((await page.locator("#rs-all").textContent()) || "").replace(/\s+/g, " ").trim();
   assert.equal(label, `Show all ${rows} replies`, `the press reads "${label}", not "Show all ${rows} replies"`);
@@ -8096,7 +8070,6 @@ test("replies strip: Show all draws every row, and opens the closed replies its 
   await page.locator("#rs-all").click();
   const drawn = (await shownRowIds(page)).length;
   assert.equal(drawn, rows, `Show all drew ${drawn} rows, not the ${rows} its count names`);
-  assert.equal(await page.locator("#rs-closed").getAttribute("aria-expanded"), "true", "Show all left the closed replies folded");
 });
 
 test("replies strip: a sender every row shares names the strip's head, and no row repeats it", async (t) => {
