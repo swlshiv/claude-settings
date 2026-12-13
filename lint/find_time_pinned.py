@@ -69,7 +69,7 @@ guard the owner keeps (item 345), so it never fails the check. Its summary count
 them out of the time-pinned total and the file count.
 With `--check --base REF` the check fails only on a sleep or an elapsed-assert that sits on a line the branch adds
 since its merge base with REF, so the old ones stay until a change touches their line. Each new one prints as the
-usual row, then a line that starts with `remedy`; the summary counts the rest as `N old`. Added lines come from
+usual row, then a line that starts with `remedy`; the summary counts the rest as `N old`. This mode reads only the files the branch touches (a whole-tree read took 22 to 30 s on a small diff), so `N old`, the hang guard count and the unread count cover those files alone; the verdict reads only added lines, so it is the same. Added lines come from
 check_comment_narration.added_lines, the one home of the diff reader (a moved line is not added). A hang guard is never
 listed in this mode. A ref or a diff that cannot be read prints a line that starts with `unknown` and exits 2. An unread
 file fails (exit 2) only when the branch touches it. The `.git` folder must be at or above <root>. Limit: a statement
@@ -1568,14 +1568,18 @@ def scan_file(root, rel, kind):
     return found - held, re.split(r"\r\n|\r|\n", text), held
 
 
-def report_new_only(root, base, findings, unread, counts, kept_total):
-    """--check --base: print each sleep or elapsed-assert on an added line, then the summary; the exit code."""
-    import check_comment_narration as narration  # the one home of the added-line reader; loaded only by this mode
+def read_added(root, base):
+    """--check --base: -> (added, None) from check_comment_narration.added_lines, the one home of the added-line reader (loaded only by this mode), or (None, 2) after the `unknown` line when `base` cannot be read."""
+    import check_comment_narration as narration
     try:
-        added = narration.added_lines(base, None, cwd=root, classify=lambda rel: kind_of(rel) or source_kind(rel))
+        return narration.added_lines(base, None, cwd=root, classify=lambda rel: kind_of(rel) or source_kind(rel)), None
     except narration.Unread as e:
         print(f"unknown: base {base} cannot be read ({' '.join(str(e).split())})")
-        return 2
+        return None, 2
+
+
+def report_new_only(root, added, findings, unread, counts, kept_total):
+    """--check --base: print each sleep or elapsed-assert on an added line, then the summary; the exit code. `added` is read_added's map."""
     for rel in sorted(added):  # only a touched source file is read: an old number never fails
         if source_kind(rel) is None:
             continue
@@ -1626,6 +1630,12 @@ def main(argv=None):
     if files is None:
         print(f"unknown: git ls-files failed in {root}")
         return 2
+    added = None
+    if args.base is not None:  # the verdict reads only added lines, so only the files the branch touches are read
+        added, failed = read_added(root, args.base)
+        if failed:
+            return failed
+        files = [rel for rel in files if rel in added]
     findings = []
     kept_total = 0
     for rel in files:
@@ -1643,7 +1653,7 @@ def main(argv=None):
                              "text": src[:TEXT_MAX]})
     counts = {c: sum(1 for f in findings if f["category"] == c) for c in CATEGORIES}
     if args.base is not None:
-        return report_new_only(root, args.base, findings, unread, counts, kept_total)
+        return report_new_only(root, added, findings, unread, counts, kept_total)
     if args.json:
         print(json.dumps({"findings": findings, "unread": unread, "counts": counts}, indent=1))
     else:

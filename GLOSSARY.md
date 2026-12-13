@@ -27,6 +27,7 @@ The owner may use any word for a thing (`speak-one-name-per-thing`); the glossar
 | integration branch | The branch that holds the commit of each lane in a batch. | `rule:git-integration-branch-merge` | `batch branch` |
 | integration PR | The one PR of a batch that goes ready. Its CI run is the only CI run for the batch. A lone lane is its own integration PR. | `rule:git-integration-branch-merge`, `skills/ci-hygiene/SKILL.md` | — |
 | stable branch | The branch that sessions and installers run from: `origin/stable`. It follows main: it moves to the head of each green push run or `schedule` run of checks on main (a manual run does not move it), and only fast-forward. | `docs/decisions/stable-branch.md` | `release branch` |
+| generated index | The pages a script writes and nobody edits: the records page (`docs/records.md`), the catalog (`docs/catalog.md`) and the generated block of each concept page (`docs/concepts/`). After each push to main, CI writes the first two to the orphan branch `pages`, each link absolute to main and each page naming the commit it was built from; the concept pages are a later slice. Main keeps its tracked copies of all three until the cutover. Not the waiting page (see the `page` row). | `docs/decisions/records-index-at-merge.md` | — |
 | breaking merge | A merge after which main's newest finished run is red. Its revert PR undoes it. | `docs/decisions/no-merge-onto-red-main.md` | — |
 | revert PR | The lane PR that undoes a breaking merge's commit. It merges as an ordinary lane PR, with no flag on a known red. Once it is on main with its tree proven, main reads green and the red line stops (the revert lift, design reading R2 of that decision). There is no `merge --revert` flag, and none is to be added. | `docs/decisions/no-merge-onto-red-main.md` | — |
 | carried red | A merge onto a red main whose run adds no new red name. Its verdict line reads `carried`, and it wakes no one. | `docs/decisions/no-merge-onto-red-main.md` | — |
@@ -101,7 +102,7 @@ The owner may use any word for a thing (`speak-one-name-per-thing`); the glossar
 | directed designer | An informed designer plus one named direction, such as denser or phone first. | `skills/design-explore/SKILL.md` | `directed lane` |
 | fact line | An indented list line under a map line. Its prose ends with ` — ` and one backtick cite of a code symbol's value or of a `uses` relation. | `skills/plain-english-map/SKILL.md` | — |
 | value cite | The cite form that says a value: one backtick span, `file: NAME = literal`. MAP9 reads it as the tail of a fact line. The stale-cites check (STALE008) reads the same span in any prose line, for a `.py` file. | `docs/decisions/stale-cites-at-merge.md` | — |
-| Red-run trailer | A commit-message line on the commit that adds test lines: `Red-run: <command> -> <N> failed on <sha>`, or `Red-run: none: <reason>`. It records that each case failed on the old code. | `docs/decisions/red-run-trailer-on-test-commits.md` | — |
+| Red-run trailer | A commit-message line on the commit that adds test lines: `Red-run: <command> -> <N> failed on <sha>`, `Red-run: none: <reason>`, or, for a long file no case name narrows, `Red-run: ci-pending: <file>` and a later `Red-run: ci <run id> -> <N> failed on <sha>`. It records that each case failed on the old code. | `docs/decisions/red-run-trailer-on-test-commits.md` | — |
 | Case trailer | A commit-message line on a commit that adds test lines: `Case: extended <path>::<case>` (the case exists in the commit's parent tree; `<case>` may also be a table a loop registers cases from) or `Case: new: none covers <behaviour>` (needs a real red run, never `Red-run: none`). `lint/check_red_run.py` fails a missing case and a new case with `none`, and prints a missing line as OBSERVE. | `docs/decisions/red-run-trailer-on-test-commits.md` | — |
 | Verified line | A commit-message line on each lane commit that says how the commit was verified: `Verified: <command> -> <verdict>`, or `Verified: none: <reason>` when no command ran. `lint/check_red_run.py` reads it in observe mode, so a missing line is printed and fails nothing. `stamp` stays as the name of the tool in actions/stamp. | `docs/decisions/verified-trailer.md` | `stamp`, `gate` |
 | stalled step | A `doing` or `active` step with no live lane and no open PR. A `paused` field takes it off the list only when valid; a wrong-shaped one still stalls it (see paused step). The roadmap build prints `stalled step: <id>` and exits 1 until triage sets it `todo` or `done`, or pauses it. A waiting-page item whose lane is gone prints the same way. | `skills/roadmap/SKILL.md` | `stuck step` |
@@ -117,3 +118,70 @@ The owner may use any word for a thing (`speak-one-name-per-thing`); the glossar
 | route row | One row of `hooks/route_rows.json`. It holds what a route does for one act on one surface, with its measure and its evidence. Prose cites a row as `(route <id>)` and never restates it. | `docs/decisions/claims-carry-backing.md` | — |
 | fixed limit | A number an outsider imposes on our runs, or one the owner picked. It is listed in one home, `hooks/limits.json`, and read through `hooks/limits.py`. Moving each reader to the home is a later step, and copies of the number stay until then. | `docs/decisions/outsider-fixed-numbers.md` | — |
 | brake mode | The owner's switch on how much CPU load the machine-load brake allows: `light` (a third less than normal), `normal` or `turbo` (a quarter more). He types `brake <mode> [8h\|30m]` himself; it moves the CPU Busy and Full limits only, never memory or disk. It lives in the file `state/brake-mode.json` and ends at its `until` or at `brake normal`. | `docs/decisions/machine-load-brake.md` | `load mode`, `power mode` |
+
+## Retired names
+
+A name in the first column may not appear in any tracked file or path. `lint/check_retired_names.py` reads the names from this table only. A name is a whole word in a file; a name written `(inside words)` is a hit inside a longer word too, and in any path. The third column names the files that may keep an old name, on a line marked `glossary-ok`. The check holds two short exception lists in code, which name no word to find: `PLATFORM` (Claude Code's own names, such as the hook events) and `STAYS` (one old spelling that one file keeps, in a file type a marker cannot reach).
+
+| Old name | New name | Old name may stay in |
+|---|---|---|
+| `outcomes-word-covers-named-act` | `outcomes-grant-covers-named-act` | — |
+| `git-one-entry-per-question` | `git-one-record-per-question` | — |
+| `verification-never-dry-run-blocklist` | `verification-never-dry-run-refusal-list` | — |
+| `roles-holes-are-debts` | `roles-findings-are-debts-or-notes` | — |
+| `owner-override-pass` | `owner-override` | — |
+| `cite-by-id-blocks-unread-file` | `cite-by-id-refuses-unread-file` | — |
+| `reply-judge-samples-never-blocks` | `reply-judge-samples-never-refuses` | — |
+| `git-env-set-denied` | `git-env-set-refused` | — |
+| `settled-question-check-gap` | `settled-question-unchecked` | — |
+| `override_pass` | `override` | — |
+| `set_pass_context` | `set_override_context` | — |
+| `set_pass_veto` | `set_override_veto` | — |
+| `_pass_who` | `_override_who` | — |
+| `never_passed` | `never_lifted` | — |
+| `OPUS_PASSED` | `OPUS_LIFTED` | — |
+| `"opus-pass"` | `"opus-override"` | — |
+| `Override pass:` | `Override:` | — |
+| `override pass` | `override` | — |
+| `owner's word` | `owner's grant` | — |
+| `recovery-must-not-gate-on-its-own-state` | `recovery-independent-of-state` | — |
+| `gates-job-near-timeout` | `checks-job-near-timeout` | — |
+| `verification-recovery-not-gated-on-own-state` | `verification-recovery-independent-of-state` | — |
+| `roles-third-try-steps-up` | `roles-third-round-steps-up` | — |
+| `merge_gate` | `merge_check` | — |
+| `outcomes-tests-are-claims` | `outcomes-tests-are-statements` | — |
+| `ux-claims-are-true` | `ux-statements-are-true` | — |
+| `measured-claims-no-home` | `measured-statements-no-home` | — |
+| `roles-sonnet-is-the-default` | `roles-model-per-role-table` | — |
+| `running_lane_hit` | `running_agent_hit` | — |
+| `RUNNING_LANE_TOOLS` | `RUNNING_AGENT_TOOLS` | — |
+| `LANE_TOOLS` | `START_TOOLS` | — |
+| `Lane kind:` | `Designer kind:` | `hooks/test_blind_brief.py` |
+| `mutation harness` (inside words) | `mutation test` | — |
+| `AUTHOR_HARNESS` (inside words) | `AUTHOR_MUTATION_TESTS` | — |
+| `ask-steps-run-alone` (inside words) | `ask-commands-run-alone` | — |
+| `roles-one-role-per-worker` (inside words) | `roles-one-role-per-agent` | — |
+| `output-never-echo-worker-report` (inside words) | `output-never-echo-agent-report` | — |
+| `worker_transcript` (inside words) | `agent_transcript` | — |
+| `WORKER_FOLDED_KEYS` (inside words) | `AGENT_FOLDED_KEYS` | — |
+| `ask_step` | `ask_command` | — |
+| `ask_steps` | `ask_commands` | — |
+| `count_step` | `count_command` | — |
+| `count_steps` | `count_commands` | — |
+| `harmless_step` | `harmless_command` | — |
+| `harmless_steps` | `harmless_commands` | — |
+| `background_step` | `background_command` | — |
+| `background_steps` | `background_commands` | — |
+| `ask step` | `ask command` | — |
+| `ask steps` | `ask commands` | — |
+| `harmless step` | `harmless command` | — |
+| `harmless steps` | `harmless commands` | — |
+| `chained step` | `chained command` | — |
+| `chained steps` | `chained commands` | — |
+| `subagent` (inside words) | `agent` | — |
+| `sub-agent` (inside words) | `agent` | — |
+| `harness scope` (inside words) | `ci scope` | — |
+| `harness-scope` (inside words) | `ci-scope` | — |
+| `HARNESS_SCOPE` (inside words) | `CI_SCOPE` | — |
+| `red proof` (inside words) | `red run` | — |
+| `red-proof` (inside words) | `red run` | — |
