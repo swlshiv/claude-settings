@@ -5667,6 +5667,26 @@ def case_cut_cost_refused_and_other_path_writes():
         c.cleanup()
 
 
+def case_removed_line_is_listed_once():
+    """A line that a compaction's text diff drops, and that a handoff write removed too, is listed once. The write's cut and
+    the text diff both name the line, and the state's dropped list keeps one item for it. Red on 2614be0ed1 when the merge
+    that keeps one item per line is off: the line is listed twice."""
+    c = Case("cut-once")
+    try:
+        put(c.handoff(SID), cut_flight([KEEP_LINE, ASK_LINE]))
+        c.pre_compact(SID, c.proj)
+        got = write_handoff(c, cut_flight([KEEP_LINE]))
+        if not step("the write that removes the line after the first compaction is allowed", allowed_why(got)):
+            return
+        put(c.handoff(SID), cut_flight([KEEP_LINE]))
+        step("the next compaction exits 0", exit_why(c.pre_compact(SID, c.proj)))
+        listed = [item for item in (dropped_of(cut_state(c)) or []) if ASK_PHRASE in item]
+        step("the removed line is listed once in the dropped list",
+             "" if len(listed) == 1 else "listed %d times: %r" % (len(listed), listed))
+    finally:
+        c.cleanup()
+
+
 def case_cut_overflow_is_bounded_and_named():
     """Past the size limit the stored cuts stop growing, and the audit brief says how many cut lines were not stored. The
     limit is the handoff size limit in bytes, 3.5 bytes a token, so it follows reread_check.HANDOFF_MAX_TOKENS."""
@@ -5915,6 +5935,7 @@ def main() -> int:
     run_case(case_cut_survives_plain_exit)
     run_case(case_clear_copies_cut_to_new_session)
     run_case(case_cut_cost_refused_and_other_path_writes)
+    run_case(case_removed_line_is_listed_once)
     run_case(case_cut_overflow_is_bounded_and_named)
 
     if FAILED:
