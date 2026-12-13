@@ -237,6 +237,7 @@ def short(text, n=200):
 
 
 def run_precompact_as(c, tpath, agent_id):
+    # copy-of: hooks/test_checks_never_raise.py: the hook payload's keys come from Claude Code, outside this repo
     payload = {"session_id": c.session_id, "transcript_path": tpath, "cwd": c.repo,
                "hook_event_name": "PreCompact", "agent_id": agent_id, "agent_type": "probe:agent"}
     return c.run([], payload)
