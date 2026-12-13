@@ -81,9 +81,10 @@ WORKFLOW_BODY = body_workflow(SUITE_RUNS)
 HASH_RUNS = ['python3 lint/test_suite_%02d.py --label "step # %02d"' % (n, n) for n in range(1, 13)]
 # A lone apostrophe inside double quotes is text, and the `#` after it is still inside the quotes.
 LONE_RUNS = ["python3 lint/test_suite_%02d.py --label \"don't # %02d\"" % (n, n) for n in range(1, 13)]
-# A lone apostrophe outside quotes is text, and the `#` after it starts a comment: the command ends before the `#`.
-COMMENT_RUNS = ["python3 lint/test_suite_%02d.py don't # %02d" % (n, n) for n in range(1, 13)]
-CUT_RUNS = ["python3 lint/test_suite_%02d.py don't" % n for n in range(1, 13)]
+# An escaped apostrophe is text, and the `#` after it starts a comment: the command ends before the `#`. A bare apostrophe is
+# no control here: on two run body lines it pairs with the next line's, so the shell reads the comment as quoted.
+COMMENT_RUNS = ["python3 lint/test_suite_%02d.py don\\'t # %02d" % (n, n) for n in range(1, 13)]
+CUT_RUNS = ["python3 lint/test_suite_%02d.py don\\'t" % n for n in range(1, 13)]
 READ_AT_RUN = (
     "import ast\n"
     "\n"
@@ -281,12 +282,12 @@ class RetypedCopies(unittest.TestCase):
 
     def test_copy_of_workflow_run_commands_is_refused(self):
         # A one-line run and each line of a multi-line run body are run commands, so a copy of either is refused. A run body
-        # line is read up to a `#` outside quotes: a `#` inside double quotes stays, and so does a lone apostrophe, which is text.
+        # line is read up to a `#` outside quotes: a `#` inside double quotes stays, and a comment after an escaped apostrophe goes.
         shapes = [("one-line run steps", WORKFLOW, SUITE_RUNS),
                   ("multi-line run body", WORKFLOW_BODY, SUITE_RUNS),
                   ("run body with a # inside double quotes", body_workflow(HASH_RUNS), HASH_RUNS),
                   ("run body with a lone apostrophe inside double quotes beside a #", body_workflow(LONE_RUNS), LONE_RUNS),
-                  ("run body with a lone apostrophe outside quotes before a comment", body_workflow(COMMENT_RUNS), CUT_RUNS)]
+                  ("run body with an escaped apostrophe before a comment", body_workflow(COMMENT_RUNS), CUT_RUNS)]
         for index, (kind, workflow, runs) in enumerate(shapes):
             with self.subTest(kind=kind):
                 root, base = make_repo("runs-%d" % index, base={WORKFLOW_PATH: workflow},
