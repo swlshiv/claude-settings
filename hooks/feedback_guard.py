@@ -10,7 +10,9 @@ Only a burst's messages need items: a lone short message never triggers the guar
 were bursts. Each Stop updates it, even with stop_hook_active, so a message is classed once, in the
 turn it arrived. A missing or damaged state file counts every saved message as this turn's. It blocks
 a turn end in these cases:
-  - a burst's message has no item lines under it. The reason gives the inbox file's absolute path, the
+  - a burst's message has no item lines under it and no spare item. A spare item has the message's minute
+    in its id (`fb-HHMM-`) and sits under a later heading (place_spares); every check judges it as that
+    message's item. The reason gives the inbox file's absolute path, the
     message's heading line and its line number, and an example item. Items added in any later turn
     count, because each Stop reads the whole file;
   - an item line is not `- <id> [<kind>] -> <home>`, kind one of ruling, task, question, note, standing, page, repo
@@ -272,6 +274,7 @@ READ_VERBS = ("get", "list", "query")  # the ArtifactData reads whose result hol
 HEADING_PREFIX = local_time.HEADING_PREFIX  # the heading and stamp the writer emits
 HEADER = re.compile(re.escape(HEADING_PREFIX) + local_time.STAMP_PATTERN + "$")
 STAMP_HHMM = re.compile(local_time.STAMP_PATTERN)
+ITEM_MINUTE = re.compile(r"- fb-(\d{4})-")  # an item line's id minute, HHMM
 # The home each kind without a file home takes, as the decision gives it.
 KIND_WORDS = {"question": "answered", "note": "noted (closed: a tracked file, step:<slug> or page:<n>; "
               "not-a-grant when a grant word is no grant)", "standing": "handoff", "page": "page:<n>",
@@ -415,10 +418,35 @@ def open_ids(blocks, kinds=OPEN_KINDS):
     return ids
 
 
+def stamp_minute(stamp):
+    """The HHMM of a heading stamp, or None."""
+    m = STAMP_HHMM.match(stamp)
+    return m.group(1) + m.group(2) if m else None
+
+
 def example_item(stamp):
     """An item line the check accepts (ITEM and JOT) for the message at `stamp`: id `fb-HHMM-1`."""
-    m = STAMP_HHMM.match(stamp)
-    return "- fb-%s%s-1 [%s] -> %s" % (m.group(1), m.group(2), EXAMPLE_KIND, EXAMPLE_HOME) if m else None
+    minute = stamp_minute(stamp)
+    return "- fb-%s-1 [%s] -> %s" % (minute, EXAMPLE_KIND, EXAMPLE_HOME) if minute else None
+
+
+def place_spares(blocks, burst):
+    """`blocks` as the checks read them. A burst message with no items takes one spare item of its heading's
+    minute from a later heading, and the item is then judged as its own. A later heading of that same minute
+    keeps its first such item, so only its further ones are spare. One item covers one message."""
+    out = [dict(b, items=list(b["items"])) for b in blocks]
+    for n, b in enumerate(out):
+        if b["items"] or n not in burst:
+            continue
+        minute = stamp_minute(b["stamp"])
+        for later in out[n + 1:]:
+            keep = 1 if stamp_minute(later["stamp"]) == minute else 0
+            found = [i for i, ln in enumerate(later["items"])
+                     if (m := ITEM_MINUTE.match(ln)) and m.group(1) == minute]
+            if len(found) > keep:
+                b["items"].append(later["items"].pop(found[keep]))
+                break
+    return out
 
 
 def no_items_problem(block, inbox, homes_line=""):
@@ -1454,6 +1482,7 @@ def page_form_problem(text, items, homes, pages, session):
 
 def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", session=None):
     out, seen = [], {}
+    blocks = place_spares(blocks, burst)
     if homes is not None:
         homes.prefetch(blocks)
     for n, b in enumerate(blocks):
