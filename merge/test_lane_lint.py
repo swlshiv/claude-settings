@@ -55,7 +55,7 @@ from test_merge import LANE_LINT_MARKER, NOT_OWNER, lint_comment  # noqa: E402  
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import merge  # noqa: E402
 from shared_names import GH_DEFAULT_LOGIN  # noqa: E402  the owner's login (hooks/shared_names.py): the token's login and the name a "will not count" line gives
-from hook_catalog import PAGE as CATALOG_PAGE, CONCEPTS_DIR, is_generated_page  # noqa: E402  the generated page the wide clash read drops, and its one list (lint/hook_catalog.py)
+from hook_catalog import PAGE as CATALOG_PAGE, CONCEPTS_DIR, is_generated_page  # noqa: E402  the generated index page the wide clash read drops, and its one list (lint/hook_catalog.py)
 sys.path.append(os.path.join(HERE, "..", "janitor"))  # noqa: E402  janitor/sweep.py: the sweep a lane lint runs under a full floor
 import sweep  # noqa: E402
 REAL_SWEEP_REPO = sweep.sweep_repo  # read before any case patches it: the real-sweep case puts it back
@@ -2985,7 +2985,7 @@ class CrossMeasure(LaneFixture):
         self.assertEqual(lints, 0, "the ci-job lint ran beside a counted clash: " + text)
         self.assertEqual(self.host.posted, [], "the refusal posted a lane-lint comment: " + text)
 
-    # The wide scopes ("all" and the pre-ready "ready") drop a conflicted generated page from a clash: CI and the merge tool rebuild it. The
+    # The wide scopes ("all" and the pre-ready "ready") drop a conflicted generated index page from a clash: CI and the merge tool rebuild it. The
     # cases call cross_measure in each wide scope, because the lane lint runs scope "lane" and never reads the drop.
 
     def test_a_clash_only_on_the_generated_index_passes_and_prints_the_skipped_line(self):  # the drop: a pair that conflicts only on the records page and the catalog
@@ -2993,7 +2993,7 @@ class CrossMeasure(LaneFixture):
         head = self.own_writes({page: "lane 7\n" for page in pages})
         sib = self.pr_writes(8, {page: "lane 8\n" for page in pages}, lane_body(OTHER))  # another session's open PR: add/add on both pages
         for page in pages:
-            self.assertTrue(is_generated_page(page), "precondition: %s is not a generated page, so the case probes nothing" % page)
+            self.assertTrue(is_generated_page(page), "precondition: %s is not a generated index page, so the case probes nothing" % page)
         self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
         self.assertEqual(self.clash(sib, "origin/main"), "clean", "precondition: PR 8 does not merge clean with main")
         for scope in ("all", "ready"):
@@ -3006,12 +3006,12 @@ class CrossMeasure(LaneFixture):
                     skipped = [line for line in printed.splitlines() if "skipped" in line and page in line]
                     self.assertTrue(skipped, "scope %s printed no skipped-pages line naming %s: %s" % (scope, page, printed))
 
-    def test_a_mixed_clash_refuses_and_names_only_the_real_files(self):  # the keep: a real file beside a generated page keeps the clash
+    def test_a_mixed_clash_refuses_and_names_only_the_real_files(self):  # the keep: a real file beside a generated index page keeps the clash
         page = CATALOG_PAGE
         head = self.own_writes({page: "lane 7\n", "shared-a.txt": "lane 7\n"})
         sib = self.pr_writes(8, {page: "lane 8\n", "shared-a.txt": "lane 8\n"}, lane_body(OTHER))
-        self.assertTrue(is_generated_page(page), "precondition: %s is not a generated page, so the case probes nothing" % page)
-        self.assertFalse(is_generated_page("shared-a.txt"), "precondition: shared-a.txt is a generated page, so the case probes nothing")
+        self.assertTrue(is_generated_page(page), "precondition: %s is not a generated index page, so the case probes nothing" % page)
+        self.assertFalse(is_generated_page("shared-a.txt"), "precondition: shared-a.txt is a generated index page, so the case probes nothing")
         self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
         for scope in ("all", "ready"):
             with self.subTest(scope=scope):
@@ -3019,25 +3019,25 @@ class CrossMeasure(LaneFixture):
                 self.assertTrue(fails, "a clash on the real file shared-a.txt did not refuse in scope %s: %s" % (scope, printed))
                 self.assertTrue(names_pr(fails, 8), "the refusal in scope %s does not name PR #8: %s" % (scope, fails))
                 self.assertIn("shared-a.txt", fails, "the refusal in scope %s does not name the real file: %s" % (scope, fails))
-                self.assertNotIn(page, fails, "the refusal in scope %s names the generated page %s, which CI rebuilds: %s" % (scope, page, fails))
+                self.assertNotIn(page, fails, "the refusal in scope %s names the generated index page %s, which CI rebuilds: %s" % (scope, page, fails))
                 self.assertEqual(stop, "", "a mixed clash stopped in scope %s: %s" % (scope, stop))
 
-    def test_a_generated_page_deleted_on_one_side_and_modified_on_the_other_passes(self):  # a modify/delete conflict on a generated page is no clash either
+    def test_a_generated_index_page_deleted_on_one_side_and_modified_on_the_other_passes(self):  # a modify/delete conflict on a generated index page is no clash either
         page = CATALOG_PAGE
         self.push_main({page: "main\n"})  # the page is on main, so the lane head can delete it and PR 8 can change it
         self.merge_into_feat("origin/main")  # the lane head holds main's page before it deletes it
         head = self.own_writes({page: None})  # the lane head deletes the page
         sib = self.pr_writes(8, {page: "lane 8\n"}, lane_body(OTHER), start="origin/main")  # PR 8 modifies it
-        self.assertTrue(is_generated_page(page), "precondition: %s is not a generated page, so the case probes nothing" % page)
+        self.assertTrue(is_generated_page(page), "precondition: %s is not a generated index page, so the case probes nothing" % page)
         self.assertEqual(self.clash(head, "origin/main"), "clean", "precondition: the lane head does not merge clean with main")
         self.assertEqual(self.clash(sib, "origin/main"), "clean", "precondition: PR 8 does not merge clean with main")
         self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
         for scope in ("all", "ready"):
             with self.subTest(scope=scope):
                 fails, reports, stop, printed = self.wide_measure(scope)
-                self.assertEqual(fails, "", "a generated page deleted on one side and modified on the other refused in scope %s: %s" % (scope, fails))
-                self.assertEqual(reports, [], "a generated page deleted on one side and modified on the other was reported in scope %s: %s" % (scope, reports))
-                self.assertEqual(stop, "", "a generated page deleted on one side and modified on the other stopped in scope %s: %s" % (scope, stop))
+                self.assertEqual(fails, "", "a generated index page deleted on one side and modified on the other refused in scope %s: %s" % (scope, fails))
+                self.assertEqual(reports, [], "a generated index page deleted on one side and modified on the other was reported in scope %s: %s" % (scope, reports))
+                self.assertEqual(stop, "", "a generated index page deleted on one side and modified on the other stopped in scope %s: %s" % (scope, stop))
                 skipped = [line for line in printed.splitlines() if "skipped" in line and page in line]
                 self.assertTrue(skipped, "scope %s printed no skipped-pages line naming %s: %s" % (scope, page, printed))
 
@@ -3047,7 +3047,7 @@ class CrossMeasure(LaneFixture):
         self.merge_into_feat("origin/main")  # the lane head holds main's page before it edits it
         head = self.own_writes({page: "Lane 7's hand text.\n"})
         sib = self.pr_writes(8, {page: "Lane 8's hand text.\n"}, lane_body(OTHER), start="origin/main")  # another session's open PR: the same line, edited
-        self.assertTrue(is_generated_page(page), "precondition: %s is not a generated page, so the case probes nothing" % page)
+        self.assertTrue(is_generated_page(page), "precondition: %s is not a generated index page, so the case probes nothing" % page)
         self.assertEqual(self.clash(head, "origin/main"), "clean", "precondition: the lane head does not merge clean with main")
         self.assertEqual(self.clash(sib, "origin/main"), "clean", "precondition: PR 8 does not merge clean with main")
         self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
