@@ -800,6 +800,16 @@ class Env(unittest.TestCase):
     def lock_ref(self):
         return "refs/heads/merge-lock/main" in self.refs()
 
+    def proof_lock_holders(self):
+        """Record the merge lock's holder on origin (its sha, or None) at each read of a head's proof. Wraps the host's head_state as it stands
+        now, so call it after a case sets the head's state reads. -> the list, filled as the run reads proofs."""
+        holders, read = [], self.host.head_state
+        def probe(n, sha=None, **proof):
+            holders.append(self.head("merge-lock/main") or None)
+            return read(n, sha, **proof)
+        self.host.head_state = probe
+        return holders
+
     def lock_text(self):
         sh(self.co, "git", "fetch", "-q", "origin", "refs/heads/merge-lock/main")
         return sh(self.co, "git", "log", "-1", "--format=%B", "FETCH_HEAD")
@@ -1303,8 +1313,9 @@ class ConfirmHead(Env):
         self.assertEqual(self.host.enqueued, [], "an enqueue with no merge_queue rule on the base")
 
     def test_a_queue_rule_enqueues_the_relayed_head_and_sends_no_put(self):
-        # build C: under a merge_queue rule the confirm enqueues the head the relay named and returns. It sends no PUT, holds the merge lock
-        # only around its record-number claim: not during the wait for another run's lock, and not at the enqueue. It leaves the after-merge tail to the queued merge's own confirm.
+        # build C: under a merge_queue rule the confirm enqueues the head the relay named and returns. It sends no PUT. The merge lock is held
+        # around the enqueue call only (owner, 17:00 CST Dec 12, 2026): not during the proof of the head, not during the wait for another
+        # run's lock. It leaves the after-merge tail to the queued merge's own confirm.
         # Rows: the merge lock is free; another run holds it and lets go after two pauses, inside the bound, so the enqueue waits and then
         # enqueues; another run holds it past the bound, so the enqueue refuses with Held after the last pause. The bound is set here
         # (15 s in 5 s pauses, three tries), so no row sleeps. The last row's clock moves 10 s per pause (each try costs its reads as much
@@ -1325,6 +1336,7 @@ class ConfirmHead(Env):
                 head = self.head()
                 lock_seen = []
                 self.host.on_enqueue = lambda: lock_seen.append(self.lock_ref())  # read from origin inside the call, while the confirm holds the lock
+                proofs = self.proof_lock_holders()  # the merge lock's holder at each read of the head's proof: this run's is never one
                 rival, rival_ref, clock = merge.GitLock(self.other, now=lambda: self.now), None, MovingClock(scale=clock_scale)
                 if rival_holds:
                     rival_ref = rival.acquire("main", 600)
@@ -1346,7 +1358,9 @@ class ConfirmHead(Env):
                 else:
                     self.assertEqual(rc, 0, "the queued confirm was refused:\n" + out + err)
                     self.assertEqual(self.host.enqueued, [(7, head)], "the relayed head was not enqueued under a merge_queue rule")
-                    self.assertEqual(lock_seen, [False], "the enqueue ran under the merge lock: a queue run holds it only around its record-number claim")
+                    self.assertEqual(lock_seen, [True], "the enqueue ran without the merge lock: a queue run holds it around the enqueue call")
+                    self.assertTrue(proofs, "scope: the head was not proved, so the lock was never read during a proof")
+                    self.assertEqual([h for h in proofs if h not in (None, rival_ref)], [], "this run held the merge lock while the head was proved")
                     self.assertFalse(self.lock_ref(), "the merge lock was left held after the enqueue")
                     line = getattr(merge, "QUEUED_LINE", "")
                     self.assertTrue(line, "merge.QUEUED_LINE is not defined")
@@ -1356,22 +1370,23 @@ class ConfirmHead(Env):
                 self.assertEqual(clock.pauses, want, "the enqueue waited the wrong number of pauses for the merge lock")
                 self.assertEqual(holders, [rival_ref] * len(want), "this run held the merge lock during the wait for another run's lock")
 
-    def test_a_queue_run_with_nothing_to_claim_takes_no_lock(self):
-        # Under a queue rule the lock is held only around the record-number claim. A base with no stamp kinds claims no number, so the run
-        # takes no lock at all: another run's live lock is not waited for, and the head enqueues while that run still holds the lock.
+    def test_a_queue_run_with_nothing_to_claim_holds_the_lock_for_the_enqueue(self):
+        # Under a queue rule the lock is held around the enqueue call, and around a record-number claim when the run makes one (owner, 17:00
+        # CST Dec 12, 2026). A base with no stamp kinds claims no number, so the enqueue is the whole of the lock: it is held at the enqueue,
+        # with no wait for a lock nobody holds, and freed after.
         put_base_config(self, json.dumps(dict(CONFIG, kinds=[], merge=dict(CONFIG["merge"], requiredChecks=["checks"]))))
         self.host.queue = QUEUE_RULE
         self.leave_no_pending_record()
         head = self.head()
-        rival_ref = merge.GitLock(self.other, now=lambda: self.now).acquire("main", 600)
-        pauses, holders = [], []
+        pauses, held = [], []
         self.lock.pause = pauses.append
-        self.host.on_enqueue = lambda: holders.append(self.head("merge-lock/main"))  # the lock's holder while the enqueue runs
+        self.host.on_enqueue = lambda: held.append(self.lock_ref())  # read from origin inside the call, while the confirm holds the lock
         rc, out, err = self.run_args("7", "--confirm", "--head", head)
-        self.assertEqual(rc, 0, "a queue run with nothing to claim was refused for another run's live merge lock:\n" + out + err)
+        self.assertEqual(rc, 0, "a queue run with nothing to claim was refused:\n" + out + err)
         self.assertEqual(self.host.enqueued, [(7, head)], "the head was not enqueued")
-        self.assertEqual(pauses, [], "the run waited for a merge lock it never needed")
-        self.assertEqual(holders, [rival_ref], "this run held the merge lock at the enqueue of a head that claims nothing")
+        self.assertEqual(pauses, [], "the run waited for a merge lock no other run held")
+        self.assertEqual(held, [True], "the enqueue of a head that claims nothing ran without the merge lock: a queue run holds it around the enqueue call")
+        self.assertFalse(self.lock_ref(), "the merge lock was left held after the enqueue")
 
     def test_a_fast_only_green_proof_is_refused_on_the_put_path(self):
         # build D's fast PR run skips the suite jobs, so the rollup is green over a fast-only proof. With no queue the PUT path is the one that
@@ -12802,8 +12817,8 @@ class QueueEntriesRead(unittest.TestCase):
 
 class QueueClash(RecordsEnv):
     """queue_clash: before a queue run enqueues its head, it test-merges the head with the head of each entry the queue holds ahead. A conflict
-    refuses the enqueue and names the entry and its files. A conflict only in generated pages says so. A queue that cannot be read says UNKNOWN,
-    and the head enqueues as it would with no entry ahead."""
+    refuses the enqueue and names the entry and its files. A conflict only in generated pages says so. A head that merges clean with each entry
+    ahead enqueues. A queue that cannot be read refuses the enqueue and says UNKNOWN: the head cannot be shown clean, so nothing enqueues."""
 
     def setUp(self):
         super().setUp()
@@ -12842,6 +12857,18 @@ class QueueClash(RecordsEnv):
         self.assertIn("#9", out, "the refusal does not name the entry ahead:\n" + out)
         self.assertIn("clash.txt", out, "the refusal does not name the conflicting file:\n" + out)
 
+    def test_a_clean_entry_ahead_lets_the_head_enqueue(self):
+        # The head and the entry ahead add different files, so git's merge-tree finds no clash: the entry is clean for the head, and the head enqueues.
+        self.on("feat", {"head-only.txt": "the head's side\n"})
+        entry = self.queue_entry("queued-c", {"entry-only.txt": "the entry's side\n"})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertEqual(merge.conflicting_files(self.co, head, entry)[0], "clean", "fixture: the head and the entry do not merge clean")
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertEqual(rc, 0, "a head that merges clean with an entry ahead was refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [(7, head)], "the head did not enqueue behind a clean entry ahead:\n" + out)
+
     def test_a_conflict_only_in_generated_pages_is_labelled(self):
         # The head and the entry ahead both write the records page. A generated page is rebuilt, not merged by hand, and the refusal says so.
         head = self.head()
@@ -12856,14 +12883,14 @@ class QueueClash(RecordsEnv):
         self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway")
         self.assertIn("only generated pages", out, "the conflict in generated pages is not labelled:\n" + out)
 
-    def test_an_unreadable_queue_says_unknown_and_still_enqueues(self):
-        # queue_clash cannot read the queue: it says UNKNOWN and names no clash, and the head enqueues as it would with no entry ahead.
+    def test_an_unreadable_queue_refuses_and_enqueues_nothing(self):
+        # queue_clash cannot read the queue, so it cannot show the head clean of the entries ahead: the enqueue is refused, says UNKNOWN, and enqueues nothing.
         self.host.queue_stop = "reading the merge queue failed: HTTP 502"
         head = self.head()
         rc, out = self.run_merge("7", "--confirm", "--head", head)
         self.assertTrue(self.host.queue_reads, "scope: the queue was not read, so the read cannot have failed")
-        self.assertEqual(self.host.enqueued, [(7, head)], "the head was not enqueued when the queue could not be read:\n" + out)
-        self.assertEqual(rc, 0, out)
+        self.assertNotEqual(rc, 0, "an unreadable queue did not refuse the enqueue:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the head was enqueued while the queue could not be read:\n" + out)
         self.assertIn("UNKNOWN", out, "the unreadable queue was not said to be UNKNOWN:\n" + out)
 
 
@@ -13527,27 +13554,30 @@ class RecordsRebuild(RecordsEnv):
         self.assertIn(healed, self.host.state_reads, "no check read named the healed sha the enqueue waited on")
 
     def test_a_queue_heal_waits_for_its_pushed_head_with_the_lock_released(self):
-        # wait_healed_head waits for GitHub to show the pushed heal, up to five minutes. A heal claims no number, so under a queue
-        # rule no lock is held for it: not during that wait, and not at the enqueue.
+        # wait_healed_head waits for GitHub to show the pushed heal, up to five minutes. A heal claims no number. Under a queue rule the
+        # lock is held around the enqueue call only (owner, 17:00 CST Dec 12, 2026): not during the proof of the healed head, not during that wait.
         self.host.queue = QUEUE_RULE
         self.set_required(["checks"])
         self.drop_pending_record()
         self.on("feat", {"docs/records.md": page("ghost")})  # a page that names a debt nobody has
         stale = self.head()  # the head before the heal: GitHub shows it until the wait's first pause
         self.rollup_reads(stale, others="green")
+        proofs = self.proof_lock_holders()  # the merge lock's holder at each read of the head's proof
         seen = self.lock_reads_in_pauses(stale)
         held_at_enqueue = []
         self.host.on_enqueue = lambda: held_at_enqueue.append(self.lock_ref())
         rc, out = self.run_merge_once("7", "--confirm")
         self.assertTrue(seen, "scope: no wait paused, so the lock was never read inside one:\n" + out)
+        self.assertTrue(proofs, "scope: the head was not proved, so the lock was never read during a proof:\n" + out)
+        self.assertEqual([h for h in proofs if h is not None], [], "the merge lock was held while the healed head was proved:\n" + out)
         self.assertEqual(seen, [False] * len(seen), "the merge lock was held while the pushed heal was waited for:\n" + out)
         self.assertEqual(rc, 0, "the healed head under a merge_queue rule was refused:\n" + out)
-        self.assertEqual(held_at_enqueue, [False], "the merge lock was held at the enqueue of the healed head: a queue run holds it only around its claim")
+        self.assertEqual(held_at_enqueue, [True], "the enqueue of the healed head ran without the merge lock: a queue run holds it around the enqueue call")
 
     def test_a_queue_claim_under_none_waits_for_its_pushed_head_with_the_lock_released(self):
         # The no_ci claim path: the pending record makes the confirm push a claim, and under none nothing runs on it,
         # so the wait for the pushed claim is the whole wait. The lock is held for the claim and its push, released before the wait,
-        # and not taken again for the enqueue.
+        # and taken again for the enqueue call (owner, 17:00 CST Dec 12, 2026).
         self.host.queue = QUEUE_RULE
         self.set_required("none")
         stale = self.head()  # the head before the claim: GitHub shows it until the wait's first pause
@@ -13560,7 +13590,7 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(held_at_push, [True], "the merge lock was not held around the pushed claim:\n" + out)
         self.assertEqual(seen, [False] * len(seen), "the merge lock was held while the pushed claim was waited for:\n" + out)
         self.assertEqual(rc, 0, "the claimed head under a merge_queue rule was refused:\n" + out)
-        self.assertEqual(held_at_enqueue, [False], "the merge lock was held at the enqueue of the claimed head: a queue run holds it only around its claim")
+        self.assertEqual(held_at_enqueue, [True], "the enqueue of the claimed head ran without the merge lock: a queue run holds it around the enqueue call")
 
     def test_a_named_protection_heals_a_stale_page_on_a_green_proven_head(self):
         # Ruling R1 (owner, 10:49 CST Nov 23, 2026): "protection" heals a stale page the tool rebuilds on a green proven head, as a named list does.
