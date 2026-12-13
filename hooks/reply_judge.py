@@ -160,7 +160,7 @@ JUDGED_RULES = ("output-start-with-point", "style-cut-narration",
                 "verification-counts-from-rest", "style-measure-before-priority",
                 "verification-report-unknown-reads",
                 "roles-findings-are-debts-or-notes", "parallelism-keep-going")
-NEW_RULES = JUDGED_RULES[-2:]  # CLAUDE.md anchors, judged on every Stop; a finding is a log line and no note
+NEW_RULES = JUDGED_RULES[-2:]  # CLAUDE.md anchors, judged on every Stop; a finding is a log line and a note
 OLDER_RULES = JUDGED_RULES[:-2]
 JUDGE_RULE = "reply-judge"  # the guard.log rule when the reason names none of JUDGED_RULES
 REPLY_MAX = 12000  # the prompt rides stdin, so no argv cap; the clip bounds cost and latency only (unmeasured)
@@ -631,20 +631,21 @@ def main():
     reason = verdict.get("reason")
     if not isinstance(reason, str) or not reason.strip():
         reason = "reply judge: the reply breaks a style rule."
+    # One note per Stop: the older reason, then each newer finding led by its rule id. Each finding is also one log line.
+    parts = []
     # A Stop of the newer prompt asks for `ok` only for the bare-claim check, so only that rule's finding counts there.
     if verdict.get("ok") is False and (older or (reads is not None and rule_in(reason) == CORRECTION_RULE)):
         log_finding(session_id, stop_n, rule_in(reason), reason, verdict)
-        # The note carries the older reason alone. A reason that names a newer rule is logged and not printed,
-        # so no newer rule's text reaches the session.
-        if not any(r in reason for r in NEW_RULES):
-            note = reason
-            # Only a bare-claim finding asks for the correction line; a main-claim finding on the same rule does not.
-            if reads is not None and rule_in(reason) == CORRECTION_RULE and BARE_CLAIM_MARK in reason.casefold():
-                note += CORRECTION_NOTE_PARTIAL if reads[1] else CORRECTION_NOTE
-            print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": note}}))
-    # Each newer-rule item is one log line and is never printed, on a Stop of either prompt.
-    for rule, reason in new_rule_items(verdict):
-        log_finding(session_id, stop_n, rule, reason, verdict)
+        note = reason
+        # Only a bare-claim finding asks for the correction line; a main-claim finding on the same rule does not.
+        if reads is not None and rule_in(reason) == CORRECTION_RULE and BARE_CLAIM_MARK in reason.casefold():
+            note += CORRECTION_NOTE_PARTIAL if reads[1] else CORRECTION_NOTE
+        parts.append(note)
+    for rule, new_reason in new_rule_items(verdict):
+        log_finding(session_id, stop_n, rule, new_reason, verdict)
+        parts.append("%s: %s" % (rule, new_reason))
+    if parts:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": "\n".join(parts)}}))
     return 0
 
 
