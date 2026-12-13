@@ -350,7 +350,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        the check's Case read (`case_findings`) fails a commit it sends. The refusal for a flagged tip names only
                        commit and push; for a flagged commit below the tip (under a merge at the tip too) it
                        names commit, rebase and push; for a branch rewritten since its push it names no
-                       command, except the Case-fix line for a wrong cite. Cost: one `git log` per push, more
+                       command. Cost: one `git log` per push, more
                        only when a commit is a gap or the range holds a test line or a Case-fix line.
                        (red-run-trailer-on-test-commits)
   octopus-push         deny. A `git push` whose range (the pushed ref, else HEAD, less every ref of the pushed

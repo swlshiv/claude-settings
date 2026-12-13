@@ -32,7 +32,7 @@ pushed source ref as <head>, an `exclude` revision (the default base), so the pu
 only, its own `is_test_rel`, so this file loads no second guard there, and the commits of the same shell call that
 have not landed yet (`tip`, `pending`). It reads `REMEDY` for the refusal's text. The same push then reads the Case
 trailers (`_case_found` there): `case_findings` judges the commits the push sends, with `only` naming them, and the
-refusal reads `CASE_REMEDY` and `CASE_FIX_REMEDY`.
+refusal reads `CASE_REMEDY`.
 
 Limits: a pure rename of a test file reads as a delete and an add, so it needs `Red-run: none: <reason>`. A
 branch that merged a newer main carries main's commits in the range, and the CLI judges each like the rest. The
@@ -70,9 +70,12 @@ A later commit of the range corrects a wrong `Case: extended` cite, with no hist
 
     Case-fix: <sha> extended <path>::<case>         <sha> names the earlier commit, 7 or more hex digits
 
-A case that the named commit's parent tree holds clears that commit's wrong-cite FAILs, and no other FAIL. A line that
-names a case that tree lacks, or a commit with no wrong cite earlier in the range (one outside the range, or none), is a
-FAIL on the line's own commit. A revert's lines are not read.
+One line clears one wrong cite of the named commit: a cite in the same test file as the line's, by a case that commit's
+parent tree holds. Each other FAIL stays. A line that names a case that tree lacks, or a commit with no wrong cite of
+that file left to correct (one outside the range, or none), is a FAIL on the line's own commit. A revert's lines are not
+read. The CLI cannot know what is published, so it takes a line for any earlier commit of the range. The push guard
+counts a line only for a commit the push does not send, which the remote holds. A wrong cite that a sent line leaves on
+such a commit is a FAIL on that line's commit.
 
 Exit 0: clean. Exit 1: a commit is named with its short sha, subject and test path. Exit 2: UNKNOWN, because git
 could not read the range or no base was given. Unknown is never 0 here: a green exit on an unread range would hide a gap.
@@ -81,6 +84,7 @@ import io
 import json
 import ntpath
 import os
+import posixpath
 import re
 import sys
 import tarfile
@@ -126,9 +130,10 @@ PENDING_REMEDY = ("check_red_run: a pending commit is resolved once its draft ru
 CASE_REMEDY = ("check_red_run: a Case trailer names a case that exists in the commit's parent, or a table a loop there registers cases from: "
                "`Case: extended <path>::<case-or-table>`, "
                "or `Case: new: none covers <behaviour>` with a real Red-run line.")
-CASE_FIX_REMEDY = ("check_red_run: a wrong `Case: extended` cite can also stay as it is, and a later commit correct it: "
-                   "`git commit --allow-empty -m <subject> -m \"Case-fix: <sha> extended <path>::<case>\"`, with a case that "
-                   "the parent of <sha> holds, then `git push`.")
+CASE_FIX_REMEDY = ("check_red_run: a wrong `Case: extended` cite of a commit the remote already holds can stay, and a later "
+                   "commit correct it, one line per wrong cite: "
+                   "`git commit --allow-empty -m <subject> -m \"Case-fix: <sha> extended <path>::<case>\"`, with a case of the "
+                   "same test file that the parent of <sha> holds, then `git push`.")
 
 
 class Unknown(Exception):
@@ -211,6 +216,11 @@ def case_fixes(message):
         return []
     found = (CASE_FIX.match(line.rstrip()) for line in message.splitlines())
     return [(line.group(1).lower(), line.group(2) + "::" + line.group(3)) for line in found if line]
+
+
+def _cite_file(cited):
+    """The test file of the cited id `path::case`, in one spelling."""
+    return posixpath.normpath(cited.partition("::")[0].replace("\\", "/"))
 
 
 def commits(root, base, head, exclude, is_test_rel, remotes=""):
@@ -353,19 +363,21 @@ def cited_problem(root, rev, cited):
 
 def case_findings(root, rows, head="HEAD", only=None):
     """(fails, observes) from the Case trailers of the commits of `rows` that add test lines, and from the Case-fix lines of
-    any of them. A fail is (short sha, subject, why, True for a wrong `Case: extended` cite, which a Case-fix can correct):
+    any of them. A fail is (short sha, subject, why, True for a FAIL of a Case-fix line, on the line's commit):
     an extended case the commit's parent tree lacks, a new case beside `Red-run: none`, `Red-run: none` with no Case trailer
     on a commit that changes a test path outside `SPEC_DOC_EXTENSIONS`, or a Case-fix line that corrects nothing or names
     a case that is not there (see the module docstring). An observe is a line for a commit with no valid Case trailer that
     is no fail (a real Red-run, or `Red-run: none` on document test paths only).
     `only` is the shas whose fails are returned (None is all): a commit outside it is judged only when a Case-fix names it.
+    The guard passes the commits a push sends, so with `only` a Case-fix clears a cite only of a commit outside it.
     Judges nothing when head's check file lacks CASE_ROLLOUT, and skips a commit whose parent's check file lacks it, so a
     commit from before the marker landed is not judged (a repo copy of the check without the marker judges nothing). A revert and a commit with no valid Red-run trailer are not judged. A read git
     cannot finish (or a copy with no rule_audit or guard_paths, or a file or archive read that fails) stops the loop with one OBSERVE line, and the
     fails found so far stay. A marker read the Verified read already reported adds that one line too, but only when `rows` holds a commit
     this read would judge apart from the marker gate (a parent, test paths, no revert, a valid Red-run trailer), so a range with no such
     commit prints the Verified read's line alone. A cite that is absolute, leaves the tree or names a directory is one FAIL. It raises nothing."""
-    fails, observes, cleared = [], [], set()  # fails holds (index into rows, True for a wrong cite, why)
+    # a fail is (index into rows, the wrong cite or None, why, True on a Case-fix line's commit); cleared holds indexes into fails
+    fails, observes, cleared = [], [], set()
     try:
         fixes = [(at, sha, cited) for at, row in enumerate(rows) for sha, cited in case_fixes(row[3])]
         if not (fixes or any(row[4] for row in rows)) or not rollout_landed(root, head, CASE_ROLLOUT):
@@ -382,43 +394,54 @@ def case_findings(root, rows, head="HEAD", only=None):
             if not extended and not new:
                 # a document under a test folder holds no case, so only a non-document test path makes none a claim
                 if has_none and any(os.path.splitext(path)[1].lower() not in SPEC_DOC_EXTENSIONS for path in paths):
-                    fails.append((at, False, "no Case trailer beside `Red-run: none` (a new case needs a real red run, "
-                                             "or name the case it extends)"))
+                    fails.append((at, None, "no Case trailer beside `Red-run: none` (a new case needs a real red run, "
+                                            "or name the case it extends)", False))
                 else:
                     observes.append("check_red_run: OBSERVE: %s %s: no valid Case trailer" % (sha[:7], subject))
             if new and has_none:
-                fails.append((at, False, "a Case new line beside `Red-run: none` (a new case needs a real red run)"))
+                fails.append((at, None, "a Case new line beside `Red-run: none` (a new case needs a real red run)", False))
             for cited in extended:
                 problem = cited_problem(root, parent, cited)
                 if problem:
-                    fails.append((at, True, "Case extended %s is not in the parent tree: %s" % (cited, problem)))
-        wrong = {at for at, wrong_cite, _why in fails if wrong_cite}
+                    fails.append((at, cited, "Case extended %s is not in the parent tree: %s" % (cited, problem), False))
+        sent = [only is None or row[0] in only for row in rows]
+        named = {target for (at, _sha, _cited), target in zip(fixes, targets) if sent[at]}
+        fixing = {}  # a named commit -> the newest sent commit whose Case-fix line names it
         for (at, sha, cited), target in zip(fixes, targets):
-            if only is not None and rows[at][0] not in only:
-                continue
-            if target not in wrong:
-                fails.append((at, False, "its Case-fix line names %s, which has no wrong `Case: extended` cite earlier in the "
-                                         "range to correct" % sha[:7]))
-                continue
-            problem = cited_problem(root, rows[target][1], cited)
-            if problem:
-                fails.append((at, False, "Case-fix extended %s is not in the parent tree of %s: %s" % (cited, sha[:7], problem)))
-            else:
-                cleared.add(target)
+            if not sent[at] and target not in named:
+                continue  # a line the push does not send still spends its cite when a sent line names the same commit
+            if sent[at] and target is not None:
+                fixing[target] = at
+            left = [i for i, fail in enumerate(fails)
+                    if i not in cleared and fail[0] == target and fail[1] and _cite_file(fail[1]) == _cite_file(cited)]
+            problem = cited_problem(root, rows[target][1], cited) if left else None
+            if left and not problem:
+                if only is None or not sent[target]:
+                    cleared.add(left[0])
+            elif sent[at]:
+                why = ("Case-fix extended %s is not in the parent tree of %s: %s" % (cited, sha[:7], problem) if left else
+                       "its Case-fix line names %s, which has no wrong `Case: extended` cite of %s left earlier in the range "
+                       "to correct" % (sha[:7], _cite_file(cited)))
+                fails.append((at, None, why, True))
+        for target, at in fixing.items():
+            if not sent[target]:  # the push does not send that commit, so what is left on it fails the correcting commit
+                fails += [(at, None, "%s still has a wrong cite: Case extended %s" % (rows[target][0][:7], fail[1]), True)
+                          for i, fail in enumerate(fails) if i not in cleared and fail[0] == target and fail[1]]
     except Reported as err:  # the Verified read printed this failed marker read as its one OBSERVE line; a Case read of its own adds one
         if any(parent is not None and paths and not REVERT.search(message) and has_trailer(message)
                for _sha, parent, _subject, message, paths in rows):
             observes.append("check_red_run: OBSERVE: the Case trailer read could not run, so it is unknown: " + str(err))
     except (Unknown, ImportError, OSError, tarfile.TarError) as err:  # an unread Case trailer fails nothing, as with Verified
         observes.append("check_red_run: OBSERVE: the Case trailer read could not run, so it is unknown: " + str(err))
-    return [(rows[at][0][:7], rows[at][2], why, wrong_cite) for at, wrong_cite, why in sorted(fails, key=lambda fail: fail[0])
-            if not (wrong_cite and at in cleared) and (only is None or rows[at][0] in only)], observes
+    kept = [fail for i, fail in enumerate(fails) if i not in cleared and (only is None or rows[fail[0]][0] in only)]
+    return [(rows[at][0][:7], rows[at][2], why, fixes_line)
+            for at, _cited, why, fixes_line in sorted(kept, key=lambda fail: fail[0])], observes
 
 
 def case_gaps(root, rows, head="HEAD"):
     """(fails, observes) of `case_findings` for every commit of `rows`, each fail as the CLI's line."""
     fails, observes = case_findings(root, rows, head)
-    return ["check_red_run: FAIL: %s %s: %s" % (sha, subject, why) for sha, subject, why, _wrong in fails], observes
+    return ["check_red_run: FAIL: %s %s: %s" % (sha, subject, why) for sha, subject, why, _line in fails], observes
 
 
 def check_landed(root, rev):

@@ -1332,15 +1332,20 @@ RED_RUN_CASE_REASON = (
     "red-run check fails: {flagged}. Remedy, while nothing is published: {fix}"
 )
 RED_RUN_CASE_AMEND = (
-    "The last commit: reword it with `git commit --amend --allow-empty -m <subject> -m \"Red-run: ...\" -m \"Case: ...\"` "
-    "(a correction commit takes its right `Case-fix:` line in place of those two), then `git push`."
+    "The last commit: reword it with `git commit --amend --allow-empty -m <subject> -m \"Red-run: ...\" -m \"Case: ...\"`, "
+    "then `git push`."
 )
 RED_RUN_CASE_BELOW = (
     "A commit below the tip: `git commit --allow-empty -m \"amend! <sha>\" -m \"<subject>\" -m \"Red-run: ...\" "
     "-m \"Case: ...\"`, then `git -c sequence.editor=true -c core.editor=false rebase -i --autosquash --rebase-merges "
     "<sha>~1`, then `git push`."
 )
-RED_RUN_CASE_NEW = "A commit of this call has not landed: run the call again with a Case or Case-fix line in its -m that passes."
+RED_RUN_CASE_NEW = "A commit of this call has not landed: run the call again with lines in its -m that pass."
+# A Case-fix line counts only for a commit the remote holds, so no refusal offers one for a commit the push sends.
+RED_RUN_CASE_FIXING = (
+    "A correction commit takes, in place of the Red-run and Case lines, one right `Case-fix:` line per wrong cite of a "
+    "commit the remote holds, and no line for any other commit."
+)
 RED_RUN_SHOWN = 3   # flagged commits a red-run refusal lists, the rest counted
 OCTOPUS_PUSH_REASON = (
     "Rule (Git, octopus-push; decision octopus-push-refused): this push would send {sha}, a merge commit of more than two parents. "
@@ -1636,7 +1641,8 @@ def _red_run_found(where, source, base, memo, is_test_rel, virtual, remote, trac
 def _case_range(check_red_run, where, base, source, refs, is_test_rel, virtual, memo):
     """`(fails, last)` of check_red_run.case_findings for base..source less the default base (`memo["default"]`) and the
     commits `refs` holds, with the call's unlanded commits. A Case-fix line that names a commit outside them is resolved
-    over the lane, default base..source, where an already sent commit is read and not judged itself."""
+    over the lane, default base..source, where an already sent commit is read and not judged itself. Those sent commits are
+    `case_findings`' `only`, so a line clears a cite only of a commit outside them, which the remote holds."""
     default = memo["default"]
     exclude = "" if default == base.removeprefix("refs/remotes/") else default
     try:
@@ -1684,26 +1690,26 @@ def _case_found(where, source, base, memo, is_test_rel, virtual, remote, trackin
 
 def case_reason(matched):
     """`(reason, shown)` for a Case hit `(fails, tip, rewritten)`, the fails as check_red_run.case_findings gives them.
-    A landed tip is reworded by an amend, a commit below it by the autosquash rebase, and a wrong extended cite of either
-    can instead take a Case-fix line on a new commit. A branch rewritten since its push takes no reword, so it names
-    the Case-fix line, or the owner. The forms and the Case-fix command are check_red_run's own."""
+    A landed tip is reworded by an amend, a commit below it by the autosquash rebase. A branch rewritten since its push
+    takes no reword, so it names the owner. No flagged commit is on the remote, so none is offered a Case-fix line; a
+    FAIL of a Case-fix line's own commit adds RED_RUN_CASE_FIXING. The Case forms are check_red_run's own."""
     fails, tip, rewritten = matched
     check_red_run = _red_run_module()
     *rows, total = cut_list.render(["%s %s: %s" % fail[:3] for fail in fails], RED_RUN_SHOWN)
     landed = [fail for fail in fails if fail[0] != "new"]
-    wrong_cite = any(fail[3] for fail in landed)
     fix = [RED_RUN_CASE_NEW] if len(landed) < len(fails) else []
     if rewritten:
-        if not all(fail[3] for fail in landed):
+        if landed:
             fix.append(RED_RUN_PUSHED_FIX)
     else:
         if any(fail[0] == tip for fail in landed):
             fix.append(RED_RUN_CASE_AMEND)
         if any(fail[0] != tip for fail in landed):
             fix.append(RED_RUN_CASE_BELOW)
-    for line in ([check_red_run.CASE_FIX_REMEDY] if wrong_cite else []) + [check_red_run.CASE_REMEDY]:
-        line = line.removeprefix("check_red_run: ")
-        fix.append(line[:1].upper() + line[1:])
+    if any(fail[3] for fail in fails):
+        fix.append(RED_RUN_CASE_FIXING)
+    line = check_red_run.CASE_REMEDY.removeprefix("check_red_run: ")
+    fix.append(line[:1].upper() + line[1:])
     flagged = cap_safe("; ".join(rows), 900) + "; " + total
     return RED_RUN_CASE_REASON.format(flagged=flagged, fix=" ".join(fix)), cap_safe(rows[0], 120)
 
