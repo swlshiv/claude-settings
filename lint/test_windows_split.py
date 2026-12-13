@@ -780,8 +780,9 @@ def unwrap(raw):
 #   SUITE_CONDITIONED_JOBS: each run step that runs a test suite (suite_names), and no other run step. A step that runs no suite,
 #   such as a doc step or a lint check, takes none. Every suite step of the three lint jobs reads the skip (SuiteStepsTakeTheRecordsOnlySkip).
 RECORDS_ONLY_CONDITION = "needs.scope.outputs.records_only_skip != 'true'"
-CONDITIONED_JOBS = WINDOWS_GUARD_JOBS + WINDOWS_MERGE_JOBS + ("checks-windows-rest", "checks-windows-rest-2", "checks-windows-rest-3")
-SUITE_CONDITIONED_JOBS = ("checks", "checks-hooks", "checks-rest")
+CONDITIONED_JOBS = WINDOWS_GUARD_JOBS + WINDOWS_MERGE_JOBS + ("checks-windows-rest", "checks-windows-rest-2", "checks-windows-rest-3",
+                                                             "checks-windows-rest-4", "checks-windows-rest-5")
+SUITE_CONDITIONED_JOBS = ("checks", "checks-hooks", "checks-hooks-2", "checks-rest", "checks-rest-2")
 SPEC_JOBS = CONDITIONED_JOBS + SUITE_CONDITIONED_JOBS
 # The records-only short run (ruling MQa, owner, 19:08 CST Dec 3, 2026). A run whose diff turns no test flag on gets the scope output
 # SHORT_RUN_OUTPUT, true. Its heavy jobs (short_run_heavy_jobs) skip on it, and the lint family and the debt retire job still run.
@@ -1121,8 +1122,10 @@ def draft_guard_only(expr):
 DRAFT_GUARD = "github.event_name != 'pull_request' || !github.event.pull_request.draft"
 # Each merge and rest job's scope output, read by its suite steps as the gated Windows jobs read theirs (checks-windows reads
 # checks_windows). checks-windows-rest-2 reads its own output, which repeats checks_windows_rest's value.
+# checks-windows-rest-4 reads checks_windows_rest; checks-windows-rest-5 reads checks_windows_rest_2, as -3 does.
 SUITE_FLAG = {**{name: "checks_windows_merge" for name in WINDOWS_MERGE_JOBS}, "checks-windows-rest": "checks_windows_rest",
-              "checks-windows-rest-2": "checks_windows_rest_2", "checks-windows-rest-3": "checks_windows_rest_2"}
+              "checks-windows-rest-2": "checks_windows_rest_2", "checks-windows-rest-3": "checks_windows_rest_2",
+              "checks-windows-rest-4": "checks_windows_rest", "checks-windows-rest-5": "checks_windows_rest_2"}
 SWEEP_STEP_CMDS = ("python3 janitor/mutate_sweep.py", "python janitor/mutate_sweep.py")
 # checks-macos keeps its sweep-union checkout and setup (sweep_job_problems reads them), so it stays a sweep job after its sweep steps left.
 SWEEP_JOBS = ("checks-macos", "checks-macos-sweep", "checks-windows-sweep", "checks-windows-sweep-2")
@@ -1276,10 +1279,11 @@ def hardening_problems(text):
     if n != 1 or merge_homes != ["checks-windows-merge"]:
         problems.append(f"MERGE_TESTS appears {n} times in checks.yml, in {merge_homes}, want 1 in checks-windows-merge (the slice's env)")
     # A shard value outside a full step's own env (job, workflow or $GITHUB_ENV) would cut that suite's cases in every run.
+    # The Linux merge shard steps (LINUX_MERGE_CMD) are homes too: each sets its own MERGE_SHARD in its env.
     for var in SHARD_VAR.values():
         homes = sum(1 for j in all_jobs(text).values() for st in j["steps"]
                     if isinstance(st.get("env"), dict) and var in st["env"]
-                    and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD))
+                    and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD or key(st) == LINUX_MERGE_CMD))
         mentions = sum(strip_comment(line).count(var) for line in text.splitlines())  # a comment that names the var is no home
         if mentions != homes:
             problems.append(f"{var} appears {mentions} times in checks.yml, want {homes} (once per shard step's env)")
@@ -2401,6 +2405,9 @@ class SplitJobs(unittest.TestCase):
             jobs = {job: list(rs[cuts[k]:cuts[k + 1]]) for k, job in enumerate(LINUX_SPLIT)}
             for job, row in extra:
                 jobs[job].append(row)
+            # The Linux merge suite's shard jobs (in LINUX_SPLIT too): each also runs it once, with its own MERGE_SHARD (LINUX_SHARDED).
+            for k, job in enumerate(LINUX_MERGE_JOBS, 1):
+                jobs[job].append((LINUX_MERGE_CMD, LINUX_CODE, None, {"MERGE_SHARD": f"{k}/{len(LINUX_MERGE_JOBS)}"}))
             return split_doc({job: ("ubuntu-latest", share) for job, share in jobs.items()})
 
         self.assertEqual(linux_split_problems(doc(rows)), [])

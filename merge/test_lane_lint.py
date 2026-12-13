@@ -312,7 +312,7 @@ class IntermediateHeadHost(LagHost):
 
 MUTATE_JOB = "checks-mutate-guard"  # checks.yml's job: the lane lint reads its cap and its command from the head's checks.yml
 MUTATE_STEP = "Guard mutation test"  # the step of that job whose run: line is the mutate command
-MUTATE_SHARD_STEP = "Guard mutation test, shard 1/3"  # main's name for that step: the first of three shard jobs, which the split made of the one job
+MUTATE_SHARD_STEP = "Guard mutation test, shard 1/8"  # the name of that step in checks.yml: the first of eight shard jobs, which the split made of the one job
 WORKFLOW_REL = ".github/workflows/checks.yml"
 MUTATE_LOG = "mutate-calls.jsonl"  # one line per start of a mutate stub, in this case's folder
 MUTATE_STUB ='''import json, os, subprocess, sys, time
@@ -386,7 +386,7 @@ def real_mutate_job():
     """-> (body, script) of checks-mutate-guard in checks.yml, read at test time: the job's text after its `  name:` line, and the script
     of its MUTATE_STEP run: line (the second word of that command). No value here is copied from checks.yml.
     Why: the cases of this group use the one-job head the lint read before the split. Its step carries the old name, so the job's
-    text here is main's shard 1/3 job with that step renamed. The sharded head has its own cases (test_mutation_test_shard_*)."""
+    text here is checks.yml's shard 1/8 job with that step renamed. The sharded head has its own cases (test_mutation_test_shard_*)."""
     with open(CHECKS_YML, encoding="utf-8") as f:
         body = job_block(f.read(), MUTATE_JOB)
     if body is None:
@@ -425,7 +425,7 @@ SHARD_JOBS = ("checks-mutate-guard", "checks-mutate-guard-b", "checks-mutate-gua
 
 
 def shard_jobs():
-    """-> {job id: body} of the three shard jobs, read at test time from checks.yml as main has them: each body is the job's text after its
+    """-> {job id: body} of the eight shard jobs, read at test time from checks.yml as checked out: each body is the job's text after its
     `  name:` line, with its own step and run: line and timeout-minutes. No value here is copied from checks.yml."""
     with open(CHECKS_YML, encoding="utf-8") as f:
         text = f.read()
