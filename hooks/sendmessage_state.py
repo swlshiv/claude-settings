@@ -374,8 +374,6 @@ def main():
         return refuse(payload, to if isinstance(to, str) else "",
                       "decision %s is superseded by ruling %s. Re-check the later ruling before you settle this; "
                       "an owner override lifts this refusal." % (slug, rid), PAST_RULE)
-    if skips_wording(to, message):
-        return 0
     try:
         import limits  # the one home of the judge's time left
         wording_margin = limits.limit(WORDING_MARGIN_ROW)
@@ -387,7 +385,10 @@ def main():
         return refuse(payload, to if isinstance(to, str) else "",
                       "the judges' time limits (hooks/limits.json) could not be read, so this message cannot be judged. "
                       "Fix the limits file, then send it again; an owner override lifts this refusal.")
-    # A reply and a send to a standing session pass with no judge call. The past-ruling check and the limits check ran first.
+    # A reply, a send to a standing session, a send to an agent's id and an `Act:` message pass with no judge call. The
+    # past-ruling check and the limits check ran first, so unreadable limits still hold every send.
+    if skips_wording(to, message):
+        return 0
     if isinstance(to, str) and to.strip() and (reply_target(payload, to) or standing_role_target(payload, to)):
         return 0
     log_as = ("SendMessage", payload.get("session_id"))

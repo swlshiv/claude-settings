@@ -2361,15 +2361,41 @@ RECOMMEND_WORD = re.compile(r"recommend", re.I)
 NO_RECOMMENDATION_MISS = ("no option is recommended: end the label of the one option you recommend with (Recommended)")
 
 
+# Words that say nothing about what a pointer names: the rest of the sentence after "item 12" holds no word of 4+ letters
+# outside this list, so the owner still has to open the item ("see item 12 for details", "item 12 is still open").
+POINTER_FILLER = frozenset("""still open closed answered done settled ruled decided pending waiting there here above below
+    details detail more this that same also already with from about what when then says said pick picks picked reply answer
+    answers please thanks next first last have been were will would should could before after again just only""".split())
+SENTENCE_END = re.compile(r"[.;!?](?:\s|$)")
+
+
+# A pointer that opens its sentence (after a bullet, a form label or "and"/"but") is the sentence's subject, so the words
+# after it can say what it is. A pointer in the middle of a sentence ("See item 92 for the ruling") is an object, and still points.
+SENTENCE_LEAD = re.compile(r"^[\s>*+-]*(?:[\w ()]{1,20}:\s*)?(?:(?:and|but|also|so|now|then)\s+)?$", re.I)
+
+
+def _glossed(before, rest) -> bool:
+    """True when the pointer opens its sentence (`before` is the text ahead of it on its line) and the rest of that
+    sentence holds a word of 4+ letters that is no POINTER_FILLER word, such as "Item 12 covers the spawn judge": the
+    plain words say what it is."""
+    ends = list(SENTENCE_END.finditer(before))
+    if not SENTENCE_LEAD.match(before[ends[-1].end():] if ends else before):
+        return False
+    end = SENTENCE_END.search(rest)
+    words = re.findall(r"[A-Za-z]{4,}", rest[:end.start()] if end else rest)
+    return any(word.lower() not in POINTER_FILLER for word in words)
+
+
 def bare_pointer(text) -> str:
-    """The first bare pointer ("item 12", "feature 3" with no gloss right after it) in `text`, else "". Code spans, and the
-    lines POINTER_EXEMPT_LINE names, are not read."""
+    """The first bare pointer ("item 12", "feature 3" with no gloss right after it, and no plain words after it that say
+    what it is as the subject of its sentence) in `text`, else "". Code spans, and the lines POINTER_EXEMPT_LINE names,
+    are not read."""
     for line in _masked(str(text)).split("\n"):
         if POINTER_EXEMPT_LINE.match(line):
             continue
-        found = BARE_POINTER.search(line)
-        if found:
-            return found.group(0)
+        for found in BARE_POINTER.finditer(line):
+            if not _glossed(line[:found.start()], line[found.end():]):
+                return found.group(0)
     return ""
 
 
