@@ -40,6 +40,7 @@ from test_ci_scope import NO_RULES, PLAIN_RULES, PR_FULL, QUEUE_RULES, run as sc
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the Git Bash lookup's module (hooks/git_bash.py), after lint's own modules
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py); a bare "bash" can be the WSL launcher on Windows
 from all_jobs_passed_rules import reads_pr_full, without_pr_full  # noqa: E402  the one home of the fast-PR clause readers (all_jobs_passed_rules.py)
+import all_jobs_passed_rules as rules_home  # noqa: E402  the module itself: a case reads queue_proof_jobs off it, so a missing name fails an assert, not the import
 
 PIN = "08c6903cd8c0fde910a37f88322edcfb5dd907a8"
 # The accepted all-jobs-passed if: a merge queue run (merge_group) or a ready pull request, never a draft. The one home of the form for
@@ -1122,6 +1123,32 @@ class DailyMutationReport(unittest.TestCase):
         self.assertNotIn("pr_full", stripped, f"without_pr_full leaves the flag or the daily clause on the daily form: {stripped}")
         self.assertNotIn("schedule", stripped, f"without_pr_full leaves the daily clause on the daily form: {stripped}")
         self.assertTrue(reads_pr_full(self.expr), f"the workflow's own mutation-report if does not read as a fast-PR form: {self.expr}")
+
+
+class QueueProofJobs(unittest.TestCase):
+    """queue_proof_jobs (all_jobs_passed_rules.py) is the one list of jobs the daily's strict queue proof judges: the needed jobs whose
+    job-level if ends in the plain fast-PR clause, less the daily's form. The daily skips those jobs on a queue run's proof, so the list
+    holds the heavy jobs only. Each case reads the real checks.yml."""
+
+    def proof_jobs(self):
+        self.assertTrue(hasattr(rules_home, "queue_proof_jobs"),
+                        "all_jobs_passed_rules has no queue_proof_jobs, so the daily's strict queue proof has no list of the jobs it judges")
+        with open(CHECKS, encoding="utf-8") as f:
+            return rules_home.queue_proof_jobs(f.read())
+
+    # Named failure: the list is not the 25 heavy jobs the daily skips on a queue proof, so the daily judges too few or too many jobs.
+    def test_it_returns_the_25_heavy_jobs_the_daily_skips_on_a_queue_proof(self):
+        names = self.proof_jobs()
+        self.assertEqual(len(names), 25, f"queue_proof_jobs must name the 25 heavy jobs the daily skips on a queue proof, got {len(names)}: {names}")
+        self.assertIn("checks-hooks", names, "checks-hooks is a heavy job the daily skips on a queue proof, but queue_proof_jobs omits it")
+
+    # Named failure: mutation-report or a lint job is judged, so a queue run that never ran its steps (or ran only lint's) is no proof for
+    # a job the daily still runs.
+    def test_mutation_report_and_the_lint_jobs_are_not_judged(self):
+        names = self.proof_jobs()
+        for name in ("mutation-report", "checks", "checks-2", "checks-3", "checks-debt-retire"):
+            with self.subTest(job=name):
+                self.assertNotIn(name, names, f"{name} is judged by the queue proof, but the daily still runs it: the proof must not ask it for steps")
 
 
 class QueueDeferredJob(unittest.TestCase):
