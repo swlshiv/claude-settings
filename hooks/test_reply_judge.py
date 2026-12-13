@@ -236,7 +236,7 @@ MISSING_ROWS = object()  # the rows file is absent: GUARD_ROUTE_ROWS names a pat
 
 
 def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, session=REPLY_SESSION,
-             fail_replace=False, fail_remove=False, rows=MISSING_ROWS, doable="", surface="local"):
+             fail_replace=False, fail_remove=False, rows=MISSING_ROWS, doable="", surface="local", transcript=None):
     """One Stop, one new process. With no `config`, the config dir is fresh and empty, so the
     Stop is the session's first. A shared `config` carries the counter from Stop to Stop.
     `text` may be ABSENT: the payload then has no last_assistant_message key at all.
@@ -245,7 +245,9 @@ def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, ses
     `rows` is the route rows file: a list of rows written as {"rows": [...]}, or MISSING_ROWS for no
     file. The path always comes from GUARD_ROUTE_ROWS, so no run reads the repo's own rows file.
     `doable` is the id the "doable_if_shown" stub looks for in the prompt.
-    `surface` is "local" (the default: CLAUDE_CODE_REMOTE is unset) or "cloud" (CLAUDE_CODE_REMOTE is "true")."""
+    `surface` is "local" (the default: CLAUDE_CODE_REMOTE is unset) or "cloud" (CLAUDE_CODE_REMOTE is "true").
+    `transcript` is the Stop's transcript_path: a list of records, written to the run folder, or a path sent as it is
+    (an unreadable one). None sends no transcript_path key."""
     RUNS[0] += 1
     base = os.path.join(ROOT, "run-%03d" % RUNS[0])
     os.makedirs(base, exist_ok=True)
@@ -287,6 +289,13 @@ def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, ses
         "stop_hook_active": stop_active,
         "last_assistant_message": text,
     }
+    if isinstance(transcript, list):
+        transcript_file = os.path.join(base, "transcript.jsonl")
+        with open(transcript_file, "w", encoding="utf-8") as f:
+            f.write("".join(json.dumps(rec) + "\n" for rec in transcript))
+        payload["transcript_path"] = transcript_file
+    elif transcript is not None:
+        payload["transcript_path"] = transcript
     if text is ABSENT:
         del payload["last_assistant_message"]
     proc = subprocess.run(
@@ -2993,6 +3002,62 @@ def case_domain_and_maintain_are_not_judged_off_sample():
     run_main_claim_rows("main claim control", MAIN_CLAIM_CONTROLS, judged=False)
 
 
+# --------------------------------------------------------------------------- the Reads list
+# The older prompt carries the reads the session made since its last compaction (decision reply-judge-samples-never-refuses,
+# "Read list"), so verification-report-unknown-reads can flag a bare claim that no read backs. A transcript is JSON lines.
+# Each read is an assistant record holding one tool_use, and the tool_result that answers it follows.
+
+BARE_REPLY = "Done. The ruleset requires no status checks, so a merge needs no CI run."
+BACKED_REPLY = "Done. The ruleset requires no status checks, as .github/rulesets/main.json shows."
+BARE_FLAG = ("verification-report-unknown-reads: the ruleset requires no status checks is a bare claim; "
+             "no read in the Reads list backs it.")
+
+
+def read_of(path):
+    """One Read of `path`, as (tool name, input)."""
+    return ("Read", {"file_path": path})
+
+
+def read_records(reads):
+    """The transcript records of the session's reads, in order: each (tool name, input) pair as one tool_use
+    record and its tool_result."""
+    records = []
+    for n, (name, given) in enumerate(reads):
+        tu = "toolu_%03d" % n
+        records.append({"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": tu, "name": name, "input": given}]}})
+        records.append({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": tu, "content": "ok"}]}})
+    return records
+
+
+def reads_in_prompt(run, reply):
+    """The entries of the Reads list the prompt carries after the reply, oldest first. [] when it carries none."""
+    tail = run.prompt().split(reply, 1)[-1]
+    return [line[2:] for line in tail.split("\n") if line.startswith("- ")]
+
+
+def reads_sentence(run):
+    """True when the prompt's instructions (before the reply) tell the judge to flag a bare claim against the list."""
+    return "Reads list below" in prompt_head(run.prompt())
+
+
+def case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim():
+    reads = [read_of("hooks/reply_judge.py"), ("Bash", {"command": "git log --oneline -3"}),
+             read_of("docs/decisions/reply-judge-samples-never-refuses.md")]
+    run = run_hook(BARE_REPLY, answer=json.dumps({"ok": False, "reason": BARE_FLAG}),
+                   transcript=read_records(reads))
+    check("bare claim: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BARE_REPLY)
+    check("bare claim: the prompt carries the session's reads after the reply",
+          "hooks/reply_judge.py" in entries and "git log --oneline -3" in entries, entries)
+    check("bare claim: an instruction names the Reads list as the one source a bare claim is checked against",
+          reads_sentence(run), prompt_head(run.prompt())[-300:])
+    note = note_of(run)
+    check("bare claim with no read behind it: a flagged note, exit 0",
+          run.code == 0 and isinstance(note, str) and note.startswith(BARE_FLAG), (run.code, run.out))
+
+
 CASES = (
     case_stop_hook_active_never_calls_model,
     case_reply_with_no_older_trigger_makes_one_call,
@@ -3137,6 +3202,7 @@ CASES = (
     case_main_claim_phrases_are_judged_off_sample,
     case_main_claim_inside_quotes_is_not_judged_off_sample,
     case_domain_and_maintain_are_not_judged_off_sample,
+    case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim,
 )
 
 
