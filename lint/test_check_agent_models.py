@@ -1405,6 +1405,42 @@ class JudgeCalls(unittest.TestCase):
         self.assertEqual(code, 2, "an argv effort that is no literal is not unknown: %r" % out)
         self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "'--effort'")), "the unknown argv effort is not named: %r" % out)
 
+    def test_argv_model_with_no_effort_flag_where_its_row_sets_a_level_is_red(self):
+        # The row sets xhigh, so the command line must type `--effort`. A list with `--model` and no `--effort` is red. The control is the
+        # same list against a row that sets none, and it passes.
+        text = "def alpha(prompt):\n    return ['claude', '-p', '--model', 'haiku', '--name', 'alpha judge']\n"
+        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku", effort="xhigh"),)
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
+        self.assertEqual(code, 1, "an argv model with no effort flag on a row that sets xhigh passes: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "'--model'")), "the argv model is not named: %r" % out)
+        none_rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku", effort="model default: the call passes no effort"),)
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, none_rows))
+        self.assertEqual((code, out), (0, ""), "an argv model with no effort flag on a row that sets none fails: %r" % out)
+
+    def test_judge_row_whose_effort_cell_is_a_typo_is_red(self):
+        # `xhgih` is neither an effort level nor a no-effort cell. The guard would read it as no effort, so the typo would change the call
+        # in silence. The call names its row and types nothing, so the cell is the one thing that can fail.
+        text = CALL % ", row='alpha judge'"
+        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku", effort="xhgih"),)
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
+        self.assertEqual(code, 1, "a judge row whose effort cell is a typo passes: %r" % out)
+        self.assertIn("xhgih", out, "the typo cell is not named: %r" % out)
+        # The control: each cell that the guard reads passes the same call.
+        for cell in ("xhigh", "model default: the call passes no effort", "none set: the call passes no effort"):
+            with self.subTest(cell=cell):
+                rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku", effort=cell),)
+                code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
+                self.assertEqual((code, out), (0, ""), "a judge row whose effort cell is %r fails: %r" % (cell, out))
+
+    def test_flag_name_tuple_is_no_command_line(self):
+        # `("--model", "--effort")` names two flags and no values: the word after `--model` is another flag, so it is no model. The
+        # function's own command line passes the row's haiku and xhigh, so only the tuple could fail.
+        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku", effort="xhigh"),)
+        text = ("FLAGS = (\"--model\", \"--effort\")\n\n\ndef alpha(prompt):\n"
+                "    return ['claude', '-p', '--model', 'haiku', '--effort', 'xhigh', '--name', 'alpha judge']\n")
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
+        self.assertEqual((code, out), (0, ""), "a tuple of flag names is read as a command line and flagged: %r" % out)
+
     def test_spread_that_is_not_the_wrappers_own_is_unknown(self):
         # A spread of a value the function does not own cannot be read, so the call is unknown, never a pass.
         text = ("import decision_watch\n\n\ndef judge(prompt, rows):\n"
@@ -1531,6 +1567,17 @@ class ModCopies(unittest.TestCase):
             code, out = self.run_mod(text)
             self.assertNotEqual(code, 0, "a mod call whose effort is shorthand is read as none typed and passes: %r" % out)
             self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+
+    def test_mod_call_with_no_effort_field_where_its_row_sets_a_level_is_red(self):
+        # The row sets xhigh, so the call must type it: a call that passes no effort field is red under that row's words. The control is
+        # the same call against ROW, whose cell says none set, and it passes.
+        xhigh_row = "| plain-diff mod note (`%s`, one call per file) | haiku, set in the call | xhigh |" % self.MOD
+        text = self.mod("'haiku'")
+        code, out = self.run_mod(text, rows=(xhigh_row,))
+        self.assertEqual(code, 1, "a mod call with no effort field on a row that sets xhigh passes: %r" % (out,))
+        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+        none = self.run_mod(text)
+        self.assertEqual(none, (0, ""), "the same call against a row that sets none fails: %r" % (none,))
 
     def test_mod_call_naming_no_row_is_red(self):
         text = self.mod("'haiku'")
