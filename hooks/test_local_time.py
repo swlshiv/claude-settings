@@ -853,6 +853,12 @@ def ov_log(cfg):
         return []
 
 
+def judge_call_lines(lines):
+    """The guard.log lines a judge call writes (decision_watch.log_judge_call): label `UserPromptSubmit`, decision `noted`,
+    kind `judge-call`. A grant's own lines are not among them."""
+    return [line for line in lines if line.split("\t")[1:4] == ["UserPromptSubmit", "noted", "judge-call"]]
+
+
 # (name, prompt, kind, how long the override lasts)
 OV_GRANTS = [
     ("`override` is a one-act override that ends after 10 minutes", "override", "once", timedelta(minutes=10)),
@@ -1628,25 +1634,29 @@ def case_vetoed_rule_is_not_lifted_by_a_grant_for_it():
 
 
 # None of these starts with the word `override` as a word of its own, so none grants an override and none
-# writes a log line. The word as a plural, a past participle or an -ing form is a different word. So is
-# a name that only begins with it: a hyphenated flag, a call, a possessive.
+# reaches the judge or writes a log line. The word as a plural, a past participle or an -ing form is a different word.
+# So is a name that only begins with it: a hyphenated flag.
 # Each of these holds the word `override`, and none of them is the whole prompt. The notice forms are
 # the tags shared_names.MACHINE_TAGS lists: text a tool or an agent wrote, never the owner.
 OV_NO_GRANT = [
-    ("a word at the end of a message", "please override"),
     ("the word inside a sentence", "please don't override this"),
-    ("the word at the end of a longer prompt", "run the tests, then override"),
     ("a plural", "overrides"),
-    ("a plural and then a reason", "overrides: use opus"),
     ("a past participle", "overridden by me"),
     ("an -ing form", "overriding the guard"),
     ("a length with no space", "override15m"),
     ("a hyphenated flag name", "override-flag is not set, check the config"),
-    ("a call", "override() should return the parent value"),
-    ("a possessive", "override's behaviour is wrong when the override is spent"),
     ("a system-reminder notice", "<system-reminder>\noverride\n</system-reminder>"),
     ("a system-reminder notice that holds a reason", "<system-reminder>\noverride: use opus\n</system-reminder>"),
     ("a task-notification notice", "<task-notification>override</task-notification>"),
+]
+# These hold the whole word `override`, or `opus` beside it, so the judge is asked and grants nothing. The judge call
+# writes its judge-call line to guard.log (decision_watch.log_judge_call), and that line is the only one.
+OV_NO_GRANT_JUDGED = [
+    ("a word at the end of a message", "please override"),
+    ("the word at the end of a longer prompt", "run the tests, then override"),
+    ("a plural and then a reason", "overrides: use opus"),
+    ("a call", "override() should return the parent value"),
+    ("a possessive", "override's behaviour is wrong when the override is spent"),
 ]
 
 
@@ -1657,6 +1667,14 @@ def case_override_not_the_first_word():
         check("override: grants nothing for " + name,
               proc is not None and proc.returncode == 0 and not ov_pass_files(cfg) and not ov_log(cfg),
               "files %r; log %r" % (ov_pass_files(cfg), ov_log(cfg)))
+    for name, prompt in OV_NO_GRANT_JUDGED:
+        cfg = ov_cfg()
+        proc = ov_type(cfg, prompt)
+        lines = ov_log(cfg)
+        check("override: grants nothing for " + name,
+              proc is not None and proc.returncode == 0 and not ov_pass_files(cfg)
+              and len(lines) == 1 and len(judge_call_lines(lines)) == 1,
+              "files %r; log %r" % (ov_pass_files(cfg), lines))
 
 
 # OVERRIDE LINES IN PROSE. An override line inside a prose message counts. A line that is
@@ -2822,11 +2840,15 @@ def case_opus_model_ask_logs_the_grant_text():
     matched = fields[4] if len(fields) >= 5 else ""
     check("opus ask: the durations do not push the owner's words past the log's cut", folded in matched,
           "field %r" % (matched,))
-    # With room in the field, the durations come last.
-    cfg, _, _, _ = opus_type("use opus\nreviewers", answer=dict({"ok": True}, **cost_probe.ENVELOPE_DURATIONS))
+    # With room in the field, the durations come last. The field leads with `model opus,`, 12 characters, and an untimed
+    # ask also carries "(or the next report)": the cut then leaves no room for the words and the durations together. A
+    # timed ask has no such phrase, so it has the room this claim needs.
+    cfg, _, _, _ = opus_type("use opus reviewers 2h", answer=dict({"ok": True}, **cost_probe.ENVELOPE_DURATIONS))
     grants = [line for line in ov_log(cfg) if "opus-grant" in line]
     fields = grants[0].split("\t") if len(grants) == 1 else []
     matched = fields[4] if len(fields) >= 5 else ""
+    check("opus ask: the opus-grant field leads with the model, 'model opus, reviewer'",
+          matched.startswith("model opus, reviewer"), "field %r" % (matched,))
     check("opus ask: with room in the field, the envelope's durations follow the owner's words at its end (ruling 86e)",
           "use opus reviewers" in matched and matched.endswith(cost_probe.LINE_DURATIONS), "field %r" % (matched,))
 
@@ -4377,9 +4399,12 @@ class CostTests(unittest.TestCase):
         self.assertEqual(len(run["models"]), 1,
                          "a refused ask makes the judge call only, the scope read waits for a yes; got %r"
                          % (run["models"],))
-        self.assertEqual((run["children"], sorted(run["files"])), ([], sorted([INBOX, REPO_SIDECAR])),
-                         "a refused ask starts no child and writes no grant file or guard line; got %r"
+        self.assertEqual((run["children"], sorted(run["files"])), ([], sorted([GUARD_LOG, INBOX, REPO_SIDECAR])),
+                         "a refused ask starts no child, writes no grant file, and writes only its judge-call line; got %r"
                          % ((run["children"], run["files"]),))
+        self.assertEqual(len(run["log"]), 1, "a refused ask writes one guard.log line; got %r" % (run["log"],))
+        self.assertEqual(len(judge_call_lines(run["log"])), 1,
+                         "that one guard.log line is the judge call's; got %r" % (run["log"],))
 
     def test_an_owner_opus_model_ask_the_judge_grants_makes_two_calls_the_ask_then_the_scope_read(self):
         hooks_modules()
@@ -4408,9 +4433,12 @@ class CostTests(unittest.TestCase):
         self.assertEqual(run["code"], 0)
         self.assertEqual(len(run["models"]), 1,
                          "a prompt with the word override makes one judge call; got %r" % (run["models"],))
-        self.assertEqual((run["children"], sorted(run["files"])), ([], sorted([INBOX, REPO_SIDECAR])),
-                         "a refused plain override starts no child and writes no grant file or guard line; got %r"
+        self.assertEqual((run["children"], sorted(run["files"])), ([], sorted([GUARD_LOG, INBOX, REPO_SIDECAR])),
+                         "a refused plain override starts no child, writes no grant file, and writes only its judge-call line; got %r"
                          % ((run["children"], run["files"]),))
+        self.assertEqual(len(run["log"]), 1, "a refused plain override writes one guard.log line; got %r" % (run["log"],))
+        self.assertEqual(len(judge_call_lines(run["log"])), 1,
+                         "that one guard.log line is the judge call's; got %r" % (run["log"],))
 
     def test_a_plain_override_ask_the_judge_grants_makes_one_call_and_one_grant(self):
         run = self.fire("yes override that", [[{"ok": True}, None]])
