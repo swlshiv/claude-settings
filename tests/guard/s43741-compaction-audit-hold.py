@@ -791,10 +791,10 @@ def _ah_held_refusal_says_alone():
 
 
 def ah_unwritable_flag_holds(folder, cfg, where, flag):
-    """A silent agent whose pause cannot write the flag. The flag is made read-only, so the pause's write is refused (a full
-    or locked disk refuses it the same way) and the flag stays `sent`. The hold still fails closed: a late report does not
-    release it. The folder stays writable, so removing the flag is still allowed; the mode is put back after. A pause that
-    swallows the refused write lets the late report clear the hold. -> why."""
+    """A silent agent whose pause cannot write the flag. The flag is made read-only, so the pause's write is refused and the
+    flag stays `sent`. The hold still fails closed: a late report does not release it. The folder stays writable, so
+    removing the flag is still allowed; the mode is put back after. A pause that swallows the refused write lets the late
+    report clear the hold. -> why."""
     mode = os.stat(flag).st_mode & 0o777
     os.chmod(flag, 0o444)
     try:
@@ -825,6 +825,81 @@ def ah_unwritable_flag_holds(folder, cfg, where, flag):
     finally:
         if os.path.isfile(flag):   # a late report that clears the hold removes the flag: nothing is left to restore
             os.chmod(flag, mode)
+
+
+@contextlib.contextmanager
+def ah_flag_cleared_before_rw_open(flag):
+    """A parallel check clears the audit flag just before the hold opens it read-write. The first read-write open of the
+    flag removes the flag, so the real open then fails, as reread_check's `r+b` open does on a flag that is gone. Yields
+    the read-write opens of the flag that this block saw: empty when the hold never opened the flag that way."""
+    import builtins
+    real_open = builtins.open
+    seen = []
+
+    def racing(file, mode="r", *args, **kwargs):
+        if "+" in mode and os.path.abspath(str(file)) == os.path.abspath(flag) and not seen:
+            seen.append(mode)
+            os.remove(flag)
+        return real_open(file, mode, *args, **kwargs)
+
+    builtins.open = racing
+    try:
+        yield seen
+    finally:
+        builtins.open = real_open
+
+
+@ah_timed
+def _ah_flag_cleared_before_open_reads_cleared():
+    """RED: a parallel check clears the audit flag just before the hold's read-write open. The open fails, and the error path
+    must read the flag as cleared: audit_held returns no state, no flag is written, and the next Bash call passes
+    compaction-audit. Red on the old code, which writes `paused` on that failed open, so a successful audit pauses the
+    session for good."""
+    lines = [ah_spawn("t1", AH_RUNNING), ah_launch("t1", AH_AGENT, AH_RUNNING)]
+    folder, cfg, where, flag, why = ah_setup("raced", lines)
+    if why:
+        return False, why
+    why = ah_spawn_held(folder, cfg, where, flag)
+    if why:
+        return False, why
+    mod = _hu_reread()
+    payload = {"session_id": CA_SID, "cwd": where, "transcript_path": os.path.join(where, CA_TRANSCRIPT)}
+    with hu_config(cfg), ah_flag_cleared_before_rw_open(flag) as seen:
+        state = mod.audit_held(payload)[0]
+    if not seen:
+        return False, "setup: the hold never opened the audit flag read-write, so no parallel clear ran"
+    if state != "":
+        return False, "a flag a parallel check cleared just before the hold's open reads as %r, want cleared" % state
+    if os.path.isfile(flag):
+        return False, "the hold wrote the audit flag after a parallel check cleared it: it reads %r" % ah_flag_text(flag)
+    got = ah_call(folder, cfg, where, "Bash", CA_BASH)
+    why = ov_want(got[0], got[1], "allow", AH_RULE)
+    if why:
+        return False, "the call after the cleared hold was refused by compaction-audit: %s" % why
+    return True, "a flag a parallel check clears just before the hold's open reads as cleared: no flag is written, and the next call passes"
+
+
+@ah_timed
+def _ah_held_flag_holds_without_parallel_clear():
+    """A control: the same running audit with no parallel clear. audit_held reads held, and the flag still reads sent. Green
+    on the old code, so the race case's red comes from the race and not from this in-process read."""
+    lines = [ah_spawn("t1", AH_RUNNING), ah_launch("t1", AH_AGENT, AH_RUNNING)]
+    folder, cfg, where, flag, why = ah_setup("raced-control", lines)
+    if why:
+        return False, why
+    why = ah_spawn_held(folder, cfg, where, flag)
+    if why:
+        return False, why
+    mod = _hu_reread()
+    payload = {"session_id": CA_SID, "cwd": where, "transcript_path": os.path.join(where, CA_TRANSCRIPT)}
+    with hu_config(cfg):
+        state = mod.audit_held(payload)[0]
+    if state != "held":
+        return False, "a running audit with no parallel clear reads %r, want held" % state
+    text = ah_flag_text(flag)
+    if text != "sent":
+        return False, "a held audit reads the flag %r, want sent" % text
+    return True, "a running audit with no parallel clear reads held, and the flag still reads sent"
 
 
 @ah_timed
@@ -1123,6 +1198,10 @@ AH_CHECKS = (
      _ah_restart_keeps_pause),
     ("compaction-audit hold: the check-in wake's Stop pauses a still-silent audit agent",
      _ah_checkin_wake_pauses_silent_agent),
+    ("compaction-audit hold: a parallel check that clears the flag just before the hold's read-write open leaves it cleared, and writes no flag",
+     _ah_flag_cleared_before_open_reads_cleared),
+    ("compaction-audit hold: a running audit agent with no parallel clear still reads held, and the flag reads sent",
+     _ah_held_flag_holds_without_parallel_clear),
 )
 # Joined like section 43700's log checks: LOG_CHECKS directly, each label's family set on LOG_FAMILY.
 LOG_CHECKS = LOG_CHECKS + AH_CHECKS
