@@ -496,19 +496,29 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .bar > .askrcpt { flex: none; }
 .bar > .sent { min-height: 0; flex: 0 1 auto; }
 .bar:has(> #askRcpt:not([hidden])) { max-height: 40vh; max-height: 40dvh; }
-/* A short screen (a phone on its side) has little room, so the Send row is tighter, and the two kinds of receipt stand side by side. */
-@media (max-height: 500px) { .bar:has(> #askRcpt:not([hidden])) > .in { padding-block: 8px; } }
+/* A short screen (a phone on its side) has little room, so the Send row is tighter, and the two kinds of receipt stand side by side.
+   There 40% may leave the send receipts no room, so the stack may take 14rem, of which they take at most a quarter of the screen. */
+@media (max-height: 500px) {
+  .bar:has(> #askRcpt:not([hidden])) { max-height: max(40vh, 14rem); max-height: max(40dvh, 14rem); }
+  .bar:has(> #askRcpt:not([hidden])) > .in { padding-block: 8px; }
+  .bar:has(> #askRcpt:not([hidden])) > #sent { max-height: max(5rem, 25vh); max-height: max(5rem, 25dvh); }
+}
 @media (max-height: 500px) and (min-width: 600px) {
-  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
-  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden])) > .in { grid-column: 1 / -1; }
-  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden])) > .askrcpt .in { flex: 0 1 auto; max-height: none; }
-  /* The send receipt has about two lines here, so its items come first, beside its Undo, and the stamp gives its room to them. */
+  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) > .in { grid-column: 1 / -1; }
+  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) > .askrcpt .in { flex: 0 1 auto; max-height: none; }
+}
+/* Where the send receipts have a few lines only (a short screen, or a phone), their items come first, beside their Undo, and the stamp gives its room to them. */
+@media (max-height: 500px), (max-height: 750px) and (max-width: 599px) {
   .bar:has(> #askRcpt:not([hidden])) .sent-one { flex-wrap: nowrap; align-items: flex-start; column-gap: 8px; }
   .bar:has(> #askRcpt:not([hidden])) .sent-head { flex: 1 1 0; }
-  .bar:has(> #askRcpt:not([hidden])) .sent .row { flex: none; min-width: 13rem; }
+  .bar:has(> #askRcpt:not([hidden])) .sent .row { flex: none; flex-wrap: nowrap; min-width: 0; gap: 4px; }
+  .bar:has(> #askRcpt:not([hidden])) .sent .row .btn { padding-inline: 8px; white-space: nowrap; }
   .bar:has(> #askRcpt:not([hidden])) .stamp { display: none; }
+  .bar:has(> #askRcpt:not([hidden])) .sent .in { padding-block: 4px; }
+  .bar:has(> #askRcpt:not([hidden])) .sent-what { gap: 4px; line-height: 1.3; }
   .bar:has(> #askRcpt:not([hidden])) .sent-list { order: -1; gap: 4px; }
-  .bar:has(> #askRcpt:not([hidden])) .sent-list li { padding-inline: 5px; }
+  .bar:has(> #askRcpt:not([hidden])) .sent-list li { min-height: 24px; padding-inline: 5px; }
 }
 /* Receipts stack above the Send row. The box is a column held to 40% of the screen: with two or more receipts the "N earlier" row is always in the flow above them, 24px high, empty when no receipt is above the list's top, and the list under it scrolls, so the row never lies over a receipt's words and its height never changes while the receipts stay two or more. One receipt has no row. */
 #sent { --earlier-h: 24px; --side-l: max(16px, env(safe-area-inset-left, 0px), calc((100% - 1160px) / 2 + 16px)); --side-r: max(16px, env(safe-area-inset-right, 0px), calc((100% - 1160px) / 2 + 16px)); display: flex; flex-direction: column; background: var(--surface); border-bottom: 1px solid var(--line); max-height: 40vh; max-height: 40dvh; }
@@ -1056,9 +1066,19 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
   .asksheet { bottom: calc(100% + 4px); max-height: calc(100dvh - var(--bar-h, 0px) - 12px); padding-block: 8px; gap: 8px; }
   .asksheet .askrow .askhint { grid-column: 1 / -1; min-height: 0; }
   .asksheet .askhint .kbd { display: none; }
+}
+@media (max-height: 500px) and (min-width: 521px) {
   .asksheet .askrow .slot { grid-column: 1; grid-row: 2; }
   .asksheet .askrow .btn.askadd { grid-column: 3; grid-row: 2; }
   .asksheet .askrow .btn.askgo { grid-column: 4; grid-row: 2; }
+}
+/* With the send receipts above the Send row, a short screen leaves the sheet's buttons over the whole Ask box, so they give way while it is open.
+   The second selector outweighs the cap the send receipts have beside an ask receipt. */
+@media (max-height: 600px) { #sent.behind, .bar:has(> #askRcpt:not([hidden])) > #sent.behind { visibility: hidden; max-height: 0; overflow: hidden; border: 0; } }
+/* Beside an ask receipt a short screen's sheet is shorter than its button row and box together, so the row scrolls with the form. */
+@media (max-height: 500px) {
+  .bar:has(> #askRcpt:not([hidden])) .asksheet .askrow { position: static; }
+  .bar:has(> #askRcpt:not([hidden])) .asksheet .askform { scroll-padding-bottom: 0; }
 }
 .asksheet textarea { max-height: 40dvh; }
 .askabout { margin: 0; padding: 0; border: 0; display: grid; gap: 2px; min-width: 0; }
@@ -3237,12 +3257,12 @@ function replyRow(r, named) {
     if (!open && r.unread) stripMark(r, new Date().toISOString());
   };
   const unread = () => { delete strip.open[key]; strip.kept[key] = true; render(); stripMark(r, null); focusRow("rsb-" + key); };
-  // Focus goes to the row that takes the closed row's place, so the list stays where it was read.
+  // Focus goes to the row that takes the closed row's place, so the list stays where it was read. With no row left the strip leaves, and focus goes to the tab above it.
   const close = () => {
     const at = [...stripList.children].indexOf($("rsb-" + key).parentNode);
     delete strip.open[key]; delete strip.kept[key]; render();
-    const left = [...stripList.querySelectorAll(".rs-btn")].filter((b) => !b.parentNode.hidden), b = left[Math.min(at, left.length - 1)];
-    if (b) focusRow(b.id);
+    const left = stripEl.isConnected ? [...stripList.querySelectorAll(".rs-btn")].filter((b) => !b.parentNode.hidden) : [], b = left[Math.min(at, left.length - 1)];
+    focusRow(b ? b.id : "tabQ");
   };
   return h("li", { class: "rs-row" + (r.unread ? "" : " read") },
     h("button", { class: "rs-btn", type: "button", id: "rsb-" + key, "aria-expanded": String(open), onclick: toggle },
@@ -3572,6 +3592,8 @@ function renderSent() {
   // Existing receipts stay in the DOM, so an older stamp's settle animation is not restarted by a newer receipt.
   const wrap = $("sentIn"), want = new Set(blocks), grew = blocks.some((e) => e.parentNode !== wrap);
   const gone = [...wrap.children].filter((e) => !want.has(e));
+  // Before any read of the layout, so the new receipt lands in the list at its shown height.
+  if (grew) box.classList.remove("behind");
   // Receipts wholly above the list's top leave its content: the list's scroll takes their footprint, so the receipts in view stay put. A Send sets its own scroll below.
   const hold = gone.length && !grew && !box.hidden ? anchorBelow(wrap, gone) : null;
   // The row is in the flow with two or more receipts and has no box with fewer, so its height changes only when the count crosses 1 and 2. It changes after the anchor is read, so a receipt in view keeps its place through it.
@@ -3663,10 +3685,12 @@ if (window.ResizeObserver) new ResizeObserver(syncBarH).observe($("bar"));
 // The list and each receipt are watched, so a resize or a receipt that grows (a status that wraps) leaves a list that was at its bottom stop at it. At rest nothing changes size, so nothing reads.
 const sentWatch = window.ResizeObserver ? new ResizeObserver(() => {
   const sc = $("sentIn");
-  const lost = sentPinned && !atBottom(sc);
-  if (lost) repin(sc);
+  // Beside an ask receipt, a list that was at its bottom stop lands the newest receipt by the Send rule, so a tall one keeps its top in view.
+  const newest = sc.lastElementChild, beside = sentPinned && !!newest && !$("askRcpt").hidden, lost = sentPinned && !atBottom(sc);
+  if (beside) { landSent(newest); sentPinned = atBottom(sc); }
+  else if (lost) repin(sc);
   // A landed receipt that a size change moved off the list's top edge takes its rule back.
-  if (lost || sc.querySelector(".at-edge")) updateEarlier(lost);
+  if (beside || lost || sc.querySelector(".at-edge")) updateEarlier(beside || lost);
 }) : {};
 const watched = new WeakSet();
 function watchReceipt(e) { if (sentWatch.observe && !watched.has(e)) { watched.add(e); sentWatch.observe(e); } }
@@ -3674,7 +3698,9 @@ if (sentWatch.observe) sentWatch.observe($("sentIn"));
 // What a Send did, in the receipt's words. A Send that lands in Waiting on triage says so and is no answer; a pick, a done task and a park read as answers.
 const WAIT_SENT = { comment: ["Comment sent.", " comments sent."], note: ["Note sent.", " notes sent."], added: ["Message added.", " messages added."] };
 function sentBlock(p, i) {
-  const live = p.wrote.filter((w) => !w.withdrawn), n = live.length, wd = p.wrote.length - n;
+  // The words and chips name the writes this receipt's Undo takes back. With every Undo retired there is none to contradict, so they name the whole Send.
+  const back = p.wrote.filter((w) => !w.retired), named = back.length ? back : p.wrote;
+  const sent = p.wrote.filter((w) => !w.withdrawn).length, live = named.filter((w) => !w.withdrawn), n = live.length, wd = named.length - n;
   const waiting = Object.keys(WAIT_SENT).map((k) => [k, live.filter((w) => w.wait === k).length]).filter((x) => x[1]), an = live.filter((w) => !w.wait).length;
   // Only an answer can move a blocking item; one that waits on triage cannot.
   const blk = live.filter((w) => w.it.holds && !w.wait).length;
@@ -3683,14 +3709,14 @@ function sentBlock(p, i) {
   const what = h("div", { class: "sent-what" },
     h("p", { class: "sent-line" }, h("b", {}, said), h("span", { id: "sentStatus" + sfx }, p.status),
       blk ? h("span", {}, " " + blk + " blocking " + (blk === 1 ? "item" : "items") + " can move again once read.") : null),
-    h("ul", { class: "sent-list" }, p.wrote.map((w) => { const rc = rcOf(w.it); if (w.it.park) return h("li", { title: "Goes to " + w.it.owner }, h("span", { class: "no" }, ACT_NAME[w.act] || "Parked"), h("span", { class: "pkref" }, w.it.park.ref)); return h("li", { title: "Goes to " + w.it.owner }, h("span", { class: "no" }, "No. " + w.it.n), rc.read || rc.filed ? h("span", { class: "dstate on" }, rc.filed ? "Filed" : "Read") : null); })));
-  const back = p.wrote.filter((w) => !w.retired);
+    h("ul", { class: "sent-list" }, named.map((w) => { const rc = rcOf(w.it); if (w.it.park) return h("li", { title: "Goes to " + w.it.owner }, h("span", { class: "no" }, ACT_NAME[w.act] || "Parked"), h("span", { class: "pkref" }, w.it.park.ref)); return h("li", { title: "Goes to " + w.it.owner }, h("span", { class: "no" }, "No. " + w.it.n), rc.read || rc.filed ? h("span", { class: "dstate on" }, rc.filed ? "Filed" : "Read") : null); })));
   const row = h("div", { class: "row" }, back.length && undoLeft(p) > 0 ? h("button", { class: "btn alt undo", type: "button", id: "undoBtn" + sfx, onclick: () => undoSend(p) }, (back.some((w) => !w.withdrawn) ? "Undo send (" : "Undo withdraw (") + undoLeft(p) + ")") : null, h("button", { class: "btn quiet", type: "button", id: "sentClose" + sfx, onclick: () => closeSent(p) }, "Close"));
-  const key = p.at + "|" + n;
+  const key = p.at + "|" + sent;
   // The stamp is not rebuilt while the key holds, so it does not settle again each second.
   if (p.el && p.el.firstElementChild.dataset.k === key) { p.el.firstElementChild.lastElementChild.replaceWith(what); p.el.lastElementChild.replaceWith(row); return p.el; }
   // SENT marks a real answer. A receipt whose writes all wait on triage sends none, so it wears no stamp.
-  const stamp = an || !n ? h("span", { class: "stamp" }, n ? "Sent" : "Withdrawn", h("small", {}, fmt(p.at, false))) : null;
+  // The stamp is the Send's own, so a retired write never changes it.
+  const stamp = !sent || p.wrote.some((w) => !w.withdrawn && !w.wait) ? h("span", { class: "stamp" }, sent ? "Sent" : "Withdrawn", h("small", {}, fmt(p.at, false))) : null;
   const head = h("div", { class: "sent-head", "data-k": key }, stamp, what);
   p.el = h("div", { class: "sent-one" }, head, row);
   return p.el;
@@ -4275,7 +4301,7 @@ function paintFab() {
   if (w.textContent !== owed) w.replaceChildren(...(owed ? [glyph("wait"), owed] : []));
   w.hidden = !owed;
 }
-function showSheet() { $("askSheet").hidden = false; $("askFab").setAttribute("aria-expanded", "true"); }
+function showSheet() { $("askSheet").hidden = false; $("askFab").setAttribute("aria-expanded", "true"); $("sent").classList.add("behind"); syncBarH(); }
 function openSheet() {
   const it = cardInView();
   askState.about = it ? it.n : null;
@@ -4287,7 +4313,7 @@ function openSheet() {
 }
 function closeSheet() {
   const s = askState, held = $("askSheet").contains(document.activeElement);
-  $("askSheet").hidden = true; $("askFab").setAttribute("aria-expanded", "false");
+  $("askSheet").hidden = true; $("askFab").setAttribute("aria-expanded", "false"); $("sent").classList.remove("behind"); syncBarH();
   if (s.line && (s.line.kind === "undone" || s.line.kind === "late")) s.line = null;
   renderLine(); paintFab();
   if (held || document.activeElement === document.body) $("askFab").focus({ preventScroll: true });
