@@ -9,7 +9,7 @@ The hooks under `hooks/`. The pilot map covers five files here. What each hook d
   - The judge waits at most as long as the command-hook-timeout row allows for its model call. — `hooks/limits.py: COMMAND_HOOK_ROW = "command-hook-timeout"`
 - `hooks/decision_watch.py` — Watches each turn for a change to a decision, a guard or a settings file, and it holds `invoke_model`, the one model call of the judges.
   - A model call waits at most 120 seconds, unless the caller passes its own wait. — `MODEL_TIMEOUT = 120`
-  - A model call runs the haiku model, unless the caller passes its own. — `MODEL = "haiku"`
+  - A model call takes its model from its row of the model table, and a call that names no row takes the decision watch row, unless the caller passes its own model. — `DECISION_WATCH_ROW = "decision watch"`
 - `hooks/guard.py` — The guard that runs before each matched tool call, and it loads its rule modules first. A load that meets a half-installed set waits and tries again.
   - The load keeps trying for 5.0 seconds, and then it fails closed. — `_LOAD_WAIT_SECONDS = 5.0`
   - The load waits 0.25 seconds between two tries. — `_LOAD_STEP_SECONDS = 0.25`
