@@ -1,1 +1,1 @@
-- take-text-misses-quoted-hat: the handoff check and the report guard's lane check look for the literal text `take <hat>` (`transcript_holds_take`, hooks/shared_names.py). A quoted hat name is missed. Decision: precompact-handoff (the handoff at a compaction).
+- take-text-misses-quoted-hat: the handoff check and the report guard's lane check look for the literal text `take <hat>` (`transcript_holds_take`, hooks/shared_names.py). A quoted hat name is missed. Decision: precompact-handoff (the handoff at a compaction). Seen: 2026-12-13 x1

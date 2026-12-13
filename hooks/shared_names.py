@@ -185,7 +185,7 @@ def is_lane_record(record: dict[str, Any]) -> bool:
     return bool(isinstance(parent, str) and parent) or bool(isinstance(title, str) and LANE_TITLE_OPENING.match(title))
 
 
-def transcript_holds_take(transcript_path, hat: str) -> bool:
+def transcript_holds_take(transcript_path: str, hat: str) -> bool:
     """True when a line of the transcript holds `take <hat>`, in any case: the text of a hat's start step. A raw read, no
     JSON parse. It only gates a lease read; the lease is the proof. Read by hooks/swlshiv_precompaction.py and
     lint/report_guard.py."""

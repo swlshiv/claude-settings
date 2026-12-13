@@ -1,1 +1,1 @@
-- lane-lease-mistake-exempts: a lane that takes a hat lease by mistake is exempt from lane checks. The load brake skips any hat holder, and the report guard skips a consultant lease holder. Decision: lease (named leases held in git).
+- lane-lease-mistake-exempts: a lane that takes a hat lease by mistake is exempt from lane checks. The load brake skips any hat holder, and the report guard skips a consultant lease holder. Decision: lease (named leases held in git). Seen: 2026-12-13 x1
