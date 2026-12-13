@@ -153,14 +153,14 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     The writer refuses a task with no such line (guard rule `task-names-check`).
     When the line says a session cannot do the act (refused, denied, cannot, unavailable, 403), it ends with a cite: `(route <id>)`, an id from the route rows file whose row says refused or asks, or `(measured <YYYY-MM-DD>, <check and result>)`. A row that says the act works, an id no row holds, a measurement with no date, and a tool name in backticks are refused (guard rule `task-why-cited`).
   - `reply` (a string) is what the session says back to a comment or a note. The card shows it as a "Triage" row of its reply thread.
-    A reply over 220 characters folds to three lines, with a "More of the reply" button.
+    The thread runs newest first, and the newest reply shows in full, however long (owner, 14:40 CST Dec 11, 2026). An earlier reply shows its first three lines, with a "Show more" button when it has more.
   - The page lists each unread `reply`, an item's or an ask's, in the strip "New replies" above the tiers, one row each. A row opens to what he picked or asked, then the reply, with Mark unread and Close. A reply is unread while no `dismissed` is at or after it (`replied` on an item, `answered` on an ask). One that lands while the strip is out of view draws "A reply came from <owner>" with "Read it" in the Send bar.
   - `replied` (an ISO time) is when the writer last wrote `reply` or changed `waits`. The writer sets it to now in the same update. A write of `lastAnswer` alone never sets it, because it copies the owner's own answer. Dropping `lane` sets none. The page
     marks an item "New reply" when `replied` is later than both the owner's last Send (the same time that decides seen) and the owner's last visit
     (`waiting.visit` in the browser, which the page writes on each load; with none, the last Send alone decides). The page reads both once at load, so a Send or a
     visit on the open page moves no mark. A roadmap step is marked "Updated" the same way, when its `updatedAt` is later than the last visit; with no visit, no step is marked. A question whose answer asked something back (a `none` choice with a note, or a task note whose `done` is not `true`) waits in "Waiting on triage" and moves to its tier (Blocking, Upcoming or Whenever) when it gets a newer reply. Any other answered card with a new reply opens in place. Write no `replied` for any other change. While `waits` is set, `--unread` does not read `replied` as a reply to an answer, since a wait moves it too: a receipt clears the line.
   - `lastAnswer` (`{choice, note, at}` on a decision, plus the answer's `commentOnly` and `messages` when it has them, `{done, note, at}` on a task, `{act: "park", note, at}` on an item the owner parked and then unparked) is the owner's last answer to this item.
-    The card shows it as a "You" row of its reply thread, above the reply. The writer copies it from `answers/<id>` before it
+    The card shows it as a "You" row of its reply thread, under the reply. The writer copies it from `answers/<id>` before it
     deletes that record (steps 2 to 4 of "Route and close"), and from a chat answer. When the item carries `shown`,
     each shown option keeps its key, so `lastAnswer` keeps its `choice`. An item with no `shown` may have moved its keys: write `lastAnswer` again without `choice`.
   - `earlier` (a list of `{answer, reply, replied}`, oldest first) holds the exchanges of the reply thread before the current one: `answer` is an old `lastAnswer`, and `reply` and `replied` are what the writer said to it. An exchange may hold no `reply`, or no `answer` (a reply on an item that had no `lastAnswer`). The card draws them above the current rows, and folds more than 3 messages to the last 2. `--close-batch` and `--reply-batch` append to it (see "Route and close"). A writer that sets `lastAnswer` by hand with another `at` appends the old exchange itself, in the same update, by the rule the two helpers use. The old `lastAnswer`, if any, goes in as `answer`. A reply is newer than the new answer when its `replied` is later than that answer's `at`, or it has no `replied`: it answers the new answer, so it is not filed. It stays on the item, or a new `reply` replaces it. An old reply that is not newer goes into the exchange with its `replied` (on an item with no `lastAnswer`, an exchange of its own), with or without a new `reply`. The item then holds the new `reply`; with none, remove `reply` and `replied` with `{"__delete__": true}`.
@@ -220,8 +220,8 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   session read the answer) and `filed` (ISO time it moved the answer to `home`). Write both as ISO UTC with a
   trailing `Z`: the `--unread` check reads a time with no zone in the host's zone. The page shows
   them on the answered card. In a tier (an item answered on the open page), with no record the card says
-  "Answered, filing pending" and the save time; with `filed`, "Answered, filed in <home>" (the item's `home`) and the
-  filed time. In the Sent section, the same two read "Filing pending, sent" and "Filed in <home>". With only
+  "Sent" and the save time; with `filed`, "Filed in <home>" (the item's `home`) and the
+  filed time, in its tier and in the Sent section alike. With only
   `read`, the card also says "Read by <owner>" and the time.
 - `asks/<id>`: one per ask typed in the sheet the page's Ask button opens, and one per reply the owner writes under an answer, never an item. The owner stacks asks with Add to list (nothing is
   written), then one Send writes every stacked ask and the typed box. The page writes `id` (the key,
@@ -263,9 +263,9 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     the 22px slot. The page never fetches a URL; any other value keeps the letter.
 
 The page hides an item with status `closed`, except an arbiter ruling (see `arbiter` above). It shows an item as answered when
-`answers/<id>` exists: a green edge and the badge "Filing pending, sent" or "Filed
+`answers/<id>` exists: a green edge and the badge "Sent" or "Filed
 in <home>" in the Sent section (see `rank` above), never "waited". An item answered on the open page goes where `SENT_MOVE` says (see "Sent" above); while it keeps its tier it
-carries the badge "Answered, filing pending" or "Answered, filed in <home>". It stays on the page until the page writer closes the item.
+carries the same badge. It stays on the page until the page writer closes the item.
 
 ## The writer
 
@@ -506,7 +506,7 @@ While an item has `waits`, steps 2 to 4 and the busy-lane path never delete `ans
    and pass its `writes` to one `ArtifactData batch`. The helper refuses an answer whose `at` is before the item's `lastAnswer.at`: a later answer holds the item, so write nothing from the older one. That batch sets `receipts/<id>` (`read` and `filed`, ISO UTC with a trailing `Z`), closes the item and deletes `answers/<id>`.
    Pass each `version` from your `ArtifactData get` results in the version flags, so each write is pinned. With a doc unpinned, the helper still prints the payload, but its first stderr line is `unpinned: <docs>` and the payload says `"pinned": false`: get the version and run it again before the batch.
    An open item with `waits`, or an older open item with `lane` and a `lastAnswer.at` equal to the answer's `at` (routed, awaiting the done report), stays open: the helper exits 2 (`item waits for a done report`) unless the item is already closed (a chat answer closed it) or you pass `--done`, which you do only once the report or the wait's end is in. An item with `lane` and a plain pick closes without `--done`. The helper then prints `notify-lane <slug>` on stderr and `"notify": "<slug>"` in the payload: before the batch runs and the answer is gone, in the same turn, message that lane with the page URL, the item id and the act, never the answer text. When `--unread` printed a `notify-step-lane` line for the item, message that line's address instead: the step's lane wins over the item's.
-   A closed item with no receipt reads "Filing pending" on the page, so never close with a plain `update`. A `none` answer with a note is a question: `--reply` carries the written reply, and the helper refuses without it. A `none` answer with a clear
+   A closed item with no receipt reads "Sent" on the page, so never close with a plain `update`. A `none` answer with a note is a question: `--reply` carries the written reply, and the helper refuses without it. A `none` answer with a clear
    direction becomes a roadmap step, sent to triage, if the repo has a roadmap (its record branch exists:
    `git rev-parse --verify --quiet origin/<branch>^{commit}` succeeds, with `<branch>` from `record_branch()` in `~/.claude/lint/layout.py`, default `roadmap`). Otherwise it becomes a todo record
    (layout `todo` or `debts`). When the home is a roadmap step, the filed note cites `page item <n>`, which the
