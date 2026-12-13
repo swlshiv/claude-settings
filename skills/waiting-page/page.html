@@ -2114,6 +2114,8 @@ const edited = () => { state.barNote = ""; state.copyOffer = false; };
 const glyph = (k) => h("span", { class: "g " + k, "aria-hidden": "true" });
 function linkIcon() { const d = document.createElement("span"); d.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>'; return d.firstChild; }
 function arrow(dir) { const d = document.createElement("span"); d.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="' + (dir === "up" ? "M12 19V5M5 12l7-7 7 7" : "M12 5v14M5 12l7 7 7-7") + '"/></svg>'; return d.firstChild; }
+// A cut name already ends in "…", so no period follows it.
+const endStop = (t) => (t.endsWith("…") ? t : t + ".");
 function readyText(it) {
   const d = eff(it) || {};
   if (blocked(it)) return "Cannot be sent.";
@@ -2123,8 +2125,8 @@ function readyText(it) {
   if (!d.choice) return (d.note || "").trim() ? "Ready: comment." : "";
   // None of these with no note is not ready. The note box says so, once.
   if (d.choice === NONE) return (d.note || "").trim() ? "Ready: none of these." : "";
-  if (isMulti(it)) return validKeys(it, d.choice) ? "Ready: " + namesOf(it, d.choice) + (it.ranked === true ? ", in order." : ".") : "";
-  return "Ready: " + optName(it, d.choice) + ".";
+  if (isMulti(it)) return validKeys(it, d.choice) ? endStop("Ready: " + namesOf(it, d.choice) + (it.ranked === true ? ", in order" : "")) : "";
+  return endStop("Ready: " + optName(it, d.choice));
 }
 // Why a card's own Send has nothing to send, or "" when it has.
 function noSendWhy(it) {
@@ -2156,9 +2158,9 @@ function cardSend(it) {
 // and the lines with no tick. A pick-one decision: each option's line. A task: its own.
 function readyFits(it) {
   if (it.kind === "task") return ["Ready: note, not done."];
-  if (!isMulti(it)) return [...(it.options || []).map((o) => "Ready: " + optName(it, o.key) + "."), "Ready: none of these."];
+  if (!isMulti(it)) return [...(it.options || []).map((o) => endStop("Ready: " + optName(it, o.key))), "Ready: none of these."];
   const all = "Ready: " + namesOf(it, (it.options || []).map((o) => o.key));
-  return [all + (it.ranked === true ? ", in order." : "."), "Ready: none of these, with your note."];
+  return [endStop(all + (it.ranked === true ? ", in order" : "")), "Ready: none of these, with your note."];
 }
 // The AI sparkle: a four-point star with two small ones. It takes the colour of its box.
 // The star on an option card names itself; inside the Recommended line, which says the word, it is decoration.
