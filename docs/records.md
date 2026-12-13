@@ -168,6 +168,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `commit-refuses-conflict-markers` | Rule `conflict-markers` in `hooks/guard.py` refuses a commit or a push that would carry git conflict markers. | [`docs/decisions/commit-refuses-conflict-markers.md`](../docs/decisions/commit-refuses-conflict-markers.md) |
 | `config-lands-after-its-reader` | A pull request may change the merge config alone when the merge tool on the stable branch already reads each value and key it adds. | [`docs/decisions/config-lands-after-its-reader.md`](../docs/decisions/config-lands-after-its-reader.md) |
 | `config-watch-fast-exit` | Owner, 2026-10-20. | [`docs/decisions/config-watch-fast-exit.md`](../docs/decisions/config-watch-fast-exit.md) |
+| `copied-lists-fail` | Dec 12, 2026, 14:12 CST: the owner bans a retyped list. | [`docs/decisions/copied-lists-fail.md`](../docs/decisions/copied-lists-fail.md) |
 | `copy-mode-overwrites-no-backup` | Owner: in copy mode, an installer overwrites its own old copy and keeps no backup. | [`docs/decisions/copy-mode-overwrites-no-backup.md`](../docs/decisions/copy-mode-overwrites-no-backup.md) |
 | `cost-line-pinned` | A Cost sentence may name a file or state a count only when the same sentence backs it: | [`docs/decisions/cost-line-pinned.md`](../docs/decisions/cost-line-pinned.md) |
 | `cross-repo-question-checked` | An open decision or task on a repo's waiting page names the repo it is about. | [`docs/decisions/cross-repo-question-checked.md`](../docs/decisions/cross-repo-question-checked.md) |
