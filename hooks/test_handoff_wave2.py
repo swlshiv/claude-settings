@@ -3768,7 +3768,8 @@ def case_done_or_stale_token_may_be_dropped():
 
 
 def case_live_job_id_is_required():
-    """A job that scan_jobs shows live at Stop is required in the rewrite, even though PreCompact did not name it."""
+    """A job that scan_jobs shows live at Stop is required in the rewrite, even though PreCompact did not name it. A job
+    that began after the rewrite was written is not: the handoff's mtime is set before its start, then after it."""
     c = Case("job-live")
     try:
         f = rewrite_flow(c, SID, without(KEPT, JOB_NEW))
@@ -3778,10 +3779,39 @@ def case_live_job_id_is_required():
              rewrite_block_why(f["stop"], JOB_NEW))
     finally:
         c.cleanup()
+    c2 = Case("job-after-rewrite")
+    try:
+        f = rewrite_flow(c2, SID, without(KEPT, JOB_NEW),
+                         before_stop=lambda cc: os.utime(cc.handoff(SID), (EPOCH_0930, EPOCH_0930)))
+        if not step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
+            return
+        step("a job that began after the rewrite was written, %s, is not required: the rewrite that drops it passes" % JOB_NEW,
+             rewrite_passes_why(f["stop"]))
+    finally:
+        c2.cleanup()
+    c3 = Case("job-before-rewrite")
+    try:
+        f = rewrite_flow(c3, SID, without(KEPT, JOB_NEW),
+                         before_stop=lambda cc: os.utime(cc.handoff(SID), (EPOCH_1030, EPOCH_1030)))
+        if not step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
+            return
+        step("twin: a job that began before the rewrite was written, %s, is still refused" % JOB_NEW,
+             rewrite_block_why(f["stop"], JOB_NEW))
+    finally:
+        c3.cleanup()
+
+
+def done_reply(done_line):
+    """An audit reply that lists PR_MISSING MISSING and STALE for BASE_FB_STALE, with the DONE line the case gives. The
+    STALE section is kept so BASE_FB_STALE does not block the rewrite on its own."""
+    return "\n".join(["MISSING", "- `%s` open PR with no line in the handoff" % PR_MISSING,
+                       "STALE", "- `%s` no longer standing" % BASE_FB_STALE,
+                       "DONE", done_line, "- `%s` merged" % BASE_PR_DONE, ""])
 
 
 def case_missing_token_is_required():
-    """A token the audit lists MISSING is required in the rewrite."""
+    """A token the audit lists MISSING is required in the rewrite. A DONE line that names no landing does not free it; the
+    same DONE line naming its landing (a merge, a pull request number) does."""
     c = Case("missing")
     try:
         f = rewrite_flow(c, SID, without(KEPT, PR_MISSING))
@@ -3791,6 +3821,26 @@ def case_missing_token_is_required():
              rewrite_block_why(f["stop"], PR_MISSING))
     finally:
         c.cleanup()
+    c2 = Case("missing-done-no-landing")
+    try:
+        reply = done_reply("- `%s` handled" % PR_MISSING)
+        f = rewrite_flow(c2, SID, without(KEPT, PR_MISSING), reply=reply)
+        if not step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
+            return
+        step("a DONE line that names no landing does not free MISSING %s: a rewrite that drops it is refused" % PR_MISSING,
+             rewrite_block_why(f["stop"], PR_MISSING))
+    finally:
+        c2.cleanup()
+    c3 = Case("missing-done-landing")
+    try:
+        reply = done_reply("- `%s` merged in #4001" % PR_MISSING)
+        f = rewrite_flow(c3, SID, without(KEPT, PR_MISSING), reply=reply)
+        if not step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
+            return
+        step("twin: a DONE line that names its landing frees MISSING %s, so the rewrite passes" % PR_MISSING,
+             rewrite_passes_why(f["stop"]))
+    finally:
+        c3.cleanup()
 
 
 def case_unreadable_audit_falls_back():
@@ -3851,6 +3901,15 @@ def _stop_quiet_while_audit_runs():
              rewrite_block_why(f["stop"], BASE_PR_OPEN))
     finally:
         c2.cleanup()
+    c3 = Case("quiet-text-launch")
+    try:
+        f = rewrite_flow(c3, SID, without(KEPT, BASE_PR_OPEN), mode="async-text")
+        if not step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
+            return
+        step("a launch result with no toolUseResult still names its agent, so while the audit runs Stop passes quietly",
+             rewrite_passes_why(f["stop"]))
+    finally:
+        c3.cleanup()
 
 
 def case_failed_precompact_passes_and_clears():
@@ -3921,9 +3980,9 @@ def case_rewrite_check_cost():
 
 def case_f1_heading_spellings_start_the_list():
     """F1: a MISSING heading that is not exactly `MISSING` still starts its list: `MISSING items:`, `MISSING (2):`,
-    `Missing`, `missing`, and a token on the heading line itself. Each spelling: a rewrite that drops the audit's
-    MISSING PR is refused at Stop, naming it and a remedy. Red on the exact-match heading parser, which starts no list
-    for these lines, so the PR is never required."""
+    `Missing`, `missing`, `<result>MISSING` (the agent's notice tag on the heading line), and a token on the heading line
+    itself. Each spelling: a rewrite that drops the audit's MISSING PR is refused at Stop, naming it and a remedy. Red on
+    the exact-match heading parser, which starts no list for these lines, so the PR is never required."""
     row = "- `%s` open PR with no line in the handoff" % PR_MISSING
     rest = ["STALE", "- `%s` no longer standing" % BASE_FB_STALE, "DONE", "- `%s` merged" % BASE_PR_DONE]
     spellings = (
@@ -3931,6 +3990,7 @@ def case_f1_heading_spellings_start_the_list():
         ("count", "MISSING (2):", [row]),
         ("title", "Missing", [row]),
         ("lower", "missing", [row]),
+        ("tag", "<result>MISSING", [row]),
         ("inline", "MISSING: `%s` open PR with no line in the handoff" % PR_MISSING, []),
     )
     for short, heading, body in spellings:
@@ -4041,6 +4101,131 @@ def audit_reply_of(c, lines):
         return None, None, why
     agent, parsed = value
     return agent, parsed, ""
+
+
+def case_two_launches_in_one_record_are_both_read():
+    """Two background audit launches share one assistant record and one result record, and neither result carries a
+    toolUseResult: each launch text names its agent. Both audits read as running, then as reported, and each reply is
+    read: each MISSING token is in the list the rewrite check reads."""
+    c = Case("two-launch")
+    try:
+        def notice(agent, reply):
+            return rec("user", [{"type": "text", "text": "<task-notification>\n<task-id>%s</task-id>\n<result>\n%s"
+                                                         "</result>\n</task-notification>" % (agent, reply)}])
+        launch = [rec("user", [{"type": "text", "text": "hello"}]),
+                  rec("assistant", [{"type": "tool_use", "id": "tu-audit", "name": "Agent", "input": AUDIT_SPAWN},
+                                    {"type": "tool_use", "id": "tu-words", "name": "Agent", "input": AUDIT_WORDS_SPAWN}]),
+                  rec("user", [{"type": "tool_result", "tool_use_id": "tu-audit", "content": launch_text(AUDIT_AGENT)},
+                               {"type": "tool_result", "tool_use_id": "tu-words",
+                                "content": launch_text(AUDIT_AGENT_WORDS)}])]
+        words_reply = "MISSING\n- `%s` ask of his the handoff lost\n" % AUDIT_WORDS_MISSING
+        state, why = audit_read(c, launch, "r.audit_state(t)[0]")
+        if not step("two launches in one record: the audit state reads", why):
+            return
+        step("two launches in one record: both audits read as running before any report",
+             "" if state == "running" else "audit_state read %r, want running" % (state,))
+        done = launch + [notice(AUDIT_AGENT, AUDIT_REPLY), notice(AUDIT_AGENT_WORDS, words_reply)]
+        state, why = audit_read(c, done, "r.audit_state(t)[0]")
+        if not step("two launches in one record: the audit state reads once both reports are in", why):
+            return
+        step("two launches in one record: both reports in, both audits read as reported",
+             "" if state == "reported" else "audit_state read %r, want reported" % (state,))
+        lists, why = audit_read(c, done, "r.audit_reply(t)[1]")
+        if not step("two launches in one record: the reply lists read", why):
+            return
+        missing = set((lists or {}).get("MISSING", []))
+        step("two launches in one record: each reply's MISSING token is read, %s and %s"
+             % (PR_MISSING, AUDIT_WORDS_MISSING),
+             "" if missing == {PR_MISSING, AUDIT_WORDS_MISSING} else "MISSING read as %r" % sorted(missing))
+    finally:
+        c.cleanup()
+
+
+def quote_spans_of(c):
+    """The quoted spans PreCompact stored in the state file for this session, in order."""
+    return [q[0] for q in ((json_or_none(state_json(c, SID)) or {}).get("quotes") or []) if q]
+
+
+def quote_state_step(c, span):
+    """True when PreCompact stored `span` as a quote the rewrite may not reword. Records the step."""
+    return step("PreCompact keeps the quoted span %r in the state file" % span,
+                "" if span in quote_spans_of(c) else "state quotes: %r" % (quote_spans_of(c),))
+
+
+def case_dropped_quote_line_is_refused():
+    """A line of the old handoff that quotes him, a double-quoted span of 3 or more words that his typed words hold, is
+    kept in his words: a rewrite that drops that line is refused at Stop, and the block names the span. PreCompact keeps
+    the span in the state file, the baseline the rewrite is judged against."""
+    c = Case("quote-drop")
+    try:
+        f = rewrite_flow(c, SID, KEPT, baseline_text=handoff_with(BASELINE) + QUOTE_LINE + "\n", owner=(QUOTE_OWNER,))
+        if not step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
+            return
+        quotes = (json_or_none(state_json(c, SID)) or {}).get("quotes") or []
+        if not step("PreCompact keeps the quoted span of his words in the state file",
+                    "" if any(q and q[0] == QUOTE_SPAN for q in quotes) else "state quotes: %r" % (quotes,)):
+            return
+        step("a rewrite that drops the line quoting him is refused at Stop, naming the span",
+             rewrite_block_why(f["stop"], QUOTE_SPAN))
+    finally:
+        c.cleanup()
+
+
+def case_quote_twins_with_fold_pass():
+    """His words are compared folded: a curly quote, another dash, or a span wrapped across two lines is the same words. A
+    rewrite that keeps the quoted line in each of these forms passes Stop."""
+    variants = (
+        ("curly", '- The owner wrote “keep the owner\'s quoted words — of the handoff — whole” as a rule.\n'),
+        ("dashes", '- The owner wrote "keep the owner’s quoted words – of the handoff - whole" as a rule.\n'),
+        ("wrapped", '- The owner wrote "keep the owner’s quoted words — of the\n  handoff — whole" as a rule.\n'),
+    )
+    for short, line in variants:
+        c = Case("quote-" + short)
+        try:
+            f = rewrite_flow(c, SID, KEPT, baseline_text=handoff_with(BASELINE) + QUOTE_LINE + "\n",
+                             owner=(QUOTE_OWNER,), rewrite_text=handoff_with(KEPT) + line)
+            if not step("the compaction, the read and the audit spawn run, and the spawn is allowed (%s)" % short,
+                        flow_why(f)):
+                continue
+            if not quote_state_step(c, QUOTE_SPAN):
+                continue
+            step("a rewrite that keeps the quoted line with %s passes Stop: the same words" % short,
+                 rewrite_passes_why(f["stop"]))
+        finally:
+            c.cleanup()
+
+
+def case_done_or_stale_line_with_landing_frees_quote():
+    """A quoted line whose id the audit lists DONE, with the landing named (`merged`), or STALE may go: a rewrite that
+    drops it passes. Its twin: the same quoted lines with no DONE or STALE entry for their ids are refused."""
+    done_line = '- The owner wrote "%s" for `%s`.' % (QUOTE_SPAN, BASE_PR_DONE)
+    stale_line = '- The owner wrote "%s" for `%s`.' % (QUOTE_SPAN_TWO, BASE_FB_STALE)
+    baseline = handoff_with(BASELINE) + done_line + "\n" + stale_line + "\n"
+    c1 = Case("quote-freed")
+    try:
+        reply = done_reply("- `%s` merged" % BASE_PR_DONE).replace(
+            "- `%s` no longer standing" % BASE_FB_STALE, "- `%s` no longer standing, closed in #4002" % BASE_FB_STALE)
+        f = rewrite_flow(c1, SID, KEPT, baseline_text=baseline, owner=(QUOTE_OWNER,), reply=reply)
+        if not step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
+            return
+        if not (quote_state_step(c1, QUOTE_SPAN) and quote_state_step(c1, QUOTE_SPAN_TWO)):
+            return
+        step("a quoted line whose id the audit lists DONE (merged) or STALE may go: the rewrite that drops them passes",
+             rewrite_passes_why(f["stop"]))
+    finally:
+        c1.cleanup()
+    c2 = Case("quote-not-freed")
+    try:
+        f = rewrite_flow(c2, SID, KEPT, baseline_text=baseline, owner=(QUOTE_OWNER,),
+                         reply="MISSING\n- `%s` open PR with no line in the handoff\n" % PR_MISSING)
+        if not step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
+            return
+        if not quote_state_step(c2, QUOTE_SPAN):
+            return
+        step("twin: with no DONE or STALE entry for their ids, the drop of the quoted line is refused, naming its span",
+             rewrite_block_why(f["stop"], QUOTE_SPAN))
+    finally:
+        c2.cleanup()
 
 
 def case_n1_prose_line_is_not_a_heading():
@@ -5486,6 +5671,10 @@ def main() -> int:
     run_case(case_n4_differing_rewrite_is_blocked_again)
     run_case(case_f6_missing_handoff_passes_and_keeps_flag)
     run_case(case_audit_reply_skips_request_blob)
+    run_case(case_two_launches_in_one_record_are_both_read)
+    run_case(case_dropped_quote_line_is_refused)
+    run_case(case_quote_twins_with_fold_pass)
+    run_case(case_done_or_stale_line_with_landing_frees_quote)
 
     print("Part 12: the drop check, a proof from REST or the owner-feedback inbox (hooks/guard_handoff.py, hooks/reread_check.py)")
     run_case(case_drop_merged_pr_may_go)
