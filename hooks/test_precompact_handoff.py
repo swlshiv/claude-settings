@@ -175,10 +175,14 @@ class Case(object):
                    "cwd": self.repo, "hook_event_name": "PreCompact"}
         return self.run([], payload)
 
-    def run_reorient(self):
+    def reorient_payload(self, **extra):
         payload = {"session_id": self.session_id, "hook_event_name": "SessionStart",
                    "source": "compact", "cwd": self.repo}
-        return self.run(["--reorient"], payload)
+        payload.update(extra)
+        return payload
+
+    def run_reorient(self):
+        return self.run(["--reorient"], self.reorient_payload())
 
     def digest_path(self):
         return os.path.join(self.cfg, "state", "handoff", "%s.digest.md" % self.session_id)
@@ -669,10 +673,9 @@ def case_reorient_ok_names_prompt_and_digest():
         check("reorient-ok: names the per-session handoff path", c.handoff_path() in out,
               "stdout: %r" % out)
 
-        # A subagent's SessionStart (source compact) carries its own agent_id and the parent's session_id and
+        # An agent's SessionStart (source compact) carries its own agent_id and the parent's session_id and
         # transcript_path. Only agent_id tells it apart, so it gets no compaction order: no prompt, no handoff path.
-        agent = {"session_id": c.session_id, "transcript_path": tpath, "hook_event_name": "SessionStart",
-                 "source": "compact", "cwd": c.repo, "agent_id": "a7c133e7ebe87e487", "agent_type": "probe:agent"}
+        agent = c.reorient_payload(transcript_path=tpath, agent_id="a7c133e7ebe87e487", agent_type="probe:agent")
         proc = c.run(["--reorient"], agent)
         out = proc.stdout or ""
         check("reorient-agent: an agent's SessionStart (compact) names no prompt file", c.prompt_path() not in out,

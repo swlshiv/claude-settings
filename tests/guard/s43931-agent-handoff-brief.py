@@ -1,6 +1,6 @@
 # section 43931
 FAMILY = "agent-handoff-brief"
-# A subagent writes its parent session's handoff only when its brief names that handoff file. The subagent shares the
+# An agent writes its parent session's handoff only when its brief names that handoff file. The agent shares the
 # parent's session_id, so the payload carries the parent's session and its own agent_id. Its brief is the Agent spawn's
 # prompt in the parent's transcript, tied to the agent by the launch result's agentId, and the first user record of the
 # agent's own transcript under <parent>/subagents/. Each fixture writes both places, so the guard reads either. The handoff
@@ -8,7 +8,7 @@ FAMILY = "agent-handoff-brief"
 # family is this rule's alone. The main-session row shows the same write allowed.
 AB_RULE = "agent-handoff-brief"                 # the rule id the deny rows name. RULE_FAILS needs one on every deny row, so this
                                                 # is a named choice: the builder's refusal prints this id, or this one constant changes
-AB_AGENT = "e91c4a7d2b5f0836"                   # the subagent's id on its payload and in its launch result
+AB_AGENT = "e91c4a7d2b5f0836"                   # the agent's id on its payload and in its launch result
 AB_DIR = os.path.join(ROOT, "ab-brief")         # the parent transcripts and the agent files beside them
 AB_NAMED_T = os.path.join(AB_DIR, "named", "session.jsonl")   # the parent transcript whose spawn names the handoff
 AB_PLAIN_T = os.path.join(AB_DIR, "plain", "session.jsonl")   # the parent transcript whose spawn names no handoff
@@ -39,19 +39,19 @@ def _build_ab():
 
 lazy_fixture([AB_DIR], _build_ab)
 
-add("agent-handoff-brief: a subagent's Write to its parent's handoff, whose brief names no handoff, is refused, naming the handoff",
+add("agent-handoff-brief: an agent's Write to its parent's handoff, whose brief names no handoff, is refused, naming the handoff",
     "deny", AB_RULE, tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_AGENT,
     transcript=AB_PLAIN_T, carries=(AB_HANDOFF,), file_path=AB_HANDOFF, content=hs_text())
-add("agent-handoff-brief: a subagent's Edit of its parent's handoff, whose brief names no handoff, is refused, naming the handoff",
+add("agent-handoff-brief: an agent's Edit of its parent's handoff, whose brief names no handoff, is refused, naming the handoff",
     "deny", AB_RULE, tool="Edit", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_AGENT,
     transcript=AB_PLAIN_T, carries=(AB_HANDOFF,), file_path=AB_HANDOFF,
     old_string="# Handoff", new_string="# Handoff (edited by the agent)")
 add("agent-handoff-brief: the main session's Write to its handoff passes, silently",
     "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, silent=True,
     transcript=AB_PLAIN_T, file_path=AB_HANDOFF, content=hs_text())
-add("agent-handoff-brief: a subagent whose brief names the handoff writes it and passes, silently",
+add("agent-handoff-brief: an agent whose brief names the handoff writes it and passes, silently",
     "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_AGENT, silent=True,
     transcript=AB_NAMED_T, file_path=AB_HANDOFF, content=hs_text())
-add("agent-handoff-brief: a subagent's Write to another file passes, silently",
+add("agent-handoff-brief: an agent's Write to another file passes, silently",
     "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_AGENT, silent=True,
     transcript=AB_PLAIN_T, file_path=AB_OTHER, content="notes\n")

@@ -1244,7 +1244,7 @@ def _ah_stop_late_agent_not_required():
 
 @ah_timed
 def _ah_stop_early_agent_still_required():
-    """Twin, green on main: a background agent launched before the handoff was rewritten, still running at Stop, is still
+    """Control for the late case: a background agent launched before the handoff was rewritten, still running at Stop, stays
     required. A rewrite that does not name its id is refused at Stop, and the reason names the agent."""
     proc, why = _ah_rewrite_with_live_agent("live-early", AH_EARLY, 9)
     if why:
