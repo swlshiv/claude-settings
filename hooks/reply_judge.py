@@ -167,14 +167,14 @@ JUDGE_RULE = "reply-judge"  # the guard.log rule when the reason names none of J
 REPLY_MAX = 12000  # the prompt rides stdin, so no argv cap; the clip bounds cost and latency only (unmeasured)
 # The read list bounds the prompt by size, not by a count of entries: the newest entries that fit READS_MAX characters
 # ride, each cut to READ_ITEM_MAX. Both are unmeasured guesses; the guard.log durations show whether the prompt grew.
-READS_MAX = 3000  # time-pinned-ok: our own clip on what the judge reads, no outsider sets it; it bounds cost and latency only, and a cut list only makes the note less likely
-READ_ITEM_MAX = 200  # time-pinned-ok: our own clip on one read in the judge's list, no outsider sets it; it bounds cost and latency only
+READS_MAX = 3000  # time-pinned-ok: a size cap in characters, not an item count, the form the owner ruling 14:10 CST Dec 12 (fb-1410-7): static limits are the allowed form only when they are file size or token based; it bounds cost and latency only, and a cut list only makes the note less likely
+READ_ITEM_MAX = 200  # time-pinned-ok: a size cap in characters on one entry, not an item count, the form the owner ruling 14:10 CST Dec 12 (fb-1410-7): static limits are the allowed form only when they are file size or token based; it bounds cost and latency only
 # Claude Code keeps each agent's records in <session>/subagents/agent-*.jsonl beside the main transcript, not in it. The
 # newest files are read until AGENT_FILES_BYTES_MAX bytes are taken; a file left out makes the list partial (unmeasured guess).
-AGENT_FILES_BYTES_MAX = 20 * 1024 * 1024  # time-pinned-ok: our own read bound on agent files, no outsider sets it; a cut makes the list partial, never a refusal
+AGENT_FILES_BYTES_MAX = 20 * 1024 * 1024  # time-pinned-ok: a size cap in bytes, the form the owner ruling 14:10 CST Dec 12 (fb-1410-7): static limits are the allowed form only when they are file size or token based; a cut makes the list partial, never a refusal
 # The main transcript is read from its end back to the last compaction, but never more than this many bytes; a cut makes the
 # list partial (unmeasured guess; sessions of 87-224 MB read in 0.8 s and 490 MB whole).
-MAIN_TRANSCRIPT_BYTES_MAX = 8 * 1024 * 1024  # time-pinned-ok: our own read bound on the main transcript, no outsider sets it; a cut makes the list partial, never a refusal
+MAIN_TRANSCRIPT_BYTES_MAX = 8 * 1024 * 1024  # time-pinned-ok: a size cap in bytes, the form the owner ruling 14:10 CST Dec 12 (fb-1410-7): static limits are the allowed form only when they are file size or token based; a cut makes the list partial, never a refusal
 # Words that say nothing about a claim; the keyword pass of read_list drops them from the reply and from each read.
 STOPWORDS = frozenset(
     "a about all also an and any are as at be been being but by can could did do does done each for from had has have how "
