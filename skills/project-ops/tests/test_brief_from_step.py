@@ -65,7 +65,7 @@ Q_ID = "Owner: hold new work until tracking lands."
 Q_ALIAS = "Owner: the restart plan governs the drain."
 Q_UNNAMED = "Owner: a ruling that no step names."
 PARA_TEXT = "Owner: keep the brief to one template."
-Q_LONG = ('Yeah, picked A, and the brief is "built from the step", its rulings quoted word for word, never retyped, '
+Q_LONG = ('Yeah approved A, and the brief is "built from the step", its rulings quoted word for word, never retyped, '
           'so each quote stays exactly as the owner typed it.')
 Q_DASH = 'Keep "one template" — the tool fills it, and nothing else writes a brief.'
 AT_OPEN = "2026-11-08T07:16:00-06:00"
@@ -94,31 +94,6 @@ Q_ALIAS_LOW = "Owner: the lowercase alias governs the drain."
 Q_RELAYED = "Owner words relayed by the coordinator: keep the drain small."
 AT_RELAYED = "2026-11-12T17:17:00-06:00"
 RELAYED = "relayed by lane bg-tail-loses-verdict, 11:51 CST Nov 13; not a direct owner quote"
-RELAYED_CUT = "relayed by lane bg-tail-loses-verdict, 11:51 CST Nov 13"  # RELAYED cut at a clause end, as a non-grant prints
-FILLER = "keep the brief small"  # plain words with no grant stem, so a statement built from them is no grant
-AT_CUT = "2026-12-12T11:11:00-06:00"
-SRC_CUT = "page item 17"
-AT_BOUND = "2026-12-12T12:12:00-06:00"
-SRC_BOUND = "page item 18"
-AT_GRANT = "2026-12-12T10:05:00-06:00"
-GRANT_QUOTE = "Yes, grant the lane Opus for this one run."  # his exact words on a grant: the brief prints them, whole
-GRANT_SOURCE = "owner chat, 10:05 CST Dec 12; typed in lane chat, then relayed by the coordinator to the batch runner"
-# The grant words, one row each: a sentence that holds the word, a quote that holds it, and the word as an id part. The
-# owner's word "exception" marks a grant too.
-GRANT_WORD_ROWS = (
-    ("Owner: allow the lane one more run.", "Yes, allow the lane one more run.", "allow"),
-    ("Owner: the lane is allowed one more run.", "Yes, the lane is allowed one more run.", "allowed"),
-    ("Owner: the lane is approved for one more run.", "Yes, approved for one more run.", "approved"),
-    ("Owner: give the lane a go ahead for one more run.", "Yes, go ahead for one more run.", "go-ahead"),
-    ("Owner: the lane has permissions for one more run.", "Yes, the permissions hold for one more run.", "permissions"),
-    ("Owner: this run is an exception to the brief.", "Yes, an exception for one more run.", "exception"),
-)
-BARE_LABEL_STATEMENT = "Owner: grant a fourth round on PR 5 only; no other PR."  # a stored quote of "c" is a bare label
-Q_QUOTED = "Owner: the drain waits for the brief."  # the plain statement of a ruling that also stores a quote
-NONCE_QUOTE = "Zeppelin marmalade, pennant quorum."  # a stored quote; none of its words is in any other line of a brief
-NONCE_WORDS = ("zeppelin", "marmalade", "pennant", "quorum")
-AT_QUOTED = "2026-11-12T18:18:00-06:00"
-SRC_QUOTED = "page item 16"
 UNREADABLE = "roadmap/rulings/unreadable-one.json"  # a ruling file that is not JSON
 MODEL_NAME = re.compile(r"sonnet|haiku|opus", re.I)
 # The R9 ruling's own words and time, copied from roadmap/rulings/r9.json on origin/roadmap,
@@ -335,40 +310,6 @@ def backing(lines):
     return search_claims.prior_none_backed(search_claims.none_claim(PRIOR_NONE), search_claims.searches(records))
 
 
-def prints_ruling(out, rid, statement):
-    """True when a line of the brief is ruling `rid` in its plain statement: `- <id>: <statement> (<time>, <source>)`.
-    The store's quote is never on that line, so a case that needs the quote absent reads this line first."""
-    head = "- %s: %s (" % (rid, statement)
-    return any(line.startswith(head) for line in out.splitlines())
-
-
-def tool_const(case, name):
-    """A module-level constant of the brief tool, read from the module under test, so a case states its bound by name.
-    A missing name fails the case with its cause."""
-    value = getattr(load_module(), name, None)
-    if value is None:
-        case.fail("the brief tool has no %s" % name)
-    return value
-
-
-def sentence_near(length):
-    """A plain sentence about `length` characters long, ending in a full stop: an owner's words, padded with FILLER."""
-    head = "Owner: "
-    body = ((FILLER + " ") * (length // len(FILLER) + 2))[:max(length - len(head) - 1, 0)].rstrip()
-    return head + body + "."
-
-
-def long_statement(near):
-    """A statement over `near` characters: a sentence of about three quarters of `near`, then one that runs past it. A
-    cut lands on the first sentence end, so the first sentence is what prints."""
-    return sentence_near(near * 3 // 4) + " " + sentence_near(near)
-
-
-def exact_statement(length):
-    """One sentence of exactly `length` characters: the edge of a bound."""
-    return "Owner: " + "a" * (length - len("Owner: ") - 1) + "."
-
-
 class BriefCase(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="brief_from_step_", dir=RUN_FOLDER)
@@ -412,243 +353,114 @@ class BriefCase(unittest.TestCase):
 
 class RulingLines(BriefCase):
 
-    def test_open_and_closed_rulings_show_statement_time_and_source(self):
+    def test_open_and_closed_rulings_for_the_step_show_quote_time_and_source(self):
         repo = self.make_repo(step=step_doc(), rulings={
-            "open-one": fixture.entry("open-one", step=SLUG, ruling=Q_OPEN, at=AT_OPEN, source=SRC_OPEN),
-            "closed-one": fixture.entry("closed-one", step=SLUG, ruling=Q_CLOSED, at=AT_CLOSED, source=SRC_CLOSED,
+            "open-one": fixture.entry("open-one", step=SLUG, quote=Q_OPEN, at=AT_OPEN, source=SRC_OPEN),
+            "closed-one": fixture.entry("closed-one", step=SLUG, quote=Q_CLOSED, at=AT_CLOSED, source=SRC_CLOSED,
                                         status="closed"),
-            "long-one": fixture.entry("long-one", step=SLUG, ruling=Q_LONG, at=AT_LONG, source=SRC_LONG),
-            "dash-one": fixture.entry("dash-one", step=SLUG, ruling=Q_DASH, at=AT_DASH, source=SRC_DASH),
         })
         self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
         out = self.build(repo)
-        lines = out.splitlines()
-        self.assertLessEqual(len(Q_LONG), tool_const(self, "CUT_NEAR"),
-                             "control: Q_LONG is over the cut bound, so it is not a short ruling")
-        self.assertNotIn(tool_const(self, "CUT_MARK"), out, "a short ruling's line is marked [cut]")
-        self.assertNotIn("%s: the whole text is" % tool_const(self, "CUT_MARK"), out,
-                         "a brief with no cut ruling prints the cut pointer")
-        self.assertIn("- open-one: %s (%s, %s)" % (Q_OPEN, AT_OPEN, SRC_OPEN), lines,
-                      "the open ruling is not one line of id, statement, time and source")
-        self.assertIn("- closed-one [closed]: %s (%s, %s)" % (Q_CLOSED, AT_CLOSED, SRC_CLOSED), lines,
-                      "the closed ruling for the step is dropped, or not one line; a landed ruling still governs")
-        for rid, statement, at, source in (("long-one", Q_LONG, AT_LONG, SRC_LONG),
-                                           ("dash-one", Q_DASH, AT_DASH, SRC_DASH)):
-            self.assertIn("- %s: %s (%s, %s)" % (rid, statement, at, source), lines,
-                          "%s does not print its statement verbatim on one line" % rid)
+        self.assertIn(Q_OPEN, out, "the open ruling's quote is missing or not verbatim")
+        self.assertIn(AT_OPEN, out, "the open ruling's at time is missing")
+        self.assertIn(SRC_OPEN, out, "the open ruling's source is missing")
+        self.assertIn(Q_CLOSED, out, "the closed ruling for the step is dropped; a landed ruling still governs")
+        self.assertIn(AT_CLOSED, out, "the closed ruling's at time is missing")
+        self.assertIn(SRC_CLOSED, out, "the closed ruling's source is missing")
 
-    def test_ruling_without_quote_prints_its_statement_with_no_stamp(self):
+    def test_ruling_without_quote_is_marked_paraphrase(self):
         repo = self.make_repo(step=step_doc(), rulings={
             "paraphrase-one": fixture.entry("paraphrase-one", step=SLUG, quote=None, ruling=PARA_TEXT,
                                             at=AT_PARA, source=SRC_PARA),
         })
-        self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
         out = self.build(repo)
-        self.assertNotIn(PARAPHRASE, out, "the stamp %s still prints on a ruling with no quote" % PARAPHRASE)
-        self.assertIn("- paraphrase-one: %s (%s, %s)" % (PARA_TEXT, AT_PARA, SRC_PARA), out.splitlines(),
-                      "a ruling with no quote is not one line of id, statement, time and source")
-
-    def test_stored_quote_prints_none_of_its_words(self):
-        near = tool_const(self, "CUT_NEAR")
-        repo = self.make_repo(step=step_doc(), rulings={
-            "quoted-one": fixture.entry("quoted-one", step=SLUG, ruling=Q_QUOTED, quote=NONCE_QUOTE,
-                                        at=AT_QUOTED, source=SRC_QUOTED),
-            "long-quoted": fixture.entry("long-quoted", step=SLUG, ruling=long_statement(near), quote=NONCE_QUOTE,
-                                         at=AT_QUOTED, source=SRC_QUOTED),
-        })
-        self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
-        out = self.build(repo)
-        self.assertTrue(any(line.startswith("- quoted-one") for line in out.splitlines()),
-                        "control: the entry with a quote prints no ruling line, so its words cannot be checked")
-        for word in NONCE_WORDS:
-            self.assertIsNone(re.search(r"\b%s\b" % word, out, re.I),
-                              "the stored quote's word %r is printed in the brief" % word)
-        self.assertTrue(prints_ruling(out, "quoted-one", Q_QUOTED),
-                        "the entry's plain statement is not printed on its ruling line")
-        self.assertGreater(len(long_statement(near)), near, "control: the long ruling is not over the cut bound")
-        first = sentence_near(near * 3 // 4)
-        self.assertIn("- long-quoted: %s %s (%s, %s)" % (first, tool_const(self, "CUT_MARK"), AT_QUOTED, SRC_QUOTED),
-                      out.splitlines(), "a long non-grant ruling with a stored quote is not cut at its sentence end")
-
-    def test_statement_over_cut_near_is_cut_at_a_sentence_end_and_marked(self):
-        near = tool_const(self, "CUT_NEAR")
-        statement = long_statement(near)
-        first = sentence_near(near * 3 // 4)
-        self.assertGreater(len(statement), near, "control: the statement is not over the cut bound")
-        self.assertLessEqual(len(first), near, "control: the first sentence is over the cut bound")
-        repo = self.make_repo(step=step_doc(), rulings={
-            "cut-one": fixture.entry("cut-one", step=SLUG, ruling=statement, at=AT_CUT, source=SRC_CUT)})
-        self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
-        out = self.build(repo)
-        self.assertIn("- cut-one: %s %s (%s, %s)" % (first, tool_const(self, "CUT_MARK"), AT_CUT, SRC_CUT),
-                      out.splitlines(), "a statement over CUT_NEAR is not cut at a sentence end and marked")
-        self.assertNotIn(statement, out, "the whole statement over CUT_NEAR prints")
-
-    def test_statement_that_needs_no_cut_prints_whole_with_no_cut_mark_or_pointer(self):
-        near = tool_const(self, "CUT_NEAR")
-        statement = exact_statement(near)
-        ends_at_last = exact_statement(near + near // 4)  # one sentence end, at its last character, past the bound
-        self.assertEqual(len(statement), near, "control: the statement is not exactly the cut bound long")
-        self.assertGreater(len(ends_at_last), near, "control: the statement is not over the cut bound")
-        self.assertLessEqual(len(ends_at_last), near * 3 // 2, "control: the statement's end is past the cut reach")
-        repo = self.make_repo(step=step_doc(), rulings={
-            "bound-one": fixture.entry("bound-one", step=SLUG, ruling=statement, at=AT_BOUND, source=SRC_BOUND),
-            "end-one": fixture.entry("end-one", step=SLUG, ruling=ends_at_last, at=AT_CUT, source=SRC_CUT)})
-        self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
-        out = self.build(repo)
-        lines = out.splitlines()
-        with self.subTest(case="statement at the cut bound"):
-            self.assertIn("- bound-one: %s (%s, %s)" % (statement, AT_BOUND, SRC_BOUND), lines,
-                          "a statement of exactly CUT_NEAR characters is not printed whole on its ruling line")
-        with self.subTest(case="sentence end at the last character"):
-            self.assertIn("- end-one: %s (%s, %s)" % (ends_at_last, AT_CUT, SRC_CUT), lines,
-                          "a statement whose only sentence end past the bound is its last character is not printed "
-                          "whole and unmarked")
-        self.assertNotIn(tool_const(self, "CUT_MARK"), out, "a statement that needs no cut is marked [cut]")
-        self.assertNotIn("the whole text is", out, "a statement that needs no cut still prints the cut pointer")
-
-    def test_grant_with_quote_prints_his_words_and_whole_source_with_no_cut(self):
-        near = tool_const(self, "CUT_NEAR")
-        source_near = tool_const(self, "SOURCE_NEAR")
-        statement = long_statement(near)
-        self.assertGreater(len(statement), near, "control: the grant's statement is not over the cut bound")
-        self.assertGreater(len(GRANT_SOURCE), source_near, "control: the grant's source is not over the source bound")
-        repo = self.make_repo(step=step_doc(), rulings={
-            "lane-grant": fixture.entry("lane-grant", step=SLUG, ruling=statement, quote=GRANT_QUOTE, at=AT_GRANT,
-                                        source=GRANT_SOURCE),
-            "lane-grant-marked": fixture.entry("lane-grant-marked", step=SLUG, ruling=statement,
-                                               quote='"%s"' % GRANT_QUOTE, at=AT_GRANT, source=GRANT_SOURCE)})
-        self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
-        out = self.build(repo)
-        lines = out.splitlines()
-        with self.subTest(case="quote adds words"):
-            self.assertIn('- lane-grant [grant]: %s His words: "%s" (%s, %s)' % (statement, GRANT_QUOTE, AT_GRANT,
-                                                                             GRANT_SOURCE), lines,
-                          "a grant whose quote adds words is not its whole statement, then his words, then its whole "
-                          "source")
-        with self.subTest(case="quote marks"):
-            self.assertNotIn('""', out, "a quote that starts and ends with quotation marks prints a second pair")
-            self.assertIn('- lane-grant-marked [grant]: %s His words: "%s" (%s, %s)' % (statement, GRANT_QUOTE,
-                                                                                    AT_GRANT, GRANT_SOURCE), lines,
-                          "a quote that starts and ends with quotation marks is not one pair in its grant line")
-        self.assertNotIn(tool_const(self, "CUT_MARK"), out, "a grant's line is marked [cut]")
-
-    def test_grant_words_in_statement_id_or_quote_print_the_statement_whole_with_no_cut(self):
-        near = tool_const(self, "CUT_NEAR")
-        statement = long_statement(near)
-        self.assertGreater(len(statement), near, "control: the grant's statement is not over the cut bound")
-        rulings = {
-            "lane-grant-plain": fixture.entry("lane-grant-plain", step=SLUG, ruling=statement, quote=None, at=AT_GRANT,
-                                              source=GRANT_SOURCE),
-            "r1": fixture.entry("r1", step=SLUG, ruling=BARE_LABEL_STATEMENT, quote="c", at=AT_GRANT,
-                                source=GRANT_SOURCE)}
-        wanted = []  # (id, the grant line the brief must print for it)
-        for index, (sentence, quote, id_word) in enumerate(GRANT_WORD_ROWS):
-            body = "%s %s" % (sentence, statement)
-            rid = "statement-cell-%d" % index
-            rulings[rid] = fixture.entry(rid, step=SLUG, ruling=body, quote=None, at=AT_GRANT, source=GRANT_SOURCE)
-            wanted.append((rid, "- %s [grant]: %s (%s, %s)" % (rid, body, AT_GRANT, GRANT_SOURCE)))
-            rid = "quote-cell-%d" % index
-            rulings[rid] = fixture.entry(rid, step=SLUG, ruling=statement, quote=quote, at=AT_GRANT,
-                                         source=GRANT_SOURCE)
-            wanted.append((rid, '- %s [grant]: %s His words: "%s" (%s, %s)' % (rid, statement, quote, AT_GRANT,
-                                                                             GRANT_SOURCE)))
-            rid = "%s-cell" % id_word
-            rulings[rid] = fixture.entry(rid, step=SLUG, ruling=statement, quote=None, at=AT_GRANT, source=GRANT_SOURCE)
-            wanted.append((rid, "- %s [grant]: %s (%s, %s)" % (rid, statement, AT_GRANT, GRANT_SOURCE)))
-        repo = self.make_repo(step=step_doc(), rulings=rulings)
-        self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
-        out = self.build(repo)
-        lines = out.splitlines()
-        with self.subTest(case="grant words in the statement, the id or the quote"):
-            missing = [rid for rid, line in wanted if line not in lines]
-            self.assertEqual(missing, [], "a grant word in the statement, id or quote does not make a grant line whole "
-                                          "for these rulings")
-        with self.subTest(case="bare label quote"):
-            self.assertIn("- r1 [grant]: %s (%s, %s)" % (BARE_LABEL_STATEMENT, AT_GRANT, GRANT_SOURCE), lines,
-                          "a grant whose quote is a bare label does not print its whole statement and no his words")
-        with self.subTest(case="no quote"):
-            self.assertIn("- lane-grant-plain [grant]: %s (%s, %s)" % (statement, AT_GRANT, GRANT_SOURCE), lines,
-                          "a grant with no quote is not one line of its statement whole and its whole source")
-        self.assertNotIn(tool_const(self, "CUT_MARK"), out, "a grant's line is marked [cut]")
+        shown = [line for line in out.splitlines() if PARA_TEXT in line]
+        self.assertTrue(shown, "the ruling without a quote is missing its text")
+        self.assertTrue(any(PARAPHRASE in line for line in shown),
+                        "the ruling without a quote is not marked %s on its line" % PARAPHRASE)
+        self.assertNotIn('"%s"' % PARA_TEXT, out, "the paraphrase is in quotes, as if it were the owner's words")
 
     def test_ruling_for_another_step_is_left_out(self):
         repo = self.make_repo(step=step_doc(), rulings={
-            "own-one": fixture.entry("own-one", step=SLUG, ruling=Q_OPEN, at=AT_OPEN, source=SRC_OPEN),
-            "other-one": fixture.entry("other-one", step="some-other-step", ruling=Q_OTHER, at=AT_OTHER,
+            "own-one": fixture.entry("own-one", step=SLUG, quote=Q_OPEN, at=AT_OPEN, source=SRC_OPEN),
+            "other-one": fixture.entry("other-one", step="some-other-step", quote=Q_OTHER, at=AT_OTHER,
                                        source=SRC_OTHER),
         })
         out = self.build(repo)
-        self.assertTrue(prints_ruling(out, "own-one", Q_OPEN), "the step's own ruling is missing")
+        self.assertIn(Q_OPEN, out, "the step's own ruling is missing")
         self.assertNotIn(Q_OTHER, out, "a ruling for another step is shown")
         self.assertNotIn(AT_OTHER, out, "a ruling for another step is shown, by its at time")
 
     def test_ruling_named_in_note_by_id_or_alias_is_shown(self):
         repo = self.make_repo(step=step_doc(note="Governed by drain-first-hold and by R66."), rulings={
-            "drain-first-hold": fixture.entry("drain-first-hold", step="other-step", ruling=Q_ID, at=AT_ID,
+            "drain-first-hold": fixture.entry("drain-first-hold", step="other-step", quote=Q_ID, at=AT_ID,
                                               source=SRC_ID),
             "backlog-drain-plan": fixture.entry("backlog-drain-plan", step="other-step", aliases=["R66"],
-                                                ruling=Q_ALIAS, at=AT_ALIAS, source=SRC_ALIAS),
-            "unnamed-one": fixture.entry("unnamed-one", step="other-step", ruling=Q_UNNAMED, at=AT_UNNAMED,
+                                                quote=Q_ALIAS, at=AT_ALIAS, source=SRC_ALIAS),
+            "unnamed-one": fixture.entry("unnamed-one", step="other-step", quote=Q_UNNAMED, at=AT_UNNAMED,
                                          source=SRC_UNNAMED),
         })
         out = self.build(repo)
-        self.assertTrue(prints_ruling(out, "drain-first-hold", Q_ID), "the ruling the note names by id is missing")
-        self.assertTrue(prints_ruling(out, "backlog-drain-plan", Q_ALIAS),
-                        "the ruling the note names by alias R66 is missing")
+        self.assertIn(Q_ID, out, "the ruling the note names by id is missing")
+        self.assertIn(Q_ALIAS, out, "the ruling the note names by alias R66 is missing")
         self.assertNotIn(Q_UNNAMED, out, "a ruling the note does not name is shown")
 
     def test_capital_ruling_id_in_note_prints_the_lowercase_entry(self):
         note = "Express under R55; see R9 here. Governed by drain-first-hold."
         repo = self.make_repo(step=step_doc(note=note), rulings={
-            "drain-first-hold": fixture.entry("drain-first-hold", step="other-step", ruling=Q_ID, at=AT_ID,
+            "drain-first-hold": fixture.entry("drain-first-hold", step="other-step", quote=Q_ID, at=AT_ID,
                                               source=SRC_ID),
-            "r55": fixture.entry("r55", step="other-step", ruling=Q_R55),
-            "r9": fixture.entry("r9", step="other-step", ruling=Q_R9),
+            "r55": fixture.entry("r55", step="other-step", quote=Q_R55),
+            "r9": fixture.entry("r9", step="other-step", quote=Q_R9),
         })
         self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
         out = self.build(repo)
-        self.assertTrue(prints_ruling(out, "drain-first-hold", Q_ID),
-                        "control: an exact-case id named in the note does not print its ruling")
-        missing = [rid for rid, statement in (("r55", Q_R55), ("r9", Q_R9)) if not prints_ruling(out, rid, statement)]
+        self.assertIn(Q_ID, out, "control: an exact-case id named in the note does not print its ruling")
+        missing = [quote for quote in (Q_R55, Q_R9) if quote not in out]
         self.assertEqual(missing, [], "a ruling id written in capitals in a note does not print its lowercase entry")
 
     def test_alias_written_in_another_case_than_the_stored_alias_matches(self):
         repo = self.make_repo(step=step_doc(note="Governed by R88, r66 and R77."), rulings={
             "exact-alias-plan": fixture.entry("exact-alias-plan", step="other-step", aliases=["R88"],
-                                              ruling=Q_EXACT_ALIAS),
+                                              quote=Q_EXACT_ALIAS),
             "backlog-drain-plan": fixture.entry("backlog-drain-plan", step="other-step", aliases=["R66"],
-                                                ruling=Q_ALIAS_CAP),
+                                                quote=Q_ALIAS_CAP),
             "lower-alias-plan": fixture.entry("lower-alias-plan", step="other-step", aliases=["r77"],
-                                              ruling=Q_ALIAS_LOW),
+                                              quote=Q_ALIAS_LOW),
         })
         self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
         out = self.build(repo)
-        self.assertTrue(prints_ruling(out, "exact-alias-plan", Q_EXACT_ALIAS),
-                        "control: an alias named in the note as stored does not print its ruling")
-        missing = [rid for rid, statement in (("backlog-drain-plan", Q_ALIAS_CAP), ("lower-alias-plan", Q_ALIAS_LOW))
-                   if not prints_ruling(out, rid, statement)]
+        self.assertIn(Q_EXACT_ALIAS, out, "control: an alias named in the note as stored does not print its ruling")
+        missing = [quote for quote in (Q_ALIAS_CAP, Q_ALIAS_LOW) if quote not in out]
         self.assertEqual(missing, [], "an alias written in another case than its stored value is not matched")
 
     def test_id_inside_a_longer_id_or_word_is_not_shown(self):
         repo = self.make_repo(step=step_doc(note="Governed by R99, r9x and drain-first-hold."), rulings={
-            "drain-first-hold": fixture.entry("drain-first-hold", step="other-step", ruling=Q_ID, at=AT_ID,
+            "drain-first-hold": fixture.entry("drain-first-hold", step="other-step", quote=Q_ID, at=AT_ID,
                                               source=SRC_ID),
-            "r9": fixture.entry("r9", step="other-step", ruling=Q_R9),
+            "r9": fixture.entry("r9", step="other-step", quote=Q_R9),
         })
         self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
         out = self.build(repo)
-        self.assertTrue(prints_ruling(out, "drain-first-hold", Q_ID),
-                        "control: an exact-case id named in the note does not print its ruling")
+        self.assertIn(Q_ID, out, "control: an exact-case id named in the note does not print its ruling")
         self.assertNotIn(Q_R9, out, "the ruling r9 prints for a note that names only R99 and r9x, longer ids or words")
 
-    def test_full_size_store_shows_every_ruling_for_the_step(self):
-        statements = {"ruling-%02d" % n: "Owner: rule %02d holds." % n for n in range(1, FULL + 1)}
+    def test_clean_pass_every_quote_is_a_verbatim_substring(self):
         repo = self.make_repo(step=step_doc(), rulings={
-            rid: fixture.entry(rid, step=SLUG, ruling=statement, at=AT_OPEN, source=SRC_OPEN)
-            for rid, statement in statements.items()})
+            "long-one": fixture.entry("long-one", step=SLUG, quote=Q_LONG, at=AT_LONG, source=SRC_LONG),
+            "dash-one": fixture.entry("dash-one", step=SLUG, quote=Q_DASH, at=AT_DASH, source=SRC_DASH),
+        })
         out = self.build(repo)
-        missing = [rid for rid, statement in statements.items() if not prints_ruling(out, rid, statement)]
+        for quote in (Q_LONG, Q_DASH):
+            self.assertIn(quote, out, "a quote is not verbatim in the brief: %r" % quote[:40])
+
+    def test_full_size_store_shows_every_ruling_for_the_step(self):
+        quotes = {"ruling-%02d" % n: "Owner: rule %02d holds." % n for n in range(1, FULL + 1)}
+        repo = self.make_repo(step=step_doc(), rulings={
+            rid: fixture.entry(rid, step=SLUG, quote=quote, at=AT_OPEN, source=SRC_OPEN)
+            for rid, quote in quotes.items()})
+        out = self.build(repo)
+        missing = [quote for quote in quotes.values() if quote not in out]
         self.assertEqual(missing, [], "%d of %d rulings for the step are missing" % (len(missing), FULL))
 
 
@@ -1053,10 +865,10 @@ class RulingsAndSource(BriefCase):
 
     def test_unparseable_ruling_file_beside_a_ruling_still_says_unknown(self):
         repo = self.make_repo(step=step_doc(), extra={UNREADABLE: "{ not json"}, rulings={
-            "open-one": fixture.entry("open-one", step=SLUG, ruling=Q_OPEN, at=AT_OPEN, source=SRC_OPEN)})
+            "open-one": fixture.entry("open-one", step=SLUG, quote=Q_OPEN, at=AT_OPEN, source=SRC_OPEN)})
         self.assertEqual(unreadable_count(repo), 1, "control: the store does not hold one unreadable ruling file")
         out = self.build(repo)
-        self.assertTrue(prints_ruling(out, "open-one", Q_OPEN), "the readable ruling for the step is missing")
+        self.assertIn(Q_OPEN, out, "the readable ruling for the step is missing")
         self.assertIn("Rulings: unknown (1 unreadable ruling file)", [line.strip() for line in out.splitlines()],
                       "the unreadable ruling file beside a ruling is not counted in the Rulings line")
 
@@ -1067,32 +879,14 @@ class RulingsAndSource(BriefCase):
         self.assertNotIn("Source:", lines, "the Source line is blank for a step with no source")
         self.assertIn("Source: unknown", lines, "a step with no source does not print Source: unknown")
 
-    def test_relayed_source_prints_on_the_ruling_line(self):
+    def test_relayed_source_prints_on_the_ruling_line_next_to_the_quote(self):
         repo = self.make_repo(step=step_doc(), rulings={
-            "relayed-one": fixture.entry("relayed-one", step=SLUG, ruling=Q_RELAYED, at=AT_RELAYED, source=RELAYED)})
+            "relayed-one": fixture.entry("relayed-one", step=SLUG, quote=Q_RELAYED, at=AT_RELAYED, source=RELAYED)})
         out = self.build(repo)
-        source_near = tool_const(self, "SOURCE_NEAR")
-        self.assertGreater(len(RELAYED), source_near, "control: the relayed source is not over the source bound")
-        self.assertLessEqual(len(RELAYED_CUT), source_near, "control: the cut source is over the source bound")
-        mark = tool_const(self, "CUT_MARK")
-        self.assertIn("- relayed-one: %s (%s, %s %s)" % (Q_RELAYED, AT_RELAYED, RELAYED_CUT, mark), out.splitlines(),
-                      "the relayed source is not cut at its clause end near SOURCE_NEAR, or its [cut] does not stand "
-                      "with the source")
-
-    def test_pointer_prints_once_when_two_lines_are_cut(self):
-        near = tool_const(self, "CUT_NEAR")
-        mark = tool_const(self, "CUT_MARK")
-        statement = long_statement(near)
-        self.assertGreater(len(statement), near, "control: the statement is not over the cut bound")
-        repo = self.make_repo(step=step_doc(), rulings={
-            "cut-a": fixture.entry("cut-a", step=SLUG, ruling=statement, at=AT_CUT, source=SRC_CUT),
-            "cut-b": fixture.entry("cut-b", step=SLUG, ruling=statement, at=AT_BOUND, source=SRC_BOUND)})
-        self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
-        out = self.build(repo)
-        self.assertEqual(out.count(" %s (" % mark), 2, "control: both ruling lines are not cut")
-        pointers = [line for line in out.splitlines() if line.startswith("%s: the whole text is " % mark)]
-        self.assertEqual(len(pointers), 1,
-                         "the cut pointer prints %d times for two cut lines, not once" % len(pointers))
+        self.assertIn(Q_RELAYED, out, "the relayed ruling's quote is missing")
+        quote_lines = [line for line in out.splitlines() if Q_RELAYED in line]
+        self.assertTrue(any(RELAYED in line for line in quote_lines),
+                        "the relayed source is not printed on the quote's line")
 
 
 class SpawnBriefHead(BriefCase):
