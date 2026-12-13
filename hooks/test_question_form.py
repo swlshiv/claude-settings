@@ -2161,7 +2161,7 @@ def case_past_rulings_caps_and_ranks():
     check("past rulings: question_form.past_rulings exists", callable(fn), "missing function")
     if not callable(fn):
         return
-    steps = {"s%02d" % i: "Ruling (owner): STEP%02d %s" % (i, " ".join(CAP_WORDS[:i])) for i in range(40)}
+    steps = {"s%02d" % i: "Ruling (owner, Dec 12): STEP%02d %s" % (i, " ".join(CAP_WORDS[:i])) for i in range(40)}
     steps["noise"] = "STEPNOISE %s" % " ".join(CAP_WORDS)  # no Ruling, owner or shiv, so never a candidate
     repo = tcj.make_repo("past-cap", steps=steps)
     candidates, unknown = fn(CAP_QUESTION, repo)
@@ -2171,6 +2171,135 @@ def case_past_rulings_caps_and_ranks():
           kept == list(range(10, 40)) and "STEPNOISE" not in text, "kept %s" % kept[:5])
     check("past rulings: a repo with no decision folder names closed page items as unknown",
           "closed page items" in str(unknown), str(unknown)[:200])
+
+
+# The step-note rule (Lane 2; owner grant "Yes, build", 16:48 CST Dec 12, 2026). A step sentence is a ruling only when
+# "ruling", "owner" or "shiv" stands as a word (not inside a slug or path) and the sentence holds a quoted phrase, a
+# ruling id, or a dated ruling/owner/shiv verb. Each negative shares "admin", "grant" or "ruleset" with the question,
+# so old code keeps it on the word alone; each check names the one cause that drops it.
+STEP_RULE_QUESTION = "Goal: decide whether the admin grant covers the ruleset change"
+STEP_RULE_DROPPED = {  # step id: (cause, note)
+    "bare-owner": ("a bare owner word with no quote, id or date", "Lane: owner, waiting on the admin grant."),
+    "undated-ruling": ("an undated Ruling (owner) with no quote or id", "Ruling (owner): keep the admin grant as is."),
+    "owner-slug": ("owner inside a slug", "The owner-gh-admin-grant step waits on the ruleset change."),
+    "shiv-path": ("shiv inside a path", "Read /srv/shivkit/grant-notes.md for the ruleset change."),
+    "time-beside-owner": ("a time beside owner with no pick verb", "Lane: none (owner 14:10 CST) for the admin grant."),
+    "apostrophe": ("an apostrophe in owner's and didn't is no quote", "The owner's lane didn't move the admin grant."),
+    "unpaired-double-quote": ("an unpaired double quote is no quote",
+                              'Owner said "keep the admin grant as is on the ruleset change.'),
+    "unpaired-single-quote": ("an unpaired single quote is no quote",
+                              "Owner said 'keep the admin grant as is on the ruleset change."),
+    "shiv-slash-path": ("shiv inside a /shiv/ path, with a date and a verb",
+                        "Copy the grant notes to /srv/shiv/ approved 2026-11-06 for the ruleset change."),
+    "shiv-path-end": ("shiv after a slash, with a date and a verb",
+                      "Copy the grant to /srv/shiv approved 2026-11-06 for the ruleset change."),
+    "backtick-possessive": ("an apostrophe after a backtick, closing a plural possessive, is no quote",
+                            "Lane 'waits on the `owners`' admin grant for the ruleset change."),
+    "paren-possessive": ("an apostrophe after a closing paren, closing a plural possessive, is no quote",
+                         "Lane 'waits on the (owners)' admin grant for the ruleset change."),
+    "star-possessive": ("an apostrophe after a closing star, closing a plural possessive, is no quote",
+                        "Lane 'waits on the *owners*' admin grant for the ruleset change."),
+    "own-lock": ("an own- word of two parts is no ruling id",
+                 "Owner: the own-lock step waits on the admin grant for the ruleset change."),
+    "own-branch": ("an own- word of two parts is no ruling id",
+                   "Owner: the own-branch step waits on the admin grant for the ruleset change."),
+    "own-worktree": ("an own- word of two parts is no ruling id",
+                     "Owner: the own-worktree step waits on the admin grant for the ruleset change."),
+    "own-site": ("an own- word of two parts is no ruling id",
+                 "Owner: the own-site step waits on the admin grant for the ruleset change."),
+}
+# step id: (cause, note), a real ruling the rule must keep. A twin is the same ruling with the shape under test moved to a
+# form the rule already keeps, so it stays kept on any form of the rule.
+STEP_RULE_KEPT = {
+    "dated-pick": ("a dated pick", "Owner picked option a on 2026-11-06 to keep the admin grant."),
+    "straight-quote": ("a straight double quote", 'Shiv said "keep the admin grant as is" on the ruleset change.'),
+    "curly-quote": ("a curly double quote", "Owner said “keep the admin grant” for the ruleset change."),
+    "ruling-id": ("a ruling id", "Owner ruling own-1016-a-merge-watch-same-exception covers the admin grant."),
+    "dated-ruling": ("a dated ruling", "Ruling (Dec 12): keep the admin grant as is."),
+    "time-zone-verb": ("a time and a time zone between owner and the verb",
+                       "Owner 14:10 CST approved option a to keep the admin grant."),
+    "month-day-verb": ("a month and day between owner and the verb",
+                       "Owner Dec 12 approved option a to keep the admin grant."),
+    "note-before-verb": ("a date, a time and zone, then a parenthesised note with the verb in it",
+                         "Owner 14:36 CST Nov 18 (page item 971, answered a): keep the admin grant as is."),
+    "comma-shiv": ("a comma, a date and a time, then a parenthesised note with the verb in it",
+                   "Shiv, Oct 30 12:44 CDT (waiting item 86, pick a): keep the admin grant as is."),
+    "quote-question": ("a double-quoted phrase with a ? inside",
+                       'Owner said "keep the admin grant? yes or no" for the ruleset change.'),
+    "quote-period": ("a double-quoted phrase with a period inside",
+                     'Owner said "keep the admin grant. Keep it as is" for the ruleset change.'),
+    "single-quote-dated": ("a single-quoted phrase beside a date and a time",
+                           "Owner 'go yes' 18:51 CST Dec 7 keeps the admin grant for the ruleset change."),
+    "single-quote-only": ("a single-quoted phrase with no verb or date",
+                          "Owner 'keep the admin grant as is' for the ruleset change."),
+    "note-twin": ("a dated verb after owner, the note after the date",
+                  "Owner answered a on 2026-11-18 (page item 971) to keep the admin grant."),
+    "comma-twin": ("a dated verb after shiv",
+                   "Shiv picked a on Oct 30 12:44 CDT (waiting item 86) to keep the admin grant."),
+    "double-quote-twin": ("a double-quoted phrase beside a date and a time",
+                          'Owner "go yes" 18:51 CST Dec 7 keeps the admin grant for the ruleset change.'),
+    "ruling-time-zone-far": ("a ruling with a time and zone more than 20 characters on, and no pick verb",
+                             "The admin grant ruling for the ruleset change stands (owner 15:56 CST Nov 13)."),
+    "ruling-time-only": ("a ruling with a time and zone and no date, and no pick verb",
+                         "The admin grant ruling for the ruleset change stands (owner 15:56 CST)."),
+    "ruling-date-far": ("a ruling with a month and day more than 20 characters off",
+                        "Ruling on the admin grant for the ruleset change stands, per the owner note of Dec 12."),
+    "colon-after-note": ("a colon after a parenthesised note, before the pick verb",
+                         "Owner 14:10 CST (page item 971): picked a to keep the admin grant for the ruleset change."),
+    "had-before-verb": ("a plain word, had, between owner and the pick verb",
+                        "Owner had picked a on 2026-11-06 to keep the admin grant for the ruleset change."),
+    "verb-before-shiv-note": ("the verb before shiv, named in a note with a date",
+                              "Ruled 2026-11-06 (shiv, waiting item 86): keep the admin grant as is for the ruleset change."),
+    "verb-before-owner-note": ("the verb before owner, named in a note with a month and day",
+                               "Ruled Dec 12 (owner, page item 971): keep the admin grant as is for the ruleset change."),
+    "own-quiet-hold": ("an own- id with no digits and three parts is an id",
+                       "Owner: own-quiet-hold covers the admin grant for the ruleset change."),
+    "backtick-closer": ("a single quote closed after a backtick on a singular word is a quote",
+                        "Owner said 'run the `grant`' for the ruleset change."),
+}
+
+
+def _step_lines(repo_name, steps, statuses=None):
+    """The candidate lines past_rulings gives for STEP_RULE_QUESTION over a repo whose step notes are `steps`."""
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("step rule: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return None
+    repo = tcj.make_repo(repo_name, steps=steps, statuses=statuses)
+    candidates, _unknown = _past_candidates(fn, repo, STEP_RULE_QUESTION)
+    return [str(c) for c in candidates]
+
+
+def case_step_rule_drops_a_word_with_no_quote_id_or_date():
+    steps = {step_id: note for step_id, (_cause, note) in STEP_RULE_DROPPED.items()}
+    steps["dated-pick"] = STEP_RULE_KEPT["dated-pick"][1]  # scope: a real ruling in the same repo stays a candidate
+    lines = _step_lines("step-rule-drop", steps)
+    if lines is None:
+        return
+    ids = {line.split(": ", 1)[0] for line in lines}
+    check("step rule drops (scope): the dated pick is a candidate, so the step reader ran", "dated-pick" in ids,
+          str(sorted(ids))[:200])
+    for step_id, (cause, _note) in sorted(STEP_RULE_DROPPED.items()):
+        check("step rule drops %s: %s is not a candidate" % (step_id, cause), step_id not in ids, step_id)
+
+
+def case_step_rule_keeps_a_dated_quoted_or_id_ruling():
+    lines = _step_lines("step-rule-keep", {step_id: note for step_id, (_cause, note) in STEP_RULE_KEPT.items()})
+    if lines is None:
+        return
+    ids = {line.split(": ", 1)[0] for line in lines}
+    for step_id, (cause, _note) in sorted(STEP_RULE_KEPT.items()):
+        check("step rule keeps %s: %s stays a candidate" % (step_id, cause), step_id in ids, str(sorted(ids))[:200])
+
+
+def case_step_line_carries_the_status():
+    note = STEP_RULE_KEPT["dated-pick"][1]
+    lines = _step_lines("step-rule-status", {"gh-grant": note}, statuses={"gh-grant": "blocked"})
+    if lines is None:
+        return
+    want = "gh-grant: [step, blocked] " + note
+    check("step line status: the line reads `<id>: [step, <status>] text`", want in lines, str(lines)[:200])
 
 
 # The debt cases ask about a debt: the word "debt" is in the debt record's What line and in the notes file's line, so
@@ -2842,8 +2971,9 @@ def _past_candidates(fn, repo, question):
 
 
 def _note_with(words, n_chars):
-    """A step note of n_chars characters: `Ruling (owner):`, then `words`, then filler with no word of the question."""
-    text = "Ruling (owner): " + " ".join(words)
+    """A step note of n_chars characters: `Ruling (owner, Dec 12):`, then `words`, then filler with no word of
+    the question."""
+    text = "Ruling (owner, Dec 12): " + " ".join(words)
     while len(text) < n_chars:
         text += " " + RECORD_FILLER
     return text[:n_chars].rstrip()
@@ -2917,11 +3047,13 @@ def case_record_total_cap_drops_the_lowest_scored_lines():
     size = max(cap // 3, 120) if isinstance(cap, int) else 2000
     notes = {"rq-step-%d" % k: _note_with(RECORD_QUESTION_WORDS[:k], size)
              for k in range(1, len(RECORD_QUESTION_WORDS) + 1)}
-    whole = {"%s: %s" % (step_id, note) for step_id, note in notes.items()}
+    whole = {"%s: [step, done] %s" % (step_id, note) for step_id, note in notes.items()}
     repo = tcj.make_repo("record-cap", steps=notes)
     candidates, unknown = _past_candidates(fn, repo, RECORD_QUESTION)
-    check("record cap: the eight step notes are candidates, whole (scope)", whole <= {str(c) for c in candidates},
-          "%d candidate lines" % len(candidates))
+    check("record cap: the eight step notes are candidates, by id (scope)",
+          set(notes) <= set(question_form.candidate_ids(candidates)), "%d candidate lines" % len(candidates))
+    check("record cap: each step line reads `<id>: [step, <status>] text`, whole",
+          whole <= {str(c) for c in candidates}, "%d candidate lines" % len(candidates))
     block = question_form.candidates_block(candidates, unknown, None)
     lines = block.split("\n")
     cut = [line for line in lines if line.startswith("rq-step-") and line not in whole]
@@ -2951,7 +3083,7 @@ def case_record_words_under_the_cap_are_all_sent():
     check("record control: the three records that share words are all in the block, as they fit under any cap",
           sorted(_record_ids(candidates)) == ["decisions/rq-one", "decisions/rq-three", "decisions/rq-two"],
           str(_record_ids(candidates))[:200])
-    empty = tcj.make_repo("record-none", steps={"rq-none": "Ruling (owner): stays pinned as recorded."})
+    empty = tcj.make_repo("record-none", steps={"rq-none": "Ruling (owner, Dec 12): stays pinned as recorded."})
     candidates, unknown = _past_candidates(fn, empty, RECORD_QUESTION)
     block = question_form.candidates_block(candidates, unknown, None)
     check("record control: a repo with no record folder gives no record line, and an empty block says (none found)",
@@ -5618,6 +5750,8 @@ def main():
                  case_widens_text_is_the_set_words, case_widens_reasons_carry_no_topic_id,
                  case_widens_words_in_every_home, case_widens_words_in_the_reply_judge_prompt,
                  case_past_rulings_caps_and_ranks, case_past_rulings_reads_debts, case_key_overlap,
+                 case_step_rule_drops_a_word_with_no_quote_id_or_date, case_step_rule_keeps_a_dated_quoted_or_id_ruling,
+                 case_step_line_carries_the_status,
                  case_key_overlap_resend_and_fact_lists, case_key_overlap_similar_questions_clash,
                  case_past_rulings_skips_the_debt_notes_file,
                  case_past_rulings_finds_a_note_and_a_todo_item, case_past_rulings_empty_or_absent_stores_never_refuse,
