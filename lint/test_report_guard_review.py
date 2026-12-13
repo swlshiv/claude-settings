@@ -980,40 +980,20 @@ class ReviewRecordTests(unittest.TestCase):
         line = "Owner accepted: %s, 2026-11-15 01:50 CST\n" % (rid or "own-%d-a" % n)
         return body.replace("Net value: %s\n" % net, line + "Net value: %s\n" % net) if accepted else body
 
-    def test_the_guard_and_merge_read_an_owner_accepted_hold_the_same_way(self):
-        # Catches: the Stop hook's review check and merge's live_review_state disagreeing on a held record the owner accepted. Both take the
-        # one read of the ruling, so a PASS claim passes exactly when merge reads the record done at the live head.
+    def test_the_guard_and_merge_block_a_negative_record_with_or_without_an_owner_line(self):
+        # Catches: the Stop hook passing a PASS claim that merge reads as not done. An owner line is no line of the form and lifts nothing, even
+        # with its ruling in the store: the record with the line reads bad, the same record without it reads open. Both block the claim.
         self.publish_roadmap({merge_mod.RULED_STORE_PATH.format(id="own-12-a"): ruling_json("own-12-a")})
-        for accepted, want in ((True, "done"), (False, "held")):
+        for accepted, want in ((True, "bad"), (False, "open")):
             with self.subTest(accepted=accepted):
                 body = self.accepted_body(accepted=accepted)
                 rec = merge_mod.parse_review(body)
-                self.assertIsNotNone(rec, "parse_review refused the record, so its Owner accepted line is not read:\n" + body)
                 merge_state, why = merge_mod.live_review_state(merge_mod.Host(cwd=self.repo), rec, LIVE, "main")
-                self.assertEqual(merge_state, want, "fixture: merge reads the record as %s: %r" % (merge_state, why))
+                self.assertEqual(merge_state, want, "merge reads the record as %s, not %s: %r" % (merge_state, want, why))
                 self.serve(comments=[body])
                 out = self.stop(self.lane_turn(CLAIM))
-                if want == "done":
-                    self.assertIsNone(out, "the guard refuses a PASS claim that merge reads done: %r" % (out,))
-                else:
-                    self.assert_blocked(out)
-                    self.assertIn("PR #12", out["reason"], out)
-
-    def test_the_guard_and_merge_hold_an_owner_line_that_names_another_pull_request_or_a_slug(self):
-        # Catches: the Stop hook clearing a PASS claim on a held record whose owner line the scope bind refuses: a ruling of another pull request,
-        # or a bare slug. merge's live_review_state holds it, and the guard must hold it too.
-        self.publish_roadmap({merge_mod.RULED_STORE_PATH.format(id=rid): ruling_json(rid) for rid in ("own-3381-a", "r59")})
-        for n, rid in ((3400, "own-3381-a"), (3381, "r59")):
-            with self.subTest(pr=n, ruling=rid):
-                body = self.accepted_body(n=n, rid=rid)
-                rec = merge_mod.parse_review(body)
-                self.assertIsNotNone(rec, "parse_review refused the record, so its Owner accepted line is not read:\n" + body)
-                merge_state, why = merge_mod.live_review_state(merge_mod.Host(cwd=self.repo), rec, LIVE, "main")
-                self.assertEqual(merge_state, "held", "merge reads the record as %s, not held: %r" % (merge_state, why))
-                self.serve(prs={n: {"head": LIVE, "comments": [body]}})
-                out = self.stop(self.lane_turn("OTHER: round 2 PASS on PR #%d." % n))
                 self.assert_blocked(out)
-                self.assertIn("PR #%d" % n, out["reason"], out)
+                self.assertIn("PR #12", out["reason"], out)
 
 
 if __name__ == "__main__":
