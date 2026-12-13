@@ -4,8 +4,10 @@ REMOTE_PREFIX = "mcp__claude-code-remote__"
 AGENT_ID_VALUE = "a1b2c3d4e5f607182"  # 17 hex characters, the measured agent_id shape
 # archive_session is judged by lane-closes-after-records, which refuses a target it cannot read as a non-lane. A
 # triage target is the allowed one (archive_allow above), so the archive rows reach the agent rule on old code.
+# A create_session is a lane start unless its prompt opens with the standing brief marker. The standing one here keeps the
+# call out of the lane rules, so only the agent rule and the owner's rules judge it.
 OUTWARD_CALLS = (
-    ("create_session", {"prompt": "x"}, None),
+    ("create_session", {"prompt": STANDING_START_PROMPT}, None),
     ("archive_session", {"session_id": ROLE_OTHER}, role_path("archive-triage")),
     ("send_message", {"session_id": "session_AGENTSEND01", "message": "x"}, None),
     ("set_session_tags", {"session_ids": ["session_AGENTTAG01"], "add": ["x"]}, None),
@@ -107,8 +109,11 @@ for _full in PINNED_OUTWARD_TOOLS:
                      "deny", _short, _bare_input, None, AGENT_ID_VALUE, "general-purpose", rule=_owner,
                      lacks=(_short, AGENT_NO_REMOTE))
         _pass_input, _pass_transcript = OWNER_PASSES[_full]
-        outward_case("agent-no-remote-tools: pinned %s from a general-purpose agent on a shape %s allows is refused" % (_short, _owner),
-                     "deny", _short, _pass_input, _pass_transcript, AGENT_ID_VALUE, "general-purpose", rule=AGENT_NO_REMOTE,
+        # A trust card refuses every session first, so the shape it used to let through is refused by the card.
+        _pass_rule = AGENT_NO_REMOTE if _owner == ARCHIVE_RULE else _owner
+        outward_case("agent-no-remote-tools: pinned %s from a general-purpose agent, on the shape %s let through before, is refused by %s"
+                     % (_short, _owner, _pass_rule),
+                     "deny", _short, _pass_input, _pass_transcript, AGENT_ID_VALUE, "general-purpose", rule=_pass_rule,
                      lacks=_short)
         continue
     outward_case("agent-no-remote-tools: pinned %s from a general-purpose agent is refused" % _short, "deny",

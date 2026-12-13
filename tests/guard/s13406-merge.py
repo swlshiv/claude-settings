@@ -1016,7 +1016,7 @@ ROLE_LINES = {
     # lane has no cs-topic, so its cs-step tags alone judge a brief. The create shapes read the start of the lane.
     "step-topic-lane": role_target_call("t1", STEP_TOPIC_TAGS),
     "step-old-lane": role_target_call("t1", STEP_OLD_TAGS),
-    "step-triage": role_target_call("t1", TRIAGE_TAGS),
+    "step-triage": role_target_call("t1", None),  # a standing session: its record has no tag and a parent id
     "step-lane-then-triage": role_target_call("t1", STEP_TOPIC_TAGS) + role_target_call("t2", TRIAGE_TAGS),
     "step-create-json": role_create_call("c1", STEP_TOPIC_TAGS),
     "step-create-text": role_create_call("c1", STEP_TOPIC_TAGS, plain=True),
@@ -1030,7 +1030,7 @@ ROLE_LINES = {
     "step-topic-lane-listed": role_target_call("t1", STEP_TOPIC_TAGS) + LIST_NO_CARRIER,
     "step-create-json-listed": role_create_call("c1", STEP_TOPIC_TAGS) + LIST_NO_CARRIER,
     "step-create-text-listed": role_create_call("c1", STEP_TOPIC_TAGS, plain=True) + LIST_NO_CARRIER,
-    "step-triage-listed": role_target_call("t1", TRIAGE_TAGS) + LIST_NO_CARRIER,
+    "step-triage-listed": role_target_call("t1", None) + LIST_NO_CARRIER,
     "step-lane-then-triage-listed": role_target_call("t1", STEP_TOPIC_TAGS) + role_target_call("t2", TRIAGE_TAGS)
                                     + LIST_NO_CARRIER,
     "step-create-session-id-listed": role_create_call("c1", STEP_TOPIC_TAGS, key="session_id") + LIST_NO_CARRIER,
@@ -1044,6 +1044,11 @@ ROLE_LINES = {
     # title opens `Lane <slug>: <topic>`, or one that names a parent session (section 15173 reads them).
     "title-topic-lane": role_own_sources() + role_target_call("t1", None, title=TITLE_TOPIC_LANE, sources=SENDER_SOURCES),
     "title-colors-lane": role_own_sources() + role_target_call("t1", None, title=TITLE_COLORS_LANE, sources=SENDER_SOURCES),
+    # A record that carries a lane tag and nothing else: no parent id, and a title that is no lane form. No guard reads a tag,
+    # so this record is no lane (section 15173 pins it).
+    "tag-only-record": role_own_sources()
+                       + role_target_call("t1", ["cs-build:lane", "cs-topic:icons", "cs-repo:o/r"], title="a session",
+                                          parent=False, sources=SENDER_SOURCES),
     "title-no-form-lane": role_own_sources()
                           + role_target_call("t1", None, title=TITLE_NO_FORM_LANE, sources=SENDER_SOURCES),
     "title-no-form-lane-retagged": role_own_sources()

@@ -20,8 +20,21 @@ STEPDUP_MADE = "session_STEPDUPMADE01"        # the id a create_session for dup-
 STEPDUP_SOURCES = [{"git_repository": {"url": LANE_SOURCE_URL}}]
 STEPDUP_OTHER_SOURCES = [{"git_repository": {"url": "https://github.com/other/repo"}}]
 STEPDUP_BRIEF = "Lane brief: dup-step-a. Topic: dup-topic.\n\nDo the step."
-# A stand-in pull request tool whose only pull request on a slug is closed, so no slug in these cases is held by an open one.
-STEPDUP_NO_OPEN_PR = fake_gh_path(ARCHCLOSED)
+# The lane's repo is the repo its source_url names (tags are retired), so a stand-in that answers only o/r is a broken tool
+# for these lanes. This one answers the lane's repo, and its one pull request on the step is closed, so no slug here is
+# held by an open one. Section 42910 reads the same repo name.
+STEPDUP_LANE_REPO = "swlshiv/claude-settings"
+STEPDUP_CLOSED = os.path.join(ROOT, "stepdup-closed")
+STEPDUP_NO_OPEN_PR = fake_gh_path(STEPDUP_CLOSED)
+
+
+def build_stepdup_closed():
+    """The lane repo's stand-in: its one pull request on the step is closed."""
+    make_fake_gh(STEPDUP_CLOSED, "main", need=[STEPDUP_LANE_REPO],
+                 others=[{"number": 13, "head": "d" * 40, "ref": ARCHIVE_SLUG, "state": "closed"}])
+
+
+lazy_fixture([STEPDUP_CLOSED], build_stepdup_closed)
 
 
 def stepdup_title(slug, topic="dup-topic"):
@@ -157,11 +170,12 @@ def stepdup_create(name, expected, transcript, slug="dup-step-a", carries=(), la
         source_url=LANE_SOURCE_URL)
 
 
-def stepdup_send(name, expected, transcript, message, target=STEPDUP_NEW, carries=(), lacks=(), env_path=STEPDUP_NO_OPEN_PR):
+def stepdup_send(name, expected, transcript, message, target=STEPDUP_NEW, carries=(), lacks=(), env_path=STEPDUP_NO_OPEN_PR,
+                 cwd=NOGIT):
     """A send_message the rule judges. The target's own record is in the transcript, so lane-one-topic passes the brief
     and only lane-step-dup decides it. An allow must print nothing."""
     add("lane-step-dup: " + name, expected, rule=None if expected == "allow" else STEPDUP_RULE, tool=SEND_MESSAGE,
-        cwd=NOGIT, transcript=transcript, env=ROLE_ENV, silent=expected == "allow", carries=carries, lacks=lacks,
+        cwd=cwd, transcript=transcript, env=ROLE_ENV, silent=expected == "allow", carries=carries, lacks=lacks,
         env_path=env_path, session_id=target, message=message)
 
 
@@ -185,16 +199,16 @@ stepdup_create("a create_session titled for a lane on dup-step-a is refused when
                "deny", role_path("stepdup-create-full"), carries=STEPDUP_CARRIER)
 # Refused: without a whole list read, the guard cannot tell whether a live session carries the step.
 stepdup_create("a create_session titled for a lane on dup-step-a is refused when this session has no list_sessions read",
-               "deny", role_path("stepdup-create-no-read"))
+               "deny", role_path("stepdup-create-no-read"), carries="does not prove")
 stepdup_send("a brief for dup-step-a is refused when this session has no list_sessions read",
-             "deny", role_path("stepdup-send-no-read"), STEPDUP_BRIEF)
+             "deny", role_path("stepdup-send-no-read"), STEPDUP_BRIEF, carries="does not prove")
 # Refused: the list read's text is cut, so its rows are text and not a read.
 stepdup_create("a create_session titled for a lane on dup-step-a is refused when the list_sessions read is cut short",
-               "deny", role_path("stepdup-create-cut"))
+               "deny", role_path("stepdup-create-cut"), carries="does not prove")
 # Refused: the second read's cursor is not the last row of the first page, so the two reads are not one list. The second
 # page is empty, so a reader that joined the pages without checking the cursor would allow the create.
 stepdup_create("a create_session titled for a lane on dup-step-a is refused when the second read's cursor is not the first page's last row",
-               "deny", role_path("stepdup-create-chain-wrong-cursor"))
+               "deny", role_path("stepdup-create-chain-wrong-cursor"), carries="does not prove")
 
 # Allowed: each shape changes one fact of a refused case. These keep the rule narrow.
 stepdup_send("a brief to the live carrier itself is allowed: the target already carries the step",
@@ -270,10 +284,14 @@ stepdup_create("a create_session titled for a lane on dup-step-a is allowed when
 stepdup_create("a create_session titled for a lane on dup-step-a is allowed when an earlier create failed and its result is an object with an id",
                "allow", role_path("stepdup-error-flat-id"))
 
-# Refused, pinned as it is now: a brief to a triage target with no whole list read is refused as unproved. The target is
-# no lane, so lane-one-topic passes the brief, and this rule alone judges it.
-stepdup_send("a lane brief for dup-step-a to a cs-build:triage target is refused with no whole list_sessions read, as unproved",
-             "deny", role_path("step-triage"), STEPDUP_BRIEF, target=ROLE_OTHER, carries="does not prove")
-# Allowed, pinned as it is now: the same brief to the same triage target passes once a whole read shows no carrier.
-stepdup_send("a lane brief for dup-step-a to a cs-build:triage target is allowed with a whole list_sessions read that shows no carrier",
-             "allow", role_path("step-triage-listed"), STEPDUP_BRIEF, target=ROLE_OTHER)
+# The triage target holds the triage lease on the checkout the brief is sent from. A live hat-lease holder is never a lane in
+# the guards (read through _holds_hat), so lane-one-topic passes the brief, and this rule alone judges it. Its record has
+# a parent id and no tag, the shape a standing session has; the parent id alone would make it a lane.
+STEPDUP_TRIAGE_CLONE = lt_lease_clone("stepdup-triage", holder=ROLE_OTHER)
+# Refused: a brief to a triage target with no whole list read is refused as unproved.
+stepdup_send("a lane brief for dup-step-a to a triage lease holder is refused with no whole list_sessions read, as unproved",
+             "deny", role_path("step-triage"), STEPDUP_BRIEF, target=ROLE_OTHER, carries="does not prove",
+             cwd=STEPDUP_TRIAGE_CLONE)
+# Allowed: the same brief to the same triage target passes once a whole read shows no carrier.
+stepdup_send("a lane brief for dup-step-a to a triage lease holder is allowed with a whole list_sessions read that shows no carrier",
+             "allow", role_path("step-triage-listed"), STEPDUP_BRIEF, target=ROLE_OTHER, cwd=STEPDUP_TRIAGE_CLONE)
