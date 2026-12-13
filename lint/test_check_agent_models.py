@@ -1805,9 +1805,16 @@ class ModelNameRed(unittest.TestCase):
         self.assertTrue(names(out, "README.md", "stale"), "the stale sentence entry is not named: %r" % out)
 
     def test_live_sentence_saying_a_design_reviewer_runs_a_model_is_red(self):
-        # The design reviewer runs Sonnet. A live sentence that gives it Opus is red, alone or in a list of roles that lift Opus.
+        # A live sentence that says which model a role or judge runs is red, in the forms the prose reader reads: a role that
+        # runs a model, alone or in a list of roles that lift Opus; `the refuter model is Opus`; `reviewers move to Sonnet`;
+        # `Opus runs only for Plan`; and a cited sentence whose cite comes after the statement.
         rows = (("The design reviewer runs Opus.\n", "The design reviewer"),
-                ("Plan, the designer, the design reviewer, the refuter lift Opus only.\n", "lift Opus only"))
+                ("Plan, the designer, the design reviewer, the refuter lift Opus only.\n", "lift Opus only"),
+                ("The refuter model is Opus.\n", "The refuter model"),
+                ("Reviewers move to Sonnet at high effort.\n", "Reviewers move"),
+                ("Reviewers run Opus (item 127).\n", "Reviewers run Opus"),
+                ("Opus runs only for Plan and the designer.\n", "Opus runs only"),
+                ("Each lane runs Sonnet at high effort (owner, 2026-12-05).\n", "Each lane runs"))
         for size, filler in SIZES:
             for sentence, needle in rows:
                 with self.subTest(size=size, sentence=sentence):
