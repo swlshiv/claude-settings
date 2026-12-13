@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 
 PASTE_CUT = 600       # characters of one pasted block kept
 LOST_CUT = 300        # characters of one lost line kept
-LOST_CAP = 500        # lost lines kept
+LOST_CAP = 500        # lost lines kept; time-pinned-ok: our own clip on how many lost lines the audit agent reads, no outsider sets it
 NEAR_BUDGET = 150000  # line pairs the reworded test may compare, or it is skipped
 NEAR_CUTOFF = 0.75
 HANDOFF_TOOLS = ("Write", "Edit", "MultiEdit")
@@ -34,7 +34,7 @@ INHERITED = re.compile(r"copy of the handoff of session ([A-Za-z0-9_-]+)")
 _USER_TYPE = re.compile(rb'"type"\s*:\s*"user"')
 _MARK = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 QUOTE_MIN = 12        # characters of a quoted span of the handoff that may be his words
-QUOTE_MAX = 400
+QUOTE_MAX = 400      # time-pinned-ok: our own bound on how long a quoted span is held as his words, no outsider sets it
 QUOTES_KEPT = 60      # quoted spans stored for the rewrite check
 _QUOTED = re.compile("[\"\u201c](?=\\S)([^\"\u201c\u201d\n]{%d,%d}\\S)[\"\u201d]" % (QUOTE_MIN - 2, QUOTE_MAX - 2))
 
