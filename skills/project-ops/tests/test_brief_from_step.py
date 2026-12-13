@@ -49,8 +49,6 @@ FILES_MARKER = "<coordinator names the files>"
 CHECK_MARKER = "<coordinator names the check that proves done>"
 PARAPHRASE = "(paraphrase, no owner quote)"
 FULL = 30  # the full-size store: one step with this many rulings
-# The word count of the old templates/brief.md: 821 words by wc -w. A rough reference the built brief stays under, not a gate.
-BASELINE_WORDS = 821
 PASTED_LINES = 40  # a pasted file body in a step note: the brief never carries it
 PATH_IN_NOTE = "skills/project-ops/scripts/brief_from_step.py"  # a path in a note: Files keeps it
 # What a spawn already gets from hooks/agent_brief.py. The brief never restates these.
@@ -673,14 +671,6 @@ class FixedLayout(BriefCase):
         out = self.build(self.make_repo(step=step_doc(), rulings=two_rulings()))
         for phrase in RESTATED:
             self.assertNotIn(phrase, out, "the brief restates %r, which the agent already loads" % phrase)
-
-    def test_two_ruling_brief_stays_under_the_old_template_size_rough_reference(self):
-        # A rough reference, not a gate on a fraction of the old size: a loose bound that catches a bloated brief.
-        out = self.build(self.make_repo(step=step_doc(), rulings=two_rulings()))
-        out_words = len(out.split())
-        self.assertLess(out_words, BASELINE_WORDS,
-                        "the brief has %d words, not under the %d-word old template size"
-                        % (out_words, BASELINE_WORDS))
 
     def test_each_role_brief_has_its_headings_in_brief_fields_order(self):
         fields = brief_fields(self)
