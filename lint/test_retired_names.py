@@ -156,6 +156,7 @@ def named_paths(repo, name):
 
 PLANTED = "HARNESS_" "SCOPE"  # a retired name, split so this file's own source holds none in matchable form
 OLD_WORD = "sub" "agent"  # a retired word, split the same way: a ruling's text or id carried it before the rename
+ASK_STEPS = "ask" "_steps"  # a retired name with an underscore, split the same way: GLOSSARY.md's table holds it as a row
 FIXTURE_ROWS = [("old-row-name", "new-row-name", "—"),  # the table every scratch repo reads unless a case gives its own
                 (PLANTED + " (inside words)", "CI_SCOPE", "—"), (OLD_WORD + " (inside words)", "agent", "—")]
 
@@ -589,11 +590,19 @@ class RetiredTableContract(unittest.TestCase):
                          "a retired-names table with no rows: (exit, first line) differs")
 
     def test_broken_row_is_unknown_not_a_pass(self):
-        glossary = retired_table([]).replace("|---|---|---|\n", "|---|---|---|\n| old-row-name | new-row-name |\n")
-        repo = make_repo({"GLOSSARY.md": glossary, "lib/a.py": "x = 1\n"})
-        code, first, _ = self.run_check(repo)
-        self.assertEqual((code, first), (2, 'check_retired_names: UNKNOWN: row 1 of the "## Retired names" table has 2 cells, not 3'),
-                         "a row of two cells in the retired-names table: (exit, first line) differs")
+        """A row the check cannot read is UNKNOWN, with its cause named: a row of two cells, or an old name that ends in a
+        parenthesis other than "(inside words)", which would match nothing and so pass in silence."""
+        rows = [("| old-row-name | new-row-name |", 'row 1 of the "## Retired names" table has 2 cells, not 3', "a row of two cells"),
+                ("| old-row-name (inside word) | new-row-name | — |",
+                 'row 1 of the "## Retired names" table has an old name that ends in a parenthesis other than "(inside words)"',
+                 "an old name that ends in a mistyped inside suffix")]
+        for row, why, cause in rows:
+            with self.subTest(cause=cause):
+                glossary = retired_table([]).replace("|---|---|---|\n", "|---|---|---|\n" + row + "\n")
+                repo = make_repo({"GLOSSARY.md": glossary, "lib/a.py": "x = 1\n"})
+                code, first, _ = self.run_check(repo)
+                self.assertEqual((code, first), (2, "check_retired_names: UNKNOWN: " + why),
+                                 "%s in the retired-names table: (exit, first line) differs" % cause)
 
     def test_unreadable_repo_is_unknown_not_a_finding(self):
         folder = tempfile.mkdtemp(prefix="not-git-", dir=RUN_FOLDER)
@@ -682,11 +691,20 @@ class InsideWordsAndPaths(unittest.TestCase):
         _rows, table, _pattern = self.scan_with(OLD_WORD + " (inside words)", {path: "x = 1\n"})
         self.assertEqual(table, [(OLD_WORD, path, None)], "an inside-words name inside a longer path word is not a hit")
 
-    def test_name_with_a_space_is_a_whole_word_hit_in_a_path(self):
+    def test_plain_name_is_a_path_hit_only_as_a_whole_word(self):
+        """A plain name (a space, a hyphen or an underscore in it) is a path hit as a whole word, and no more: a path word that
+        only ends a longer word is no hit. Each row is its own repo: (name, path, want, cause)."""
         spaced = "old " + "thing"
-        path = "lib/an old thing.py"
-        _rows, table, _pattern = self.scan_with(spaced, {path: "x = 1\n"})
-        self.assertEqual(table, [(spaced, path, None)], "a table name with a space is not a hit in a path as a whole word")
+        rows = [(spaced, "lib/an old thing.py", [(spaced, "lib/an old thing.py", None)],
+                 "a plain name with a space is not a path hit as a whole word"),
+                (ASK_STEPS, "lib/%s.py" % ASK_STEPS, [(ASK_STEPS, "lib/%s.py" % ASK_STEPS, None)],
+                 "a plain name with an underscore is not a path hit as a whole word"),
+                (ASK_STEPS, "lib/task_steps.py", [],
+                 "a plain name that ends a longer path word is a path hit")]
+        for name, path, want, cause in rows:
+            with self.subTest(cause=cause):
+                _rows, table, _pattern = self.scan_with(name, {path: "x = 1\n"})
+                self.assertEqual(table, want, cause)
 
 
 def tearDownModule():
