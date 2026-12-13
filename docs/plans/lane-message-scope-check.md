@@ -41,7 +41,9 @@ A message with neither line: no read. Otherwise one transcript read, as today. N
 ## Mistake the guard stops
 A session sends a lane brief or the owner's grant to a lane on another topic, and the owner has to fix the routing.
 
-Refuter: opus, verdict revise (14:19 CST Dec 13). Open until settled:
+Refuter: refuter opus, 2026-12-13, revise (run a0e0f13d32b29064e)
+
+Open until settled:
 1. The incident message may not have carried a `Grant:` line (unknown), so the Grant row may not stop it.
 2. Settled in act 4: `_step_call` stays cloud only, or a Desktop brief is refused for having no target record.
 3. No Desktop read of a target's title is known, so the Desktop rows may never fire, and local work is Desktop only.
