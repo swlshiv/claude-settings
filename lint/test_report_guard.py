@@ -4287,6 +4287,28 @@ class PickGuardTests(unittest.TestCase):
             got = RG.reply_input_needed(text)
         self.assertEqual(got, expected, "reply_input_needed did not return the blockquote reader's answer")
 
+    def test_fm_reply_input_needed_without_the_words_never_loads_reply_judge(self):
+        # Catches: a reply with no "input needed" words loading reply_judge on every Stop. The stub counts each
+        # attribute the import reads. A control: a reply with the words does read it, once.
+        import types
+        RG._hooks_on_path()
+        reads = []
+
+        class CountingJudge(types.ModuleType):
+            def __getattr__(self, name):
+                if name.startswith("__"):
+                    raise AttributeError(name)
+                reads.append(name)
+                return lambda text: []
+        plain = "Done: the lint job passed.\n\nNext: wait for the next run."
+        with mock.patch.dict(sys.modules, {"reply_judge": CountingJudge("reply_judge")}):
+            got = RG.reply_input_needed(plain)
+        self.assertEqual(got, "", "a reply with no Input Needed words gave an item")
+        self.assertEqual(reads, [], "reply_judge was loaded for a reply with no Input Needed words")
+        with mock.patch.dict(sys.modules, {"reply_judge": CountingJudge("reply_judge")}):
+            RG.reply_input_needed(self.item_report(["Two ways:"] + PICK_FORM_LINES + self.OPTIONS))
+        self.assertEqual(reads, ["input_needed_item"], "a reply with the words did not reach reply_judge")
+
     def test_fm_green_one_key_is_no_pick(self):
         # Catches: one option key offering a pick to the form check. A control: it passes with or without the check. The key rules sit in
         # hooks/test_question_form.py (offers_options), since a list item with a colon is a pick by section_offers_a_pick.
@@ -4331,14 +4353,20 @@ class PickGuardTests(unittest.TestCase):
                 self.assertIn("names a source this session has not read", out["reason"])
 
     def test_bs_green_read_source_passes(self):
-        # Catches: a source that a read of this session holds refused, by a Read or a Bash read, or by a run id. A control: it passes with or without the check.
+        # Catches: a source that a read of this session holds refused, by a Read or a Bash read, by a run id, or by a PR
+        # number in a read's number field. A control: it passes with or without the check.
         goal, problem, _ = PICK_FORM_LINES
         read_lines = ["Two ways:", goal, problem,
                       "Based on (read): the report guard reads the Input Needed item (hooks/guard.py:120)"] + self.OPTIONS
         run_lines = ["Two ways:", goal, problem, "Based on (measured): the lint job passed (run 123456)"] + self.OPTIONS
+        pr_lines = ["Two ways:", goal, problem, "Based on (read): PR 4744 is open (hooks/guard.py:120)"] + self.OPTIONS
         rows = ((read_lines, [self.page_set(), ("Read", {"file_path": "hooks/guard.py"}, False)]),
                 (read_lines, [self.page_set(), ("Bash", {"command": "cat hooks/guard.py"}, False)]),
-                (run_lines, [self.page_set(), ("Bash", {"command": "gh run view 123456"}, False)]))
+                (run_lines, [self.page_set(), ("Bash", {"command": "gh run view 123456"}, False)]),
+                # A number field of a read's input backs the PR number it names: read_call_texts keeps it as text.
+                (pr_lines, [self.page_set(), ("mcp__github__pull_request_read",
+                                              {"owner": "swlshiv", "repo": "claude-settings", "pullNumber": 4744},
+                                              False)]))
         for lines, calls in rows:
             with self.subTest(calls=calls[1][0]):
                 out = self.verdict(self.item_report(lines), calls)
@@ -4361,8 +4389,9 @@ class PickGuardTests(unittest.TestCase):
         self.assertIn("Based-on guard", out["reason"])
 
     def test_bs_unreadable_transcript_reads_unknown(self):
-        # Catches: a named source refused when the transcript cannot be read, or a line with no source passed.
-        # In-process: the Stop hook refuses an unreadable transcript before this check runs.
+        # Catches: a named source refused when the transcript cannot be read, a line with no source passed, or an
+        # unreadable transcript passed with no UNKNOWN line. In-process: the Stop hook refuses an unreadable transcript
+        # before this check runs.
         RG._hooks_on_path()
         import swlshiv_precompaction
         goal, problem, _ = PICK_FORM_LINES
@@ -4375,11 +4404,16 @@ class PickGuardTests(unittest.TestCase):
         def unreadable(records, skip=None):
             raise OSError("the transcript cannot be read")
         swlshiv_precompaction.read_call_texts = unreadable
+        err = io.StringIO()
         try:
-            self.assertEqual(RG.based_source_problem([], named), "", "a named source was refused with reads unknown")
-            self.assertIn("names no source", RG.based_source_problem([], bare))
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(RG.based_source_problem([], named), "",
+                                 "a named source was refused with reads unknown")
+                self.assertIn("names no source", RG.based_source_problem([], bare))
         finally:
             swlshiv_precompaction.read_call_texts = original
+        self.assertIn("based-on guard: UNKNOWN, the check did not run", err.getvalue(),
+                      "reads that could not be read printed no UNKNOWN line")
 
 
 import itertools
