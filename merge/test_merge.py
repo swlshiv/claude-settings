@@ -32024,6 +32024,18 @@ class ProseJudge(ProseJudgeFixture):
         self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file %s cannot be read" % (PROSE, BACKING)],
                          "the line that cites %s is judged from the disk when git cannot list its index entry\n%s" % (BACKING, out))
 
+    def test_a_governed_link_checked_out_as_a_plain_file_stays_out_of_the_judged_text(self):
+        # AGENTS.md is a committed link, and Windows with core.symlinks off checks it out as a plain file of its target text. The prose listing
+        # must not read that text as prose: it adds no judged line, so its text never reaches the model.
+        marker = "OUTSIDE-LINK-6e0b.md"
+        self.skip_unless_symlinks(marker)
+        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT}, links={"AGENTS.md": marker})
+        sh(self.co, "git", "config", "core.symlinks", "false")  # the merge's worktree is checked out from this clone, so its checkout writes the link as a plain file
+        stub, rc, out = self.judge(verdict_for(3, "holds"))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the line that cites %s is the only judged line\n%s" % (len(stub.prompts), BACKING, out))
+        self.assertIn(PROSE, stub.prompts[0], "scope: the one call does not name %s" % PROSE)
+        self.assertNotIn(marker, "".join(stub.prompts), "the link text of AGENTS.md reached the model prompt\n" + out)
+
 
 # A reply may repeat a line's verdict. Entries that agree count the line once; entries that conflict read the line as no readable verdict.
 STALE_ENTRY = ("stale", "the cited file says otherwise")
