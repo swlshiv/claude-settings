@@ -53,19 +53,6 @@
       "checks-rest:Map check",
       "checks-rest:Scanner trap lint"
     ],
-    "readyDiffChecks": [
-      "STE lint",
-      "Comment narration check",
-      "Glossary homes and avoided names",
-      "Cost line pins",
-      "Code check",
-      "Rules and records move together",
-      "Decisions on a concept page",
-      "checks-3:Time-pinned new-finding check",
-      "Ruling kind check",
-      "Silent undo check",
-      "Red-run trailer"
-    ],
     "lintJobs": ["checks", "checks-2", "checks-3"],
     "lintSuites": [
       "Opt-in CI template fixture suites",

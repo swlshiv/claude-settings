@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # cheap-lints [base] | cheap-lints --diff <base>: run the repo's ready checks on this checkout, the same CI steps `merge <pr> --ready` runs before a
 # draft goes ready, so a dated comment, a bad STE line, a long record slug or a glossary name shows before the lane lint, not after it.
-# The full run (`cheap-lints [base]`, every merge.readyChecks row) takes minutes, not seconds. `--diff <base>` runs only merge.readyDiffChecks,
-# the rows that go red from the change's own lines, through the same pre_ready_rows path (decision lanes-run-no-full-ci-job). Pass the base the PR
+# The full run (`cheap-lints [base]`, every merge.readyChecks row) takes minutes, not seconds. `--diff <base>` runs the same list minus the rows merge.readyDiffSkip
+# names (each with the reason it cannot run on a lane's laptop tree), through the same pre_ready_rows path (decision lanes-run-no-full-ci-job). It holds no list of its own. Pass the base the PR
 # targets: a stacked PR's base is not main.
 # The full run waits while the CPU is over the load brake's limit (guard_load_brake.wait_for_cpu, caller `lint`); `--diff` is the fast lane and waits
 # for nothing. Both refuse at a full disk first (merge.refuse_full_disk), with exit 2 and `unknown cheap-lints: <why>`.
@@ -10,7 +10,7 @@
 # base: main (default) or origin/main. Add new files to git first: the comment narration check reads the tracked working-tree diff from the
 # merge base of origin/<base>, so an untracked file is not read; STE lint also reads untracked files.
 # Run it from the repo being changed, not from claude-settings.
-# The list is the repo's own: this file names no check, and no number in this file decides which rows `--diff` runs.
+# The list is the repo's own: this file names no check, and no number in this file decides which rows `--diff` runs (merge.ready_diff_rows).
 # It calls merge.pre_ready_rows, the one home of the per-job grouping, the bin/ci-job run (--pinned, one run per job) and the verdict per check, as merge/combine_train.py does. It prints no line that the
 # merge guard reads as a ready run (merge.READY_PASS_FMT).
 # PR_BODY: the PR description. Set, the records CI step (merge.RECORDS_STEP) runs with it and its verdict counts. Not set, the tool reads the description of the open PR
@@ -29,7 +29,6 @@
 import json, os, re, subprocess, sys
 
 MERGE = os.path.join("merge", "merge.py")
-DIFF_KEY = "readyDiffChecks"  # the stamp.json merge key `--diff` reads: the rows that go red from the change's own lines
 
 
 def find_root():
@@ -106,12 +105,12 @@ def main(argv):
     try:
         with open(os.path.join(top, ".github", "stamp.json"), encoding="utf-8") as f:
             cfg = json.load(f)
-            checks = cfg.get("merge", {}).get(DIFF_KEY if diff else "readyChecks")
+            checks = cfg.get("merge", {}).get("readyChecks")
     except (OSError, ValueError, AttributeError) as e:
         print("unknown cheap-lints: .github/stamp.json cannot be read: %s" % e)
         return 2
     if not checks:
-        print("unknown cheap-lints: no merge.%s declared, so nothing ran" % (DIFF_KEY if diff else "readyChecks"))
+        print("unknown cheap-lints: no merge.readyChecks declared, so nothing ran")
         return 2
     root = find_root()
     if not root:
@@ -124,12 +123,13 @@ def main(argv):
     except ImportError as e:
         print("unknown cheap-lints: the merge tool cannot be loaded: %s" % e)
         return 2
-    if diff:  # a malformed row list is refused by the merge tool's own shape check, never read as rows
+    if diff:  # a malformed skip list is refused by the merge tool's own shape check, never read as rows
         try:
             merge.parse_config(top, cfg, "HEAD", "this checkout", merge.DEFAULT_CONFIG, "", fill=False, caps=False)
         except merge.Stop as e:
             print("unknown cheap-lints: %s" % " ".join(str(e).split()))
             return 2
+        checks = merge.ready_diff_rows(cfg["merge"])  # every readyChecks row but the ones merge.readyDiffSkip names
     body, read_failed = os.environ.get("PR_BODY"), ""
     if body is None and any(merge.RECORDS_STEP in c for c in checks):  # no PR_BODY: read the description of the open PR whose head is HEAD; no PR yet, no network or no gh leaves it None, never a fail
         body, read_failed = read_pr_body(_nowindow, merge, top)

@@ -593,7 +593,7 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         run: python3 lint/hook_catalog.py --check
 
-      # The one part of the check above that a lane fixes by hand, as its own step so `bin/cheap-lints --diff` can run it (merge.readyDiffChecks): a stale generated page is the merge tool's to rebuild and is no lane's fault.
+      # The one part of the check above that a lane fixes by hand, as its own step so a lane's `bin/cheap-lints --diff` run can run it alone, as its own row: a stale generated page is the merge tool's to rebuild and is no lane's fault.
       - name: Decisions on a concept page
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         run: python3 lint/hook_catalog.py --decisions-listed
