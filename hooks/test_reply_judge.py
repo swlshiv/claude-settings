@@ -3047,9 +3047,10 @@ def read_of(path):
     return ("Read", {"file_path": path})
 
 
-def read_records(reads, sidechain=False):
+def read_records(reads, sidechain=False, stamp=None):
     """The transcript records of the session's reads, in order: each (tool name, input) pair as one tool_use record and
-    its tool_result. `sidechain` marks the records as an agent's (isSidechain), which the Reads list counts too."""
+    its tool_result. `sidechain` marks the records as an agent's (isSidechain), which the Reads list counts too. `stamp`
+    is an ISO time put on each record, for the order and the compaction cut."""
     records = []
     for n, (name, given) in enumerate(reads):
         tu = "toolu_%s_%03d" % ("agent" if sidechain else "main", n)
@@ -3060,8 +3061,29 @@ def read_records(reads, sidechain=False):
         for rec in pair:
             if sidechain:
                 rec["isSidechain"] = True
+            if stamp is not None:
+                rec["timestamp"] = stamp
         records += pair
     return records
+
+
+AGENT_FILES_CAP_BYTES = 20 * 1024 * 1024  # the decision's cap on the agents' files, as a literal: the red on old code stays an assert
+
+
+def write_jsonl(path, records):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("".join(json.dumps(rec) + "\n" for rec in records))
+    return path
+
+
+def session_files(name, main, agents=()):
+    """A session in the layout Claude Code writes: the main transcript, <name>.jsonl, and the agents' files beside it,
+    <name>/subagents/<file>. `agents` is a list of (file name, records). Returns the main transcript's path."""
+    path = write_jsonl(os.path.join(ROOT, name + ".jsonl"), main)
+    for file_name, records in agents:
+        write_jsonl(os.path.join(ROOT, name, "subagents", file_name), records)
+    return path
 
 
 def long_reads(count=20):
@@ -3306,6 +3328,61 @@ def case_agent_read_backs_a_claim_and_rides_the_list():
     check("agent read, control: the session's own read rides beside it", "hooks/reply_judge.py" in entries, entries)
 
 
+def case_agent_file_read_backs_a_claim_with_no_sidechain_record_in_the_main_file():
+    main = read_records([read_of("hooks/reply_judge.py")])  # the main file holds no agent record
+    agent = read_records([read_of(".github/rulesets/main.json")], sidechain=True)
+    path = session_files("reads-agent-file", main, [("agent-1.jsonl", agent)])
+    run = run_hook(BACKED_REPLY, answer=OK_ANSWER, transcript=path)
+    check("agent file: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BACKED_REPLY)
+    check("agent file: the read an agent made, in its subagents file, rides the Reads list",
+          ".github/rulesets/main.json" in entries, entries)
+    check("agent file, control: the session's own read in the main file rides beside it",
+          "hooks/reply_judge.py" in entries, entries)
+
+
+def case_agent_file_over_the_byte_cap_makes_the_list_partial():
+    main = read_records([read_of("hooks/reply_judge.py")])
+    agent = read_records([read_of("docs/agent-read.md")], sidechain=True)
+    path = session_files("reads-agent-cap", main, [("agent-1.jsonl", agent)])
+    # One valid record, then the file is extended to one byte over the cap: a sparse hole, so no bytes are written.
+    os.truncate(os.path.join(ROOT, "reads-agent-cap", "subagents", "agent-1.jsonl"), AGENT_FILES_CAP_BYTES + 1)
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=path)
+    check("agent over cap: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BARE_REPLY)
+    check("agent over cap: the file left out for size adds no read to the list",
+          "docs/agent-read.md" not in entries, entries)
+    check("agent over cap: the list header says it is partial",
+          "partial, some reads left out" in run.prompt(), run.prompt()[-300:])
+    under = session_files("reads-agent-under-cap", main, [("agent-1.jsonl", agent)])
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=under)
+    check("agent under cap, control: the agent's read rides the list",
+          "docs/agent-read.md" in reads_in_prompt(run, BARE_REPLY), reads_in_prompt(run, BARE_REPLY))
+    check("agent under cap, control: the list is not partial",
+          "partial, some reads left out" not in run.prompt(), run.prompt()[-300:])
+
+
+def case_agent_record_before_the_last_compact_boundary_is_dropped():
+    before, boundary, agent_before, agent_after, after = (
+        "2026-12-13T00:10:00Z", "2026-12-13T00:20:00Z", "2026-12-13T00:15:00Z", "2026-12-13T00:25:00Z",
+        "2026-12-13T00:30:00Z")
+    main = (read_records([read_of("hooks/reply_judge.py")], stamp=before)
+            + [{"type": "system", "subtype": "compact_boundary", "timestamp": boundary}]
+            + read_records([read_of("docs/main-after.md")], stamp=after))
+    agent = (read_records([read_of("docs/agent-before.md")], sidechain=True, stamp=agent_before)
+             + read_records([read_of("docs/agent-after.md")], sidechain=True, stamp=agent_after))
+    path = session_files("reads-agent-compact", main, [("agent-1.jsonl", agent)])
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=path)
+    check("agent compact: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BARE_REPLY)
+    check("agent compact: an agent's read after the main session's last compaction rides the list",
+          "docs/agent-after.md" in entries, entries)
+    check("agent compact: an agent's read before the last compaction is dropped",
+          "docs/agent-before.md" not in entries and "hooks/reply_judge.py" not in entries, entries)
+    check("agent compact, control: the main session's read after the compaction rides the list",
+          "docs/main-after.md" in entries, entries)
+
+
 CASES = (
     case_stop_hook_active_never_calls_model,
     case_reply_with_no_older_trigger_makes_one_call,
@@ -3462,6 +3539,9 @@ CASES = (
     case_transcript_with_unparseable_lines_gives_a_partial_list,
     case_related_older_read_is_kept_over_a_newer_unrelated_one,
     case_agent_read_backs_a_claim_and_rides_the_list,
+    case_agent_file_read_backs_a_claim_with_no_sidechain_record_in_the_main_file,
+    case_agent_file_over_the_byte_cap_makes_the_list_partial,
+    case_agent_record_before_the_last_compact_boundary_is_dropped,
 )
 
 
