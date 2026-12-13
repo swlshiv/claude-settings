@@ -25,11 +25,14 @@ Cases:
   run; a clear disk waits once for the CPU as ready-checks and runs every check (the control).
 - StepsFollowCiJob.test_the_steps_run_follow_the_suites_ci_job_holds_not_the_names (red on the old code): merge passes --hold-suites on
   the first run and starts the steps in the order ci-job's suites give, in either direction, so no name decides a step's phase.
+- ReadyLinePattern (red on the old code, three cases): the pass line and the skipped pass line, built with the real merge.readyChecks,
+  give their sha through merge.ready_line_pattern; a check name added after the bracket names is held too.
 Temp files: each case's folder sits under this run's folder (lint/_test_temp.py); CLAUDE_CONFIG_DIR points into it, so no case
 reads or writes the real ~/.claude.
 """
 import contextlib
 import io
+import json
 import os
 from collections import Counter
 import shutil
@@ -316,6 +319,40 @@ class DiskFloorFirst(ReadyPassCase):
         self.assertIsNone(run.refusal, "a clear disk refused the ready checks: %s" % run.refusal)
         self.assertEqual(events, [("wait", "ready-checks")], "a clear disk did not wait once for the CPU as ready-checks: %r" % events)
         self.assertTrue(run.calls, "a clear disk ran no ci-job check")
+
+
+class ReadyLinePattern(unittest.TestCase):
+    """merge.ready_line_pattern reads the pass line that the merge guard reads (hooks/guard_merge.py _ready_stood_shas). Its checks field
+    holds any text on the line, brackets included: a real check name such as "Workflow supply-chain audit (zizmor)" holds one, and a pass
+    line with such a name is read like any other. The lines are built from READY_PASS_FMT and READY_PASS_SKIPPED_FMT with this repo's
+    merge.readyChecks, read from .github/stamp.json (never copied here)."""
+    SHA = "b7ef443524"
+
+    def real_checks(self):
+        with open(os.path.join(ROOT, ".github", "stamp.json"), encoding="utf-8") as handle:
+            names = json.load(handle)["merge"]["readyChecks"]
+        self.assertTrue(names, "premise: .github/stamp.json lists no merge.readyChecks, so the pass line below proves nothing")
+        self.assertTrue(any(")" in name for name in names), "premise: no real check name holds a bracket, so the case below proves nothing")
+        return names
+
+    def shas(self, line, fmt):
+        return [m.group("sha") for m in merge.ready_line_pattern(fmt).finditer(line)]
+
+    def test_the_pass_line_with_the_real_checks_gives_its_sha(self):
+        line = merge.READY_PASS_FMT.format(checks=", ".join(self.real_checks()), sha=self.SHA)
+        self.assertEqual(self.shas(line, merge.READY_PASS_FMT), [self.SHA],
+                         "the pass line with the real checks gives no sha, so the guard reads no ready run from it")
+
+    def test_the_skipped_pass_line_with_the_real_checks_gives_its_sha(self):
+        line = merge.READY_PASS_SKIPPED_FMT.format(checks=", ".join(self.real_checks()), sha=self.SHA, skipped=1)
+        self.assertEqual(self.shas(line, merge.READY_PASS_SKIPPED_FMT), [self.SHA],
+                         "the skipped pass line with the real checks gives no sha, so the guard reads no ready run from it")
+
+    def test_a_later_check_name_with_any_character_is_held(self):
+        names = self.real_checks() + ["Later: check [x] (y) 'z' \"q\" \\ | *"]
+        line = merge.READY_PASS_FMT.format(checks=", ".join(names), sha=self.SHA)
+        self.assertEqual(self.shas(line, merge.READY_PASS_FMT), [self.SHA],
+                         "a check name added after the bracket names gives the pass line no sha")
 
 
 def setUpModule():
