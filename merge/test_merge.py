@@ -32253,10 +32253,10 @@ class DraftReady(CloudSession):
 
     # The ready pass refuses unless the draft run passed on the head. The draft run is the rows the judge reads on info["head"]:
     # the touched job and the test jobs, the Linux leg's `run (ubuntu-latest)` among them.
-    def draft_run_rows_on_lane_draft(self, rows, n=101, workflow=False):
+    def draft_run_rows_on_lane_draft(self, rows, n=101, workflow=False, files=None):
         """Lane draft n, a draft, with the draft-run rows of its head set to `rows` (the real judge reads them). `workflow` puts the draft
-        workflow in the head's tree (lane()). -> the head's sha."""
-        head = self.lane(n, workflow=workflow)
+        workflow in the head's tree, and `files` adds {path: text} to it (lane()). -> the head's sha."""
+        head = self.lane(n, workflow=workflow, files=files)
         self.host.batch_pulls[n]["draft"] = True
         self.host.draft_rows = {head: rows}
         return head
@@ -32573,6 +32573,23 @@ class DraftReady(CloudSession):
         self.assertEqual(rc, 1, "a failing quick check on a draft run not finished exited %s, not 1: %s" % (rc, out))
         self.assertEqual(self.host.readies, [], "a failing quick check marked #101 ready: " + out)
         self.assertEqual(self.lane_pushes(), [], "a failing quick check pushed to the lane: " + out)
+
+    def test_a_waiting_draft_checks_the_tree_it_would_push_so_its_stale_catalog_passes(self):  # red on the old code: the waiting check reads the stale catalog as it stands
+        self.use_fake_generator()
+        self.hook_catalog_check_on_main()
+        self.draft_run_rows_on_lane_draft([draft_row("touched", status="in_progress")], workflow=True,
+                                          files={"hooks/guard.sh": "echo guard\n", merge.CATALOG_PAGE: "stale catalog\n"})
+        with self.ready_check_answers("pass", generator=True) as ran:
+            rc, out = self.ready_text()
+        self.assertTrue(ran, "scope: the quick checks made no ci-job call while the draft run was not finished: " + out)
+        refusal = out.find("is not finished, not a pass")
+        self.assertNotEqual(refusal, -1, "scope: the draft run was not refused as not finished: " + out)
+        self.assertNotEqual(self.checked_page(merge.CATALOG_PAGE), "stale catalog",
+                            "the waiting check read the head's stale catalog, not the page the tool would push: " + out)
+        self.assertIn("pass Hook catalog check", out[:refusal], "the catalog check did not pass before the refusal: " + out)
+        self.assertEqual(rc, 1, "a draft run not finished exited %s, not 1: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [], "a draft run not finished marked #101 ready: " + out)
+        self.assertEqual(self.lane_pushes(), [], "the waiting checks pushed to the lane: " + out)
 
     def test_a_finished_green_ready_run_reads_as_a_pass_for_its_head(self):  # control: the reader finds the head a passing ready run stood for
         self.ready_checks_on_main()
