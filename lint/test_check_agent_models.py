@@ -1779,7 +1779,9 @@ class ModelNameControls(unittest.TestCase):
                                             'print("use claude-haiku-5-5 or sonnet")\n'})
 
     def test_opus_off_slug_is_no_name(self):
-        self.clean({"hooks/slug_probe.py": "SLUG = 'opus-off'\n", "docs/guide.md": "The reviewer runs opus-off mode.\n"})
+        # A bare family word under a name with no model hint is text: POEM = "haiku" is a poem, not a model.
+        self.clean({"hooks/slug_probe.py": "SLUG = 'opus-off'\n", "hooks/poem_probe.py": 'POEM = "haiku"\n',
+                    "docs/guide.md": "The reviewer runs opus-off mode.\n"})
 
     def test_dated_ruling_sentence_is_no_prose(self):
         # A sentence that a date opens, and a model word that is no live statement: a past tense (`ran on Haiku`), a model
