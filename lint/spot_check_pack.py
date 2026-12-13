@@ -2,7 +2,7 @@
 """The weekly test spot check: pack every test added or edited since a commit, and score the agents' answers.
 
     python3 lint/spot_check_pack.py --since COMMIT --out DIR [--key KEYDIR] [--head REV]
-    python3 lint/spot_check_pack.py --score KEYDIR --answers ANSWERS [--retry RETRY] [--stamp FILE]
+    python3 lint/spot_check_pack.py --score KEYDIR --answers ANSWERS [--retry RETRY] [--last-run FILE]
 
 Pack mode ranks every test added or edited since COMMIT against every test in the tree at --head (default HEAD), old and
 new, by shared words, and writes DIR/pack-NN.md, and KEYDIR/key.json in another folder. Each target is packed with its 5 nearest, so a repeat
@@ -12,11 +12,12 @@ lint/spot_check_labelled.json under neutral ids, each in the frame of a real tar
 lint/spot_check_frame_measure.py); the answers to them go in KEYDIR/key.json, never in a pack. Give an agent one
 pack file only. It replies with one JSON object, {"repeats": [["T001", "T004"], ...]}, in the form the pack header asks for.
 
-Score mode reads one answer file per pack (ANSWERS/pack-NN.json), scores each against KEYDIR/key.json, and writes the stamp that the
-roadmap build's upkeep row "test spot check" reads (skills/roadmap/build.py spot_check_summary). A pack that missed a planted
-repeat is read once more: pass the second read's answers as --retry. It never loops: a pack still missing a plant is
-untrusted. The stamp is written to --stamp (default roadmap/data/meta/test-spot-check.json, under the checkout of the record
-branch); this script never commits it.
+Score mode reads one answer file per pack (ANSWERS/pack-NN.json), scores each against KEYDIR/key.json, and writes the last-run
+file that the roadmap build's upkeep row "test spot check" reads (skills/roadmap/build.py spot_check_summary). A pack that
+missed a planted repeat, or named a planted look-alike, is read once more: pass the second read's answers as --retry. It never
+loops: a pack still missing a plant, or still naming a look-alike, is untrusted. The last-run file is written to --last-run
+(default KEYDIR/last-run.json, so it lands the same from any checkout); triage copies it to roadmap/data/meta/test-spot-check.json
+on the record branch. This script never commits it.
 
 What it reads. Python tests go by the `ast` parser: a `test*` function in a class or at module level (also under an `if`,
 `try`, `with`, `match`, `for` or `while` block), a module-level `case_*` function, and, in tests/guard/, each top-level call or
@@ -28,8 +29,9 @@ that stays out is named with its reason: it is binary, or it has no added line.
 The answers go in a key folder apart from the packs (--key, default OUT-key): only --score takes that path, and no agent is
 given it. The run prints both paths.
 
-Exit codes: 0 done; 1 (score only) some pack not trusted, stamp still written; 2 unknown: a commit, plant, key or answer it
-cannot read (an answer file that is not UTF-8 included). An unknown read prints `unknown: <why>` and writes no stamp.
+Exit codes: 0 done; 1 (score only) some pack not trusted, last-run file still written; 2 unknown: a commit, plant, key or answer it
+cannot read (an answer file that is not UTF-8 included), or, in pack mode, a packs or key folder that already holds an earlier
+run. An unknown read prints `unknown: <why>` and writes no file.
 
 Cost: git processes (a handful, plus one diff per raw file) and file reads, once per run, by the person or agent who runs it.
 It adds no timer, log or long-lived process.
@@ -47,7 +49,7 @@ import textwrap
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLANTS_FILE = "lint/spot_check_labelled.json"
-STAMP_FILE = "roadmap/data/meta/test-spot-check.json"
+LAST_RUN_FILE = "last-run.json"  # in the key folder
 
 # About 25,000 tokens a pack. Reason: one Sonnet agent reads one pack, and the median past Sonnet run in this repo ended at
 # about 145k tokens of context (plan spot-check-plan, P5), so a pack is about a sixth of that and leaves room for the
@@ -67,13 +69,18 @@ QUESTION = """\
 You are reading tests for repeats. Below, each target test is shown with its nearest tests by shared words. A target marked
 [new] or [edited] was added or changed this week; [old] was already in the suite.
 
+"group Gnn" names the file and class a test sits in: tests with the same Gnn sit in one class. "(shown above)" means the body
+of that test was printed earlier in this pack under the same id: read it there.
+
 Two tests are a REPEAT when no change to the code can be named that fails one and passes the other. Tests that only look
 alike are not repeats: rows that each guard one item of a list, or cases whose inputs differ in a way that a change to the
-code could tell apart. Read the bodies, not the names.
+code could tell apart. Read the bodies, not the names. Name a pair only when at least one of its two is [new], [edited] or
+[raw]: a pair of two [old] tests is not asked for. A pair named that is not a repeat counts against this pack, so name only
+pairs you would defend.
 
 Reply with one JSON object and nothing after it:
   {"repeats": [["T001", "T004"], ["T007", "T012"]], "notes": "one line per pair: what both check"}
-Each pair names two ids from this pack, either order. Name a pair only when both bodies are in this pack. Give an empty list
+Each pair names two ids from this pack, either order. Both bodies must be in this pack. Give an empty list
 when you find none. Read test files only through this pack. Raw items hold the added lines of a test file that has no case
 splitter (any language), with no old twins: a repeat there is two items of one pack, or a raw item and a test.
 """
@@ -355,12 +362,14 @@ def load_plants(repo):
 
 
 def plants_for(pack_no, want, plants):
-    """The plants of pack number pack_no (from 0): each kind rotates through its list, so packs differ."""
-    chosen = []
-    for kind, n in sorted(want.items()):
+    """The plants of pack number pack_no (from 0): each kind rotates through its list, so packs differ. The order is a repeat,
+    a look-alike, a repeat: a pack that has frames for fewer plants drops the last first, so it keeps a repeat and then a
+    look-alike (the look-alike is what stops a reader that names every near pair)."""
+    kinds = []
+    for kind, n in sorted(want.items(), reverse=True):  # "repeat" before "look-alike"
         pool = [p for p in plants if p["kind"] == kind]
-        chosen.extend(pool[(pack_no * n + j) % len(pool)] for j in range(n))
-    return chosen
+        kinds.append([pool[(pack_no * n + j) % len(pool)] for j in range(n)])
+    return [k[r] for r in range(max(len(k) for k in kinds)) for k in kinds if r < len(k)]
 
 
 # ---- packing --------------------------------------------------------------------------------------------------------
@@ -436,7 +445,8 @@ def frame_rows(blocks, new_keys):
     """One row for each block a plant may take its frame from: a target with a neighbour for the plant's twin to stand in, else,
     in a pack of raw items only, a raw item. A row holds `i` (the block's place), `a_above` and `b_above` (whether the target's
     header and its first neighbour were shown above it), `ends` (the target is the last of its class), `a` and `b` (the
-    (marker, group) header of the target and of its first neighbour) and `fill` (the headers of the other neighbours)."""
+    (marker, group) header of the target and of its first neighbour) and `fill` (the headers of the other neighbours). A plant is
+    Python code, so a raw row is the raw item of a .py file only: under a ".mjs" header it would stand out."""
     def head(u):
         return (status_of(u, new_keys), (u["path"], u["group"]))
 
@@ -453,7 +463,7 @@ def frame_rows(blocks, new_keys):
         seen.add(key_of(t))
         seen.update(key_of(u) for u in near)
     return rows or [{"i": i, "a_above": False, "b_above": False, "ends": False, "a": None, "b": None, "fill": []}
-                    for i, blk in enumerate(blocks) if "raw" in blk]
+                    for i, blk in enumerate(blocks) if "raw" in blk and blk["raw"]["path"].endswith(".py")]
 
 
 def host_plan(rows):
@@ -482,45 +492,45 @@ def host_plan(rows):
 
 
 def frame_plan(blocks, count, pack_no, new_keys):
-    """The `count` rows (see frame_rows) the plants of a pack take their frame from, in pack order, spread through the pack by
-    a fixed step. The first plant has nothing above it to stand on, so it takes a frame where nothing is shown above. Each
-    later plant takes one whose header is shown above, which real targets mostly are, and whose classes fit the places of
-    the earlier plants' neighbour lists (host_plan's `odd` is 0), when some set of frames does; failing that, one that fits
-    with another class; failing that, the nearest to the anchor. The first plant stands near an anchor that moves with the
-    pack number, the next ones a fixed gap after it. Empty when the pack holds no block to take a
-    frame from."""
+    """Up to `count` rows (see frame_rows), one for each plant of a pack, in pack order, spread through the pack by a fixed
+    step. Each plant has a row of its own: a pack with frames for fewer plants than `count` gets fewer rows, never one row
+    twice. The first plant has nothing above it to stand on, so it takes a frame where nothing is shown above. Each later plant
+    takes a real target's frame whose header is shown above, which real targets mostly are (a raw row has no header to show),
+    and whose classes fit the places of the earlier plants' neighbour lists (host_plan's `odd` is 0), when some set of frames
+    does; failing that, one that fits with another class. The first plant stands near an anchor that moves with the pack
+    number, the next ones a fixed gap after it. Fewer rows are taken only when no set of `count` frames fits. Empty when the
+    pack holds no block to take a frame from."""
     rows = frame_rows(blocks, new_keys)
     if not rows:
         return []
     anchor, gap = (pack_no * 7 + 3) % len(rows), max(2, len(rows) // 10)
 
-    def search(k, picks, allowed_odd):
-        if k == count:
+    def search(k, n, picks, allowed_odd):
+        if k == n:
             return picks
         low = picks[-1] + 1 if picks else 0
         fits = []
         for r in range(low, len(rows)):
             if k == 0 and (rows[r]["a_above"] or rows[r]["b_above"]):
                 continue
-            if k > 0 and not rows[r]["a_above"]:
+            if k > 0 and rows[r]["a"] is not None and not rows[r]["a_above"]:
                 continue
             _, short, odd = host_plan([rows[x] for x in picks + [r]])
             if short == 0 and odd <= allowed_odd:
                 fits.append(r)
         near = anchor if k == 0 else picks[-1] + gap
         for r in sorted(fits, key=lambda r: abs(r - near))[:12]:
-            found = search(k + 1, picks + [r], allowed_odd)
+            found = search(k + 1, n, picks + [r], allowed_odd)
             if found:
                 return found
         return None
 
-    for allowed_odd in (0, count * 2):
-        found = search(0, [], allowed_odd)
-        if found:
-            break
-    else:
-        found = sorted(min(anchor + k * gap, len(rows) - 1) for k in range(count))
-    return sorted((rows[k] for k in found), key=lambda r: (r["i"], r["ends"]))
+    for n in range(count, 0, -1):
+        for allowed_odd in (0, count * 2):
+            found = search(0, n, [], allowed_odd)
+            if found:
+                return sorted((rows[k] for k in found), key=lambda r: (r["i"], r["ends"]))
+    return []
 
 
 def render_pack(pack_id, blocks, chosen, pack_no, new_keys):
@@ -531,14 +541,15 @@ def render_pack(pack_id, blocks, chosen, pack_no, new_keys):
     is the last of its class, and takes the target's group and marker. Its twin stands where the target's first neighbour
     stands, with that neighbour's group and marker. Its other neighbours are the target's own, so it lists as many as the
     target does. Where the target's header or first neighbour was shown above, the plant's text is shown above too: an
-    earlier plant lists it in place of one of its filler neighbours, one of the same class. In a pack of raw items only, the two sides are two raw
-    items with the header of a real one. A pack with no frame to take gives each plant a frame of its own (a group per
-    side, one [new] and one [old] block, one neighbour) at a fixed step through the blocks, and the key says `framed: false`."""
-    plan = frame_plan(blocks, len(chosen), pack_no, new_keys)
-    plan = plan + [None] * (len(chosen) - len(plan))
-    framed = [(p, row) for p, row in zip(chosen, plan) if row is not None]
-    loose = [(k, p) for k, (p, row) in enumerate(zip(chosen, plan)) if row is None]
-    hosted, short, odd = host_plan([row for _, row in framed])
+    earlier plant lists it in place of one of its filler neighbours, one of the same class. In a pack of raw items only, the two
+    sides are two raw items with the header of a real .py one. Each plant wears a row of its own; a pack with frames for fewer
+    plants than it takes plants fewer, and a pack with no frame to take at all plants none (the key's `fewer` says how many
+    short). No plant ever stands in a frame made up for it: such a frame can be told apart."""
+    wanted = len(chosen)
+    plan = frame_plan(blocks, wanted, pack_no, new_keys)
+    chosen = chosen[:len(plan)]  # one row for each plant: a pack with too few frames plants fewer
+    framed = list(zip(chosen, plan))
+    hosted, short, odd = host_plan(plan)
     items = []
     at_block = {}
     for j, (p, row) in enumerate(framed):
@@ -547,8 +558,6 @@ def render_pack(pack_id, blocks, chosen, pack_no, new_keys):
         items.extend(("plant", p, (b, j)) for j, p in at_block.get(i, []) if not framed[j][1]["ends"])
         items.append(("real", b, None))
         items.extend(("plant", p, (b, j)) for j, p in at_block.get(i, []) if framed[j][1]["ends"])
-    for k, p in loose:
-        items.insert(((pack_no + 1) * 7 + k * 13) % (len(items) + 1), ("plant", p, None))
     ids, locations, plant_keys, groups = {}, {}, [], {}
     out = ["# Pack %s" % pack_id, "", QUESTION.rstrip(), ""]
 
@@ -602,11 +611,11 @@ def render_pack(pack_id, blocks, chosen, pack_no, new_keys):
                 shown_ids.add(i)
             continue
         a, b = plant_id(item, "a"), plant_id(item, "b")
-        if frame is not None and "raw" in frame[0]:
+        if "raw" in frame[0]:
             for i, side in ((a, "a"), (b, "b")):
                 out += ["### %s [raw] added lines, %s; no old twins" % (i, frame[0]["raw"]["why"]), "```",
                         item[side]["text"].rstrip(), "```", ""]
-        elif frame is not None:
+        else:
             tb, j = frame
             target, near = tb["target"], tb["near"]
             out += code(a, *plant_header(j, "a"), item["a"]["text"], "a" in above.get(j, ()))
@@ -622,23 +631,24 @@ def render_pack(pack_id, blocks, chosen, pack_no, new_keys):
                 i = ident(key_of(u), label(u))
                 out += real_code(i, u, status_of(u, new_keys), i in shown_ids)
                 shown_ids.add(i)
-        else:
-            pg_a = (item["a"].get("file", item["id"]), item["a"].get("group", "a"))
-            pg_b = (item["b"].get("file", item["id"]), item["b"].get("group", "b"))
-            out += code(a, "new", pg_a, item["a"]["text"], False) + ["Nearest to %s, most alike first:" % a, ""]
-            out += code(b, "old", pg_b, item["b"]["text"], False)
-        plant_keys.append({"plant": item["id"], "kind": item["kind"], "ids": [a, b], "framed": frame is not None})
+        plant_keys.append({"plant": item["id"], "kind": item["kind"], "ids": [a, b]})
     text = "\n".join(out) + "\n"
-    return text, {"tokens": tokens(text), "plants": plant_keys, "locations": locations, "unhosted": short, "oddhosted": odd}
+    return text, {"tokens": tokens(text), "plants": plant_keys, "locations": locations, "unhosted": short, "oddhosted": odd,
+                  "fewer": wanted - len(chosen)}
 
 
 # ---- pack mode ------------------------------------------------------------------------------------------------------
 
 def run_pack(args):
     repo = os.path.abspath(args.repo)
-    key_dir = os.path.abspath(args.key or (os.path.abspath(args.out).rstrip(os.sep) + "-key"))
-    if key_dir == os.path.abspath(args.out) or key_dir.startswith(os.path.abspath(args.out).rstrip(os.sep) + os.sep):
-        raise Unknown("the key folder %s must lie apart from the packs folder %s" % (key_dir, args.out))
+    out_dir = os.path.abspath(args.out).rstrip(os.sep)
+    key_dir = os.path.abspath(args.key or (out_dir + "-key"))
+    if key_dir == out_dir or key_dir.startswith(out_dir + os.sep) or out_dir.startswith(key_dir.rstrip(os.sep) + os.sep):
+        raise Unknown("the key folder %s must lie apart from the packs folder %s: neither inside the other" % (key_dir, out_dir))
+    old = [os.path.join(out_dir, f) for f in (os.listdir(out_dir) if os.path.isdir(out_dir) else ()) if re.fullmatch(r"pack-\d+\.md", f)]
+    old += [os.path.join(key_dir, "key.json")] if os.path.exists(os.path.join(key_dir, "key.json")) else []
+    if old:
+        raise Unknown("an earlier run is still there (%s): give empty folders, or remove it" % old[0])
     since, head = commit_of(repo, args.since), commit_of(repo, args.head)
     want, plants = load_plants(repo)
     paths_mod = guard_paths_module()
@@ -651,30 +661,31 @@ def run_pack(args):
     new_keys = dict((key_of(t), t["status"]) for t in targets)
     blocks = build_blocks(targets, raw, index, pos, new_keys)
     packs, oversize = split_packs(blocks, want, plants)
-    os.makedirs(args.out, exist_ok=True)
-    os.makedirs(key_dir, exist_ok=True)
-    key = {"since": since, "head": head, "packs": {}}
-    total = 0
-    for n, (pack_blocks, chosen) in enumerate(packs):
-        pack_id = "pack-%02d" % (n + 1)
-        text, entry = render_pack(pack_id, pack_blocks, chosen, n, new_keys)
-        with open(os.path.join(args.out, pack_id + ".md"), "w", encoding="utf-8") as fh:
-            fh.write(text)
-        key["packs"][pack_id] = entry
-        total += entry["tokens"]
-    with open(os.path.join(key_dir, "key.json"), "w", encoding="utf-8") as fh:
-        json.dump(key, fh, indent=1)
-    packed = set(key_of(b["target"]) for _, (bl, _) in enumerate(packs) for b in bl if "target" in b)
+    packed = set(key_of(b["target"]) for bl, _ in packs for b in bl if "target" in b)
     lost = [key_of(t) for t in targets if key_of(t) not in packed]
     if lost:
         raise Unknown("%d targets were left out of every pack, the first %s" % (len(lost), lost[0]))
+    key = {"since": since, "head": head, "packs": {}}
+    total, texts = 0, {}
+    for n, (pack_blocks, chosen) in enumerate(packs):
+        pack_id = "pack-%02d" % (n + 1)
+        texts[pack_id], entry = render_pack(pack_id, pack_blocks, chosen, n, new_keys)
+        key["packs"][pack_id] = entry
+        total += entry["tokens"]
+    os.makedirs(out_dir, exist_ok=True)  # nothing is written before every read above has passed
+    os.makedirs(key_dir, exist_ok=True)
+    for pack_id, text in texts.items():
+        with open(os.path.join(out_dir, pack_id + ".md"), "w", encoding="utf-8") as fh:
+            fh.write(text)
+    with open(os.path.join(key_dir, "key.json"), "w", encoding="utf-8") as fh:
+        json.dump(key, fh, indent=1)
     split = {}
     for n, (pack_blocks, _) in enumerate(packs):
         for b in pack_blocks:
             if "target" in b:
                 split.setdefault((b["target"]["path"], b["target"]["group"]), set()).add("pack-%02d" % (n + 1))
     print("since %s, head %s" % (since[:10], head[:10]))
-    print("packs folder (give an agent one pack file from it): %s" % os.path.abspath(args.out))
+    print("packs folder (give an agent one pack file from it): %s" % out_dir)
     print("key folder (for --score only; give it to no agent): %s" % key_dir)
     print("tests added: %d, edited: %d, packed: %d (every one)" % (
         sum(1 for t in targets if t["status"] == "new"), sum(1 for t in targets if t["status"] == "edited"), len(packed)))
@@ -682,9 +693,12 @@ def run_pack(args):
           "is packed with what it has, never padded" % (NEAREST, sum(1 for b in blocks if "target" in b and len(b["near"]) < NEAREST),
                                                        sum(1 for b in blocks if "target" in b and not b["near"])))
     plants_out = [x for e in key["packs"].values() for x in e["plants"]]
-    print("planted pairs: %d, of them in the frame of a real block: %d; earlier appearances no plant could carry: %d, carried in a place of another class: %d" % (
-        len(plants_out), sum(1 for x in plants_out if x["framed"]), sum(e["unhosted"] for e in key["packs"].values()),
-        sum(e["oddhosted"] for e in key["packs"].values())))
+    print("planted pairs: %d; earlier appearances no plant could carry: %d, carried in a place of another class: %d" % (
+        len(plants_out), sum(e["unhosted"] for e in key["packs"].values()), sum(e["oddhosted"] for e in key["packs"].values())))
+    print("packs that took fewer planted pairs than a pack takes, for want of a row each: %d (%d pairs short); a pack's trust rests on "
+          "the pairs it did take, and a pack with none is not checked: %d" % (
+              sum(1 for e in key["packs"].values() if e["fewer"]), sum(e["fewer"] for e in key["packs"].values()),
+              sum(1 for e in key["packs"].values() if not e["plants"])))
     print("raw files (no case splitter, added lines only, no old twins): %d" % len(raw))
     for r in raw:
         print("  %s: %d lines (%s)" % (r["path"], len(r["lines"]), r["why"]))
@@ -737,11 +751,18 @@ def read_answer(folder, pack_id):
 
 
 def judge(entry, pairs):
-    """(found repeats, repeat plants, flagged look-alikes, look-alike plants) of one read."""
+    """(found repeats, repeat plants, flagged look-alikes, look-alike plants) of one read. A pack is trusted when it found every
+    repeat plant and flagged no look-alike: a look-alike has one sure answer, and a reader that names every near pair would
+    otherwise pass."""
     reps = [p for p in entry["plants"] if p["kind"] == "repeat"]
     looks = [p for p in entry["plants"] if p["kind"] == "look-alike"]
     return (sum(1 for p in reps if frozenset(p["ids"]) in pairs), len(reps),
             sum(1 for p in looks if frozenset(p["ids"]) in pairs), len(looks))
+
+
+def trusted_read(entry, pairs):
+    found, reps, flagged, _ = judge(entry, pairs)
+    return found == reps and flagged == 0
 
 
 def run_score(args):
@@ -751,23 +772,24 @@ def run_score(args):
         since, head, packs = key["since"], key["head"], key["packs"]
     except (OSError, ValueError, KeyError) as err:
         raise Unknown("the key file in %s cannot be read (%s)" % (args.score, err))
-    stamped, again, named = [], [], {}
+    scored, again, named = [], [], {}
     for pack_id in sorted(packs):
         entry = packs[pack_id]
         first = read_answer(args.answers, pack_id)
         second = None
-        if first is None or judge(entry, first)[0] < judge(entry, first)[1]:
+        if first is None or not trusted_read(entry, first):
             second = read_answer(args.retry, pack_id)
         pairs, twice = (second, True) if second is not None else (first, False)
         if pairs is None:
-            stamped.append({"pack": pack_id, "score": "unknown: no answer file read", "trusted": False})
+            scored.append({"pack": pack_id, "score": "unknown: no answer file read", "trusted": False})
             again.append(pack_id)
             continue
         found, reps, flagged, looks = judge(entry, pairs)
-        trusted = found == reps
-        score = "found %d of %d planted repeats; flagged %d of %d look-alikes%s" % (
-            found, reps, flagged, looks, "; read twice" if twice else "")
-        stamped.append({"pack": pack_id, "score": score, "trusted": trusted})
+        trusted = trusted_read(entry, pairs)
+        score = "found %d of %d planted repeats; flagged %d of %d look-alikes%s%s" % (
+            found, reps, flagged, looks, "; read twice" if twice else "",
+            "; no planted pair, so not checked" if not entry["plants"] else "")
+        scored.append({"pack": pack_id, "score": score, "trusted": trusted})
         if not trusted:
             again.append(pack_id)
         # Every read's claims are kept: a second read replaces the first read's score, never what the first claimed.
@@ -777,20 +799,21 @@ def run_score(args):
                 if not (set(pair) & planted):
                     where = tuple(entry["locations"].get(i, "unknown id " + i) for i in pair)
                     named.setdefault((pack_id, where), []).append(read)
-    claims = [(pack_id, where, reads, next(s["trusted"] for s in stamped if s["pack"] == pack_id))
+    claims = [(pack_id, where, reads, next(s["trusted"] for s in scored if s["pack"] == pack_id))
               for (pack_id, where), reads in sorted(named.items())]
-    all_trusted = all(s["trusted"] for s in stamped)
-    stamp = {"commit": head if all_trusted else since,
-             "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-             "packCount": len(packs), "packs": stamped}
-    os.makedirs(os.path.dirname(os.path.abspath(args.stamp)), exist_ok=True)
-    tmp = args.stamp + ".tmp"
+    all_trusted = all(s["trusted"] for s in scored)
+    last_run = {"commit": head if all_trusted else since,
+                "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "packCount": len(packs), "packs": scored}
+    path = os.path.abspath(args.last_run or os.path.join(args.score, LAST_RUN_FILE))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(stamp, fh, indent=1)
+        json.dump(last_run, fh, indent=1)
         fh.write("\n")
-    os.replace(tmp, args.stamp)
-    print("stamp: %s (commit %s)" % (args.stamp, stamp["commit"][:10]))
-    for s in stamped:
+    os.replace(tmp, path)
+    print("last-run file: %s (commit %s)" % (path, last_run["commit"][:10]))
+    for s in scored:
         print("  %s: %s%s" % (s["pack"], s["score"], "" if s["trusted"] else " -- NOT TRUSTED"))
     if again and not args.retry:
         print("read once more with a second agent, then score again with --retry: %s" % ", ".join(again))
@@ -812,7 +835,7 @@ def main(argv=None):
     ap.add_argument("--score", metavar="DIR", help="score mode: the key folder that holds key.json (the pack run prints it)")
     ap.add_argument("--answers", help="score mode: the folder of pack-NN.json answers")
     ap.add_argument("--retry", help="score mode: the folder of the second read's answers")
-    ap.add_argument("--stamp", default=STAMP_FILE, help="score mode: the stamp file to write")
+    ap.add_argument("--last-run", help="score mode: the last-run file to write (default: last-run.json in the key folder)")
     args = ap.parse_args(argv)
     try:
         if args.since and args.out and not args.score:

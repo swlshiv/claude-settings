@@ -4,8 +4,11 @@
     python3 lint/spot_check_frame_measure.py PACKS_DIR KEY_DIR
 
 The frame of a block is everything about it except what its code says: its group, the new / edited / old mix of its group,
-the neighbours listed under it and their markers, its place in the pack, and the length of its code. If any frame field
-picks planted pairs out of the pack, the agent's hit rate on plants says nothing about its hit rate on real repeats.
+the neighbours listed under it and their markers, how many of them its adjacent blocks list too, its place in the pack, and
+the length of its code. A raw item (the added lines of a test file with no case splitter) has its own frame: the language its
+header names, whether its code reads as Python, the two together (Python code under a ".mjs" header), its length and its
+place. If any frame field picks planted pairs out of the pack, the agent's hit rate on plants says nothing about its hit rate
+on real repeats.
 
 This reads the packs as an agent sees them (never the pack script's inputs) and the key folder to know which target block
 is a plant's first side. It prints, for each frame field, how the plants and the real targets spread over the field's
@@ -28,6 +31,9 @@ sys.path.insert(0, HERE)
 import spot_check_pack  # noqa: E402  (the one home of the token estimate and of Unknown)
 
 HEADER = re.compile(r"^### (T\d+) \[(\w+)\](?: group (G\d+))?( \(shown above\))?")
+RAW_HEADER = re.compile(r"^### (T\d+) \[raw\] added lines, (.*); no old twins$")
+PY_LINE = re.compile(r"\s*(async )?def \w+\(.*\):\s*$|(from \S+ )?import [\w., ]+$|\s*sh\(")  # a line only Python code has
+EXT = re.compile(r"for (\.\w+) files")
 NEAR = re.compile(r"^Nearest to (T\d+), most alike first:$")
 ALPHA = 0.05
 BANDS = 5  # the length field is cut into this many bands, each holding an equal share of the real targets
@@ -80,6 +86,44 @@ def parse_pack(text):
     return blocks, len(blocks) + raws
 
 
+def parse_raw(text):
+    """[{id, why, chars, py, pos}] for each raw item of a pack: the id, the header's reason, the characters of its code, whether
+    one of its lines is one only Python code has, and its place among the raw items (0 to 1)."""
+    items, in_code, cur = [], False, None
+    for line in text.split("\n"):
+        if line.startswith("```"):
+            in_code = not in_code
+            continue
+        if in_code:
+            if cur is not None:
+                cur["chars"] += len(line) + 1
+                cur["py"] = cur["py"] or bool(PY_LINE.match(line))
+            continue
+        m = RAW_HEADER.match(line)
+        cur = dict(id=m.group(1), why=m.group(2), chars=0, py=False) if m else None
+        if cur:
+            items.append(cur)
+    for k, it in enumerate(items):
+        it["pos"] = k / float(max(1, len(items) - 1))
+    return items
+
+
+def load_raw(packs_dir, key):
+    """The raw items of every pack as rows for measure(): a plant is either side of a planted pair framed on a raw item."""
+    rows = []
+    try:
+        for pack_id in sorted(key["packs"]):
+            with open(os.path.join(packs_dir, pack_id + ".md"), encoding="utf-8") as fh:
+                items = parse_raw(fh.read())
+            plant_ids = set(i for p in key["packs"][pack_id]["plants"] for i in p["ids"])
+            for it in items:
+                it["plant"], it["pack"] = it["id"] in plant_ids, pack_id
+            rows.extend(items)
+    except (OSError, ValueError, KeyError) as err:
+        raise spot_check_pack.Unknown("the packs in %s cannot be read (%s)" % (packs_dir, err))
+    return rows
+
+
 def load(packs_dir, key_dir):
     try:
         with open(os.path.join(key_dir, "key.json"), encoding="utf-8") as fh:
@@ -95,6 +139,8 @@ def load(packs_dir, key_dir):
                     if member["group"]:
                         groups.setdefault(member["group"], {})[member["id"]] = member["status"]
             for k, b in enumerate(blocks):
+                aside = set(n["id"] for o in blocks[max(0, k - 1):k] + blocks[k + 1:k + 2] for n in o["near"])
+                b["shared"] = len(set(n["id"] for n in b["near"]) & aside)
                 b["plant"] = b["id"] in plant_ids
                 b["pack"] = pack_id
                 b["groupmix"] = dict((s, sum(1 for v in groups[b["group"]].values() if v == s)) for s in ("new", "edited", "old"))
@@ -109,6 +155,12 @@ def load(packs_dir, key_dir):
 
 def fields(b):
     """{field: value} of the frame of one target block. Numbers are compared by at-most and at-least cuts; the rest by equality."""
+    if "why" in b:
+        header_py = not EXT.search(b["why"]) or EXT.search(b["why"]).group(1) == ".py"
+        code_py = b["py"]
+        return {"header names": (EXT.search(b["why"]).group(1) if EXT.search(b["why"]) else "python"),
+                "code reads as Python": code_py, "Python code under a non-Python header": code_py and not header_py,
+                "place in the pack": b["pos"], "length": b["chars"] // spot_check_pack.CHARS_PER_TOKEN}
     near = b["near"]
     mix = b["groupmix"]
     f = {
@@ -130,6 +182,7 @@ def fields(b):
         "first neighbour in the target's group": bool(near) and near[0]["group"] == b["group"],
         "first neighbour marker": near[0]["status"] if near else "none",
         "distinct neighbour groups": len(set(n["group"] for n in near)),
+        "neighbours the blocks above and below list too": b["shared"],
         "same group as the block above": b["prev_same"],
         "same group as the block below": b["next_same"],
         "place in the pack": b["pos"],
@@ -140,7 +193,7 @@ def fields(b):
 
 NUMERIC = ("ids with two different headers", "group size", "group new count", "group edited count", "group old count", "neighbours listed",
            "neighbours marked new or edited", "neighbours shown above", "neighbours in the target's group",
-           "distinct neighbour groups", "place in the pack", "length")
+           "distinct neighbour groups", "neighbours the blocks above and below list too", "place in the pack", "length")
 
 
 def hyper_tail(total, plants, drawn, hit, upper):
@@ -165,14 +218,14 @@ def band_label(value, cuts):
     return "%d: %s to below %s" % (k + 1, round(low, 2) if low != "min" else low, round(high, 2) if high != "max" else high)
 
 
-def measure(rows, out=print):
+def measure(rows, out=print, what="targets"):
     plants = [r for r in rows if r["plant"]]
     real = [r for r in rows if not r["plant"]]
     total, hits = len(rows), len(plants)
     if not plants or not real:
         raise spot_check_pack.Unknown("the packs hold %d plants and %d real targets" % (len(plants), len(real)))
     frames = [(r, fields(r)) for r in rows]
-    out("blocks: %d targets, of which %d are the first side of a planted pair (share %.1f%%)" % (total, hits, 100.0 * hits / total))
+    out("blocks: %d %s, of which %d are planted (share %.1f%%)" % (total, what, hits, 100.0 * hits / total))
     tried = []
     for name in sorted(frames[0][1]):
         seen = sorted(set(f[name] for _, f in frames))
@@ -228,9 +281,16 @@ def main(argv=None):
         print("planted pairs: %d; groups: %d, of them one new and one old block only: %d" % (
             planted, len(groups), sum(1 for g in groups if sorted(g.values()) == ["new", "old"])))
         print_plant_groups(key)
-        raw_only = planted - sum(1 for r in rows if r["plant"])
-        print("planted pairs in packs of raw items only, framed on a raw header and left out of the fields below: %d" % raw_only)
-        return measure(rows)
+        raw = load_raw(args.packs, key)
+        code = measure(rows)
+        if any(r["plant"] for r in raw):
+            print("")
+            print("raw items (a planted pair in a pack of raw items only is two of them):")
+            code = max(code, measure(raw, what="raw items"))
+        else:
+            print("")
+            print("no planted pair stands on a raw item in these packs, so the raw-item fields are not measured")
+        return code
     except spot_check_pack.Unknown as err:
         print("unknown: %s" % err)
         return 2

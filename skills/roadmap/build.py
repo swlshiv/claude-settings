@@ -165,11 +165,13 @@ unparsable updatedAt gives `<step id> (updatedAt unreadable)`. The row reads the
 file. It adds no process, file, timer or log: it reads the notes already loaded.
 
 The last upkeep row, "test spot check" (spot_check_summary, decision test-spot-check), shows only in a checkout that holds
-lint/spot_check_labelled.json. It reads roadmap/data/meta/test-spot-check.json, which lint/spot_check_pack.py writes in
-score mode. Over 7 days old with every pack trusted it reads `due` and prints the pack command for the commit judged. A
-missing or malformed stamp, a pack missing from it or a pack not trusted reads `unknown (<why>)`. A malformed meta file is
-skipped with a line on stderr and never stops the build. It adds no process, file, timer or log: the stamp is read with the
-other meta files.
+lint/spot_check_labelled.json. It reads roadmap/data/meta/test-spot-check.json (the last-run file), which triage copies there
+from the file lint/spot_check_pack.py writes in score mode. It reads `due`, and prints the whole pack command with its start
+commit and `--head origin/main`, when the last run is over 7 days old, when a pack of it was not trusted (the command starts at
+the commit not judged), when the file holds fewer packs than the run wrote, and when there is no file, a cut-off one included
+(the command starts at the seed commit SPOT_CHECK_SEED). A file that parses and lacks a field reads `unknown`. A malformed
+meta file is skipped with a line on stderr and never stops the build.
+It adds no process, file, timer or log: the last-run file is read with the other meta files.
 
 Before it builds, it refuses a record branch with git conflict markers (step c72) in any file under
 SCANNED, and writes no page.
@@ -2166,38 +2168,50 @@ def debts_summary(repo):
 
 SPOT_CHECK_ROW = "test spot check"
 SPOT_CHECK_PLANTS = "lint/spot_check_labelled.json"
-SPOT_CHECK_STAMP = "test-spot-check"  # the stem of roadmap/data/meta/test-spot-check.json
+SPOT_CHECK_LAST_RUN = "test-spot-check"  # the stem of roadmap/data/meta/test-spot-check.json
 SPOT_CHECK_DAYS = 7  # the cadence the owner set (14:18 CST Dec 12, 2026): once a week
+# The commit the first run starts at: main a week before the cost was measured (decision test-spot-check, "Who runs it").
+SPOT_CHECK_SEED = "816aaff2d7"
 COMMIT_WORD = re.compile(r"[0-9a-fA-F]{7,40}")
+
+
+def spot_check_command(since):
+    """The whole pack command, runnable as printed from a checkout that has fetched origin/main. Each run takes a new
+    folder, because a pack run refuses a folder that holds an earlier run; the key folder is the default, beside the packs."""
+    return 'python3 lint/spot_check_pack.py --since %s --head origin/main --out "$(mktemp -d)/packs"' % since
 
 
 def spot_check_summary(repo, meta):
     """(count, detail) of the upkeep row SPOT_CHECK_ROW, or None when the checkout holds no plants file (a repo that does
-    not run the spot check shows no row, never a permanent unknown). The stamp is meta[SPOT_CHECK_STAMP]:
+    not run the spot check shows no row, never a permanent unknown). The last-run file is meta[SPOT_CHECK_LAST_RUN]:
     {"commit", "time", "packCount", "packs": [{"pack", "score", "trusted"}]}, written by lint/spot_check_pack.py's score
-    mode. A missing or malformed stamp, a pack the run wrote that the stamp lacks, or a pack not trusted reads unknown.
-    Over SPOT_CHECK_DAYS old with every pack trusted: due, with the pack command for the commit the run judged. No process,
-    no file written: the stamp is read by load()."""
+    mode ("commit" is the commit judged, or, when a pack was not trusted, the commit the run started from). The row is due,
+    with the whole pack command, when the file is over SPOT_CHECK_DAYS old, holds a pack not trusted, holds fewer packs than
+    the run wrote, or is missing (the command then starts at SPOT_CHECK_SEED). A file that load() skipped as cut off reads as
+    missing. A file that parses but lacks a field reads unknown. No process, no file written: the file is read by load()."""
     if repo is None or not (pathlib.Path(repo) / SPOT_CHECK_PLANTS).is_file():
         return None
-    stamp = (meta or {}).get(SPOT_CHECK_STAMP)
-    at = zoned_time(stamp.get("time")) if isinstance(stamp, dict) else None
-    packs = stamp.get("packs") if isinstance(stamp, dict) else None
-    commit = stamp.get("commit") if isinstance(stamp, dict) else None
-    count = stamp.get("packCount") if isinstance(stamp, dict) else None
+    now = datetime.datetime.now(datetime.timezone.utc)
+    last = (meta or {}).get(SPOT_CHECK_LAST_RUN)
+    if last is None:
+        return 1, "due (no last run at roadmap/data/meta/%s.json): %s" % (SPOT_CHECK_LAST_RUN, spot_check_command(SPOT_CHECK_SEED))
+    at = zoned_time(last.get("time")) if isinstance(last, dict) else None
+    packs = last.get("packs") if isinstance(last, dict) else None
+    commit = last.get("commit") if isinstance(last, dict) else None
+    count = last.get("packCount") if isinstance(last, dict) else None
     if (at is None or not isinstance(packs, list) or not all(isinstance(p, dict) for p in packs)
             or not isinstance(commit, str) or not COMMIT_WORD.fullmatch(commit)
             or isinstance(count, bool) or not isinstance(count, int)):
-        return 1, "unknown (no readable stamp at roadmap/data/meta/%s.json)" % SPOT_CHECK_STAMP
+        return 1, "unknown (no readable last run at roadmap/data/meta/%s.json)" % SPOT_CHECK_LAST_RUN
     if len(packs) != count:
-        return 1, "unknown (the run wrote %d packs, the stamp holds %d)" % (count, len(packs))
+        return 1, "due (the run wrote %d packs, the last-run file holds %d): %s" % (count, len(packs), spot_check_command(commit))
     untrusted = [str(p.get("pack")) for p in packs if p.get("trusted") is not True]
     if untrusted:
-        return 1, "unknown (not trusted: %s)" % ", ".join(untrusted)
-    age = datetime.datetime.now(datetime.timezone.utc) - at
+        return 1, "due (not trusted: %s): %s" % (", ".join(untrusted), spot_check_command(commit))
+    age = now - at
     if age <= datetime.timedelta(days=SPOT_CHECK_DAYS):
         return 0, ""
-    return 1, "due (judged %d days ago): python3 lint/spot_check_pack.py --since %s --out <dir>" % (age.days, commit)
+    return 1, "due (judged %d days ago): %s" % (age.days, spot_check_command(commit))
 
 
 def shown_green(text):
