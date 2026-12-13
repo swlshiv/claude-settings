@@ -1356,6 +1356,23 @@ class ConfirmHead(Env):
                 self.assertEqual(clock.pauses, want, "the enqueue waited the wrong number of pauses for the merge lock")
                 self.assertEqual(holders, [rival_ref] * len(want), "this run held the merge lock during the wait for another run's lock")
 
+    def test_a_queue_run_with_nothing_to_claim_takes_no_lock(self):
+        # Under a queue rule the lock is held only around the record-number claim. A base with no stamp kinds claims no number, so the run
+        # takes no lock at all: another run's live lock is not waited for, and the head enqueues while that run still holds the lock.
+        put_base_config(self, json.dumps(dict(CONFIG, kinds=[], merge=dict(CONFIG["merge"], requiredChecks=["checks"]))))
+        self.host.queue = QUEUE_RULE
+        self.leave_no_pending_record()
+        head = self.head()
+        rival_ref = merge.GitLock(self.other, now=lambda: self.now).acquire("main", 600)
+        pauses, holders = [], []
+        self.lock.pause = pauses.append
+        self.host.on_enqueue = lambda: holders.append(self.head("merge-lock/main"))  # the lock's holder while the enqueue runs
+        rc, out, err = self.run_args("7", "--confirm", "--head", head)
+        self.assertEqual(rc, 0, "a queue run with nothing to claim was refused for another run's live merge lock:\n" + out + err)
+        self.assertEqual(self.host.enqueued, [(7, head)], "the head was not enqueued")
+        self.assertEqual(pauses, [], "the run waited for a merge lock it never needed")
+        self.assertEqual(holders, [rival_ref], "this run held the merge lock at the enqueue of a head that claims nothing")
+
     def test_a_fast_only_green_proof_is_refused_on_the_put_path(self):
         # build D's fast PR run skips the suite jobs, so the rollup is green over a fast-only proof. With no queue the PUT path is the one that
         # would merge it: it must refuse, and name the fast-only proof.
