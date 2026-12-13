@@ -513,7 +513,8 @@ def role_model_check(tool: str, tool_input, hold=None):
     for spawn in spawn_inputs(tool, tool_input, hold is not None):
         verdict = role_model_one(spawn, hold)
         if verdict[0]:
-            return (verdict[0] + loop_where(tool_input, spawn.get("subagent_type")),) + verdict[1:]
+            reason, matched, unread_here = verdict
+            return reason + loop_where(tool_input, spawn.get("subagent_type")), matched, unread_here
         if verdict[2] and not unread[2]:
             unread = verdict
     return unread
