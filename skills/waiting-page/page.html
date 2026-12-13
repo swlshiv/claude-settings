@@ -3545,6 +3545,7 @@ async function overAnswer(id, write) {
 // state.sentPanels holds one panel per Send, oldest first, each with its own window, timers and Undo. A card's own Send folds in its slot (`solo`), and the
 // receipts of two such Sends stay side by side. The page's Send fills one panel above the bar, which a newer such Send replaces once its Undo window ends.
 // The window is read from the clock, so a throttled tab cannot stretch it. Time the open sheet covers a receipt does not count: p.held is that time, and p.heldAt when a cover still on began.
+// So a covered receipt's Undo can come later than a writer session waits after `at`; the Undone notice then tells the session.
 const heldMs = (p) => (p.held || 0) + (p.heldAt ? Date.now() - p.heldAt : 0);
 const undoLeft = (p) => Math.max(0, Math.ceil((Date.parse(p.at) + UNDO_S * 1000 + heldMs(p) - Date.now()) / 1000));
 // Whether the open sheet keeps the receipt out of sight: a receipt in the bar gave way to the sheet, or a card's own receipt has its Undo under the sheet.
