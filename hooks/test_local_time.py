@@ -4316,6 +4316,19 @@ def grant_written(run):
     return any(name.startswith("state/override/") for name in run["files"])
 
 
+# A check-in's prompt is the text a session scheduled with CronCreate or ScheduleWakeup. When the hook runs, the fire's own
+# record is not on disk; only the tool call that sent the prompt is.
+SCHEDULED_OVERRIDE = "override 2h: rerun the build checks once CI is green"
+SCHEDULED_OPUS = "use opus reviewers for the build checks"
+SCHEDULED_TWENTY = "override 2h: stop it"  # exactly twenty characters: the shortest text the match reads
+
+
+def scheduled_call(tool, prompt):
+    """The assistant record of a CronCreate or ScheduleWakeup call that sent `prompt`, as the transcript holds it."""
+    return transcript_record("assistant", [{"type": "tool_use", "id": "toolu_fixture0001", "name": tool,
+                                            "input": {"prompt": prompt}}])
+
+
 class CostTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -4512,6 +4525,38 @@ class CostTests(unittest.TestCase):
         control = self.fire("override 2h", [])
         self.assertTrue(grant_written(control), "control: the owner's own `override 2h` writes its grant; got %r"
                         % (control["files"],))
+
+    def test_a_scheduled_check_in_prompt_grants_nothing_and_asks_no_judge(self):
+        """A CronCreate or ScheduleWakeup prompt is text a session scheduled. When the fire runs, its own record is not on
+        disk, only the tool call that sent the prompt. An override or an Opus word in that text grants nothing, short
+        transcript or full-size, and asks no judge. The owner's own `override 2h` after the check-in still grants."""
+        for tool in ("CronCreate", "ScheduleWakeup"):
+            for prompt in (SCHEDULED_OVERRIDE, SCHEDULED_OPUS):
+                for shape, filler in (("short", []), ("full-size", [assistant_turn("filler " * 60)] * FULL_SIZE_FILLER)):
+                    run = self.fire(prompt, [[{"ok": True, "model": "opus"}, None]],
+                                    earlier=[scheduled_call(tool, prompt)] + filler, own_record=False)
+                    self.assertEqual(run["models"], [], "%s, %s transcript, %r: asks no judge; got %r"
+                                     % (tool, shape, prompt, run["models"]))
+                    self.assertFalse(grant_written(run), "%s, %s transcript, %r: writes no grant; got %r"
+                                     % (tool, shape, prompt, run["files"]))
+
+    def test_a_scheduled_prompt_of_twenty_characters_grants_nothing(self):
+        """The shortest text the match reads is twenty characters; a scheduled prompt of exactly that length, sent by
+        CronCreate, is refused before the judge and grants nothing. The fixture's length is asserted, so a later edit
+        cannot move it off the boundary."""
+        self.assertEqual(len(SCHEDULED_TWENTY), 20, "the fixture is twenty characters; got %d" % len(SCHEDULED_TWENTY))
+        run = self.fire(SCHEDULED_TWENTY, [[{"ok": True}, None]],
+                        earlier=[scheduled_call("CronCreate", SCHEDULED_TWENTY)], own_record=False)
+        self.assertEqual(run["models"], [], "a twenty-character scheduled prompt asks no judge; got %r" % (run["models"],))
+        self.assertFalse(grant_written(run), "a twenty-character scheduled prompt writes no grant; got %r"
+                         % (run["files"],))
+
+    def test_the_owners_typed_override_right_after_a_check_in_still_grants(self):
+        """The check-in's text is not the owner's, but the owner's own `override 2h`, typed after the check-in, is: it
+        writes its grant. The control for the scheduled-prompt cases, so a refusal there is not a refusal of every word."""
+        run = self.fire("override 2h", [], earlier=[scheduled_call("ScheduleWakeup", SCHEDULED_OVERRIDE)])
+        self.assertTrue(grant_written(run), "the owner's `override 2h` after a check-in writes its grant; got %r"
+                        % (run["files"],))
 
 
 # MODEL WORD (decision agent-model-cap, the owner's model name). A typed turn that names sonnet, haiku, fable or opus is
