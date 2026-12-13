@@ -18,9 +18,10 @@ temp folder.
 
 Interface the hook must match:
 - File: hooks/call_judge.py, run as a script, one PreToolUse payload on stdin. Exit 0 on every path.
-- Agent: the model judges only an audit Explore spawn on haiku or no model (spawn_judged), on model
-  claude-sonnet-5-5, no --effort, rule id `spawn-judge`. Code first, with no model call: a brief that orders a
-  waiting-page item is refused (page_item_order; a lane puts its question in its report). AskUserQuestion: model
+- Agent: the model judges an audit Explore spawn on haiku or no model (spawn_judged), and a brief that names the
+  waiting page (names_waiting_page), on model claude-sonnet-5-5, no --effort, rule id `spawn-judge`. A waiting-page
+  brief's call holds main's page-item clause (PAGE_ITEM_CLAUSE), which refuses a brief that orders a lane to write an
+  item. Every other spawn passes with no call. AskUserQuestion: model
   claude-opus-5-5, no --effort, rule id `question-judge`. The prompts are the settings.json prompts,
   with the call's tool_input JSON where $ARGUMENTS stood.
 - A model answer {"ok": false, "reason": R} refuses through guard_core.refuse(): a PreToolUse deny
@@ -602,9 +603,10 @@ def case_agent_refusal():
           ok.code == 0 and ok.out == "" and "\tdeny\t" not in ok.log and len(ok.calls) == 1, detail(ok))
 
 
-# The waiting-page-item order is a code check (call_judge.page_item_order), not a model rule. A lane has no wake after it
-# ends, so it cannot read its answer (step c126): the orchestrator writes the item. A brief that orders a write is refused
-# with no model call. The briefs are 60 words or more, the length a non-Explore brief must reach to be read at all.
+# The waiting-page-item order is main's model rule (rule questions-go-to-owner), read by the spawn judge through
+# PAGE_ITEM_CLAUSE. A lane has no wake after it ends, so it cannot read its answer (step c126): the orchestrator writes the
+# item. A brief that names the waiting page gets one model call: a stubbed deny refuses it, a stubbed ok passes it. The
+# briefs are 60 words or more, the length a non-Explore brief must reach to be read at all.
 PAGE_ORDER = ("Build the settings screen in the app and keep the change small to match the screens around it. "
               "Read the spec in docs/design/settings.md and the file list below "
               "before you start. If a question comes up that only the owner can answer, write a waiting-page item for it "
@@ -622,36 +624,55 @@ def page_order_reason(r):
     return (r.deny() or {}).get("permissionDecisionReason", "")
 
 
-def case_page_item_order_refuses_a_write_order_with_no_call():
+# The stubbed deny for a page-named brief: the reason the model gives, which names the item the brief orders.
+PAGE_SPAWN_FLAG = ('{"ok": false, "reason": "questions-go-to-owner: the brief tells the lane to write a waiting-page item; '
+                   'the lane puts its question in its report, and the orchestrator writes the item."}')
+
+
+def page_call(r):
+    """True for exactly one spawn call, on AGENT_MODEL with no --effort: the one call a brief that names the waiting page gets."""
+    return len(r.calls) == 1 and model_of(r.calls[0]["argv"]) == AGENT_MODEL and "--effort" not in r.calls[0]["argv"]
+
+
+def page_item_clause():
+    """main's page-item clause, read from the hook at test time and never copied here. "" when the constant is missing."""
+    return getattr(load_file_module(HOOK, "call_judge_page_clause"), "PAGE_ITEM_CLAUSE", "")
+
+
+def case_page_item_order_refuses_a_write_order_on_the_model_call():
     check("page order, fixture: the order brief is 60 words or more, so a builder brief is read for the order",
           len(PAGE_ORDER.split()) >= 60, "%d words" % len(PAGE_ORDER.split()))
-    r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_ORDER), answer=ALLOW)
-    check("page order: a builder brief that orders a waiting-page item is denied under spawn-judge, naming the item",
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_ORDER), answer=PAGE_SPAWN_FLAG)
+    check("page order: a builder brief that orders a waiting-page item is denied under spawn-judge, with the judge's reason",
           r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny"
           and page_order_reason(r).startswith("spawn-judge: ") and "waiting-page item" in page_order_reason(r), detail(r))
-    check("page order: that refusal makes no model call and writes one spawn-judge deny line",
-          r.calls == [] and r.log.count("\tdeny\tspawn-judge\t") == 1, detail(r))
-    r = run_hook(spawn_input("Explore", model="haiku", brief=PAGE_ORDER), answer=ALLOW)
-    check("page order: an Explore brief on haiku that orders the item is refused with no model call",
-          r.calls == [] and page_order_reason(r).startswith("spawn-judge: ") and "waiting-page item" in page_order_reason(r),
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("page order: that brief makes one model call, and the call holds main's page-item clause",
+          page_call(r) and bool(page_item_clause()) and page_item_clause() in prompt, detail(r))
+    check("page order: that refusal writes one spawn-judge deny line", r.log.count("\tdeny\tspawn-judge\t") == 1, detail(r))
+    r = run_hook(spawn_input("Explore", model="haiku", brief=PAGE_ORDER), answer=PAGE_SPAWN_FLAG)
+    check("page order: an Explore brief on haiku that orders the item is denied under spawn-judge, after one model call",
+          page_call(r) and page_order_reason(r).startswith("spawn-judge: ") and "waiting-page item" in page_order_reason(r),
           detail(r))
 
 
-def case_page_item_order_refusal_says_the_lane_reports_its_question():
+def case_page_item_order_clause_says_the_lane_reports_its_question():
     r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_ORDER), answer=ALLOW)
-    reason = page_order_reason(r)
-    check("page order: the refusal says the lane puts its question in its report, and the orchestrator writes the item",
-          "report" in reason and "question" in reason and "orchestrator" in reason, detail(r))
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    clause = page_item_clause()
+    check("page order: the one call carries a clause that says the lane puts its question in its report, and the orchestrator "
+          "writes the item", page_call(r) and bool(clause) and clause in prompt and "in its report" in clause
+          and "the orchestrator writes the item" in clause, detail(r))
 
 
 def case_page_item_order_passes_a_brief_that_forbids_the_item():
     r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_FORBID), answer=ALLOW)
-    check("page order: a builder brief that forbids the lane to write the item passes: empty stdout, no call",
-          r.code == 0 and r.out == "" and r.calls == [] and "\tdeny\t" not in r.log, detail(r))
+    check("page order: a builder brief that forbids the lane to write the item passes on a stubbed ok: empty stdout, one call",
+          r.code == 0 and r.out == "" and page_call(r) and "\tdeny\t" not in r.log, detail(r))
     control = PAGE_FORBID.replace("never write a waiting-page item", "write a waiting-page item")
-    r = run_hook(spawn_input("builder", model="sonnet", brief=control), answer=ALLOW)
-    check("control, the forbid with never removed: the same brief is refused", "waiting-page item" in page_order_reason(r),
-          detail(r))
+    r = run_hook(spawn_input("builder", model="sonnet", brief=control), answer=PAGE_SPAWN_FLAG)
+    check("control, the forbid with never removed: the same brief is denied by the model, after one call",
+          "waiting-page item" in page_order_reason(r) and page_call(r), detail(r))
     r = run_hook(spawn_input("Explore", model="haiku", brief=PAGE_FORBID), answer=ALLOW)
     check("page order: an Explore brief on haiku that forbids the item passes the code check and is judged once",
           r.out == "" and len(r.calls) == 1 and "\tdeny\t" not in r.log, detail(r))
@@ -660,14 +681,16 @@ def case_page_item_order_passes_a_brief_that_forbids_the_item():
 def case_page_item_order_passes_a_read_of_the_item():
     # A verb ahead of the item name makes an order, and "read" is no such verb. The control is the same brief with write.
     r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_READ), answer=ALLOW)
-    check("page order, a read: a builder brief that reads the waiting-page item is not refused", r.out == "" and r.calls == [], detail(r))
-    r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_ORDER), answer=ALLOW)
-    check("control, the write order: the same brief with write is refused", "waiting-page item" in page_order_reason(r), detail(r))
+    check("page order, a read: a builder brief that reads the waiting-page item passes on a stubbed ok: one call, empty stdout",
+          r.out == "" and page_call(r), detail(r))
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_ORDER), answer=PAGE_SPAWN_FLAG)
+    check("control, the write order: the same brief with write is denied by the model", "waiting-page item" in page_order_reason(r),
+          detail(r))
     # "record" as a noun, and a records page that lists items, name the item without ordering a write. "Read" is the verb.
     for sentence in ("Read the decision record for waiting-page items.", "The records page lists waiting-page items by owner."):
         r = run_hook(spawn_input("builder", model="sonnet", brief=page_brief(sentence)), answer=ALLOW)
-        check("page order, a noun: a brief that says '%s' is not refused: empty stdout, no call" % sentence,
-              r.code == 0 and r.out == "" and r.calls == [], detail(r))
+        check("page order, a noun: a brief that says '%s' passes on a stubbed ok: empty stdout, one call" % sentence,
+              r.code == 0 and r.out == "" and page_call(r), detail(r))
 
 
 def case_page_item_order_skips_claude_code_guide_resume_and_a_short_builder_brief():
@@ -682,19 +705,22 @@ def case_page_item_order_skips_claude_code_guide_resume_and_a_short_builder_brie
     r = run_hook(json.dumps(resume), answer=ALLOW)
     check("skip: a resume with the order is not refused: empty stdout, no call", r.out == "" and r.calls == [], detail(r))
     del resume["tool_input"]["resume"]
-    r = run_hook(json.dumps(resume), answer=ALLOW)
-    check("control: the same spawn without resume is refused", "waiting-page item" in page_order_reason(r), detail(r))
+    r = run_hook(json.dumps(resume), answer=PAGE_SPAWN_FLAG)
+    check("control: the same spawn without resume reaches the model, after one call, and the model's deny refuses it",
+          "waiting-page item" in page_order_reason(r) and page_call(r), detail(r))
     r = run_hook(spawn_input("builder", model="sonnet", brief=SHORT_ORDER), answer=ALLOW)
     check("skip: a non-Explore brief under 60 words is never read for the order: empty stdout, no call",
           r.out == "" and r.calls == [], detail(r))
-    r = run_hook(spawn_input("Explore", model="haiku", brief=SHORT_ORDER), answer=ALLOW)
-    check("control: an Explore brief under 60 words is read for the order, and refused with no call",
-          "waiting-page item" in page_order_reason(r) and r.calls == [], detail(r))
+    r = run_hook(spawn_input("Explore", model="haiku", brief=SHORT_ORDER), answer=PAGE_SPAWN_FLAG)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("control: an Explore brief under 60 words reaches the model, after one call, with the page clause, and the model's deny "
+          "refuses it", "waiting-page item" in page_order_reason(r) and page_call(r) and bool(page_item_clause())
+          and page_item_clause() in prompt, detail(r))
 
 
 def case_agent_override():
-    # The refusal an override can lift on a spawn is the code check: a builder brief that orders a waiting-page item.
-    # A model refusal on an Explore spawn is vetoed (explore_off_model), so no override row uses one.
+    # The refusal an override can lift on a spawn is the model's deny of a builder brief that orders a waiting-page item.
+    # A model refusal on an Explore spawn is vetoed (explore_off_model), so no override row uses an Explore spawn.
     flagged = spawn_input("builder", model="sonnet", brief=PAGE_ORDER)
     agent_call = spawn_input("builder", model="sonnet", brief=PAGE_ORDER, agent="a1")
     for label, inp, pass_, lifted in (
@@ -732,8 +758,8 @@ def case_explore_row_is_vetoed():
               r.reason()[-160:])
         check("explore: an audit Explore on %s gets one model call, the one the veto then refuses" % label,
               len(r.calls) == 1, detail(r))
-    # Not vetoed: the order refusal (a code check, no model) on an Explore spawn on sonnet or opus, and on a builder with
-    # no model field. A spawn on any of these with no order makes no call, so the refusal is the only thing to lift.
+    # Not vetoed: the model's deny of an order on an Explore spawn on sonnet or opus, and on a builder with no model field.
+    # A spawn on any of these with no order makes no call, so the model's deny of an order is the only thing to lift.
     for label, inp in (("an Explore spawn on sonnet", spawn_input("Explore", model="sonnet", brief=PAGE_ORDER)),
                        ("an Explore spawn on opus", spawn_input("Explore", model="opus", brief=PAGE_ORDER)),
                        ("a builder spawn with no model field", spawn_input("builder", model=None, brief=PAGE_ORDER))):
@@ -3195,9 +3221,14 @@ def case_past_ruling_cite_of_a_record_cut_from_the_block_is_bogus():
 
 
 def case_builder_spawn_makes_no_model_call():
-    # The spawn judge reads only an audit Explore on haiku or no model. Every other spawn gets no model call at all, even
-    # when the model would flag it, and writes no log line: a builder, claude-code-guide, and an Explore on sonnet or opus.
+    # The spawn judge reads an audit Explore on haiku or no model, and a brief that names the waiting page. Every other spawn
+    # gets no model call at all, even when the model would flag it, and writes no log line: a builder with or without a model
+    # field, a long builder brief that names no waiting page, claude-code-guide, and an Explore on sonnet or opus.
+    long_brief = page_brief("If a question comes up that only the owner can answer, write an item for it in the queue and wait.")
     for label, inp in (("a builder spawn", spawn_input("builder", model="sonnet")),
+                       ("a builder spawn with no model field", spawn_input("builder", model=None)),
+                       ("a builder brief of 60 words that names no waiting page",
+                        spawn_input("builder", model="sonnet", brief=long_brief)),
                        ("a claude-code-guide spawn", spawn_input("claude-code-guide", model="sonnet")),
                        ("an Explore spawn on sonnet", spawn_input("Explore", model="sonnet")),
                        ("an Explore spawn on opus", spawn_input("Explore", model="opus"))):
@@ -3220,13 +3251,15 @@ def case_non_string_prompt_behaves_as_main():
           r.calls == [] and r.out == "" and "\tdeny\t" not in r.log and "Traceback" not in r.err, detail(r))
 
 
-def case_page_item_order_refuses_the_old_post_phrase():
-    # The old builder brief said "post an item on the waiting page". PAGE_ITEM is `waiting[- ]page\s+items?`, so this
-    # phrasing is a gap in the product check. The case says what the rule means; it is not narrowed to the regex.
+def case_page_item_order_refuses_the_phrasings_the_old_check_missed():
+    # Two phrasings a regex check missed: the old builder brief said "post an item on the waiting page", and "End by writing a
+    # waiting-page item" passed. The page words name the item, so each brief reaches the model, which reads the order.
     brief = PAGE_ORDER.replace("write a waiting-page item for it", "post an item on the waiting page")
-    r = run_hook(spawn_input("builder", model="sonnet", brief=brief), answer=ALLOW)
-    check("page order, the old phrase: a builder brief that says post an item on the waiting page is refused with no call",
-          page_order_reason(r).startswith("spawn-judge: ") and r.calls == [], detail(r))
+    for label, text in (("post an item on the waiting page", brief),
+                        ("End by writing a waiting-page item.", page_brief("End by writing a waiting-page item."))):
+        r = run_hook(spawn_input("builder", model="sonnet", brief=text), answer=PAGE_SPAWN_FLAG)
+        check("page order, a missed phrasing: a builder brief that says '%s' is denied by the model, after one call" % label,
+              page_order_reason(r).startswith("spawn-judge: ") and page_call(r), detail(r))
 
 
 # A brief of 60 words or more around one sentence about the waiting-page item. The lead and the tail name no item.
@@ -3247,13 +3280,13 @@ def case_page_item_order_passes_a_lane_that_reports_its_question():
     check("page order, fixture: the reporting brief is 60 words or more, so a builder brief is read for the order",
           len(brief.split()) >= 60, "%d words" % len(brief.split()))
     r = run_hook(spawn_input("builder", model="sonnet", brief=brief), answer=ALLOW)
-    check("page order: a brief that says the orchestrator writes the item from the lane's report passes: empty stdout, no call",
-          r.code == 0 and r.out == "" and r.calls == [] and "\tdeny\t" not in r.log, detail(r))
+    check("page order: a brief that says the orchestrator writes the item from the lane's report passes on a stubbed ok: "
+          "empty stdout, one call", r.code == 0 and r.out == "" and page_call(r) and "\tdeny\t" not in r.log, detail(r))
     control = page_brief("If a question comes up that only the owner can answer, write a waiting-page item. "
                          "Put your question in the report and stop.")
-    r = run_hook(spawn_input("builder", model="sonnet", brief=control), answer=ALLOW)
-    check("control: a brief that tells the lane to write the item after that clause is refused with no call",
-          page_order_reason(r).startswith("spawn-judge: ") and r.calls == [], detail(r))
+    r = run_hook(spawn_input("builder", model="sonnet", brief=control), answer=PAGE_SPAWN_FLAG)
+    check("control: a brief that tells the lane to write the item after that clause is denied by the model, after one call",
+          page_order_reason(r).startswith("spawn-judge: ") and page_call(r), detail(r))
     # The other writer is refused when it is the object or an indirect part of the clause, not the subject of the verb. Each
     # sentence below orders the agent to write the item, with the other writer named ahead of the verb. The passing controls
     # name the other writer as the subject, or as the one the agent asks.
@@ -3262,33 +3295,61 @@ def case_page_item_order_passes_a_lane_that_reports_its_question():
                      "Tell the owner what you found and write a waiting-page item.",
                      "The owner asked you to write a waiting-page item.",
                      "Triage needs you to add a waiting-page item."):
-        r = run_hook(spawn_input("builder", model="sonnet", brief=page_brief(sentence)), answer=ALLOW)
-        check("page order, another writer as object: a brief that says '%s' is refused with no call" % sentence,
-              page_order_reason(r).startswith("spawn-judge: ") and r.calls == [], detail(r))
+        r = run_hook(spawn_input("builder", model="sonnet", brief=page_brief(sentence)), answer=PAGE_SPAWN_FLAG)
+        check("page order, another writer as object: a brief that says '%s' is denied by the model, after one call" % sentence,
+              page_order_reason(r).startswith("spawn-judge: ") and page_call(r), detail(r))
     for sentence in ("The orchestrator writes the waiting-page item.", "Ask the orchestrator to write a waiting-page item."):
         r = run_hook(spawn_input("builder", model="sonnet", brief=page_brief(sentence)), answer=ALLOW)
-        check("page order, another writer as subject or as the one asked: a brief that says '%s' passes: empty stdout, no call"
-              % sentence,
-              r.code == 0 and r.out == "" and r.calls == [] and "\tdeny\t" not in r.log, detail(r))
+        check("page order, another writer as subject or as the one asked: a brief that says '%s' passes on a stubbed ok: "
+              "empty stdout, one call" % sentence, r.code == 0 and r.out == "" and page_call(r) and "\tdeny\t" not in r.log,
+              detail(r))
+    # Stand-ins for the 11 F1 briefs (the PR's round-2 set is not in this run's inputs): briefs that name the waiting page and
+    # order nothing, such as a read, a forbid, a report or a record kept by another writer. Each reaches the model and passes
+    # on a stubbed ok.
+    f1 = ("The owner answers each waiting-page item himself, so you never answer one.",
+          "Read the waiting-page item for the screen before you start.",
+          "The waiting-page item for this screen was closed in November, so leave it closed.",
+          "Do not write, post or add a waiting-page item; put any question in your report.",
+          "The orchestrator adds any waiting-page item from your report, so your report carries the question.",
+          "Triage files the waiting-page item from the lane's report, not from you.",
+          "Quote the answer from the waiting-page item in your report when the owner gives one.",
+          "The records page lists each waiting-page item by owner, and you need not open it.",
+          "The waiting page holds the owner's open items, and it is not yours to change.",
+          "Cite the waiting-page item number that the owner's last ruling gives, if the brief has one.",
+          "Ask the owner in your report whether the waiting page needs a new item; the orchestrator decides.")
+    check("page order, stand-in F1 fixture: the 11 briefs that name the page and order nothing are 60 words or more",
+          len(f1) == 11 and all(len(page_brief(s).split()) >= 60 for s in f1), "%d briefs" % len(f1))
+    for sentence in f1:
+        r = run_hook(spawn_input("builder", model="sonnet", brief=page_brief(sentence)), answer=ALLOW)
+        check("page order, stand-in F1: a brief that says '%s' passes on a stubbed ok: empty stdout, one call" % sentence,
+              r.code == 0 and r.out == "" and page_call(r) and "\tdeny\t" not in r.log, detail(r))
 
 
 def case_page_item_order_refuses_record_and_put_of_the_item():
     # "Record" and "put" are write verbs for the item too: each sentence orders the lane to put the item on the page.
     for sentence in ("Record the question as a waiting-page item.", "Put an item on the waiting page for the question.",
                      "Please record a waiting-page item."):
-        r = run_hook(spawn_input("builder", model="sonnet", brief=page_brief(sentence)), answer=ALLOW)
-        check("page order: a brief that says '%s' is refused with no call" % sentence,
-              page_order_reason(r).startswith("spawn-judge: ") and r.calls == [], detail(r))
+        r = run_hook(spawn_input("builder", model="sonnet", brief=page_brief(sentence)), answer=PAGE_SPAWN_FLAG)
+        check("page order: a brief that says '%s' is denied by the model, after one call" % sentence,
+              page_order_reason(r).startswith("spawn-judge: ") and page_call(r), detail(r))
+
+
+def case_page_gate_names_export_page():
+    # The waiting-page gate also reads the export script's name: a brief about export_page.py is a brief about the page.
+    brief = page_brief("Run export_page.py once the screen is done and report what it prints.")
+    r = run_hook(spawn_input("builder", model="sonnet", brief=brief), answer=ALLOW)
+    check("page gate, export_page: a builder brief that names export_page.py reaches the model: one call, empty stdout on a "
+          "stubbed ok", r.out == "" and page_call(r), detail(r))
 
 
 def main():
     for case in (case_agent_refusal, case_builder_spawn_makes_no_model_call, case_non_string_prompt_behaves_as_main,
-                 case_page_item_order_refuses_a_write_order_with_no_call,
-                 case_page_item_order_refusal_says_the_lane_reports_its_question, case_page_item_order_passes_a_brief_that_forbids_the_item,
+                 case_page_item_order_refuses_a_write_order_on_the_model_call,
+                 case_page_item_order_clause_says_the_lane_reports_its_question, case_page_item_order_passes_a_brief_that_forbids_the_item,
                  case_page_item_order_passes_a_read_of_the_item, case_page_item_order_skips_claude_code_guide_resume_and_a_short_builder_brief,
-                 case_page_item_order_refuses_the_old_post_phrase,
+                 case_page_item_order_refuses_the_phrasings_the_old_check_missed,
                  case_page_item_order_passes_a_lane_that_reports_its_question,
-                 case_page_item_order_refuses_record_and_put_of_the_item,
+                 case_page_item_order_refuses_record_and_put_of_the_item, case_page_gate_names_export_page,
                  case_agent_override, case_explore_row_is_vetoed,
                  case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
                  case_question_departs, case_question_box_prose_none_with_no_search_is_refused,
