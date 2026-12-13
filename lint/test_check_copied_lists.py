@@ -485,6 +485,30 @@ class StatedCopies(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("none copied", out)
 
+    def test_marker_not_right_above_its_list_is_refused_with_the_words_and_the_one_right_above_passes(self):
+        # A marker counts only on the line right above its list. A comment or a blank line between them, or a marker that ends the
+        # file with no list under it, is no marker: the copy is refused, and the refusal says to put the marker right above. A
+        # marker right above its list, with a note above the marker, passes beside the refused copy.
+        gaps = {
+            "comment between": MARK + "# a note for the reader\n",
+            "blank line between": MARK + "\n",
+            "marker at the end of the file": None,
+        }
+        control = "# a note for the reader\n" + MARK + py_list("UV_FLAGS", TWELVE)
+        for kind, above in gaps.items():
+            with self.subTest(kind=kind):
+                if above is None:
+                    gap = py_list("UV_FLAGS", TWELVE) + MARK
+                else:
+                    gap = above + py_list("UV_FLAGS", TWELVE)
+                head = {"hooks/copy_gap.py": gap, "hooks/copy_marked.py": control}
+                root, base = make_repo("list-gap-" + kind.replace(" ", "-"), base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+                rc, out = check_range(root, base)
+                self.assertEqual(rc, 1, out)
+                self.assertEqual(refusals_of(out, "hooks/copy_marked.py:"), [], out)
+                gap_rows = refusals_of(out, "hooks/copy_gap.py:")
+                self.assertTrue(any("right above" in row for row in gap_rows), out)
+
 
 class TestFiles(unittest.TestCase):
     """Test files obey the same rule. An expected value that repeats a home is refused unless the test imports the home or
@@ -1122,6 +1146,40 @@ class ValuesStated(unittest.TestCase):
                 else:
                     self.assertEqual(rc, 1, out)
                     self.assertEqual(value_refusals(out), [want], out)
+
+    def test_marker_not_right_above_its_constant_is_refused_with_the_words_and_the_one_right_above_passes(self):
+        # Same rule as a list: the marker counts only on the line right above its constant. Each gap is refused, and the refusal
+        # says to put the marker right above. A marker right above its constant, with a note above the marker, passes beside it.
+        gaps = {
+            "comment between": VALUE_MARK + "# a note for the reader\n" + BRANCH_LINE,
+            "blank line between": VALUE_MARK + "\n" + BRANCH_LINE,
+            "marker at the end of the file": BRANCH_LINE + VALUE_MARK,
+        }
+        control = "# a note for the reader\n" + VALUE_MARK + BRANCH_LINE
+        for kind, text in gaps.items():
+            with self.subTest(kind=kind):
+                head = {"hooks/copy_gap.py": text, "hooks/copy_marked.py": control}
+                root, base_sha = make_repo("const-gap-" + kind.replace(" ", "-"), base={VALUE_HOME_PATH: VALUE_HOME}, head=head)
+                rc, out = check_range(root, base_sha, kept={})
+                self.assertEqual(rc, 1, out)
+                self.assertEqual(refusals_of(out, "hooks/copy_marked.py:"), [], out)
+                gap_rows = refusals_of(out, "hooks/copy_gap.py:")
+                self.assertTrue(any("right above" in row for row in gap_rows), out)
+
+    def test_marker_naming_a_json_or_a_test_file_as_the_home_says_what_a_home_must_be(self):
+        # A home of a constant is a non-test Python file. A marker that names a JSON file or a test file is refused, and the
+        # refusal says what a home must be, not that the named file no longer holds the value.
+        base = {VALUE_HOME_PATH: VALUE_HOME, KEPT_FILE: '{"branch": "trunk-main"}\n', "lint/test_home.py": BRANCH_LINE}
+        for kind, home in (("json home", KEPT_FILE), ("test file home", "lint/test_home.py")):
+            with self.subTest(kind=kind):
+                head = {"hooks/copy_home.py": "# copy-of: %s: keeps the branch name in step\n" % home + BRANCH_LINE}
+                root, base_sha = make_repo("const-home-" + kind.replace(" ", "-"), base=base, head=head)
+                rc, out = check_range(root, base_sha, kept={})
+                self.assertEqual(rc, 1, out)
+                home_rows = refusals_of(out, "hooks/copy_home.py:")
+                self.assertEqual(len(home_rows), 1, out)
+                self.assertNotIn("no longer holds", home_rows[0], out)
+                self.assertIn("must be", home_rows[0], out)
 
 
 class ValuesScanning(unittest.TestCase):
