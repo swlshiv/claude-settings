@@ -33481,13 +33481,19 @@ class DraftReadyRowsJudge(unittest.TestCase):
         got = self.read([ready_run(7)], {7: [ready_job(7, 70, "failure", {self.ROW: "skipped"})]})
         self.assertEqual(got, {}, "a skipped step of a failed job was read as %r, not left out for the ready pass to run" % (got,))
 
-    def test_a_cancelled_job_and_a_run_not_finished_read_nothing(self):
+    def test_a_cancelled_job_a_run_not_finished_a_missing_step_and_a_cancelled_step_read_nothing(self):
         with self.subTest(case="a cancelled job"):
             got = self.read([ready_run(7)], {7: [ready_job(7, 70, "cancelled", {self.ROW: "success"})]})
             self.assertEqual(got, {}, "a passed step of a cancelled job was read as %r" % (got,))
         with self.subTest(case="a run not finished"):
             got = self.read([ready_run(7, status="in_progress")], {7: [ready_job(7, 70, "success", {self.ROW: "success"})]})
             self.assertEqual(got, {}, "a run still in progress was read as %r" % (got,))
+        with self.subTest(case="a step missing from a finished job"):
+            got = self.read([ready_run(7)], {7: [ready_job(7, 70, "success", {"some other step": "success"})]})
+            self.assertEqual(got, {}, "a finished job with no step of the row's name was read as %r, not left out for the ready pass to run" % (got,))
+        with self.subTest(case="a step cancelled in a finished job"):
+            got = self.read([ready_run(7)], {7: [ready_job(7, 70, "success", {self.ROW: "cancelled"})]})
+            self.assertEqual(got, {}, "a cancelled step of a finished job was read as %r, not left out for the ready pass to run" % (got,))
 
     def test_no_run_of_the_head_reads_nothing(self):  # control: the empty answer the ready pass runs every row for
         self.assertEqual(self.read([], {}), {}, "a head with no run read a row")
