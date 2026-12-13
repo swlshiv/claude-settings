@@ -12818,7 +12818,8 @@ class QueueEntriesRead(unittest.TestCase):
 class QueueClash(RecordsEnv):
     """queue_clash: before a queue run enqueues its head, it test-merges the head with the head of each entry the queue holds ahead. A conflict
     refuses the enqueue and names the entry and its files. A conflict only in generated pages says so. A head that merges clean with each entry
-    ahead enqueues. A queue that cannot be read refuses the enqueue and says UNKNOWN: the head cannot be shown clean, so nothing enqueues."""
+    ahead enqueues. A read that cannot finish refuses the enqueue and nothing enqueues: a queue that cannot be read, a head the clone cannot
+    fetch, or a merge-tree with no answer."""
 
     def setUp(self):
         super().setUp()
@@ -12884,14 +12885,47 @@ class QueueClash(RecordsEnv):
         self.assertIn("only generated pages", out, "the conflict in generated pages is not labelled:\n" + out)
 
     def test_an_unreadable_queue_refuses_and_enqueues_nothing(self):
-        # queue_clash cannot read the queue, so it cannot show the head clean of the entries ahead: the enqueue is refused, says UNKNOWN, and enqueues nothing.
+        # queue_clash cannot read the queue, so it cannot show the head clean of the entries ahead: the enqueue is refused, names the read
+        # that failed, and enqueues nothing.
         self.host.queue_stop = "reading the merge queue failed: HTTP 502"
         head = self.head()
         rc, out = self.run_merge("7", "--confirm", "--head", head)
         self.assertTrue(self.host.queue_reads, "scope: the queue was not read, so the read cannot have failed")
         self.assertNotEqual(rc, 0, "an unreadable queue did not refuse the enqueue:\n" + out)
         self.assertEqual(self.host.enqueued, [], "the head was enqueued while the queue could not be read:\n" + out)
-        self.assertIn("UNKNOWN", out, "the unreadable queue was not said to be UNKNOWN:\n" + out)
+        self.assertIn("HTTP 502", out, "the refusal does not carry the reason the queue read failed:\n" + out)
+
+    def test_a_head_the_clone_cannot_fetch_refuses_and_enqueues_nothing(self):
+        # The entry ahead names a head that no branch of origin holds. queue_clash fetches the branch heads once, still has no commit to
+        # test-merge with, and so cannot rule a clash out: the enqueue is refused, names the entry, and enqueues nothing.
+        missing = "f" * 40
+        self.host.queue_ahead = [(9, missing)]
+        head = self.head()
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertEqual(merge.conflicting_files(self.co, head, missing)[0], "unknown", "fixture: a commit the clone lacks gave an answer")
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a head the clone cannot test-merge with an entry ahead was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the head was enqueued while its entry ahead could not be read:\n" + out)
+        self.assertIn("#9", out, "the refusal does not name the entry ahead that could not be read:\n" + out)
+
+    def test_a_merge_tree_with_no_answer_refuses_and_enqueues_nothing(self):
+        # git's merge-tree gives no answer for the head and the entry ahead, so the clash cannot be ruled out: the enqueue is refused,
+        # names the entry and the reason, and enqueues nothing. The stub answers the entry's read alone; other reads keep git's answer.
+        entry = self.queue_entry("queued-d", {"entry-only.txt": "the entry's side\n"})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        real, asked = merge.conflicting_files, []
+        def no_answer(root, ours, theirs):
+            if theirs != entry:
+                return real(root, ours, theirs)
+            asked.append(theirs)
+            return "unknown", ["merge-tree gave no answer"]
+        with unittest.mock.patch.object(merge, "conflicting_files", no_answer):
+            rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertEqual(asked, [entry], "scope: merge-tree was not asked about the entry ahead, so no answer was stubbed")
+        self.assertNotEqual(rc, 0, "a merge-tree with no answer did not refuse the enqueue:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the head was enqueued although merge-tree gave no answer:\n" + out)
+        self.assertIn("merge-tree gave no answer", out, "the refusal does not carry the reason merge-tree gave no answer:\n" + out)
 
 
 class TwoStepConfirm(RecordsEnv):
