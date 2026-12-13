@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 
 PASTE_CUT = 600       # characters of one pasted block kept
 LOST_CUT = 300        # characters of one lost line kept
-LOST_CAP = 500        # lost lines kept; time-pinned-ok: our own clip on how many lost lines the audit agent reads, no outsider sets it
+LOST_CAP = 500        # time-pinned-ok: our own clip on how many lost lines the audit agent reads, no outsider sets it
 NEAR_BUDGET = 150000  # line pairs the reworded test may compare, or it is skipped
 NEAR_CUTOFF = 0.75
 HANDOFF_TOOLS = ("Write", "Edit", "MultiEdit")
