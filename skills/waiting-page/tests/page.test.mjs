@@ -7842,6 +7842,24 @@ test("replies strip: Show all draws every row, and opens the closed replies its 
   assert.equal(await page.locator("#rs-closed").getAttribute("aria-expanded"), "true", "Show all left the closed replies folded");
 });
 
+test("replies strip: a sender every row shares names the strip's head, and no row repeats it", async (t) => {
+  const A1 = mk("share-a1", 40, { added: at(5), owner: "lane alpha", reply: "First from alpha.", replied: "2026-10-30T09:00:00Z" });
+  const A2 = mk("share-a2", 41, { added: at(5), owner: "lane alpha", reply: "Second from alpha.", replied: "2026-10-29T09:00:00Z" });
+  const its = [A1, A2];
+  const page = await open(t, { items: [TASK, ...its], answers: replyAnswers(its) }); if (!page) return;
+  await stripMust(page);
+  const rows = stripOf(page).locator("li.rs-row");
+  const n = await rows.count();
+  assert.equal(n, 2, `the strip holds ${n} rows, not 2`);
+  const said = await rows.evaluateAll((els) => els.map((el) => el.textContent.replace(/\s+/g, " ")));
+  assert.match(said[0], /First from alpha/, `row one does not show the first alpha reply: "${said[0]}"`);
+  assert.match(said[1], /Second from alpha/, `row two does not show the second alpha reply: "${said[1]}"`);
+  const head = ((await stripOf(page).locator("p").first().textContent()) || "").replace(/\s+/g, " ");
+  assert.match(head, /From lane alpha\./, `the strip's head does not name the sender every row shares: "${head}"`);
+  const senders = await rows.evaluateAll((els) => els.map((el) => { const s = el.querySelector(".by"); return s ? s.textContent : null; }));
+  assert.deepEqual(senders, [null, null], `the rows repeat the shared sender: ${JSON.stringify(senders)}`);
+});
+
 test("replies strip: control: a strip whose rows all fit draws no Show all", async (t) => {
   const its = manyReplies(2);
   const page = await open(t, { items: [TASK, ...its], answers: replyAnswers(its), viewport: PHONE }); if (!page) return;
