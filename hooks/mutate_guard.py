@@ -1288,6 +1288,11 @@ MUTATIONS = [
     ("floor: a non-string model is skipped, so a list naming haiku walks past",
      '    return FLOOR_WORD in str(model).lower()',
      '    return isinstance(model, str) and FLOOR_WORD in model.lower()', "guard", 'floor: Agent with a list model naming haiku is denied'),
+    # THE LOOP READ OF TWO LOOPS. script_loop_hits returns None when two loops bind one name, so each call is judged by no loop's
+    # role. Without that return, the designer's opus call is judged as a design reviewer too, and the Opus ceiling denies it.
+    ("role-model: two loops over one agentType are read as one role set, so the designer's opus call is denied",
+     '    if len(loops) > 1:',
+     '    if False:', "guard", "in two loops over one agentType"),
     ("role-model: the rank test is dropped, so a spawn above its role's row passes",
      '        if named > ROLE_MODEL_RANK.index(row):',
      '        if False:', "guard", 'role-model: test-author on sonnet is denied'),
@@ -4304,8 +4309,9 @@ GUARD_MODULE_FAMILIES = {
     # those three family sections.
     "hooks/guard_paths.py": ["paths", "diff", "builder-refuse"],
     # hooks/guard_rule9.py holds the rule 9 family moved out of guard.py: the model floor, the lane-start field rules and the
-    # script reader. Its mutants meet the rule9 section, and agent-no-mcp-tools, which reads its MCP allow list.
-    "hooks/guard_rule9.py": ["rule9", "agent-no-mcp-tools"],
+    # script reader. Its mutants meet the rule9 section, and agent-no-mcp-tools, which reads its MCP allow list. The role-model
+    # section's Workflow loop cases reach the script reader too (script_loop_hits), so its loop mutant meets role-model.
+    "hooks/guard_rule9.py": ["rule9", "agent-no-mcp-tools", "role-model"],
     # hooks/guard_agent_spawn.py holds the agent-spawn rules moved out of guard.py: the role model check, the Opus ceiling,
     # the round rows and the step-up. Its mutants meet the role-model section, and the rule9 sections (floor step-up,
     # ceiling and owner-model-word), whose section files say FAMILY = "rule9".
