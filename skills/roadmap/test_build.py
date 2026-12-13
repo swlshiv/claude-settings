@@ -35,6 +35,7 @@ import layout  # noqa: E402  the waiting page and record branch readers (lint/la
 import shared_names  # noqa: E402  the one home of the tag names (hooks/shared_names.py), on the path build set
 import guard_merge  # noqa: E402  the guard's lane-form rule (_on_lane_form), which the ready-pull case reads (hooks/guard_merge.py)
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
+import spot_check_pack  # noqa: E402  the one home of the last-run fields (lint/spot_check_pack.py LAST_RUN_FIELDS)
 
 # Made in setUpModule, not at import, so a helper that imports make_repo leaks no folder.
 RUN_FOLDER = None
@@ -5196,9 +5197,10 @@ class SpotCheckRow(UpkeepFixture):
         self.meta_file("test-spot-check", text)
 
     def last_run_json(self, when, packs=(("p1", "found 2 of 2", True),), count=1, not_checked=0):
-        return json.dumps({"commit": self.COMMIT, "since": self.SINCE, "time": when, "packCount": count,
-                           "notChecked": not_checked,
-                           "packs": [{"pack": p, "score": s, "trusted": t} for p, s, t in packs]})
+        packs_list = [{"pack": p, "score": s, "trusted": t} for p, s, t in packs]
+        fields = dict(zip(spot_check_pack.LAST_RUN_FIELDS,
+                          (when, packs_list, self.COMMIT, self.SINCE, count, not_checked)))
+        return json.dumps(fields)
 
     def test_last_run_eight_days_old_with_trusted_packs_is_due_with_the_pack_command(self):
         self.plants_file()
