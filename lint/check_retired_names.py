@@ -5,8 +5,9 @@
 
 The names come from one place: the `## Retired names` table of GLOSSARY.md, one row per old name. A row
 reads `| Old name | New name | Old name may stay in |`. The old name is a whole word, any case, in any tracked
-text file, and in a path (a name with a hyphen or an underscore anywhere in the path, a name with a space as a
-whole word). An old name written `name (inside words)` is a hit inside a longer word too, and anywhere in a path.
+text file, and in a path (a name with a hyphen, an underscore or a space, where no letter or digit sits next to it;
+`_` and `-` are separators there, so a `test_` before the name does not hide it). An old name written `name (inside words)`
+is a hit inside a longer word too, and anywhere in a path.
 The third cell lists the files that may keep it, each only on a line whose comment holds
 the opt-out marker of lint/check_glossary.py (a Python comment, read by the tokenizer, so a marker inside a
 string marks nothing), or is a dash for none.
@@ -102,36 +103,51 @@ class Row(tuple):
 
 def retired_rows(glossary):
     """[Row] for each row of the retired-names table of the GLOSSARY.md text, in table order.
-    Raises Unknown for no table, no rows, a broken row, a blank or repeated old name."""
+    Raises Unknown for no table, no rows, a broken row, a blank or repeated old name, an old name that holds a backtick, a
+    comma, an asterisk or an edge space (a cell with two names, a bold name, text after the name), and a row-shaped line
+    after the table's end in its section (a blank or comment line inside the table), each with its line."""
     lines = glossary.split("\n")
     start = next((n for n, line in enumerate(lines) if line.strip() == TABLE_HEADING), None)
     if start is None:
         raise Unknown('%s has no "%s" table' % (GLOSSARY, TABLE_HEADING))
-    table = []
-    for line in lines[start + 1:]:
+    table, end, fenced = [], len(lines), False  # table: (line number, cells)
+    for number, line in enumerate(lines[start + 1:], start + 2):
         if line.startswith("## "):
+            end = number - 1
             break
         if cells(line) is not None:
-            table.append(cells(line))
+            table.append((number, cells(line)))
         elif table:  # the table ends at its first line that is no row
+            end = number - 1
             break
-    if not table or tuple(table[0]) != TABLE_HEAD:
+    for number, line in enumerate(lines[end:], end + 1):
+        if line.startswith("## "):
+            break
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced and cells(line) is not None:
+            raise Unknown('%s:%d: a row-shaped line follows the end of the "%s" table, which ends at its first line that is no row'
+                          % (GLOSSARY, number, TABLE_HEADING))
+    if not table or tuple(table[0][1]) != TABLE_HEAD:
         raise Unknown('the "%s" table has no header %s' % (TABLE_HEADING, "| " + " | ".join(TABLE_HEAD) + " |"))
-    body = [c for c in table[1:] if not set("".join(c)) <= set("-: ")]  # the divider line is no row
+    body = [(n, c) for n, c in table[1:] if not set("".join(c)) <= set("-: ")]  # the divider line is no row
     if not body:
         raise Unknown('the "%s" table has no rows' % TABLE_HEADING)
     rows, seen = [], {}
-    for number, row in enumerate(body, 1):
+    for number, (line_number, row) in enumerate(body, 1):
         if len(row) != 3:
             raise Unknown('row %d of the "%s" table has %d cells, not 3' % (number, TABLE_HEADING, len(row)))
         old, new = (cell.strip("`") for cell in row[:2])
         inside = old.endswith(INSIDE)
         if inside:
-            old = old[:-len(INSIDE)].strip().strip("`")
-        if not old:
+            old = old[:-len(INSIDE)].strip("`")
+        if not old.strip():
             raise Unknown('row %d of the "%s" table has no old name' % (number, TABLE_HEADING))
         if re.search(r"\([^()]*\)\s*$", old):  # a mistyped suffix such as "(inside word)" would match nothing, in silence
             raise Unknown('row %d of the "%s" table has an old name that ends in a parenthesis other than "%s"' % (number, TABLE_HEADING, INSIDE.strip()))
+        if old != old.strip() or any(c in old for c in "`,*"):  # such a name matches nothing, in silence
+            raise Unknown('%s:%d: the old name of row %d, %r, holds a backtick, a comma, an asterisk or an edge space'
+                          % (GLOSSARY, line_number, number, old))
         if old.casefold() in seen:
             raise Unknown('row %d of the "%s" table repeats the old name of row %d' % (number, TABLE_HEADING, seen[old.casefold()]))
         seen[old.casefold()] = number
@@ -222,14 +238,19 @@ def matcher(rows):
     return re.compile("(?P<row>%s)" % "|".join(parts), re.IGNORECASE)
 
 
+def path_word(name):
+    """The pattern for name as a word of a path: a letter or a digit on either side makes it part of a longer word, and `_`,
+    `-`, `.`, `/` and a space are separators. An edge that is no letter or digit (a name that starts with `_`) needs no boundary."""
+    return (r"(?<![^\W_])" if re.match(r"[^\W_]", name) else "") + re.escape(name) + (r"(?![^\W_])" if re.match(r"[^\W_]", name[-1]) else "")
+
+
 def path_matcher(rows):
-    """The names a file path may not hold, in any case, group `row`: as a substring, each name written `(inside words)`; as a whole
-    word, as in text, each other plain name with a hyphen, an underscore or a space in it (quotes cut). A plain one-word name is no
-    path hit: it would hold a common word. A path word that only ends a longer word is no hit."""
+    """The names a file path may not hold, in any case, group `row`: as a substring, each name written `(inside words)`; as a word
+    of the path (path_word), each other plain name with a hyphen, an underscore or a space in it (quotes cut). A plain one-word
+    name is no path hit: it would hold a common word. A path word that only ends or starts a longer word is no hit."""
     sub = sorted((r[0].strip('"') for r in rows if r.inside), key=len, reverse=True)
     word = sorted((r[0].strip('"') for r in rows if not r.inside and any(c in r[0] for c in "-_ ")), key=len, reverse=True)
-    parts = [re.escape(n) for n in sub]
-    parts += [r"(?<!\w)(?:%s)(?!\w)" % "|".join(re.escape(n) for n in word)] if word else []
+    parts = [re.escape(n) for n in sub] + [path_word(n) for n in word]
     return re.compile("(?P<row>%s)" % "|".join(parts), re.IGNORECASE) if parts else None
 
 
