@@ -1428,23 +1428,53 @@ if (-not $IsWin) {
     }
 }
 
+# ---- nested-landing fixtures: one clone builder for the nestwin cases, and junctions for a person's folder ----
+# New-NestClone: the clone a nested-landing case installs from, at $Root\clone. It holds install.ps1, a CLAUDE.md that
+# names $Tag, settings.json, and landed-dirs.txt naming lint. $Files maps each path under the clone (with '\') to its text.
+function New-NestClone([string]$Root, [string]$Tag, [hashtable]$Files) {
+    $u  = [Text.UTF8Encoding]::new($false)
+    $co = Join-Path $Root 'clone'
+    New-Item -ItemType Directory -Force -Path $co | Out-Null
+    Copy-Item -LiteralPath (Join-Path $Here 'install.ps1') -Destination (Join-Path $co 'install.ps1')
+    [IO.File]::WriteAllText((Join-Path $co 'CLAUDE.md'), "# $Tag content`n", $u)
+    [IO.File]::WriteAllText((Join-Path $co 'settings.json'), "{}`n", $u)
+    [IO.File]::WriteAllText((Join-Path $co 'landed-dirs.txt'), "lint`n", $u)
+    foreach ($rel in $Files.Keys) {
+        $p = Join-Path $co $rel
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $p) | Out-Null
+        [IO.File]::WriteAllText($p, $Files[$rel], $u)
+    }
+    return $co
+}
+# New-TestJunction PATH TARGET: a junction at PATH to TARGET, which is made here if missing. Returns $true only when PATH
+# is a junction. A junction needs no symlink right, so this works on an account without it.
+function New-TestJunction([string]$Path, [string]$Target) {
+    try {
+        New-Item -ItemType Directory -Force -Path $Target | Out-Null
+        New-Item -ItemType Junction -Path $Path -Target $Target | Out-Null
+        $i = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+        return ([bool]$i -and ($i.LinkType -eq 'Junction'))
+    } catch { return $false }
+}
+# Remove-TestRoot ROOT JUNCTIONS: unlinks each junction first, so the recursive delete never walks into a target, then
+# removes ROOT. An unlink that fails is left to the recursive delete.
+function Remove-TestRoot([string]$Root, [string[]]$Junctions = @()) {
+    foreach ($j in $Junctions) {
+        try { if (Test-Path -LiteralPath $j) { [IO.Directory]::Delete($j) } } catch { }
+    }
+    Remove-Item -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # ---- nestwin1 / nestwinprune1: install.ps1 lands a file in a subfolder of a landed folder, and prunes it once main drops it ----
 # lint is the landed folder, copy mode. nestwinprune1 seeds the config folder with a copy of a file main then drops, as an
 # earlier install would leave it, with a person's own file and folder beside it. Run 1 lands and records the subfolder file,
 # so the seed does not decide the verdict. Run 2 must prune the dropped file and keep the person's own file and folder.
 if ($IsWin) {
 try {
-    $NwUtf8 = [Text.UTF8Encoding]::new($false)
     $NwRoot = Join-Path ([IO.Path]::GetTempPath()) ('claude-settings-nestwin-' + [guid]::NewGuid().ToString('N'))
-    $NwCo   = Join-Path $NwRoot 'clone'
     $NwCfg  = Join-Path $NwRoot 'claude'
-    New-Item -ItemType Directory -Force -Path (Join-Path $NwCo 'lint\sub') | Out-Null
     New-Item -ItemType Directory -Force -Path $NwCfg | Out-Null
-    Copy-Item -LiteralPath (Join-Path $Here 'install.ps1') -Destination (Join-Path $NwCo 'install.ps1')
-    [IO.File]::WriteAllText((Join-Path $NwCo 'CLAUDE.md'), "# nestwin content`n", $NwUtf8)
-    [IO.File]::WriteAllText((Join-Path $NwCo 'settings.json'), "{}`n", $NwUtf8)
-    [IO.File]::WriteAllText((Join-Path $NwCo 'landed-dirs.txt'), "lint`n", $NwUtf8)
-    [IO.File]::WriteAllText((Join-Path $NwCo 'lint\sub\nested_probe.py'), "# nested probe`n", $NwUtf8)
+    $NwCo   = New-NestClone $NwRoot 'nestwin' @{ 'lint\sub\nested_probe.py' = "# nested probe`n" }
 
     $NwRc  = Invoke-CopyModeInstall $NwCo $NwCfg (Join-Path $NwRoot 'run1.out')
     $NwGot = Join-Path $NwCfg 'lint\sub\nested_probe.py'
@@ -1461,37 +1491,110 @@ try {
 try {
     $PrUtf8 = [Text.UTF8Encoding]::new($false)
     $PrRoot = Join-Path ([IO.Path]::GetTempPath()) ('claude-settings-nestwinprune-' + [guid]::NewGuid().ToString('N'))
-    $PrCo   = Join-Path $PrRoot 'clone'
     $PrCfg  = Join-Path $PrRoot 'claude'
-    New-Item -ItemType Directory -Force -Path (Join-Path $PrCo 'lint\sub') | Out-Null
     New-Item -ItemType Directory -Force -Path (Join-Path $PrCfg 'lint\sub\mine') | Out-Null
-    Copy-Item -LiteralPath (Join-Path $Here 'install.ps1') -Destination (Join-Path $PrCo 'install.ps1')
-    [IO.File]::WriteAllText((Join-Path $PrCo 'CLAUDE.md'), "# nestwinprune content`n", $PrUtf8)
-    [IO.File]::WriteAllText((Join-Path $PrCo 'settings.json'), "{}`n", $PrUtf8)
-    [IO.File]::WriteAllText((Join-Path $PrCo 'landed-dirs.txt'), "lint`n", $PrUtf8)
-    $PrSrc = Join-Path $PrCo 'lint\sub\gone_probe.py'
-    [IO.File]::WriteAllText($PrSrc, "# gone probe`n", $PrUtf8)
+    $PrCo   = New-NestClone $PrRoot 'nestwinprune' @{ 'lint\sub\gone_probe.py' = "# gone probe`n"; 'lint\via\kept_probe.py' = "# kept probe`n" }
+    $PrSrc  = Join-Path $PrCo 'lint\sub\gone_probe.py'
     # The config folder as an earlier install left it: a copy of the file main drops, the install marker (so this is a
     # repeat install and makes no .bak), and a person's own file and folder beside it.
     [IO.File]::WriteAllText((Join-Path $PrCfg 'lint\sub\gone_probe.py'), "# gone probe`n", $PrUtf8)
     [IO.File]::WriteAllText((Join-Path $PrCfg '.claude-settings-installed'), '', $PrUtf8)
     [IO.File]::WriteAllText((Join-Path $PrCfg 'lint\sub\manual_probe.py'), "a person wrote this`n", $PrUtf8)
     [IO.File]::WriteAllText((Join-Path $PrCfg 'lint\sub\mine\notes.txt'), "a person wrote this too`n", $PrUtf8)
+    $PrElse   = Join-Path $PrRoot 'elsewhere'
+    $PrJunc   = Join-Path $PrCfg 'lint\via'
 
     $PrRc1 = Invoke-CopyModeInstall $PrCo $PrCfg (Join-Path $PrRoot 'run1.out')
     Remove-Item -LiteralPath $PrSrc -Force
+    # Main drops all of lint\via too. Run 1 made lint\via as a folder of the config folder; it becomes a junction to the
+    # person's folder. That folder holds the same bytes of kept_probe.py (so a mismatch cannot keep it) and a file of theirs.
+    Remove-Item -LiteralPath (Join-Path $PrCo 'lint\via') -Recurse -Force
+    Remove-Item -LiteralPath $PrJunc -Recurse -Force
+    New-Item -ItemType Directory -Force -Path $PrElse | Out-Null
+    [IO.File]::WriteAllText((Join-Path $PrElse 'kept_probe.py'), "# kept probe`n", $PrUtf8)
+    [IO.File]::WriteAllText((Join-Path $PrElse 'mine_via.txt'), "a person wrote this in their own folder`n", $PrUtf8)
+    $PrJuncOk = New-TestJunction $PrJunc $PrElse
+
     $PrRc2 = Invoke-CopyModeInstall $PrCo $PrCfg (Join-Path $PrRoot 'run2.out')
+    $PrOut2 = [string](Get-Content -LiteralPath (Join-Path $PrRoot 'run2.out') -Raw)
     $PrManual = Join-Path $PrCfg 'lint\sub\manual_probe.py'
     $PrNotes  = Join-Path $PrCfg 'lint\sub\mine\notes.txt'
+    $PrJi     = Get-Item -LiteralPath $PrJunc -Force -ErrorAction SilentlyContinue
     Check "nestwinprune1: both runs exit 0" (($PrRc1 -eq 0) -and ($PrRc2 -eq 0))
     Check "nestwinprune1: run 2 removes lint\sub\gone_probe.py, which main dropped" (-not (Test-Path -LiteralPath (Join-Path $PrCfg 'lint\sub\gone_probe.py')))
     Check "nestwinprune1: a person's own file lint\sub\manual_probe.py is kept with its text" ((Test-Path -LiteralPath $PrManual -PathType Leaf) -and ([IO.File]::ReadAllText($PrManual) -ceq "a person wrote this`n"))
     Check "nestwinprune1: a person's own folder lint\sub\mine\notes.txt is kept with its text" ((Test-Path -LiteralPath $PrNotes -PathType Leaf) -and ([IO.File]::ReadAllText($PrNotes) -ceq "a person wrote this too`n"))
+    Check "nestwinprune1 fixture: lint\via is a junction to the person's folder" $PrJuncOk
+    Check "nestwinprune1: run 2 refuses the prune of lint/via/kept_probe.py through the junction, and says so" ($PrOut2 -match [regex]::Escape('is not a folder the install made; main no longer ships lint/via/kept_probe.py'))
+    Check "nestwinprune1: the file behind the junction, kept_probe.py, is kept with its text" ((Test-Path -LiteralPath (Join-Path $PrElse 'kept_probe.py') -PathType Leaf) -and ([IO.File]::ReadAllText((Join-Path $PrElse 'kept_probe.py')) -ceq "# kept probe`n"))
+    Check "nestwinprune1: the person's file behind the junction, mine_via.txt, is kept with its text" ((Test-Path -LiteralPath (Join-Path $PrElse 'mine_via.txt') -PathType Leaf) -and ([IO.File]::ReadAllText((Join-Path $PrElse 'mine_via.txt')) -ceq "a person wrote this in their own folder`n"))
+    Check "nestwinprune1: lint\via is still a junction after run 2" ([bool]$PrJi -and ($PrJi.LinkType -eq 'Junction'))
 } finally {
-    Remove-Item -Recurse -Force $PrRoot -ErrorAction SilentlyContinue
+    Remove-TestRoot $PrRoot @($PrJunc)
+}
+
+# ---- nestwinjunc1: a person's junction on the way to a subfolder file of a landed folder refuses that landing ----
+# lint\sub is a junction to a folder of the person's, and main ships lint\sub\nested_probe.py. The landing through the
+# junction is refused: the person's folder gets no file, the junction stays, the refusal line names the file, and
+# lint\top.py beside it still lands, which shows the landing loop ran.
+try {
+    $JrUtf8 = [Text.UTF8Encoding]::new($false)
+    $JrRoot = Join-Path ([IO.Path]::GetTempPath()) ('claude-settings-nestwinjunc-' + [guid]::NewGuid().ToString('N'))
+    $JrCfg  = Join-Path $JrRoot 'claude'
+    $JrElse = Join-Path $JrRoot 'elsewhere'
+    $JrSub  = Join-Path $JrCfg 'lint\sub'
+    New-Item -ItemType Directory -Force -Path (Join-Path $JrCfg 'lint') | Out-Null
+    $JrCo   = New-NestClone $JrRoot 'nestwinjunc' @{ 'lint\top.py' = "# top probe`n"; 'lint\sub\nested_probe.py' = "# nested probe`n" }
+    [IO.File]::WriteAllText((Join-Path $JrCfg '.claude-settings-installed'), '', $JrUtf8)
+    New-Item -ItemType Directory -Force -Path $JrElse | Out-Null
+    [IO.File]::WriteAllText((Join-Path $JrElse 'manual_probe.py'), "a person wrote this`n", $JrUtf8)
+    $JrJuncOk = New-TestJunction $JrSub $JrElse
+
+    $JrRc  = Invoke-CopyModeInstall $JrCo $JrCfg (Join-Path $JrRoot 'run1.out')
+    $JrOut = [string](Get-Content -LiteralPath (Join-Path $JrRoot 'run1.out') -Raw)
+    $JrSi  = Get-Item -LiteralPath $JrSub -Force -ErrorAction SilentlyContinue
+    $JrTop = Join-Path $JrCfg 'lint\top.py'
+    Check "nestwinjunc1 fixture: lint\sub is a junction to the person's folder" $JrJuncOk
+    Check "nestwinjunc1: install.ps1 refuses the landing of lint\sub\nested_probe.py and names it" ($JrOut -match [regex]::Escape('could not land lint/sub/nested_probe.py'))
+    Check "nestwinjunc1: no file of main's lands in the person's folder behind the junction" (-not (Test-Path -LiteralPath (Join-Path $JrElse 'nested_probe.py')))
+    Check "nestwinjunc1: the person's own file behind the junction keeps its text" ((Test-Path -LiteralPath (Join-Path $JrElse 'manual_probe.py') -PathType Leaf) -and ([IO.File]::ReadAllText((Join-Path $JrElse 'manual_probe.py')) -ceq "a person wrote this`n"))
+    Check "nestwinjunc1: lint\sub is still a junction after the run" ([bool]$JrSi -and ($JrSi.LinkType -eq 'Junction'))
+    Check "nestwinjunc1: lint\top.py beside the junction lands with the repo's text" ((Test-Path -LiteralPath $JrTop -PathType Leaf) -and ([IO.File]::ReadAllText($JrTop) -ceq "# top probe`n"))
+} finally {
+    Remove-TestRoot $JrRoot @($JrSub)
+}
+
+# ---- nestwinjunc2: a person's junction on the way to a file retired-files.txt names keeps that file ----
+# No manifest, so the install takes the retired-files branch. lint\via is a junction to a folder of the person's that holds
+# lint\via\retired_probe.py, a file main retired. Nothing moves out through the junction, and the kept line names it.
+try {
+    $JtUtf8 = [Text.UTF8Encoding]::new($false)
+    $JtRoot = Join-Path ([IO.Path]::GetTempPath()) ('claude-settings-nestwinjunc2-' + [guid]::NewGuid().ToString('N'))
+    $JtCfg  = Join-Path $JtRoot 'claude'
+    $JtElse = Join-Path $JtRoot 'elsewhere'
+    $JtVia  = Join-Path $JtCfg 'lint\via'
+    New-Item -ItemType Directory -Force -Path (Join-Path $JtCfg 'lint') | Out-Null
+    $JtCo   = New-NestClone $JtRoot 'nestwinjunc2' @{ 'lint\top.py' = "# top probe`n" }
+    [IO.File]::WriteAllText((Join-Path $JtCo 'retired-files.txt'), "lint/via/retired_probe.py`n", $JtUtf8)
+    [IO.File]::WriteAllText((Join-Path $JtCfg '.claude-settings-installed'), '', $JtUtf8)
+    New-Item -ItemType Directory -Force -Path $JtElse | Out-Null
+    [IO.File]::WriteAllText((Join-Path $JtElse 'retired_probe.py'), "# retired probe`n", $JtUtf8)
+    $JtJuncOk = New-TestJunction $JtVia $JtElse
+
+    $JtRc  = Invoke-CopyModeInstall $JtCo $JtCfg (Join-Path $JtRoot 'run1.out')
+    $JtOut = [string](Get-Content -LiteralPath (Join-Path $JtRoot 'run1.out') -Raw)
+    $JtVi  = Get-Item -LiteralPath $JtVia -Force -ErrorAction SilentlyContinue
+    $JtTop = Join-Path $JtCfg 'lint\top.py'
+    Check "nestwinjunc2 fixture: lint\via is a junction to the person's folder" $JtJuncOk
+    Check "nestwinjunc2: install.ps1 keeps lint\via\retired_probe.py behind a junction, and says so" ($JtOut -match [regex]::Escape('is not a folder the install made'))
+    Check "nestwinjunc2: the file behind the junction, retired_probe.py, is kept with its text" ((Test-Path -LiteralPath (Join-Path $JtElse 'retired_probe.py') -PathType Leaf) -and ([IO.File]::ReadAllText((Join-Path $JtElse 'retired_probe.py')) -ceq "# retired probe`n"))
+    Check "nestwinjunc2: lint\via is still a junction after the run" ([bool]$JtVi -and ($JtVi.LinkType -eq 'Junction'))
+    Check "nestwinjunc2: lint\top.py lands with the repo's text (the landing ran)" ((Test-Path -LiteralPath $JtTop -PathType Leaf) -and ([IO.File]::ReadAllText($JtTop) -ceq "# top probe`n"))
+} finally {
+    Remove-TestRoot $JtRoot @($JtVia)
 }
 } else {
-    Write-Host 'SKIP: nestwin1, nestwinprune1 (Windows only)'
+    Write-Host 'SKIP: nestwin1, nestwinprune1, nestwinjunc1, nestwinjunc2 (Windows only)'
 }
 
 # ---- gap: the embedded post-merge hook body (install.ps1's Install-PostMergeHook) is not --
