@@ -587,6 +587,8 @@ RRC_FIX_OK = os.path.join(RRC_ROOT, "rrc-fix-ok")             # the same, with a
 RRC_NONE = os.path.join(RRC_ROOT, "rrc-none")                 # an unpushed test commit with Red-run: none and no Case line
 RRC_NONE_BELOW = os.path.join(RRC_ROOT, "rrc-none-below")     # the same, then a docs commit on top
 RRC_NONE_OK = os.path.join(RRC_ROOT, "rrc-none-ok")           # the same, with a Case cite the parent holds in place of no Case line
+RRC_FIXP_BAD = os.path.join(RRC_ROOT, "rrc-fixp-bad")         # the bad-cite commit on origin/topic, then a docs commit whose Case-fix names a missing case
+RRC_FIXP_OK = os.path.join(RRC_ROOT, "rrc-fixp-ok")           # the same, with a Case-fix that names a case the parent holds
 RRC_MARKER = "# case-trailer-rollout-1\n"                     # the rollout marker that a check file holds once the Case read landed
 RRC_BASE = {"a.txt": "base\n", "lint/check_red_run.py": RRC_MARKER, "hooks/test_keep.py": "def test_keep():\n    assert 1 == 1\n"}
 RRC_CITE_BAD = "Case: extended hooks/test_x.py::test_x"      # the commit's own file: the parent lacks it
@@ -628,16 +630,21 @@ def _build_red_run_case_lines():
     _rr_run(RRC_PUSHED, "push", "-q", "origin", "topic")   # origin/topic holds the bad-cite commit
     _rr_commit(RRC_PUSHED, {"docs/x.md": "# X\n"}, "docs on top of a pushed test commit")
 
-    for where, cite in ((RRC_FIX_BAD, "hooks/test_missing.py::test_missing"), (RRC_FIX_OK, "hooks/test_keep.py::test_keep")):
+    for where, cite, pushed in ((RRC_FIX_BAD, "hooks/test_missing.py::test_missing", False),
+                                (RRC_FIX_OK, "hooks/test_keep.py::test_keep", False),
+                                (RRC_FIXP_BAD, "hooks/test_missing.py::test_missing", True),
+                                (RRC_FIXP_OK, "hooks/test_keep.py::test_keep", True)):
         _cmk_pushed(where, RRC_BASE)
         _rr_commit(where, {RR_TEST: RR_TEST_TEXT}, RR_SUBJECT, RR_RED_LINE, RRC_CITE_BAD)
         wrong = _rr_head(where)
+        if pushed:
+            _rr_run(where, "push", "-q", "origin", "topic")   # origin/topic holds the bad-cite commit, so the push sends the fix only
         _rr_commit(where, {"docs/x.md": "# X\n"}, "docs, with a correction of the case line",
                    "Case-fix: %s extended %s" % (wrong[:7], cite))
 
 
-lazy_fixture([RRC_BAD, RRC_OK, RRC_NEW, RRC_BELOW, RRC_PUSHED, RRC_FIX_BAD, RRC_FIX_OK, RRC_NONE, RRC_NONE_BELOW, RRC_NONE_OK],
-             _build_red_run_case_lines)
+lazy_fixture([RRC_BAD, RRC_OK, RRC_NEW, RRC_BELOW, RRC_PUSHED, RRC_FIX_BAD, RRC_FIX_OK, RRC_NONE, RRC_NONE_BELOW, RRC_NONE_OK,
+              RRC_FIXP_BAD, RRC_FIXP_OK], _build_red_run_case_lines)
 # Each refusal is paired with an allow on a fixture that differs in the one thing the refusal judges. The label of
 # each case starts `red-run: a Case`, so MUTATE_ONLY='red-run: a Case' runs this section alone.
 rr_refuse("a Case trailer that names a case the parent lacks, on an unpushed test commit", VCS + " push", RRC_BAD)
@@ -654,3 +661,7 @@ rr_refuse("a Case trailer missing beside Red-run: none, on an unpushed test comm
 rr_refuse("a Case trailer missing beside Red-run: none, on a test commit below a docs commit", VCS + " push", RRC_NONE_BELOW)
 rr_allow("a Case trailer that names a case the parent holds beside Red-run: none, on an unpushed test commit", VCS + " push",
          RRC_NONE_OK)
+# A Case-fix line whose target the remote already holds: the push sends only the fix, and the target is judged from the
+# lane. It is refused when the case it names is missing from the target's parent, and allowed when the parent holds it.
+rr_refuse("a Case-fix line on a target the remote holds, naming a case the parent of that commit lacks", VCS + " push", RRC_FIXP_BAD)
+rr_allow("a Case-fix line on a target the remote holds, naming a case the parent of that commit holds", VCS + " push", RRC_FIXP_OK)
