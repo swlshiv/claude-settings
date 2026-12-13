@@ -201,15 +201,56 @@ def with_this_python(script):
     return re.sub(r"(?<![\w./-])python3?(?=\s+-c\b)", lambda _: shlex.quote(sys.executable.replace("\\", "/")), script)
 
 
-def legs_run(matrix_text):
-    """(exit code, stderr, outputs) of the `legs` step, run from the parsed workflow with MATRIX set to `matrix_text`."""
+CI_WAKE = "hooks/test_ci_wake.py"  # a long file the table lists on the Linux leg (.github/scripts/suite-seconds.json), with cases: false
+
+
+def fixture_git(repo, *args):
+    """git in the fixture repo `repo`. The caller's GIT_* variables are left out. The fixture's own config (identity, no signing,
+    no hooks, set by git_range) is the one config that reaches it, so no caller's identity or hook does."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    return _nowindow.run(["git", "-C", repo, *args], env=env, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def git_range(pending):
+    """(repo, base, head): a fixture repo whose base commit holds CI_WAKE, then one commit that adds a case to that file and names each
+    file in `pending` in a `Red-run: ci-pending:` trailer. The commit adds test lines, as a long test file's commit does. The `legs` step
+    reads this range from BASE_SHA and PR_HEAD, the names the select step's env gives it."""
+    repo = fresh_dir()
+    fixture_git(repo, "init", "-q")
+    fixture_git(repo, "config", "user.name", "test")
+    fixture_git(repo, "config", "user.email", "test@example.invalid")
+    fixture_git(repo, "config", "commit.gpgsign", "false")
+    fixture_git(repo, "config", "core.hooksPath", fresh_dir())
+    path = os.path.join(repo, CI_WAKE)
+    os.makedirs(os.path.dirname(path))
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("def test_first():\n    assert True\n")
+    fixture_git(repo, "add", "-A")
+    fixture_git(repo, "commit", "-q", "-m", "base")
+    base = fixture_git(repo, "rev-parse", "HEAD")
+    with open(path, "a", encoding="utf-8", newline="\n") as f:
+        f.write("\n\ndef test_second():\n    assert True\n")
+    message = "add a case to the ci wake test"
+    if pending:
+        message += "\n\n" + "\n".join("Red-run: ci-pending: " + name for name in pending)
+    fixture_git(repo, "add", "-A")
+    fixture_git(repo, "commit", "-q", "-m", message)
+    return repo, base, fixture_git(repo, "rev-parse", "HEAD")
+
+
+def legs_run(matrix_text, pending=()):
+    """(exit code, stderr, outputs) of the `legs` step, run from the parsed workflow with MATRIX set to `matrix_text`. The step reads the
+    pull request's range from BASE_SHA and PR_HEAD: a fixture range whose one commit names each file in `pending`. GIT_DIR points git at
+    that fixture, so the step's cwd stays the repo under test."""
     step = next((s for s in step_blocks(job_block(read_lane(), "touched")) if step_key(s, "id") == "legs"), None)
-    out = os.path.join(fresh_dir(), "legs-output.txt")
-    open(out, "w", encoding="utf-8").close()
-    env = dict(os.environ)
-    env.update(MATRIX=matrix_text, GITHUB_OUTPUT=out)
     if step is None:
         return None, "the touched job has no step with id legs", {}
+    repo, base, head = git_range(pending)
+    out = os.path.join(fresh_dir(), "legs-output.txt")
+    open(out, "w", encoding="utf-8").close()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(MATRIX=matrix_text, GITHUB_OUTPUT=out, BASE_SHA=base, PR_HEAD=head,
+               GIT_DIR=os.path.join(repo, ".git"), GIT_WORK_TREE=repo)
     proc = subprocess.run([find_git_bash() or "bash", "-c", with_this_python(run_body(step))], env=env, capture_output=True, text=True,
                           timeout=HANG_GUARD)
     return proc.returncode, proc.stderr.strip(), read_outputs(out)
@@ -713,8 +754,9 @@ class LaneTokenMask(unittest.TestCase):
 
 
 class LegsMatrix(unittest.TestCase):
-    """The `legs` step, run on the selector's matrix: it keeps only the macOS entry. The merge queue runs the Linux and Windows legs in
-    full (owner, 23:21 CST Dec 12, 2026), so the draft run repeats none of them."""
+    """The `legs` step, run on the selector's matrix: it keeps only the macOS entry, and a Linux entry only for a file that a ci-pending
+    commit in the pull request's range names. The merge queue runs the Linux and Windows legs in full (owner, 23:21 CST Dec 12, 2026),
+    so the draft run repeats none of them except the Linux file a ci-pending commit names: that file's red run is the draft run's."""
 
     def test_a_macos_list_keeps_a_macos_leg(self):
         sel = selector_outputs(WIN_FULL, MAC_FULL)
@@ -764,6 +806,28 @@ class LegsMatrix(unittest.TestCase):
         self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
         self.assertEqual(out.get("any"), "true",
                          "the legs step sets any for a macOS-only matrix to the wrong value, so the run job does not start for a PR that touches only macOS-tested files")
+
+    def test_a_ci_pending_file_keeps_its_own_linux_entry_and_no_other_linux_file(self):
+        """A ci-pending commit in the range names a long Linux file. The draft run keeps that file's Linux entry, since its red run is the
+        draft run's. The pick's shard that holds the file also holds an unnamed Linux file, so an entry kept whole would run that one too."""
+        sel = selector_outputs(WIN_ONE, MAC_ONE, LINUX_FIVE + [CI_WAKE])
+        holding = [e for e in entries_of(sel["matrix"]) if e.get("os") == "ubuntu-latest" and CI_WAKE in json.loads(e["files"])]
+        self.assertEqual(len(holding), 1, "the selector's Linux entries do not hold %s in one shard, so this case shows nothing" % CI_WAKE)
+        self.assertGreater(len(json.loads(holding[0]["files"])), 1,
+                           "the shard that holds %s holds no other file, so a kept whole shard would show nothing extra" % CI_WAKE)
+        code, err, out = legs_run(sel["matrix"], pending=[CI_WAKE])
+        self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
+        kept = entries_of(out.get("matrix")) or []
+        linux = [e for e in kept if e.get("os") == "ubuntu-latest"]
+        self.assertTrue(linux, "the legs step drops the ubuntu-latest entry for %s, which a ci-pending commit in the range names, "
+                        "so its red run never runs on the draft" % CI_WAKE)
+        kept_files = sorted(f for e in linux for f in json.loads(e["files"]))
+        self.assertEqual(kept_files, [CI_WAKE], "the legs step keeps Linux files that no ci-pending commit names: %r" % kept_files)
+        kept_commands = sorted(c for e in linux for c in json.loads(e.get("commands", "{}")))
+        self.assertEqual(kept_commands, [CI_WAKE], "the kept Linux entry carries commands for other files: %r" % kept_commands)
+        self.assertTrue([e for e in kept if e.get("os") == "macos-latest"], "the legs step drops the macos-latest entry while it keeps a Linux one")
+        self.assertEqual([e for e in kept if e.get("os") == "windows-latest"], [], "the legs step keeps the windows-latest entry")
+        self.assertEqual(out.get("any"), "true", "the legs step sets any to %r with a Linux entry kept, so the run job does not start" % out.get("any"))
 
 
 class RunStepBinding(unittest.TestCase):
