@@ -8566,7 +8566,7 @@ class HassioPagePathTests(unittest.TestCase):
 # ------------------------------------------------------------------ a queue merge the turn's own output shows
 # A notice begins a turn: the app's side-sessions-event frame, or a background listener's task notification. The turn
 # lands when its own output says the queue merged this session's pull request (rule output-landing-turn-ends-with-report):
-# a read of pull request 12 that reads MERGED with a merge time inside the turn, the after-merge output of
+# a read of pull request 12 that reads MERGED, the after-merge output of
 # `merge 12 --confirm`, or the merge tool's "merged as" notice. A turn with none of those is a tracking turn (rule
 # output-tracking-turn-one-line). The one-line relay cases sit in lint/test_report_guard_relay.py. The side-sessions frame
 # below is written as that file's side_frame writes it: that file imports this one, so its helper cannot come back here.
@@ -8589,7 +8589,7 @@ THREE_LINES = "Still working through the cases.\nThe second file is next.\nNothi
 ONE_LINE_RE = re.compile(r"one[ -]line", re.I)  # the one-line refusal's own words
 QUEUE_MERGED_OUTPUTS = (
     # (label, the call, its output, is_error): each output says the queue merged pull request 12 in this turn
-    ("a read of pull request 12 that reads MERGED with a time in the turn",
+    ("a read of pull request 12 that reads MERGED",
      "gh pr view 12 --json state,mergedAt", '{"mergedAt":"%s","state":"MERGED"}' % MERGED_AT, False),
     ("the after-merge run of merge 12 --confirm", "merge 12 --confirm",
      "merge: #12 was merged by the queue as 1a2b3c4d5. Running the after-merge steps only.", False),
@@ -8605,15 +8605,15 @@ QUEUE_MERGED_OUTPUTS = (
 )
 
 
-def stamped(rec, at):
+def dated(rec, at):
     rec["timestamp"] = at
     return rec
 
 
 def tool_call(name, input_, output, at, tid, is_error=False):
     """A tool call and its result, both at `at`. The result is an error when is_error is set."""
-    return [stamped(tool_use_msg(name, input_, id_=tid), at),
-            stamped(tool_result_msg(tid, output, is_error), at)]
+    return [dated(tool_use_msg(name, input_, id_=tid), at),
+            dated(tool_result_msg(tid, output, is_error), at)]
 
 
 def bash_call(command, output, at, tid, is_error=False):
@@ -8624,29 +8624,29 @@ def bash_call(command, output, at, tid, is_error=False):
 def owner_queued(text, at):
     """An owner prompt typed while the session runs, at `at`: a queued_command attachment with no peer origin. Its shape is
     the relay file's queued_owner, which this file cannot import (that file imports this one)."""
-    return stamped({"type": "attachment", "isSidechain": False,
+    return dated({"type": "attachment", "isSidechain": False,
                     "attachment": {"type": "queued_command", "prompt": text}}, at)
 
 
 def side_notice(body, at):
     """The app's side-sessions-event frame as a user record: an app block, then the frame element."""
     frame = "<side-sessions-event>%s</side-sessions-event>" % body
-    return stamped({"type": "user", "isSidechain": False,
+    return dated({"type": "user", "isSidechain": False,
                     "message": {"role": "user", "content": APP_BLOCK.rstrip("\n") + "\n" + frame}}, at)
 
 
 def listener_notice(body, at):
     """A background listener's notice: a task notification queued while the session runs."""
     prompt = "<task-notification>\n<summary>%s</summary>\n</task-notification>" % body
-    return stamped({"type": "attachment", "isSidechain": False,
+    return dated({"type": "attachment", "isSidechain": False,
                     "attachment": {"type": "queued_command", "prompt": prompt}}, at)
 
 
 def enqueued_history():
     """The owner's prompt, then this session enqueues pull request 12 with `merge 12 --confirm`: enqueued, not merged."""
-    return ([stamped(human("merge it"), OWNER_AT)]
+    return ([dated(human("merge it"), OWNER_AT)]
             + bash_call("merge 12 --confirm", QUEUED_OUT, ENQUEUE_AT, "tu_enqueue")
-            + [stamped(assistant_text("Queued #12. The queue merges it when its group run is green."), ENQUEUE_AT)])
+            + [dated(assistant_text("Queued #12. The queue merges it when its group run is green."), ENQUEUE_AT)])
 
 
 def notice_calls(notice, calls, at=MERGED_AT):
@@ -8659,7 +8659,7 @@ def notice_calls(notice, calls, at=MERGED_AT):
 
 def notice_turn(notice, calls, reply):
     """A notice-begun turn with its reply at REPLY_AT."""
-    return notice_calls(notice, calls) + [stamped(assistant_text(reply), REPLY_AT)]
+    return notice_calls(notice, calls) + [dated(assistant_text(reply), REPLY_AT)]
 
 
 CREATE_AT = "2026-12-12T20:02:00Z"  # 14:02 CST, this session opens pull request 12 with the GitHub MCP tool
@@ -8679,13 +8679,13 @@ def background_history():
     result that names BG_OUTPUT as the file its output goes to."""
     started = ("Command running in background with ID: bq12. Output is being written to: %s. "
                "You will be notified when it finishes." % BG_OUTPUT)
-    return ([stamped(human("merge it"), OWNER_AT)]
+    return ([dated(human("merge it"), OWNER_AT)]
             + tool_call("Bash", {"command": "merge 12 --confirm", "run_in_background": True}, started, ENQUEUE_AT, "tu_bg"))
 
 
 def file_read_turn(notice, name, input_, reply, at=MERGED_AT, reply_at=REPLY_AT):
     """A turn a notice begins: one call (`name` is Bash or Read) reads a file that holds QUEUE_LINE_12, then the reply."""
-    return [notice] + tool_call(name, input_, QUEUE_LINE_12, at, "tu_read") + [stamped(assistant_text(reply), reply_at)]
+    return [notice] + tool_call(name, input_, QUEUE_LINE_12, at, "tu_read") + [dated(assistant_text(reply), reply_at)]
 
 
 class QueueMergeTurnTests(unittest.TestCase):
@@ -8714,14 +8714,12 @@ class QueueMergeTurnTests(unittest.TestCase):
         # request, so its full report is refused for its length, and a one-line reply passes with no report asked for.
         # Also the read forms: a gh pr view with the number after its flags, with --json state alone, or with -q .state, a gh api
         # read whose merged_at is set, and the queue's line in an error result. Each one lands its turn the same way.
-        # Scope first: the notice is a relay frame, the merge this session enqueued is pull request 12, and the merge time
-        # reads inside the notice turn, so the window the check reads is the turn's own.
-        notices = (("side-sessions-event frame", side_notice("Pull request 12 changed state.", NOTICE_AT)),
+        # Scope first: the notice is a relay frame, and the merge this session enqueued is pull request 12.
+        notices =(("side-sessions-event frame", side_notice("Pull request 12 changed state.", NOTICE_AT)),
                    ("background listener's task notification", listener_notice("Pull request 12 changed state.", NOTICE_AT)))
         for label, notice in notices:
             self.assertTrue(RG.one_line_turn_opened(notice), "scope: the %s begins a relay turn" % label)
         self.assertIn("merge 12 --confirm", json.dumps(enqueued_history()), "scope: this session enqueued pull request 12")
-        self.assertGreater(MERGED_AT, NOTICE_AT, "scope: the merge time reads inside the notice turn")
         for notice_label, notice in notices:
             for label, command, output, is_error in QUEUE_MERGED_OUTPUTS:
                 with self.subTest(notice=notice_label, output=label):
@@ -8742,12 +8740,12 @@ class QueueMergeTurnTests(unittest.TestCase):
         # (read by gh pr view, then by gh api), a merge in an earlier turn, the word MERGED in an agent's report, and a gh api
         # read whose merged_at is null. A three-line reply is refused for its length, and a one-line reply passes.
         notice = side_notice("Session 3f9a merged pull request 77 for its lane.", NOTICE_AT)
-        earlier = ([stamped(human("merge it"), OWNER_AT)]
+        earlier = ([dated(human("merge it"), OWNER_AT)]
                    + bash_call("merge 12 --confirm", "merge: #12 merged as 1a2b3c4d5.", EARLIER_MERGE, "tu_earlier")
-                   + [stamped(assistant_text("Merged #12."), EARLIER_MERGE)])
+                   + [dated(assistant_text("Merged #12."), EARLIER_MERGE)])
         agent_report = "Report: pull request 12 is MERGED, mergedAt %s." % MERGED_AT
-        agent_turn = [stamped(tool_use_msg("Agent", {"prompt": "Check pull request 12."}, id_="tu_agent"), MERGED_AT),
-                      stamped(tool_result_msg("tu_agent", agent_report), MERGED_AT)]
+        agent_turn = [dated(tool_use_msg("Agent", {"prompt": "Check pull request 12."}, id_="tu_agent"), MERGED_AT),
+                      dated(tool_result_msg("tu_agent", agent_report), MERGED_AT)]
         cases = (
             ("the enqueue line, which says MERGED as a future step", enqueued_history(),
              notice_calls(side_notice("Pull request 12 changed state.", NOTICE_AT), [("merge 12 --confirm", QUEUED_OUT)])),
@@ -8766,19 +8764,18 @@ class QueueMergeTurnTests(unittest.TestCase):
                           [("gh api repos/swlshiv/claude-settings/pulls/12",
                             '{"number":12,"state":"open","merged":false,"merged_at":null}')])),
         )
-        # Scope first: the enqueue line is a future merge, the other pull request is 77, the earlier merge is before the notice,
-        # and the agent's report is the agent's words, not a tool's output.
+        # Scope first: the enqueue line is a future merge, the other pull request is 77, and the agent's report is the agent's
+        # words, not a tool's output.
         self.assertIn("enqueued, not merged", QUEUED_OUT, "scope: the enqueue line says it is not merged")
         self.assertIn("pull request 77", json.dumps(notice), "scope: the notice names pull request 77")
-        self.assertLess(EARLIER_MERGE, NOTICE_AT, "scope: the earlier merge is before the notice turn")
         self.assertEqual(agent_turn[0]["message"]["content"][0]["name"], "Agent", "scope: the report comes from an agent call")
         for label, history, turn in cases:
             with self.subTest(case=label):
-                self.assert_refused_for_length(history + turn + [stamped(assistant_text(THREE_LINES), REPLY_AT)], label)
-                self.assert_passes(history + turn + [stamped(assistant_text(ONE_LINE), REPLY_AT)], label + ", one line")
+                self.assert_refused_for_length(history + turn + [dated(assistant_text(THREE_LINES), REPLY_AT)], label)
+                self.assert_passes(history + turn + [dated(assistant_text(ONE_LINE), REPLY_AT)], label + ", one line")
 
     def test_ql_red_one_merge_earns_one_report(self):
-        # Red on f8e395292b for a later showing. Catches: a merge that one turn landed makes a later turn of the same
+        # Catches: a merge that one turn landed makes a later turn of the same
         # pull request a landing turn too, so its one-line reply is refused for a report it never owed (one merge earns
         # one report). The first turn lands on its own output, the merged-as line or a read that reads MERGED. A later
         # turn that starts with a notice or with an owner's queued prompt lands nothing when its output shows nothing,
@@ -8816,12 +8813,12 @@ class QueueMergeTurnTests(unittest.TestCase):
                 label = "%s, then %s" % (first_label, later_label)
                 with self.subTest(first=first_label, later=later_label):
                     if notice_begun:
-                        self.assert_refused_for_length(history + later + [stamped(assistant_text(THREE_LINES), REPLY_LATER_AT)],
+                        self.assert_refused_for_length(history + later + [dated(assistant_text(THREE_LINES), REPLY_LATER_AT)],
                                                        label + ", three lines")
-                    self.assert_passes(history + later + [stamped(assistant_text(ONE_LINE), REPLY_LATER_AT)],
+                    self.assert_passes(history + later + [dated(assistant_text(ONE_LINE), REPLY_LATER_AT)],
                                        label + ", one line")
     def test_ql_red_background_output_read_lands_the_turn(self):
-        # Red on f8e395292b. Catches: a turn that reads the output file of a background merge run, with tail, cat, grep or the
+        # Catches: a turn that reads the output file of a background merge run, with tail, cat, grep or the
         # Read tool, shows the merge. The turn is read as tracking anyway, so its full report is refused for its length and a
         # one-line reply passes with no report asked for.
         # Scope first: the background run is this session's own merge of pull request 12 and names its output file, and the read
@@ -8863,11 +8860,11 @@ class QueueMergeTurnTests(unittest.TestCase):
         self.assert_passes(background_history() + first + again, "the second read of the output file, one line")
 
     def test_ql_red_own_pull_request_made_with_the_mcp_tool_lands_the_turn(self):
-        # Red on f8e395292b. Catches: a pull request this session made with the GitHub MCP create tool is not read as its own,
+        # Catches: a pull request this session made with the GitHub MCP create tool is not read as its own,
         # so a notice turn that reads it merged lands nothing, and its one-line reply passes with no report asked for.
         # Scope first: no merge-tool run is in the history, so the MCP create is the only thing that makes pull request 12
         # its own.
-        history = ([stamped(human("open a pull request for the change"), OWNER_AT)]
+        history = ([dated(human("open a pull request for the change"), OWNER_AT)]
                    + tool_call("mcp__github__create_pull_request",
                                {"title": "Queue merge turn", "head": "queue-merge-is-landing", "base": "main"},
                                '{"number":12,"html_url":"https://github.com/swlshiv/claude-settings/pull/12"}',
