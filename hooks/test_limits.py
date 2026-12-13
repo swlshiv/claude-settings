@@ -289,6 +289,7 @@ class FieldAloneTest(ReaderCase):
 # The kind each row of hooks/limits.json carries, pinned so a row cannot pass under a weaker kind than its source earns
 # (decision outsider-fixed-numbers). A row's kind changes only with its source.
 MAIN_KINDS = {
+    "after-merge-lock-wait": "outside-measured",
     "agent-hook-timeout": "outside-doc",
     "audit-silence-seconds": "owner-ruling",
     "bash-call-seconds": "outside-doc",
@@ -297,6 +298,8 @@ MAIN_KINDS = {
     "compaction-default-window": "outside-code",
     "compaction-output-reserve": "outside-code",
     "compaction-summary-fraction": "outside-code",
+    "enqueue-lock-poll-seconds": "outside-measured",
+    "enqueue-lock-wait-seconds": "outside-measured",
     "github-job-minutes": "outside-doc",
     "hook-additional-context-table-chars": "outside-code",
     "hook-permission-decision-reason-table-chars": "outside-code",

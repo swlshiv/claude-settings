@@ -4772,6 +4772,108 @@ def case_old_path_forwards_run_and_import():
         c.cleanup()
 
 
+def call_line(name, given, uid="tu1", side=False):
+    """A transcript line holding one tool_use call, as the main session (or a sidechain agent) makes it."""
+    rec = json.loads(transcript_line("assistant", [{"type": "tool_use", "id": uid, "name": name, "input": given}]))
+    rec["isSidechain"] = side
+    return json.dumps(rec)
+
+
+def case_source_tokens_take_a_six_digit_run_id():
+    """A run or job id of six digits or more is a Source token, so the stamp it backs needs a read that holds the id
+    (decision precompact-handoff; the question's Based on line reads the same tokens). A five-digit number is no token."""
+    mod = under_test()
+    tokens = mod.source_tokens("run 123456 is green")
+    check("run id: a six-digit run id is a source token", "123456" in tokens, "tokens: %r" % (tokens,))
+    check("run id: a five-digit number after run is no token", not mod.source_tokens("run 12345 is green"),
+          "tokens: %r" % (mod.source_tokens("run 12345 is green"),))
+    stamp = ("## Working premises\n- P1 [measured] The lint job passed. Source: run 123456. "
+             "Checked 2026-12-01.\n")
+    c = Case("runid")
+    try:
+        handoff = os.path.join(c.repo, "handoff.md")
+        need = mod.stamp_changes("", stamp)  # glossary-ok: calls the existing stamp_changes
+        other = os.path.join(c.root, "other.jsonl")
+        write_transcript(other, [call_line("Read", {"file_path": "docs/todo.md"}, uid="tu8")])
+        held = os.path.join(c.root, "held.jsonl")
+        write_transcript(held, [call_line("Bash", {"command": "gh run view 123456"}, uid="tu9")])
+        check("run id: a read of another file does not back the stamp that names run 123456",
+              mod.backed_premises(other, need, handoff) == set(), "need %r, backed %r"
+              % (need, mod.backed_premises(other, need, handoff)))
+        check("run id: a read that holds the id backs the stamp",
+              mod.backed_premises(held, need, handoff) == {"P1"}, "need %r" % (need,))
+    finally:
+        c.cleanup()
+
+
+def boundary_line():
+    """A compact_boundary record, the transcript's compaction marker."""
+    return json.dumps({"type": "system", "subtype": "compact_boundary"})
+
+
+def case_backed_premises_forgets_reads_before_a_compact_boundary():
+    """backed_premises: a read before a compact boundary does not back a premise after it, and a read after it does.
+    The pin fails when the boundary stops clearing the set."""
+    mod = under_test()
+    stamp = "## Working premises\n- P1 [read] The lint job passed. Source: docs/todo.md. Checked 2026-12-01.\n"
+    need = mod.stamp_changes("", stamp)  # glossary-ok: calls the existing stamp_changes
+    read = call_line("Read", {"file_path": "docs/todo.md"}, uid="tb1")
+    c = Case("boundary")
+    try:
+        handoff = os.path.join(c.repo, "handoff.md")
+        before = os.path.join(c.root, "before.jsonl")
+        write_transcript(before, [read, boundary_line()])
+        after = os.path.join(c.root, "after.jsonl")
+        write_transcript(after, [boundary_line(), read])
+        got = mod.backed_premises(before, need, handoff)
+        check("compact boundary: a read before the boundary does not back the premise", got == set(),
+              "backed %r" % (got,))
+        got = mod.backed_premises(after, need, handoff)
+        check("compact boundary: a read after the boundary backs the premise", got == {"P1"}, "backed %r" % (got,))
+    finally:
+        c.cleanup()
+
+
+def case_read_call_texts_counts_only_the_sessions_reads_after_a_boundary():
+    """read_call_texts, the one reader of what the session read (backed_premises and the question's Based on line):
+    a read before a compact boundary is cleared, and an agent's read, a failed read and a shell call that writes are
+    not evidence; a number field of a read's input is part of its text. Head-only: the function is the PR's, so main
+    has no name to call."""
+    mod = under_test()
+    lines = [call_line("Read", {"file_path": "docs/old.md"}, uid="ra1"), boundary_line(),
+             call_line("Read", {"file_path": "docs/new.md"}, uid="ra2"),
+             call_line("Read", {"file_path": "docs/agent.md"}, uid="ra3", side=True),
+             call_line("Read", {"file_path": "docs/failed.md"}, uid="ra4"),
+             tool_result("boom", "2026-12-01T10:00:00Z", is_error=True, tool_use_id="ra4"),
+             call_line("Bash", {"command": "sed -i 's/a/b/' docs/write.md"}, uid="ra5"),
+             call_line("Bash", {"command": "cat docs/shell.md"}, uid="ra6"),
+             call_line("mcp__github__pull_request_read", {"owner": "swlshiv", "repo": "claude-settings", "pullNumber": 4744},
+                       uid="ra7")]
+    texts = mod.read_call_texts([json.loads(line) for line in lines])
+    joined = "\n".join(texts)
+    check("read texts: a read before the compact boundary is cleared", "docs/old.md" not in joined,
+          "texts %r" % (texts,))
+    check("read texts: a number field of a read's input is text, so it can back a PR number", "4744" in joined,
+          "texts %r" % (texts,))
+    check("read texts: a read after the compact boundary is evidence", "docs/new.md" in joined, "texts %r" % (texts,))
+    check("read texts: an agent's read is not evidence", "docs/agent.md" not in joined, "texts %r" % (texts,))
+    check("read texts: a failed read is not evidence", "docs/failed.md" not in joined, "texts %r" % (texts,))
+    check("read texts: a shell call that writes is not evidence", "sed -i" not in joined, "texts %r" % (texts,))
+    check("read texts: a shell call that only reads is evidence", "docs/shell.md" in joined, "texts %r" % (texts,))
+
+
+def case_read_call_texts_skips_a_read_of_the_named_path():
+    """read_call_texts with skip: a Read of the skipped path (the handoff itself) is not evidence, and a Read of
+    another path is. Head-only, as the case above."""
+    mod = under_test()
+    lines = [call_line("Read", {"file_path": "/repo/handoff.md"}, uid="rs1"),
+             call_line("Read", {"file_path": "docs/todo.md"}, uid="rs2")]
+    texts = mod.read_call_texts([json.loads(line) for line in lines], skip="/repo/handoff.md")
+    joined = "\n".join(texts)
+    check("skip path: a read of the skipped path is not evidence", "handoff.md" not in joined, "texts %r" % (texts,))
+    check("skip path: a read of another path is evidence", "docs/todo.md" in joined, "texts %r" % (texts,))
+
+
 def main() -> int:
     case_prompt_names_audit_agent()
     case_precompact_writes_digest_and_state()
@@ -4855,6 +4957,10 @@ def main() -> int:
     case_nudge_sections_flags_an_empty_handoff()
     case_nudge_sections_count_numbered_headings()
     case_one_reader_for_the_premises_section()
+    case_source_tokens_take_a_six_digit_run_id()
+    case_backed_premises_forgets_reads_before_a_compact_boundary()
+    case_read_call_texts_counts_only_the_sessions_reads_after_a_boundary()
+    case_read_call_texts_skips_a_read_of_the_named_path()
     case_owner_waits_heading_missing_blocks()
     case_owner_waits_refused_act_blocks()
     case_owner_waits_none_with_refusal_blocks()
