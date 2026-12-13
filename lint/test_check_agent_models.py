@@ -33,7 +33,7 @@ non-literal row or model is unknown (exit 2). A red wins the exit code over an u
 settings.json env are compared with the row that names them. Test files, testing/, and text in a comment, a docstring
 or a template literal are no call.
 """
-import contextlib, io, os, re, shutil, sys, tempfile, time, unittest, uuid
+import contextlib, io, os, re, shutil, subprocess, sys, tempfile, time, unittest, uuid
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1652,6 +1652,18 @@ class UnreadableInputs(unittest.TestCase):
         self.assertEqual(code, 2, "a source file that cannot be read passes the check: %r" % out)
         self.assertIn("hooks/garbled.py", out, "the unreadable source file is not named: %r" % out)
 
+    def test_markdown_file_that_cannot_be_read_is_unknown_and_exits_2(self):
+        # A Markdown file whose text is not UTF-8 cannot be read, so its sentences cannot be read: unknown, named, exit 2. The prose
+        # reader runs only under run_names, which patches the repository too, as this check's own run does; run_root does not reach it.
+        # The control is the same folder with the file readable.
+        root = names_root({"docs/guide.md": "Nothing here.\n"})
+        self.assertEqual(run_names(root, entries=()), (0, ""), "the readable control folder fails the check")
+        with open(os.path.join(root, "docs", "garbled.md"), "wb") as handle:
+            handle.write(b"Notes \xff\xfe\x80 not text.\n")
+        code, out = run_names(root, entries=())
+        self.assertEqual(code, 2, "a Markdown file that cannot be read passes the check: %r" % out)
+        self.assertTrue(names(out, "docs/garbled.md", "cannot be read"), "the unreadable Markdown file is not named: %r" % out)
+
     def test_unreadable_settings_json_is_unknown_and_exits_2(self):
         root = judge_root({PROSE_FILE: "x = 1\n"}, (self.ROW,))
         settings = os.path.join(root, "settings.json")
@@ -1830,18 +1842,22 @@ class ModelNameRed(unittest.TestCase):
     """Each red names its file and line. A Python name, a mod's name, a JSON, YAML or settings value, a stale list entry and a live
     sentence are each red, at the short and the full-size state."""
 
-    def red_at(self, path, text, needle, entries=None, rows=(), extra=None):
+    def red_at(self, path, text, needle, entries=None, rows=(), extra=None, words=()):
         code, out = run_names(names_root({path: text, **(extra or {})}, rows), entries=entries)
         self.assertEqual(code, 1, "the check passes a model name outside the table: %r" % out)
         self.assertTrue(names_line(out, path, line_of(text, needle)), "the name is not named as file:line: %r" % out)
+        for word in words:
+            self.assertTrue(any(path in line and word in line for line in out.splitlines()),
+                            "the red of %s does not name %r: %r" % (path, word, out))
 
     def test_whole_model_name_in_python_is_red(self):
         # A bare family word under a name that hints a model (JUDGE_MODEL) is a model name. A bare word under a name with no hint is
-        # text, and its control is in test_opus_off_slug_is_no_name. Each row runs at the short and the full-size state.
+        # text, and its control is in test_opus_off_slug_is_no_name. Each row runs at the short and the full-size state. Its red names
+        # the `_words(...)` list, the one place a word that only ranks a model is exempted (WORD_FIX).
         for size, filler in SIZES:
             for text, needle in (("DEFAULT_JUDGE = 'sonnet'\n", "DEFAULT_JUDGE"), ("JUDGE_MODEL = 'haiku'\n", "JUDGE_MODEL")):
                 with self.subTest(size=size, text=text):
-                    self.red_at("hooks/default_probe.py", py_sized(text, filler), needle, entries=())
+                    self.red_at("hooks/default_probe.py", py_sized(text, filler), needle, entries=(), words=("_words",))
 
     def test_claude_model_id_in_python_is_red(self):
         # The hyphenated id is one whole name, and a claude- id is a model under any name. Red on the commit before the reader read
@@ -1947,14 +1963,17 @@ class ModelNameRed(unittest.TestCase):
     def test_live_sentence_saying_a_design_reviewer_runs_a_model_is_red(self):
         # A live sentence that says which model a role or judge runs is red, in the forms the prose reader reads: a role that
         # runs a model, alone or in a list of roles that lift Opus; `the refuter model is Opus`; `reviewers move to Sonnet`;
-        # `Opus runs only for Plan`; and a cited sentence whose cite comes after the statement.
+        # `Opus runs only for Plan`; a cited sentence whose cite comes after the statement; and a model word outside quotes
+        # beside a quoted one, which a quote does not excuse.
         rows = (("The design reviewer runs Opus.\n", "The design reviewer"),
                 ("Plan, the designer, the design reviewer, the refuter lift Opus only.\n", "lift Opus only"),
                 ("The refuter model is Opus.\n", "The refuter model"),
                 ("Reviewers move to Sonnet at high effort.\n", "Reviewers move"),
                 ("Reviewers run Opus (item 127).\n", "Reviewers run Opus"),
                 ("Opus runs only for Plan and the designer.\n", "Opus runs only"),
-                ("Each lane runs Sonnet at high effort (owner, 2026-12-05).\n", "Each lane runs"))
+                ("Each lane runs Sonnet at high effort (owner, 2026-12-05).\n", "Each lane runs"),
+                ('The reviewer runs Sonnet, not "opus".\n', "The reviewer runs Sonnet"),
+                ('Reviewers run Opus; the row says "sonnet".\n', "Reviewers run Opus"))
         for size, filler in SIZES:
             for sentence, needle in rows:
                 with self.subTest(size=size, sentence=sentence):
@@ -1969,6 +1988,22 @@ class ModelNameRed(unittest.TestCase):
         for size, filler in SIZES:
             with self.subTest(size=size):
                 self.red_at("docs/guide.md", prose_sized("The builder starts first. It runs Haiku.", filler), "It runs Haiku", entries=())
+
+    def test_live_sentence_under_the_ruling_heading_is_red(self):
+        # `## The ruling` is a live section, not history, so the statement under it is read. Only a history heading exempts a
+        # sentence (test_history_heading_is_no_prose, whose `## History` is clean).
+        for size, filler in SIZES:
+            with self.subTest(size=size):
+                self.red_at("docs/guide.md", prose_sized("## The ruling\n\nThe builder runs haiku.\n", filler), "The builder runs haiku",
+                            entries=())
+
+    def test_undated_sentence_after_a_rule_comment_is_red(self):
+        # A rule's `<!-- rule:x -->` ends the sentence before it. The dated sentence ahead of it names no model, so the statement after
+        # the comment is read on its own. It has no date of its own, so it is live and red.
+        text = "On 2026-12-12 the owner ruled it.<!-- rule:x --> The reviewer runs haiku.\n"
+        for size, filler in SIZES:
+            with self.subTest(size=size):
+                self.red_at("docs/guide.md", prose_sized(text, filler), "The reviewer runs haiku", entries=())
 
 
 class ModelNameControls(unittest.TestCase):
@@ -2102,6 +2137,32 @@ class NewJudgeOnTheRealTree(unittest.TestCase):
         self.assertEqual(code, 1, "a new judge with a typed model passes the check: %r" % out)
         self.assertTrue(names_line(out, self.JUDGE, line_of(self.TEXT, "claude-haiku-5-5")),
                         "the new judge's typed model is not named as file:line: %r" % out)
+
+    def test_role_that_only_a_new_agent_file_names_is_red_and_clean_without_it(self):
+        # The role `ledger-scout` is named by agents/ledger-scout.md alone, so a sentence that makes it run a model is red on the real
+        # tree with the file, and clean without it. The check reads its role words once, at import, so each run is a subprocess of the
+        # copy, which reads its own agents/ folder.
+        agent = os.path.join(self.copy, "agents", "ledger-scout.md")
+        doc = "docs/ledger-probe.md"
+
+        def run_copy():
+            done = subprocess.run([sys.executable, os.path.join(self.copy, "lint", "check_agent_models.py")], cwd=self.copy,
+                                  capture_output=True, text=True)
+            return done.returncode, done.stdout + done.stderr
+
+        write_files(self.copy, {doc: "The ledger-scout runs haiku.\n"})
+        try:
+            code, out = run_copy()
+            self.assertEqual(code, 0, "the sentence is red before its agent file exists: %r" % out)
+            with open(agent, "w", encoding="utf-8") as handle:
+                handle.write(agent_file("ledger-scout", "model: sonnet"))
+            code, out = run_copy()
+        finally:
+            os.remove(os.path.join(self.copy, doc))
+            if os.path.exists(agent):
+                os.remove(agent)
+        self.assertEqual(code, 1, "a role that only agents/ledger-scout.md names passes the check: %r" % out)
+        self.assertTrue(names_line(out, doc, [1]), "the sentence that runs a model for that role is not named as file:line: %r" % out)
 
 
 def tearDownModule():
