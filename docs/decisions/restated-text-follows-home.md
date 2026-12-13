@@ -8,7 +8,7 @@ Owner, 2026-11-25 10:25 CST: "this might be huge so ensure you send an opus plan
 
 The goal had no home until this record. The answer is a pointer, not a copy: text that restates a rule names the rule's id, and a check or a judge reads the live rule. Nothing here is built yet. The record cites filed with this record are text only.
 
-Premise checked: decision `agent-model-cap` gives haiku to the test-author, the record-writer and the round-1 reviewer, and sonnet to the builder. So "largely haiku" holds for test and record work. Each `.py` edit is a builder's, and runs sonnet.
+Premise checked: decision `agent-model-cap` gives haiku to the test-author, the record-writer and the round-1 reviewer, and sonnet to the builder. So "largely haiku" holds for test and record work. Each `.py` edit is a builder's, and runs the model of the builder row.
 
 ## The mistake and the harm
 

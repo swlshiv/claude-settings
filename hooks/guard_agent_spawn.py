@@ -14,7 +14,7 @@ import re
 from guard_core import REFUTER_ROLE, layout_module as _layout_module
 from guard_model_cap import lift_past_deadline
 from guard_pointer import pointer_checkout
-from guard_rule9 import SCRIPT_BOUND, SPAWN_TOOLS, script_agent_calls, script_loop_roles
+from guard_rule9 import SCRIPT_BOUND, SPAWN_TOOLS, script_agent_calls, script_loop_hits, script_loop_roles
 
 
 # The one marker scanner reads shared_names.BRIEF_MARKERS; each row is compiled once, at import.
@@ -488,6 +488,22 @@ def spawn_inputs(tool: str, tool_input, roleless=False, loop_roles=False):
                    BRIEF_UNREAD: prompt is None}
 
 
+def loop_where(tool_input, role) -> str:
+    """The sentence that names a role and the line of the script loop that binds it, for a refusal of a Workflow spawn whose role a literal
+    loop of the script binds (spawn_inputs reads it from there); "" when no loop binds that role."""
+    script = tool_input.get("script") if isinstance(tool_input, dict) else None
+    if not isinstance(script, str) or not role:
+        return ""
+    for _prompt, bodies in script_agent_calls(script):
+        for _keys, unseen, _literals in bodies:
+            for item in sorted(unseen):
+                if item.startswith(SCRIPT_BOUND % ("agentType", "")):
+                    for name, line in script_loop_hits(script, item.split("=", 1)[1]) or ():
+                        if name == role:
+                            return " The loop at line %d of the script binds the role %s." % (line, role)
+    return ""
+
+
 def role_model_check(tool: str, tool_input, hold=None):
     """(reason, matched, unread) for the spawns of an Agent, Task or Workflow call against their roles' rows: the
     first refusal, else the first unread. `hold` is the session's live model hold (override.model_override), which
@@ -497,7 +513,7 @@ def role_model_check(tool: str, tool_input, hold=None):
     for spawn in spawn_inputs(tool, tool_input, hold is not None):
         verdict = role_model_one(spawn, hold)
         if verdict[0]:
-            return verdict
+            return (verdict[0] + loop_where(tool_input, spawn.get("subagent_type")),) + verdict[1:]
         if verdict[2] and not unread[2]:
             unread = verdict
     return unread

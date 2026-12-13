@@ -1311,6 +1311,7 @@ while True:
             WORKFLOW_TOOL,
             lift_passed_hit,
             opus_spawn_hit,
+            loop_where,
         )
         _loading = "guard_brief"
         import guard_brief  # noqa: F401  its names come in by the from-import below
@@ -2358,6 +2359,7 @@ def judge(payload) -> None:
     if opus_model:
         refuse(tool, "deny", "agent-model-cap",
                model_spawn_reason(opus_model)
+               + loop_where(tool_input, opus_role)
                + (" The scan could not read this brief, so it read no marker: " + BRIEF_LITERAL_REMEDY + "."
                   if opus_unread and role_key(opus_role) != "builder" and "fable" not in opus_model.lower() else ""),
                opus_model,

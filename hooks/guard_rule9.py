@@ -211,10 +211,10 @@ SCRIPT_LOOP = r"\bfor\s*\(\s*(?:const|let|var)\s+%s\s+of\s*\[((?:\s*\x00\d+\x00\
 SCRIPT_LOOP_CALL = r"\[((?:\s*\x00\d+\x00\s*,?)*)\s*\]\s*\.\s*(?:map|forEach|flatMap)\s*\(\s*(?:async\b\s*)?(?:function\b\s*\w*\s*)?\(?\s*%s\s*[,)=]"
 
 
-def script_loop_roles(script: str, name: str):
-    """The string literals that a `for (const NAME of ['a', 'b'])` loop, or a `['a', 'b'].map((NAME) => ...)` or `.forEach` call, of the script
-    binds to NAME, or None when no such loop holds only plain string literals (a variable list, a template or a spread is no literal). With
-    two such loops, the roles of both."""
+def script_loop_hits(script: str, name: str):
+    """[(role, line)] of the string literals that a `for (const NAME of ['a', 'b'])` loop, or a `['a', 'b'].map((NAME) => ...)` or `.forEach`
+    call, of the script binds to NAME, each with the 1-based script line its loop starts on; None when no such loop holds only plain string
+    literals (a variable list, a template or a spread is no literal). With two such loops, the hits of both."""
     text, strings = mask_script(script)
     found = []
     for loop in sorted(list(re.finditer(SCRIPT_LOOP % re.escape(name), text)) + list(re.finditer(SCRIPT_LOOP_CALL % re.escape(name), text)),
@@ -222,8 +222,17 @@ def script_loop_roles(script: str, name: str):
         items = re.findall(r"\x00(\d+)\x00", loop.group(1))
         if not items or not all(isinstance(strings[int(k)], str) for k in items):
             return None
-        found += [strings[int(k)] for k in items]
+        before = text[:loop.start()]  # a masked string holds its own newlines, which the masked text lost
+        inside = sum(strings[int(k)].count("\n") if isinstance(strings[int(k)], str) else script[strings[int(k)][0]:strings[int(k)][1]].count("\n")
+                     for k in re.findall(r"\x00(\d+)\x00", before))
+        found += [(strings[int(k)], 1 + before.count("\n") + inside) for k in items]
     return found or None
+
+
+def script_loop_roles(script: str, name: str):
+    """The roles of script_loop_hits, or None."""
+    hits = script_loop_hits(script, name)
+    return [role for role, _ in hits] if hits else None
 
 
 def script_agent_calls(script: str):

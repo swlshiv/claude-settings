@@ -34,7 +34,7 @@ value is a model name or id, in Python, a mod, settings.json or other config tex
 scoped to the constant or function that holds it). A typed `--model haiku` or `model: opus` of a shell, YAML, PowerShell or TOML file is red too.
 A bare word that a plain assignment gives to a name with no model hint (`POEM = "haiku"`) is no model name. A live Markdown sentence whose
 subject is a role, judge or session and that says which model it runs is red, unless a date, a time of day or a ruling or item cite stands before
-it, it quotes a model word, or it sits under a history heading. A stale exception (its file, word, scope, sentence or row gone) is red.
+it, every model word it states is quoted, or it sits under a history heading. The model record itself, which holds the table, is not read, and an HTML comment ends no sentence. A source, config or Markdown file that cannot be read is unknown (exit 2). A stale exception (its file, word, scope, sentence or row gone) is red.
 """
 import ast
 import glob
@@ -787,6 +787,7 @@ class CallScan(ast.NodeVisitor):
 # The one list of them: a copy not on it is no exception. An agent file's `model:` pin and a mod's `$.model.complete` call are no entry: main()
 # compares each pin with its role's row, and judge_call_problems compares each mod call with the row that names its file.
 HOLD = "a rewrite of the root CLAUDE.md (AGENTS.md is a symlink to it) and of .claude/CLAUDE.md waits for the owner's sign-off"
+SHORTER = "the branch claude-md-shorter rewrites this line"
 OWN_NAME = "its own name"
 SETTING_WHY = "the app reads the key before any code runs"
 
@@ -809,9 +810,9 @@ NO_POINTER_EXCEPTIONS = (
     ("settings.json", "advisorModel", SETTING_WHY, OWN_NAME, "call scan"),
     ("skills/ci-hygiene/SKILL.md", "reviewer:sonnet:", "the merge tool's `--fix-check` value requires the model word", "round:reviewer:fix verifier:other", "prose"),
     ("CLAUDE.md", "A lane is one line of work, run with its own agents, and runs Sonnet", HOLD, "-", "held"),
-    ("CLAUDE.md", "Each agent runs its role's model and effort from", HOLD, "-", "held"),
     ("CLAUDE.md", "An Explore whose brief's first non-blank line carries the audit marker `Audit:` may run Sonnet or Opus", HOLD, "-", "held"),
     ("CLAUDE.md", "Any other agent runs Opus, Fable, or any model above Sonnet", HOLD, "-", "held"),
+    ("CLAUDE.md", "Sonnet is the ceiling, except Plan", SHORTER, "-", "held"),
     ("CLAUDE.md", "Reviewers run Sonnet from round 2 on", HOLD, "-", "held"),
     (".claude/CLAUDE.md", "Any session may run, without asking the owner first, a short `claude -p` run on the owner's own login with model Haiku", HOLD, "-", "held"),
 ) + _words("hooks/call_judge.py", "the Explore spawn judge tests a spawn's model field against the two models an audit Explore may run",
@@ -917,6 +918,8 @@ WHOLE_NAME = re.compile(r"^\s*(?:(%s)|claude-(%s)-[\w.-]+)(?:\[\w+\])?\s*$" % (F
 CONFIG_SUFFIXES = (".json", ".sh", ".yml", ".yaml", ".ps1", ".toml")
 QUOTED_NAME = re.compile(r"""(['"])\s*(?:(%s)|claude-(%s)-[\w.-]+)(?:\[\w+\])?\s*\1""" % (FAMILY_ALT, FAMILY_ALT), re.IGNORECASE)
 CODE_FIX = "Read its row (judge_model_effort in hooks/guard_agent_spawn.py), or name an exception in NO_POINTER_EXCEPTIONS with why no pointer works."
+WORD_FIX = ("If the word only ranks or recognises a model, add its `scope:word` to a `_words(...)` list of NO_POINTER_EXCEPTIONS in "
+            "lint/check_agent_models.py (one call per file, its why in the second argument).")
 
 
 def whole_family(value):
@@ -1129,7 +1132,7 @@ def model_name_problems(rows, entries=NO_POINTER_EXCEPTIONS):
             if (rel, scope or "", family) in words:
                 seen.add((rel, scope or "", family))
             else:
-                red.append("%s:%d: names the model %r%s outside the table. %s" % (rel, line, family, " in %s" % scope if scope else "", CODE_FIX))
+                red.append("%s:%d: names the model %r%s outside the table. %s" % (rel, line, family, " in %s" % scope if scope else "", CODE_FIX + " " + WORD_FIX))
     for rel, scope, family in sorted(words - seen):
         red.append("%s: the named exception %s%s is gone from %s, so its entry is stale." % (rel, scope + ":" if scope else "", family, rel))
     return red, unknown
@@ -1164,12 +1167,48 @@ def settings_name_problems(rows, text, entries):
 # sentence points at the table. It counts only when a role, a judge or a session is the subject of the statement: `the refuter runs Opus`, `the
 # judge is Haiku`, `reviewers move to Sonnet`, `the refuter model is Opus`, or `Opus runs only for Plan`. A model word with no such subject
 # (`its tests pass on Opus 4.6`, `output on Haiku is shorter`, `a haiku poem`) is no statement. A sentence passes when a date, a time of day or a
-# ruling or item cite stands BEFORE the statement (a sentence that opens with its date says what was ruled then), when it quotes a model
-# word, or when it sits under a history heading. A cite after the statement excuses nothing: `Reviewers run Opus (item 127).` is a live rule. A
+# ruling or item cite stands BEFORE the statement (a sentence that opens with its date says what was ruled then), when every model word of the
+# statement sits inside a quote (a quoted word excuses only itself), or when it sits under a history heading. A cite after the statement excuses nothing: `Reviewers run Opus (item 127).` is a live rule. A
 # model word inside a hyphenated slug (`haiku-prompt-hooks`) is no model name, and a code span of typed words (`opus builders 2h`) is the owner's
 # own wording, not a statement.
-PROSE_ROLES = (r"(?:builders?|reviewers?|explore[rs]?|(?-i:Plan)|designers?|design[- ]reviewers?|refuters?|test-authors?|record-writers?|general-purpose|"
-               r"coordinators?|triage|consultants?|arbiters?|batch runners?|lanes?|judges?|advisor|fix verifiers?|fix checks?|agents?|sessions?|calls?)")
+PROSE_KIND_NOUNS = ("judge", "session", "agent", "call", "advisor")  # the subjects that are no row's name: a judge, a session, an agent
+
+
+def prose_role_names():
+    """The role words of the live prose, read from the repository: the names of agents/*.md, the model table's rows, the first cell of each judge
+    row and the non-numeric round rows, each with a space or a hyphen between its words, and the subject nouns of PROSE_KIND_NOUNS. A row's own
+    case is kept when it opens with a capital (`Plan`, `Explore`), since `plan` and `explore` are also plain verbs. [(words, case-sensitive?)]."""
+    found = {}
+    names = [os.path.splitext(os.path.basename(path))[0] for path in glob.glob(os.path.join(THIS_REPO, "agents", "*.md"))]
+    table = _guard.role_model_table(THIS_REPO) or {}
+    names += list(table)
+    try:
+        names += [key.split(",")[0] for key in (judge_call_rows()[0] or {})]
+        names += [rnd for _who, rnd, _kind in (_guard.role_round_table(THIS_REPO) or {}) if not rnd.isdigit()]
+    except OSError:
+        pass
+    for name in names + list(PROSE_KIND_NOUNS):
+        name = name.strip()
+        if len(name) < 3 or "_" in name or "model" in name.lower() or name.lower() in MODEL_FAMILIES:
+            continue
+        words = re.split(r"[\s-]+", name)
+        for spelled in [words] + ([words[:-1]] if len(words) > 1 and words[-1].lower() == "session" else []):  # `arbiter session` is said `the arbiter`
+            key = " ".join(spelled).lower()
+            if not found.get(key, (0, False))[1]:  # a capital spelling is kept as the table writes it
+                found[key] = (spelled, name[0].isupper())
+    return sorted(found.values(), key=lambda item: (-len(item[0]), item[0]))
+
+
+def prose_roles_pattern():
+    """The alternation of prose_role_names, a plural allowed, a space or a hyphen between words."""
+    parts = []
+    for words, exact in prose_role_names():
+        text = r"[- ]".join(re.escape(word) for word in words) + "s?"
+        parts.append("(?-i:%s)" % text if exact else text)
+    return "(?:%s)" % "|".join(parts)
+
+
+PROSE_ROLES = prose_roles_pattern()
 PROSE_MODEL = r"(?:claude-(?:%s)-[\w.-]+|(?<![\w-])(?:%s)(?![\w-]))" % (FAMILY_ALT, FAMILY_ALT)
 # A model word that ends the statement (or its version, `Opus 4.6`) and is no modifier: `runs Opus.` and `runs Opus 4.6 at high effort` state a
 # model, `uses Opus tokens` and `run Haiku evals` do not.
@@ -1201,19 +1240,20 @@ PROSE_PRONOUN = re.compile(r"\b(?:it|they)\s+%s\s+%s" % (PROSE_VERBS, PROSE_STAT
 PROSE_ANY_ROLE = re.compile(r"\b%s\b" % PROSE_ROLES, re.IGNORECASE)
 PROSE_MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*"
 HISTORY_SIGNAL = re.compile(r"\b20\d\d-\d\d-\d\d\b|\b%s \d{1,2}\b|\b\d{1,2}:\d\d\b|\bruling\b|\bR\d+\b|\bitem \d+" % PROSE_MONTH)
-QUOTED_MODEL = re.compile(r'"[^"]*\b(?:%s)\b[^"]*"' % FAMILY_ALT, re.IGNORECASE)
-HISTORY_HEADING = re.compile(r"history|ruling|incident|measure|owner's words|quote|observed|trial|evidence", re.IGNORECASE)
+QUOTED = re.compile(r'"[^"]*"')
+HISTORY_HEADING = re.compile(r"history|incident|measure|owner's words|quote|observed|trial|evidence", re.IGNORECASE)
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 TYPED_PHRASE = re.compile(r"`[a-z]+(?: [\w]+)+`")
 FENCE_LINE = re.compile(r"^\s*(`{3,}|~{3,})")
 PROSE_SKIP_KINDS = ("debts", "debt-notes", "notes", "plans")  # layout kinds that are work records, not live prose
 PROSE_FIX = "Say it by pointing at the row (`agent-model-cap`), or name an exception in NO_POINTER_EXCEPTIONS with why no pointer works."
 
 
-def prose_sentences(text, skip_rows=False):
-    """[(line, sentence, history heading?, text before it in its chunk)] of the body of a Markdown file: its sentences outside fenced code and
-    frontmatter. `skip_rows` leaves out a table row, for the model record, whose table is the one spot."""
+def prose_sentences(text):
+    """[(line, sentence, history heading?, text before it in its chunk)] of the body of a Markdown file: its sentences outside fenced code,
+    frontmatter and HTML comments."""
     lines, fenced = [], False
-    for row in text.splitlines():
+    for row in HTML_COMMENT.sub(lambda hit: re.sub(r"[^\n]", " ", hit.group()), text).splitlines():  # a rule's `<!-- rule:x -->` is no text, and ends no sentence
         if FENCE_LINE.match(row):
             fenced = not fenced
             lines.append("")
@@ -1223,8 +1263,6 @@ def prose_sentences(text, skip_rows=False):
     for first, chunk in body_chunks("\n".join(lines)):
         if chunk.lstrip().startswith("#"):
             heading = bool(HISTORY_HEADING.search(chunk))
-            continue
-        if skip_rows and chunk.lstrip().startswith("|"):
             continue
         for hit in SENTENCE.finditer(chunk):
             found.append((first + chunk.count("\n", 0, hit.start()), hit.group(), heading, chunk[:hit.start()]))
@@ -1237,14 +1275,18 @@ def prose_states_model(sentence, before=""):
     plain = TYPED_PHRASE.sub(" ", " ".join(sentence.split()))
     states = [hit for hit in (pattern.search(plain) for pattern in PROSE_STATES) if hit]
     states += [hit for hit in PROSE_PRONOUN.finditer(plain) if PROSE_ANY_ROLE.search(TYPED_PHRASE.sub(" ", before) + " " + plain[:hit.start()])]
-    if not states or QUOTED_MODEL.search(plain):
+    quoted = [quote.span() for quote in QUOTED.finditer(plain)]
+    # A quoted model word excuses only the statement whose model words all sit inside quotes: `Reviewers run Opus; the row says "sonnet".` states Opus.
+    states = [hit for hit in states if not all(any(a <= hit.start() + word.start() < b for a, b in quoted)
+                                               for word in re.finditer(PROSE_MODEL, hit.group(), re.IGNORECASE))]
+    if not states:
         return False
     return not HISTORY_SIGNAL.search(plain[:min(hit.start() for hit in states)])
 
 
 def prose_files():
     """The relative paths of the live Markdown files: every .md file but a symlink, a test or worktrees folder, a generated page, a layout
-    kind in PROSE_SKIP_KINDS, and a dot folder but .claude."""
+    kind in PROSE_SKIP_KINDS, the model record (the one table, the one home that says a model), and a dot folder but .claude."""
     from hook_catalog import is_generated_page  # noqa: E402  the generator's one list of the pages it writes
     skip = tuple(layout.path(ROOT, kind) for kind in PROSE_SKIP_KINDS)
     found = []
@@ -1253,24 +1295,26 @@ def prose_files():
         for name in sorted(names):
             path = os.path.join(folder, name)
             rel = rel_path(path)
-            if (name.endswith(".md") and not os.path.islink(path) and not is_generated_page(rel)
+            if (name.endswith(".md") and not os.path.islink(path) and not is_generated_page(rel) and not is_lane_record(path)
                     and not any(rel == prefix or rel.startswith(prefix + "/") for prefix in skip)):
                 found.append(rel)
     return found
 
 
 def prose_model_problems(entries=NO_POINTER_EXCEPTIONS):
-    """One line per live sentence that states a role's, judge's or session's model, and per "held" or "prose" entry that nothing needs now. A
-    sentence an entry of its file names (its text holds the entry's name) is that entry's."""
+    """([red lines], [unknown lines]): one red per live sentence that states a role's, judge's or session's model, and per "held" or "prose"
+    entry that nothing needs now; one unknown per Markdown file that cannot be read. A sentence an entry of its file names (its text holds the
+    entry's name) is that entry's."""
     named = [(rel, name) for rel, name, _w, _r, field in entries if field in ("prose", "held")]
-    red, used = [], set()
+    red, unknown, used = [], [], set()
     for rel in prose_files():
         try:
             with open(os.path.join(ROOT, rel), encoding="utf-8-sig") as handle:
                 text = handle.read()
         except (OSError, UnicodeDecodeError):
+            unknown.append("%s: unknown: this file cannot be read, so its sentences cannot be read." % rel)
             continue
-        for line, sentence, history, before in prose_sentences(text, skip_rows=is_lane_record(os.path.join(ROOT, rel))):
+        for line, sentence, history, before in prose_sentences(text):
             if history or not prose_states_model(sentence, before):
                 continue
             owner = next(((r, n) for r, n in named if r == rel and n in " ".join(sentence.split())), None)
@@ -1280,7 +1324,7 @@ def prose_model_problems(entries=NO_POINTER_EXCEPTIONS):
                 red.append("%s:%d: says which model a role or judge runs: %r. %s" % (rel, line, " ".join(sentence.split())[:90], PROSE_FIX))
     for rel, name in sorted(set(named) - used):
         red.append("%s: the named exception %r no longer matches a sentence of %s, so its entry is stale." % (rel, name, rel))
-    return red
+    return red, unknown
 
 
 def judge_call_problems():
@@ -1349,7 +1393,9 @@ def judge_call_problems():
         names_red, names_unknown = model_name_problems(rows)
         red += names_red
         unknown += names_unknown
-        red += prose_model_problems()
+        prose_red, prose_unknown = prose_model_problems()
+        red += prose_red
+        unknown += prose_unknown
     return red, unknown
 
 
