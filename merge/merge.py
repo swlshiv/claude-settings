@@ -5195,14 +5195,14 @@ def prose_judge_lines(wt, sha, base_ref, changed):
     """{path: {line: (text, [cite])}}: the governed prose lines the model judges, from the tree at `wt` (the head). A line that cites
     a changed file (stale_cites.backed_lines, the one selector), and each non-heading line the range adds to a governed file."""
     import stale_cites
-    c, listed = git(wt, "ls-files", "-z", "--", "*.md")
-    if c:
-        raise Stop(f"git ls-files failed, so no prose line was judged (decision claims-carry-backing, part (iv)): {listed}")
+    rows, why = index_rows(wt, ["*.md"])
+    if rows is None:
+        raise Stop(f"git ls-files failed, so no prose line was judged (decision claims-carry-backing, part (iv)): {why}")
     excludes = stale_cites.exclude_patterns(wt)
     texts = {}
-    for path in sorted(p for p in listed.split("\0") if p and stale_cites.governed(p, excludes)):
+    for path in sorted({p for _, p in rows if stale_cites.governed(p, excludes)}):
         full = os.path.join(wt, path)
-        if os.path.islink(full):
+        if unreadable_as_file(wt, path, rows):
             continue
         try:
             with open(full, encoding="utf-8", errors="replace") as f:
@@ -5235,11 +5235,34 @@ C0_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f]")  # C0 control characters but ta
 def plain_text(text):
     return C0_CONTROL.sub("", str(text))
 
+def index_rows(wt, specs):
+    """-> ([(mode, path)], "") for each index entry of the pathspecs `specs` at `wt` (one `git ls-files -s -z` start), or (None, git's output) when git fails."""
+    c, out = git(wt, "ls-files", "-s", "-z", "--", *specs)
+    if c:
+        return None, out
+    return [(head.split(" ", 1)[0], path) for head, _, path in (row.partition("\t") for row in out.split("\0") if row)], ""
+
+def unreadable_as_file(wt, path, rows=None):
+    """True when the text at `path` in the tree at `wt` must not be read as a file's text: it is a symlink on disk, or git's index records it as one
+    (mode 120000: a checkout that cannot make symlinks, as Git for Windows with core.symlinks off, writes the link as a plain file of target text), or the
+    index cannot say (git failed, or holds no entry for a file the disk has). The index is matched case-insensitively, so a wrong-case cite of a tracked
+    symlink matches its 120000 entry and reads unknown, and a wrong-case cite of a regular file reads the file. `rows` is a listing from index_rows
+    (its first part) that covers `path`; with none, it costs one `git ls-files` start for this path."""
+    if os.path.islink(os.path.join(wt, path)):
+        return True
+    if rows is None:
+        rows, _ = index_rows(wt, [":(literal,icase)" + path])
+    if rows is None:
+        return True
+    modes = [mode for mode, name in rows if name.casefold() == path.casefold()]
+    return "120000" in modes or (not modes and os.path.lexists(os.path.join(wt, path)))
+
 def read_backing(wt, backing):
-    """The text of backing file `backing` inside the tree at `wt`, or None when it is a symlink, resolves outside the tree, or cannot be read."""
+    """The text of backing file `backing` inside the tree at `wt`, or None when it is a symlink (unreadable_as_file), resolves outside the tree, or cannot be read.
+    Cost: one `git ls-files` start per call; prose_judge_body keeps each file's text once per build, so a build starts one per distinct file read."""
     full = os.path.join(wt, backing)
     root = os.path.realpath(wt)
-    if os.path.islink(full) or os.path.commonpath([root, os.path.realpath(full)]) != root:
+    if os.path.commonpath([root, os.path.realpath(full)]) != root or unreadable_as_file(wt, backing):
         return None
     try:
         with open(full, encoding="utf-8", errors="replace") as f:
@@ -5578,9 +5601,9 @@ def where_else_base_text(wt, base_ref, path):
     return text if c == 0 else ""
 
 def where_else_read(wt, path):
-    """The text of `path` in the tree at `wt`, or None when it is a symlink or not a file there (a delete)."""
+    """The text of `path` in the tree at `wt`, or None when it is a symlink (unreadable_as_file) or not a file there (a delete)."""
     full = os.path.join(wt, path)
-    if os.path.islink(full) or not os.path.isfile(full):
+    if not os.path.isfile(full) or unreadable_as_file(wt, path):
         return None
     with open(full, encoding="utf-8", errors="replace") as f:
         return f.read().replace("\r\n", "\n")
@@ -5653,9 +5676,10 @@ def where_else_evidence(wt):
     rel = rule_audit.section_dir()
     folder = os.path.join(wt, *rel.split("/")) if rel else ""
     rows = []
+    listing = index_rows(wt, [":(literal)" + rel])[0] if rel else []
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         full = os.path.join(folder, name)
-        if name.endswith(".py") and not os.path.islink(full):
+        if name.endswith(".py") and not unreadable_as_file(wt, f"{rel}/{name}", listing):
             with open(full, encoding="utf-8", errors="replace") as f:
                 rows.append(f"{rel}/{name}: {f.readline().strip()}")
     return rows
