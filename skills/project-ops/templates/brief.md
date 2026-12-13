@@ -31,7 +31,7 @@ Test or merge changes: read `test-practices` and `merge-practices`.
 
 ## Failure classes
 
-Sort each failing test into class a-d (rule `outcomes-tests-are-statements`). Class d covers only a ruling listed above.
+Sort each failing test into class a-d (rule `outcomes-tests-are-statements`). Class d covers only a ruling quoted above.
 Remold before add, red first (test-practices P12).
 Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; that ruling says when.
 
