@@ -686,7 +686,7 @@ def extract_path(session_id):
     return os.path.join(config_dir(), "state", "handoff", "%s.%d.words" % (session_id, time.time_ns()))
 
 
-def _owner_words(session_id, transcript, text):
+def _audit_inputs(session_id, transcript, text):
     """(extract path or None, [[span]] of owner quotes) for this compaction, from one read of the transcript: the extract
     file holds every owner message, and each quote is a double-quoted span of the handoff `text` in his whole words
     (handoff_extract.owner_quotes). A part that fails says so on stderr and yields none."""
@@ -787,7 +787,7 @@ def run_precompact(payload):
             compare = {}
             sys.stderr.write("swlshiv_precompaction: could not compare the handoff with the last one: %s\n" % e)
         earlier = _read_state(session_id).get("extract")
-        extract, quotes = _owner_words(session_id, transcript_path, text)
+        extract, quotes = _audit_inputs(session_id, transcript_path, text)
         _write_state(session_id, digest_path_, repo_top, ok, failure,
                      *(base if base is not None else (None, None, None)), compare=compare,
                      extract=extract, quotes=quotes)
