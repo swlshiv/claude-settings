@@ -14228,8 +14228,8 @@ class DirtyTreeArchiveTests(unittest.TestCase):
             self.assertTrue(os.path.isdir(keep), "the dirty tree was removed, not kept")
             self.assertIsNone(self.archive_sha(repo, "lane-c30"), "a push reached archive/lane-c30")
             line = self.row(out, keep) or ""
-            self.assertRegex(line, r"ignored-kept: ignored\.log\s*$",
-                             "the kept row does not read ignored-kept and name ignored.log: %r" % line)
+            self.assertRegex(line, r"ignored-kept: ignored\.log; total: 1\s*$",
+                             "the kept row does not read ignored-kept, name ignored.log and end with its total: %r" % line)
         with self.subTest(control="dirty tree whose only ignored file is throwaway is archived"):
             self.expect_archived(control, repo, "lane-c30-ctl", "control: dirty tree, only __pycache__ output ignored")
         self.assertEqual(self.archive_refs(repo), ["lane-c30-ctl"],
