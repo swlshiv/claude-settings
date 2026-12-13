@@ -74,9 +74,24 @@ SUITE_RUNS = ["python3 lint/test_suite_%02d.py" % n for n in range(1, 13)]
 WORKFLOW_UNNAMED = "name: checks\non: push\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n" + "".join(
     "      - uses: example/action-%02d@v1\n" % n for n in range(1, 13))
 USES_REFS = ["uses: example/action-%02d@v1" % n for n in range(1, 13)]
+
+
+def body_workflow(runs):
+    """A workflow with one step whose `run: |` body holds each of `runs` on a line of its own."""
+    return ("name: checks\non: push\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n"
+            "      - name: Suites\n        run: |\n" + "".join("          %s\n" % run for run in runs))
+
+
 # One step whose run body spans twelve lines: each line is one run command, as LINUX_SUITES spells them.
-WORKFLOW_BODY = ("name: checks\non: push\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n"
-                 "      - name: Suites\n        run: |\n" + "".join("          python3 lint/test_suite_%02d.py\n" % n for n in range(1, 13)))
+WORKFLOW_BODY = body_workflow(SUITE_RUNS)
+# A block scalar is literal, so a `#` inside double quotes is no comment and each line is read whole.
+HASH_RUNS = ['python3 lint/test_suite_%02d.py --label "step # %02d"' % (n, n) for n in range(1, 13)]
+# A lone apostrophe inside double quotes is text, and the `#` after it is still inside the quotes.
+LONE_RUNS = ["python3 lint/test_suite_%02d.py --label \"don't # %02d\"" % (n, n) for n in range(1, 13)]
+# An escaped apostrophe is text, and the `#` after it starts a comment: the command ends before the `#`. A bare apostrophe is
+# no control here: on two run body lines it pairs with the next line's, so the shell reads the comment as quoted.
+COMMENT_RUNS = ["python3 lint/test_suite_%02d.py don\\'t # %02d" % (n, n) for n in range(1, 13)]
+CUT_RUNS = ["python3 lint/test_suite_%02d.py don\\'t" % n for n in range(1, 13)]
 READ_AT_RUN = (
     "import ast\n"
     "\n"
@@ -169,6 +184,11 @@ def line_of(text, needle):
 
 def py_list(name, items, opener="[", closer="]"):
     return "%s = %s%s%s\n" % (name, opener, ", ".join('"%s"' % item for item in items), closer)
+
+
+def py_list_of(name, items):
+    """A list whose items are repr'd, so a `"` or an apostrophe inside an item keeps the file valid Python."""
+    return "%s = [%s]\n" % (name, ", ".join(repr(item) for item in items))
 
 
 def py_dict(name, items):
@@ -272,12 +292,17 @@ class RetypedCopies(unittest.TestCase):
                 self.assertIn("import or read the home", out)
 
     def test_copy_of_workflow_run_commands_is_refused(self):
-        # A one-line run and each line of a multi-line run body are run commands, so a copy of either is refused.
-        shapes = [("one-line run steps", WORKFLOW), ("multi-line run body", WORKFLOW_BODY)]
-        for kind, workflow in shapes:
+        # A one-line run and each line of a multi-line run body are run commands, so a copy of either is refused. A run body
+        # line is read up to a `#` outside quotes: a `#` inside double quotes stays, and a comment after an escaped apostrophe goes.
+        shapes = [("one-line run steps", WORKFLOW, SUITE_RUNS),
+                  ("multi-line run body", WORKFLOW_BODY, SUITE_RUNS),
+                  ("run body with a # inside double quotes", body_workflow(HASH_RUNS), HASH_RUNS),
+                  ("run body with a lone apostrophe inside double quotes beside a #", body_workflow(LONE_RUNS), LONE_RUNS),
+                  ("run body with an escaped apostrophe before a comment", body_workflow(COMMENT_RUNS), CUT_RUNS)]
+        for index, (kind, workflow, runs) in enumerate(shapes):
             with self.subTest(kind=kind):
-                root, base = make_repo("runs-" + kind.replace(" ", "-"), base={WORKFLOW_PATH: workflow},
-                                       head={"lint/test_windows_split.py": py_list("LINUX_SUITES", SUITE_RUNS)})
+                root, base = make_repo("runs-%d" % index, base={WORKFLOW_PATH: workflow},
+                                       head={"lint/test_windows_split.py": py_list_of("LINUX_SUITES", runs)})
                 rc, out = check_range(root, base)
                 self.assertEqual(rc, 1, out)
                 self.assertIn("lint/test_windows_split.py:1: copied-lists:", out)

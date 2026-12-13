@@ -23,6 +23,9 @@ POSIX_SKIP = "the form runs through bash -c, and no Git Bash is installed on thi
 UV_WIN_SKIP = "uv on Windows runs the pytest.exe in the venv's Scripts folder, which this fixture cannot write"
 HANG_SKIP = "the hang stop reads CPU through a POSIX ps and stops a process group, which Windows does not have"
 HANG_CAP = 30  # the hang cases' guard: a stop takes about 2 N s, so 30 s sits well above a run of 1-2 s
+INT_CAP = 30  # the shell-child INT cases' guard: a trap takes milliseconds, so 30 s sits well above a run
+WIN_INT_SKIP = "Windows has no INT state that a child inherits as ignored, so there is no ignore for verdict to pass down"
+PTY_SKIP = "Windows has no pty that is a controlling terminal, so a group INT to a verdict that starts with INT ignored has no such form there"
 HANG_EARLY = "print('EARLY-HANG-MARK', flush=True)\nfor i in range(40): print(f'filler {i}', flush=True)\n"  # a line 40 lines before the stop
 PS_SCOPE = "import os, subprocess\nsubprocess.run(['ps', '-p', str(os.getpid())], capture_output=True)\n"  # the child's own ps start: proves the counting shim is on its PATH
 WALL_JUMP = ("import runpy, sys, time\n"  # the launcher: verdict runs in this process with its wall clock patched; the child is a separate process
@@ -270,21 +273,32 @@ class T(unittest.TestCase):
             with self.subTest(signal=sig.name):
                 self.assert_signal_ends_child_tree(sig)
 
-    def start_child_tree(self, d, preexec=None, env_extra=None, output=None, before_sleep=""):
+    def start_child_tree(self, d, preexec=None, env_extra=None, output=None, before_sleep="", trapped=None):
         """Starts verdict in its own group, running a child that starts a grandchild. -> (the verdict Popen, child pid, grandchild pid).
         The pids are read from a marker the child writes once both run. A red run's pids are killed at cleanup.
         env_extra sets verdict's environment. output (an open file) takes verdict's stdout and stderr; else both go to nowhere.
-        before_sleep is Python source the child runs after the marker, before it sleeps 300 s."""
+        before_sleep is Python source the child runs after the marker, before it sleeps 300 s.
+        trapped (a path) makes the child a bash script instead: it traps INT into that file and exits 7, and its pids are bash's and
+        its sleep's. A shell cannot trap an INT that was ignored at its start, so this child shows whether verdict passed an ignore down."""
         ready = os.path.join(d, "ready.txt")
-        script = os.path.join(d, "fx.py")
         # The child starts a grandchild, then writes both pids. The marker is renamed into place, so a reader sees it whole.
-        body = ("import os, subprocess, sys, time\n"
-                "grand = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'])\n"
-                "tmp = READY + '.tmp'\n"
-                "open(tmp, 'w').write('%d %d' % (os.getpid(), grand.pid))\n"
-                "os.replace(tmp, READY)\n"
-                + before_sleep +
-                "time.sleep(300)\n").replace("READY", repr(ready))
+        if trapped is None:
+            script = os.path.join(d, "fx.py")
+            body = ("import os, subprocess, sys, time\n"
+                    "grand = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'])\n"
+                    "tmp = READY + '.tmp'\n"
+                    "open(tmp, 'w').write('%d %d' % (os.getpid(), grand.pid))\n"
+                    "os.replace(tmp, READY)\n"
+                    + before_sleep +
+                    "time.sleep(300)\n").replace("READY", repr(ready))
+            program = [sys.executable]
+        else:
+            script = os.path.join(d, "fx.sh")
+            body = ("trap 'echo hit > \"$TRAPPED\"; exit 7' INT\n"
+                    "if ( : > /dev/tty ) 2>/dev/null; then echo tty > \"$CTTY\"; else echo none > \"$CTTY\"; fi\n"
+                    "sleep 300 & echo \"$$ $!\" > \"$READY.tmp\" && mv \"$READY.tmp\" \"$READY\"\n"
+                    "wait $!\n")
+            program = [bash_program()]
         with open(script, "w", encoding="utf-8") as handle:
             handle.write(body)
         found = []
@@ -296,8 +310,9 @@ class T(unittest.TestCase):
         env.pop("VERDICT_FULL_LOG", None)
         env.update(env_extra or {})
         env["VERDICT_LOG"] = os.path.join(d, "v.log")
+        if trapped is not None: env.update(TRAPPED=trapped, READY=ready, CTTY=os.path.join(d, "ctty.txt"))  # the shell child's trap, marker and terminal probe, read by its body
         sink = output if output is not None else subprocess.DEVNULL
-        proc = subprocess.Popen([sys.executable, V, sys.executable, script], env=env, start_new_session=True,
+        proc = subprocess.Popen([sys.executable, V] + program + [script], env=env, start_new_session=True,
                                 stdout=sink, stderr=subprocess.STDOUT if output is not None else subprocess.DEVNULL, preexec_fn=preexec)
         self.addCleanup(stop_group, proc)
         self.assertTrue(wait_for(ready, 60, proc), "fixture: verdict's child never wrote its pids")
@@ -345,8 +360,107 @@ class T(unittest.TestCase):
                 proc.wait(timeout=60)
             except subprocess.TimeoutExpired:
                 self.fail("verdict did not exit within 60 s of INT")
+            self.assertEqual(proc.returncode, 130, "INT to verdict is Ctrl-C: verdict must exit 130, got %s" % proc.returncode)
             self.assertTrue(wait_gone(child, 30), "INT to verdict did not end its child %d, which runs after verdict returned" % child)
             self.assertTrue(wait_gone(grand, 30), "INT to verdict did not end the child's child %d, which runs after verdict returned" % grand)
+
+    @unittest.skipIf(os.name == "nt", WIN_INT_SKIP)
+    def test_child_trap_takes_int_when_verdict_starts_with_int_ignored(self):
+        """A caller that ignores INT starts verdict with it ignored. verdict's shell child traps INT, and an INT sent to that child must
+        reach the trap. A shell cannot trap an INT ignored at its start, so verdict must give its child the default INT action."""
+        # scope: a shell started with INT ignored must not trap it, or the ignore this case sets proves nothing
+        probe = subprocess.run([bash_program(), "-c", "trap 'echo TRAPPED' INT; kill -INT $$; echo after"], preexec_fn=ignore_sigint(),
+                               capture_output=True, text=True, timeout=INT_CAP)
+        self.assertNotIn("TRAPPED", probe.stdout, "scope: a shell started with INT ignored trapped it, so the ignore is not in place")
+        self.assert_int_reaches_child_trap(ignore_sigint())
+
+    @unittest.skipIf(os.name == "nt", WIN_INT_SKIP)
+    def test_child_trap_takes_int_when_verdict_starts_with_default(self):
+        """The green twin: verdict starts with the default INT action, and its shell child's trap takes an INT sent to it."""
+        self.assert_int_reaches_child_trap(default_sigint())
+
+    def assert_int_reaches_child_trap(self, preexec):
+        """Starts verdict with preexec over a shell child that traps INT into a file. An INT sent to that child, not to verdict, must
+        reach the trap: the child writes the file and exits, and verdict returns. A child that ignores the INT never writes the file,
+        and the wait fails at INT_CAP."""
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            trapped = os.path.join(d, "trapped.txt")
+            proc, child, grand = self.start_child_tree(d, preexec=preexec, trapped=trapped)
+            self.assertTrue(alive(child) and alive(grand), "scope: the child and its child must run before INT")
+            self.assertTrue(wait_for(os.path.join(d, "ctty.txt"), 60, proc), "fixture: the child never wrote its terminal probe")
+            probe = read_text(os.path.join(d, "ctty.txt")).strip()
+            if probe != "none":
+                proc.kill()  # verdict is then in no group the cleanup can end, so its wait would never return: end it here
+            self.assertEqual(probe, "none", "scope: verdict's child must have no controlling terminal, as a background command has none")
+            os.kill(child, signal.SIGINT)
+            self.assertTrue(wait_for(trapped, INT_CAP, proc), "an INT sent to verdict's child did not reach its trap: the child ignored it")
+            try:
+                proc.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                self.fail("verdict did not return within 60 s after its child took the INT")
+
+    def wait_draining(self, master, cap, done):
+        """True once done() holds, within cap seconds; False at cap. The terminal is read while it waits, so verdict never stalls on it."""
+        end = time.monotonic() + cap
+        while not done():
+            if time.monotonic() > end:
+                return False
+            drain_terminal(master)
+            time.sleep(0.05)
+        return True
+
+    def start_verdict_on_terminal(self, d):
+        """Starts verdict in a pty that is its controlling terminal, with SIGINT ignored, as a caller that ignores Ctrl-C starts it.
+        -> (verdict's pid, the pty's master fd, child pid, grandchild pid). The pty's session leader is verdict, so its pid is its
+        group's id. The child is bash: once its pids are written, it reads one line from the terminal and writes that line to a
+        marker, so a case proves the child still runs by typing to it after an INT to the group."""
+        import fcntl, pty  # POSIX only: the callers skip on Windows
+        ready = os.path.join(d, "ready.txt")
+        script = os.path.join(d, "fx.sh")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write("if ( : > /dev/tty ) 2>/dev/null; then echo tty > \"$CTTY\"; else echo none > \"$CTTY\"; fi\n"
+                         "sleep 300 & echo \"$$ $!\" > \"$READY.tmp\" && mv \"$READY.tmp\" \"$READY\"\n"
+                         "read -r line && echo \"$line\" > \"$MARK\"\n")
+        env = dict(os.environ)
+        for name in ("VERDICT_HEARTBEAT", "STALL_WATCH_BEAT", "VERDICT_HANG_SECONDS", "VERDICT_FULL_LOG"):
+            env.pop(name, None)
+        env.update(CTTY=os.path.join(d, "ctty.txt"), READY=ready, MARK=os.path.join(d, "mark.txt"), VERDICT_LOG=os.path.join(d, "v.log"))
+        pid, master = pty.fork()
+        if pid == 0:  # the child: a session leader whose controlling terminal is the pty, with INT ignored as the caller leaves it
+            try:
+                signal.signal(signal.SIGINT, signal.SIG_IGN)
+                os.execve(sys.executable, [sys.executable, V, bash_program(), script], env)
+            finally:
+                os._exit(127)
+        found = []
+        self.addCleanup(end_terminal_run, pid, master, found)
+        flags = fcntl.fcntl(master, fcntl.F_GETFL)
+        fcntl.fcntl(master, fcntl.F_SETFL, flags | os.O_NONBLOCK)  # drain_terminal reads what is there and never waits
+        self.assertTrue(self.wait_draining(master, 60, lambda: os.path.exists(ready)),
+                        "fixture: verdict's child on the terminal never wrote its pids")
+        with open(ready, encoding="utf-8") as handle:
+            child, grand = (int(x) for x in handle.read().split())
+        found += [child, grand]
+        return pid, master, child, grand
+
+    @unittest.skipIf(os.name == "nt", PTY_SKIP)
+    def test_group_int_leaves_verdict_and_its_child_running_on_a_controlling_terminal(self):
+        """verdict starts with INT ignored on a terminal that is its controlling terminal. A group INT, which Ctrl-C sends the foreground
+        group, must end neither verdict nor its child, as on main. The case types a line after the INT: the child writes it to the marker
+        only if it still runs, and verdict then exits on its own result, not on a signal."""
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            pid, master, child, grand = self.start_verdict_on_terminal(d)
+            self.assertEqual(read_text(os.path.join(d, "ctty.txt")).strip(), "tty", "scope: the child must have the pty as its controlling terminal")
+            self.assertEqual(os.getpgid(child), pid, "scope: the child must share verdict's group, the one the INT goes to")
+            self.assertTrue(alive(child) and alive(grand), "scope: the child and its child must run before the INT")
+            os.killpg(pid, signal.SIGINT)
+            os.write(master, b"ping\n")
+            self.assertTrue(self.wait_draining(master, INT_CAP, lambda: os.path.exists(os.path.join(d, "mark.txt"))),
+                            "a group INT ended verdict's child on a controlling terminal: it never read the line")
+            self.assertTrue(self.wait_draining(master, 60, lambda: not alive(pid)), "verdict did not exit after its child read the line")
+            _, status = os.waitpid(pid, 0)
+            self.assertFalse(os.WIFSIGNALED(status) or os.WEXITSTATUS(status) == 130,
+                             "a group INT ended verdict itself: verdict exited on the signal, not on its result")
 
     def run_hang_case(self, d, seconds, before_sleep="", extra_env=None):
         """Runs verdict over a child tree with VERDICT_HANG_SECONDS set and waits for verdict to return. A verdict that does not return
@@ -1352,6 +1466,21 @@ def no_git_bash():  # True on Windows with no Git Bash: the one check every shel
 
 def bash_program():  # the bash a bash -c case starts: PATH's on POSIX; Git Bash on Windows, since System32 holds the WSL launcher
     return find_git_bash() if os.name == "nt" else "bash"
+
+def ignore_sigint():  # a preexec_fn that starts a child with INT ignored, as a caller that ignores Ctrl-C hands it down: default_sigint's twin
+    return lambda: signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+def drain_terminal(master):  # reads what verdict's terminal shows, so a verdict that writes to it never stalls on a full buffer
+    try:
+        while os.read(master, 65536): pass
+    except OSError: pass  # nothing to read yet (the master is non-blocking), or the child side has closed
+
+def end_terminal_run(pid, master, found):  # the cleanup of a pty run: the master first, which unblocks a write, then the pids
+    try: os.close(master)
+    except OSError: pass
+    kill_all(found + [pid])
+    try: os.waitpid(pid, 0)
+    except ChildProcessError: pass  # the case already reaped verdict
 
 class NoTestCount(unittest.TestCase):
     """A run with no test count is unknown, so it is never PASS (verification-report-unknown-reads).

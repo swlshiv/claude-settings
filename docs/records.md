@@ -97,7 +97,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `speak-never-explain-in-paragraph` | Never explain a rule in a paragraph. | [`CLAUDE.md`](../CLAUDE.md) |
 | `speak-rewrite-superseded-in-place` | Rewrite superseded text in place. | [`CLAUDE.md`](../CLAUDE.md) |
 | `speak-rule-reads-one-way` | Write each rule sentence to read one way, so a first read needs no other context. | [`CLAUDE.md`](../CLAUDE.md) |
-| `output-write-in-ste` | Write plainly: short sentences, one term per meaning, no filler. | [`CLAUDE.md`](../CLAUDE.md) |
+| `output-write-in-ste` | Write plainly, in the spirit of ASD-STE100: one idea per sentence, short sentences, everyday words, one term per meaning, no filler. | [`CLAUDE.md`](../CLAUDE.md) |
 | `output-never-paste-passing-output` | Rules for replies to me, and not to agents, live in the `shiv-stylisms` output style. | [`CLAUDE.md`](../CLAUDE.md) |
 | `output-bring-decisions-as-question` | Bring my choices as a question with options and a recommendation. | [`CLAUDE.md`](../CLAUDE.md) |
 | `output-answer-has-a-home` | An answer to a question I bring is a ruling. | [`CLAUDE.md`](../CLAUDE.md) |
@@ -614,6 +614,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `opus-ask-scheduled-text` | A plain model ask is refused when the UserPromptSubmit payload's `source` names a non-owner origin, such as `loop_wakeup`. | [`docs/debts/opus-ask-scheduled-text.md`](../docs/debts/opus-ask-scheduled-text.md) |
 | `other-checkout-cwd-outside` | `other_checkout_hit` returns `""` when the call's `cwd` is in no checkout of the clone. | [`docs/debts/other-checkout-cwd-outside.md`](../docs/debts/other-checkout-cwd-outside.md) |
 | `other-clone-unread-writers` | Into a separate clone, as into another checkout, these forms pass the write scan: `touch`, `mkdir`, `rsync -a src/ <dir>/`, `curl -o`, `tar -C`, `make -C`, `env -C`, `bash -c 'cd X && touch f'`, and `cd $HOME/...`. | [`docs/debts/other-clone-unread-writers.md`](../docs/debts/other-clone-unread-writers.md) |
+| `owner-ask-has-no-tracked-home` | An owner ask is something the owner asks for in chat that is neither an answer to a question nor a grant. | [`docs/debts/owner-ask-has-no-tracked-home.md`](../docs/debts/owner-ask-has-no-tracked-home.md) |
 | `p5-real-clock-verdicts` | Six guard verdicts read the real clock, date or time-zone offset, so a run can pass or fail on timing or on the day it runs. | [`docs/debts/p5-real-clock-verdicts.md`](../docs/debts/p5-real-clock-verdicts.md) |
 | `page-answer-second-click` | One waiting-page answer needed a second approval. | [`docs/debts/page-answer-second-click.md`](../docs/debts/page-answer-second-click.md) |
 | `page-copy-lags-the-page` | A waiting-page item or answer that a lane or the owner writes lands in the page's database at once. | [`docs/debts/page-copy-lags-the-page.md`](../docs/debts/page-copy-lags-the-page.md) |
