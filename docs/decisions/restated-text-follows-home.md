@@ -21,7 +21,7 @@ Premise checked: decision `agent-model-cap` gives haiku to the test-author, the 
 The one home is the `**Output.**` paragraph of CLAUDE.md. Its first sentence is rule `output-write-in-ste` (the one-line writing standard). Who reads it:
 
 - Main session: loads CLAUDE.md at start.
-- Subagents: load CLAUDE.md. Measured: a local Plan agent and a refuter load it (Plan by the planner; refuter by the coordinator's report). Other agent types: the 15:04 probe says they load it (see Open premise). Cloud: unknown.
+- Subagents: load CLAUDE.md. Measured: a local Plan agent and a refuter load it (Plan by the planner; refuter by the coordinator's report). Other agent types: six loaded the global file in the 2026-12-12 probe (see Open premise). builder, designer, design-reviewer and general-purpose: unknown. Cloud: unknown.
 - Output style `shiv-stylisms`: the main session only. It keeps the chat-only rules as real text: the question form, hand-offs, times, costs and the report blockquote. Its front-matter `description` stays, because the interface shows it.
 - Judges: load nothing. `decision_watch.invoke_model` runs with an empty config dir, `--safe-mode` and no tools (hooks/reply_judge.py:8-10). Code must put the text into the judge prompt.
 
@@ -39,7 +39,7 @@ Answer: not every spot. The home reaches every writer that loads CLAUDE.md. Two 
 
 - Judges: read. Every judge call goes through `decision_watch.invoke_model` (hooks/decision_watch.py:757). A judge runs with an empty `CLAUDE_CONFIG_DIR` and `--safe-mode` (lines 695, 794), so it sees no home today. The change adds the home sentence, read through `anchor_sentences`, once, at that one call point. The spawn judge needs no second copy: `SPAWN_PROMPT` (hooks/call_judge.py) already goes through that call. Cost: about 40 words per call, not measured. Owner question Q1: recommend yes.
 - Agent types: the home sentence goes into `COMMON` in hooks/agent_brief.py, which the start hook gives every agent type at start (read). It goes in whether or not the type loads CLAUDE.md, so no probe gates it. Plan and refuter agents load CLAUDE.md (measured: Plan by the planner; refuter by the coordinator's report).
-- Stays uncovered: fixed text in code, written ahead of time, so no run-time reader reaches it: hook and guard refusal text, the start-hook text itself, compaction nudges, and CI's pull request comments; the advisor model (unknown); the compaction summary and the handoff it writes (unknown); WebFetch's own model (it sees only the fetch prompt); cloud sessions (unknown, never measured); workflow agents (unknown: one check still needed); commit messages, pull request text and artifacts (read: no check finds them; owner question Q3, recommend no check, since each costs a model call per write); code comments (read: the STE lint's source mode ships off, decision `source-prose-lint-ships-dark`; owner question Q2, recommend no). Agent-to-agent messages are covered when the writer loads CLAUDE.md (read), with no check.
+- Stays uncovered: fixed text in code, written ahead of time, so no run-time reader reaches it: hook and guard refusal text, the start-hook text itself, compaction nudges, and CI's pull request comments; the advisor model (unknown); the compaction summary and the handoff it writes (unknown); WebFetch's own model (it sees only the fetch prompt); cloud sessions (unknown, never measured); workflow agents of types not yet seen (unknown: one check still needed; a reviewer and an Explore agent loaded the global file in the probe's Workflow run, wf_e0a9fbcb-a99, 2026-12-12); commit messages, pull request text and artifacts (read: no check finds them; owner question Q3, recommend no check, since each costs a model call per write); code comments (read: the STE lint's source mode ships off, decision `source-prose-lint-ships-dark`; owner question Q2, recommend no). Agent-to-agent messages are covered when the writer loads CLAUDE.md (read), with no check.
 
 ## The five habits and their anchors
 
@@ -69,15 +69,15 @@ Owner question: option a (the pick above), or option b: a new model judge also r
 
 - Deleted now, in 12 agent files: "Keep the report succinct and to the big rocks; the brief may name a size for it." Hooks `agent_brief` `COMMON` gives it at start, whether or not CLAUDE.md loads. So the open premise below does not bind this delete.
 - Not deleted yet: "Write plainly (rule output-write-in-ste). Start with the point. No preamble." Delete it only after the probe shows each agent type loads CLAUDE.md.
-- Probe (Act 0, owner standing grant of 2026-12-04 23:12 CST): run `claude -p` with a scratch CLAUDE.md that holds a marker word, and a `--plugin-dir` mod that defines the agent type. Check: the type echoes the marker. Run only the types not yet seen: builder, reviewer, explore, test-author, designer, design-reviewer, record-writer, general-purpose, claude-code-guide, claude. Plan and refuter are seen. Cloud stays unknown. The probe now gates PR 4 only, since `COMMON` gives every type the home sentence.
-- After the move, answer first and nothing unasked bind agents too. Everyday words bind them too, because their anchor moves with them.
+- Probe (Act 0, owner standing grant of 2026-12-04 23:12 CST): run `claude -p` with a scratch CLAUDE.md that holds a marker word, and a `--plugin-dir` mod that defines the agent type. Check: the type echoes the marker. Types not yet seen: builder, designer, design-reviewer, general-purpose. Plan and refuter are seen. Cloud stays unknown. The probe now gates PR 4 only, since `COMMON` gives every type the home sentence. Result, 2026-12-12 (files stamped 14:54 to 14:58 CST): six types ran (claude, Explore, reviewer, record-writer, test-author, claude-code-guide), and each printed the text after `output-write-in-ste`. The marker check failed. The scratch folder's CLAUDE.md (`Marker: PLUM-7`) loaded in no run: no instructions attachment lists it, no run printed the marker, and every marker answer was MARKER=NONE. See Open premise.
+- After the move, answer first and nothing unasked bind agents too, because their anchors move with them. Everyday words bind them too, through the home sentence of `output-write-in-ste`, which already names them. Anchor `style-plain-words` stays in the style.
 
 Departs from: CLAUDE.md's sentence "Rules for replies to me, and not to agents, live in the `shiv-stylisms` output style." After the move, agents follow answer first, everyday words and nothing unasked. This follows the owner's 2026-12-11 "everywhere" ruling. Not blocking.
 
 ## Order of the pull requests
 
 1. First step (this change): this record, and the big-rocks sentence removed from 12 agent files. Checks: `hooks/test_agent_brief.py`, `rule_audit`, `check_record_slugs`, `stale_cites`, `cheap-lints --diff origin/main`, `check_glossary`, `ste_lint`. This record files owner rulings, so one fresh reviewer reads it before merge (rule `roles-solo-reviews-logic-diffs-only`).
-2. Act 0: the Haiku probe above. Not a pull request. Run 2026-12-12 15:04 CST; its result is in the open premise.
+2. Act 0: the Haiku probe above. Not a pull request. Run 2026-12-12, files stamped 14:54 to 14:58 CST; its result is under Agents and in the open premise.
 3. PR 2, the home:
    - CLAUDE.md `**Output.**` paragraph, as one list (rule `speak-never-explain-in-paragraph`). Moved anchors keep their words.
    - `output-styles/shiv-stylisms.md`: one pointer line per moved anchor. Chat-only text stays.
@@ -94,7 +94,7 @@ Departs from: CLAUDE.md's sentence "Rules for replies to me, and not to agents, 
    - `hooks/decision_watch.py` `invoke_model` (line 757): the home sentence, once, for every judge call. `hooks/agent_brief.py` `COMMON`: the home sentence, for every agent type.
    - A builder (sonnet) and a test-author. The test-author remolds the prompt-text cases in `hooks/test_reply_judge.py` and `hooks/test_call_judge.py` (P12). Each case is red on main and green on the head (`bin/red-run`).
    - Review rounds apply. Risk: a missing anchor makes a judge go dark. `check_prompt_rule_ids` fails CI first.
-5. PR 4, after Act 0 proves each type: delete "Write plainly (rule output-write-in-ste). Start with the point. No preamble." from the agent files.
+5. PR 4, after Act 0 proves each type: delete "Write plainly (rule output-write-in-ste). Start with the point. No preamble." from the agent files. builder, designer, design-reviewer and general-purpose are unknown, so this deletion waits on them.
 
 PR 2 and PR 3 wait for the branches under Collisions.
 
@@ -146,7 +146,7 @@ What the cite-and-confirm check leaves open, so a reader knows the limit:
 - a restatement under the wrong id;
 - text built at run time from non-constant parts.
 
-Open premise: whether every agent type, local and cloud, loads root `CLAUDE.md`. Measured: a local Plan agent and a refuter load it. Probe, 2026-12-12 15:04 CST: agent types load it. The runner cannot force a model and ran with hooks off, so the model that ran is not pinned and behaviour with hooks on is unmeasured (debt `probe-runner-cannot-force-model`). Cloud is still unknown. Until that is proven per type, no brief line is shortened. Lines keep their full text and gain the id.
+Open premise: whether every agent type, local and cloud, loads root `CLAUDE.md`. Measured: a local Plan agent and a refuter load it. Probe, 2026-12-12 (files stamped 14:54 to 14:58 CST): six types ran, claude, Explore, reviewer, record-writer, test-author and claude-code-guide. Each printed the text after `output-write-in-ste`. The Workflow run's reviewer and Explore agents did too (wf_e0a9fbcb-a99). Each instructions attachment lists `~/.claude/CLAUDE.md` and `~/Developer/claude-settings-live/CLAUDE.md`. The probe ran from a scratch folder outside this repo, and no attachment lists this repo's root file, so the probe does not show that the root file loads. Five of the six types ran on claude-haiku-5-5. The claude type ran on claude-sonnet-5-5. Its Agent call named no model, and the run fell outside the owner's Haiku probe grant (2026-12-04 23:12 CST); the owner was told on 2026-12-12. builder, designer, design-reviewer and general-purpose did not run: unknown. Cloud is unknown. The marker check failed: the scratch CLAUDE.md loaded in no run (debt `probe-runner-cannot-force-model`). Hooks-on behaviour is unmeasured. Until every type is proven, no brief line is shortened. Lines keep their full text and gain the id.
 
 ## Cost
 
