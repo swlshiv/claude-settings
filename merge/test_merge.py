@@ -9611,7 +9611,10 @@ class ReadyChecksRun(unittest.TestCase):
 
     def test_a_dropped_name_whose_step_still_stands_is_passed(self):
         """A name the head's merge.readyChecks drops still runs while a workflow of the head holds its step: in checks.yml, or in
-        another workflow file, where a `<job>:<step>` entry runs on its own job (ready_list_at_head)."""
+        another workflow file, where a `<job>:<step>` entry runs on its own job. The step may quote its name, end it with a comment, write
+        a flow mapping or space out its dash; its job may end with a comment or sit at 4 spaces; a name may hold a `#` or a lone quote
+        (ready_list_at_head)."""
+        job_top = ready_workflow("checks")  # the file up to its first step: the job line and its `steps:` key
         rows = (
             ("in checks.yml", ["check invariants", "records page"],
              {"checks.yml": ready_workflow("checks", "check invariants", "records page")},
@@ -9619,6 +9622,32 @@ class ReadyChecksRun(unittest.TestCase):
             ("in another workflow file", ["check invariants", "docs:debt retire"],
              {"checks.yml": ready_workflow("checks", "check invariants"), "docs.yml": ready_workflow("docs", "debt retire")},
              [("checks", "check invariants"), ("docs", "debt retire")]),
+            ("a quoted name", ["check invariants", "records page"],
+             {"checks.yml": job_top + '      - name: "records page"\n        run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("a comment after the name", ["check invariants", "records page"],
+             {"checks.yml": job_top + '      - name: records page  # note\n        run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("a flow mapping", ["check invariants", "records page"],
+             {"checks.yml": job_top + "      - {name: records page, run: true}\n"},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("a dash with spaces after it", ["check invariants", "records page"],
+             {"checks.yml": job_top + '      -   name: records page\n        run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("a job key with a comment", ["check invariants", "records page"],
+             {"checks.yml": "name: checks\non: pull_request\njobs:\n  checks:  # note\n    runs-on: ubuntu-latest\n    steps:\n"
+                            '      - name: records page\n        run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("jobs indented by 4", ["check invariants", "records page"],
+             {"checks.yml": "name: checks\non: pull_request\njobs:\n    checks:\n        runs-on: ubuntu-latest\n        steps:\n"
+                            '            - name: records page\n              run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("a name with a #", ["check invariants", "records # page"],
+             {"checks.yml": job_top + '      - name: "records # page"\n        run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records # page")]),
+            ("a name with a lone quote", ["check invariants", "Don't merge check"],
+             {"checks.yml": job_top + "      - name: Don't merge check\n        run: \"true\"\n"},
+             [("checks", "check invariants"), ("checks", "Don't merge check")]),
         )
         for where, checks, workflows, want in rows:
             with self.subTest(where=where):
