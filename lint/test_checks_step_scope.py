@@ -149,7 +149,6 @@ NO_MD = [
     'Scope detector fixture suite',
     'install.sh shard pins suite',
     'Touched-test selector fixture suite',
-    'Mutation names check fixture suite',
     'Mutation report-mode fixture suite',
     'Hook platform exit fixture suite',
     'Hook dup-name fixture suite',
@@ -163,6 +162,7 @@ NO_MD = [
     'Time-pinned finder fixture suite',
     'Hook dup-name check',
     'Label once fixture suite',
+    'Spot check pack fixture suite',  # reads lint/spot_check_pack.py and its own fixtures only: no .md at run time
     'Repo colour fixture suite',
     'Waiting page staleness fixture suite',
     'Waiting page splice fixture suite',
@@ -174,7 +174,6 @@ NO_MD = [
     'Roadmap builder fixture suite',
     'Layout readers hold no record path',
     'Shared resource declaration fixture suite',
-    'Shared resource declaration check',
     'iPhone mockup check fixture suite',
     'Unknown-read contract fixture suite',
     'Python 3.9 floor check',
@@ -222,7 +221,6 @@ MUST_STAY_UNSCOPED = [
     'Guard probe helper fixture suite',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
     'Job runner fixture suite (bin/ci-job)',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
     'Deny checks never raise suite',  # opens hooks/precompact_handoff_prompt.md at run time (audit hook, run-time open)
-    'CLAUDE.md size fixture suite',  # opens CLAUDE.md at run time (audit hook, run-time open)
     'Mutation JS engine fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
     'Mutation replay fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
     'Mutation CI report fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
@@ -235,7 +233,6 @@ MUST_STAY_UNSCOPED = [
 # groups. A step whose read is wider than its groups, or not verified, takes ("any",): it runs on every docs-only pull request.
 # Each entry script is read to pin its groups. Not pinned here, and left in MUST_STAY_UNSCOPED as on main:
 #   'Mod version fixture suite' and 'Mod version bump': the map gives them code and doc_other, but their reads are mods/ paths.
-#   'CLAUDE.md size fixture suite': the #3408 list keeps it unscoped on purpose (it opens CLAUDE.md at run time).
 #   'Skill model rows check': its `if:` stays absent (test_check_skill_model_rows.py pins it).
 # copy-of: .github/workflows/checks.yml: DocStepScopeConditions.test_each_doc_step_carries_the_scope_condition_of_its_groups fails when a name leaves the workflow
 DOC_STEPS = {
@@ -246,7 +243,6 @@ DOC_STEPS = {
     'Session start notice suite': ("decisions",),  # its test class SessionStartRolePickTests reads docs/decisions/session-tiers.md
     'Stop-hook review-record fixture suite': ("rules",),
     'Call judge fixture suite': ("rules",),  # reads output-styles/shiv-stylisms.md at run time (REAL_STYLE, the reply-judge rule text)
-    'CLAUDE.md size (warns, never fails)': ("rules",),
     'Landed-directory manifest agreement': ("skills",),
     'project-ops skill scaffold suite': ("skills",),
     'ios-apps skill starter suite': ("skills",),
@@ -280,6 +276,7 @@ DOC_STEPS = {
     'Prompt rule-id fixture suite': ("any",),
     'Hook catalog fixture suite': ("any",),
     'Hook catalog check': ("any",),
+    'Pages script fixture suite': ("any",),
     'Stale prose check fixture suite': ("any",),
     'Compliance probes fixture suite': ("any",),
     'Now-central helper fixture suite': ("any",),
@@ -473,7 +470,6 @@ MAIN_STEPS = [
     'Scope detector fixture suite',
     'install.sh shard pins suite',
     'Touched-test selector fixture suite',
-    'Mutation names check fixture suite',
     'Nightly skip fixture suite',
     'rm shim fixture suite',
     'Mutation verdict fixture suite',
@@ -502,6 +498,7 @@ MAIN_STEPS = [
     'Mod version fixture suite',
     'Hook catalog fixture suite',
     'Hook catalog check',
+    'Pages script fixture suite',
     'Hook stub check',
     'Hook dup-name check',
     'Record slug length',
@@ -514,6 +511,7 @@ MAIN_STEPS = [
     'Map check',
     'Layout fixture suite',
     'Label once fixture suite',
+    'Spot check pack fixture suite',
     'Repo colour fixture suite',
     'Retired repo fixture suite',
     'Waiting page staleness fixture suite',
@@ -528,11 +526,8 @@ MAIN_STEPS = [
     'Roadmap builder fixture suite',
     'Layout readers hold no record path',
     'Shared resource declaration fixture suite',
-    'Shared resource declaration check',
     'iPhone mockup check fixture suite',
     'Compliance probes fixture suite',
-    'CLAUDE.md size fixture suite',
-    'CLAUDE.md size (warns, never fails)',
     'Glossary fixture suite',
     'Glossary homes and avoided names',
     'Retired names, one word per meaning',
