@@ -85,6 +85,19 @@ LONE_RUNS = ["python3 lint/test_suite_%02d.py --label \"don't # %02d\"" % (n, n)
 # no control here: on two run body lines it pairs with the next line's, so the shell reads the comment as quoted.
 COMMENT_RUNS = ["python3 lint/test_suite_%02d.py don\\'t # %02d" % (n, n) for n in range(1, 13)]
 CUT_RUNS = ["python3 lint/test_suite_%02d.py don\\'t" % n for n in range(1, 13)]
+# A comment-only line is no command: the copy holds the twelve commands and this line, so the reader holds 12 of 13.
+NOTE_LINE = "# a note for the reader"
+NOTE_RUNS = SUITE_RUNS + [NOTE_LINE]
+# A `#` inside single quotes stays; the `#` after the quote starts a comment, so the command is the quoted part only.
+QUOTED_RUNS = ["echo 'step %02d # y' # z" % n for n in range(1, 13)]
+QUOTED_KEPT = ["echo 'step %02d # y'" % n for n in range(1, 13)]
+# A lone apostrophe with no pair leaves the shell scan unread, so each line is read by the YAML rule and the `#` cuts its line.
+LONE_QUOTE_RUNS = SUITE_RUNS[:11] + ["echo don't # x"]
+LONE_QUOTE_KEPT = SUITE_RUNS[:11] + ["echo don't"]
+# A heredoc body is text, so its `#` line is a command line, not a comment.
+HEREDOC_RUNS = ["cat <<EOF > notes.txt", "# heading kept by the heredoc", "EOF"] + SUITE_RUNS[:9]
+# A quoted string that spans two lines is one body: the `#` on its second line is inside the quote, so the line stays whole.
+MULTILINE_RUNS = ['echo "first line', 'second # not a comment"'] + SUITE_RUNS[:10]
 READ_AT_RUN = (
     "import ast\n"
     "\n"
@@ -313,22 +326,32 @@ class RetypedCopies(unittest.TestCase):
                     self.assertTrue(line.endswith(ending), "the refusal does not end with its second way: %r" % line)
 
     def test_copy_of_workflow_run_commands_is_refused(self):
-        # A one-line run and each line of a multi-line run body are run commands, so a copy of either is refused. A run body
-        # line is read up to a `#` outside quotes: a `#` inside double quotes stays, and a comment after an escaped apostrophe goes.
-        shapes = [("one-line run steps", WORKFLOW, SUITE_RUNS),
-                  ("multi-line run body", WORKFLOW_BODY, SUITE_RUNS),
-                  ("run body with a # inside double quotes", body_workflow(HASH_RUNS), HASH_RUNS),
-                  ("run body with a lone apostrophe inside double quotes beside a #", body_workflow(LONE_RUNS), LONE_RUNS),
-                  ("run body with an escaped apostrophe before a comment", body_workflow(COMMENT_RUNS), CUT_RUNS)]
-        for index, (kind, workflow, runs) in enumerate(shapes):
+        # A one-line run and each line of a multi-line run body are run commands, so a copy of either is refused. Each row is one
+        # shape of run body, its copy's strings, and the count the refusal prints: a comment-only line is no command; a `#` inside
+        # double quotes stays and a comment after an escaped apostrophe goes; a `#` inside single quotes stays and the comment
+        # after the quote goes; a lone apostrophe with no pair falls back and the `#` cuts the line; a heredoc's `#` line and a
+        # quoted string's `#` on its second line stay whole.
+        shapes = [("one-line run steps", WORKFLOW, SUITE_RUNS, "12 of 12"),
+                  ("multi-line run body", WORKFLOW_BODY, SUITE_RUNS, "12 of 12"),
+                  ("run body with a # inside double quotes", body_workflow(HASH_RUNS), HASH_RUNS, "12 of 12"),
+                  ("run body with a lone apostrophe inside double quotes beside a #", body_workflow(LONE_RUNS), LONE_RUNS, "12 of 12"),
+                  ("run body with an escaped apostrophe before a comment", body_workflow(COMMENT_RUNS), CUT_RUNS, "12 of 12"),
+                  ("run body with a comment-only line", body_workflow(NOTE_RUNS), NOTE_RUNS, "12 of 13"),
+                  ("run body with a # inside single quotes", body_workflow(QUOTED_RUNS), QUOTED_KEPT, "12 of 12"),
+                  ("run body with a lone apostrophe and no pair", body_workflow(LONE_QUOTE_RUNS), LONE_QUOTE_KEPT, "12 of 12"),
+                  ("run body that is a heredoc", body_workflow(HEREDOC_RUNS), HEREDOC_RUNS, "12 of 12"),
+                  ("run body with a quoted string over two lines", body_workflow(MULTILINE_RUNS), MULTILINE_RUNS, "12 of 12")]
+        for index, (kind, workflow, runs, held) in enumerate(shapes):
             with self.subTest(kind=kind):
                 root, base = make_repo("runs-%d" % index, base={WORKFLOW_PATH: workflow},
                                        head={"lint/test_windows_split.py": py_list_of("LINUX_SUITES", runs)})
                 rc, out = check_range(root, base)
                 self.assertEqual(rc, 1, out)
-                self.assertIn("lint/test_windows_split.py:1: copied-lists:", out)
-                self.assertIn("held by %s" % WORKFLOW_PATH, out)
-                self.assertIn("import or read the home", out)
+                lines = refusals_of(out, "lint/test_windows_split.py:1: copied-lists:")
+                self.assertEqual(len(lines), 1, out)  # one copy, one refusal line
+                self.assertTrue(lines[0].startswith("lint/test_windows_split.py:1: copied-lists: %s strings are held by %s:"
+                                                    % (held, WORKFLOW_PATH)), out)
+                self.assertTrue(lines[0].endswith("Fix: import or read the home." + python_second_way(WORKFLOW_PATH)), out)
 
 
 class PointingLists(unittest.TestCase):
