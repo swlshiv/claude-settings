@@ -1199,6 +1199,62 @@ def _ah_checkin_wake_pauses_silent_agent():
     return (False, why) if why else (True, "the check-in wake's Stop pauses a still-silent audit agent")
 
 
+# The rewrite check's live jobs (decision precompact-handoff). A background agent still running at Stop is required in the
+# rewrite only when it ran when the handoff was written: its launch came before the handoff's mtime. The ported pin is
+# hooks/test_handoff_wave2.py's case_live_job_id_is_required, which runs only as a whole file.
+AH_LATE = "a5b0d7c24e9f1386"                 # launched 2 minutes before AH_NOW: after the rewrite (5 minutes before)
+AH_EARLY = "c3e8f1a06b7d2475"                # launched 9 minutes before AH_NOW: before the rewrite
+AH_DONE = "DONE\n- `#40002` merged\n"        # an audit reply with no MISSING token, so only a live job can block the rewrite
+
+
+def _ah_rewrite_with_live_agent(name, agent, agent_minutes):
+    """The audit reported, the session rewrote its handoff 5 minutes before AH_NOW, and `agent` was launched `agent_minutes`
+    before AH_NOW with no notice, so it still runs at Stop. -> (the Stop process, "") or (None, why) when a step did not hold."""
+    spawn = ah_spawn("t1", 10)
+    folder, cfg, where, flag, why = ah_setup(name, [spawn])
+    if why:
+        return None, why
+    why = ah_spawn_held(folder, cfg, where, flag)
+    if why:
+        return None, why
+    # ah_launch omits status, and scan_jobs counts a background agent only with status async_launched: the launch
+    # here carries it, so the agent is a live job at Stop.
+    launch = ah_line("user", [{"type": "tool_result", "tool_use_id": "t2", "content": "Async agent launched. agentId: " + agent}],
+                     agent_minutes, toolUseResult={"isAsync": True, "status": "async_launched", "agentId": agent})
+    ah_write_transcript(where, [spawn, ah_result("t1", AH_DONE, 8), launch])
+    write(ah_paths(cfg)["state"], json.dumps({"ok": True, "tokens": []}))
+    handoff = ah_paths(cfg)["handoff"]
+    write(handoff, AH_HANDOFF)
+    ah_mtime(handoff, 5)
+    return ah_stop(folder, cfg, where), ""
+
+
+@ah_timed
+def _ah_stop_late_agent_not_required():
+    """RED: a background agent launched after the handoff was rewritten, still running at Stop, is not one the rewrite must
+    keep. A rewrite that does not name its id passes Stop. Main requires every running job, so it blocks and names the id."""
+    proc, why = _ah_rewrite_with_live_agent("live-late", AH_LATE, 2)
+    if why:
+        return False, why
+    blocked, reason = ah_stop_block(proc)
+    if blocked and AH_LATE in reason:
+        return False, "Stop requires the agent %s, which was launched after the handoff was written: %r" % (AH_LATE, reason[:160])
+    return True, "a rewrite that does not name an agent launched after it was written passes Stop"
+
+
+@ah_timed
+def _ah_stop_early_agent_still_required():
+    """Twin, green on main: a background agent launched before the handoff was rewritten, still running at Stop, is still
+    required. A rewrite that does not name its id is refused at Stop, and the reason names the agent."""
+    proc, why = _ah_rewrite_with_live_agent("live-early", AH_EARLY, 9)
+    if why:
+        return False, why
+    blocked, reason = ah_stop_block(proc)
+    if not blocked or AH_EARLY not in reason:
+        return False, "Stop did not require the agent %s, launched before the handoff was written: %r" % (AH_EARLY, reason[:160])
+    return True, "a rewrite that drops an agent launched before it was written is refused at Stop, naming the agent"
+
+
 AH_CHECKS = (
     ("compaction-audit hold: a running Audit: spawn holds the flag, and Bash is refused until its agent ends",
      _ah_held_refuses_bash),
@@ -1272,6 +1328,10 @@ AH_CHECKS = (
      _ah_flag_cleared_before_open_reads_cleared),
     ("compaction-audit hold: a running audit agent with no parallel clear still reads held, and the flag reads sent",
      _ah_held_flag_holds_without_parallel_clear),
+    ("compaction-audit hold: a background agent launched after the handoff was rewritten is not required at Stop",
+     _ah_stop_late_agent_not_required),
+    ("compaction-audit hold: a background agent launched before the handoff was rewritten is still required at Stop, and named",
+     _ah_stop_early_agent_still_required),
 )
 # Joined like section 43700's log checks: LOG_CHECKS directly, each label's family set on LOG_FAMILY.
 LOG_CHECKS = LOG_CHECKS + AH_CHECKS
