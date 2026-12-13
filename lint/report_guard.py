@@ -45,14 +45,17 @@ holds a qualifying act (`questions-reach-page`: every question goes to the page 
 turn it is asked, no clock). The turn is every record after the last
 incoming message, a peer's included; the ack of a send this turn made to the writer or the parent
 starts no turn. Owner-facing session: a send to
-the page writer (the `writer` in the newest meta/page read, else the repo's extras key `page-writer`), or an ArtifactData set, update or batch under
+the page writer (the `writer` in the newest meta/page read, else the send id of the repo's live lease/triage row, else its extras
+key `page-writer`), or an ArtifactData set, update or batch under
 collection items to this repo's page; the question box (main session) counts only in a repo with no page. Lane (own get_session record tagged cs-build:lane, or with a
 parent, and not tagged cs-build:triage, the page writer): a send to @parent, the parent id or the writer; @parent counts only in a lane. A promise or a page link passes nothing. A
 repo with no waiting page gets a systemMessage and no block, unless the session is a lane. This check
 does not wait for a git write: the reply's labels are what it reads. Cost: no file written. Reads: the
 transcript this hook already holds. Only on a turn that asks with no send to the writer: the
 own-record import (hooks/own_session.py) and one more transcript read, in a session with a remote id. A lane
-reads no layout; an owner-facing turn with no counted send reads the extras file for the writer key first, when the transcript has no meta/page read, then for the page; a send to the key writer returns after the first read (`decisions-reach-a-clickable-pick`).
+reads no layout; an owner-facing turn with no counted send, when the transcript has no meta/page read, reads the lease/triage row first
+(one local `git for-each-ref` start, on this path only), then the extras file for the writer key when no row has a send id, then for the page;
+a send to the lease or key writer returns before the page read (`decisions-reach-a-clickable-pick`).
 A reply that holds Input Needed or a prose line ending in `?` also gets the past-ruling check (one Sonnet call, rule
 `past-ruling`, or the Unvetted remedy) and the option-key check (rule `question-keys`), both from hooks/question_form.py.
 The same pick must carry a valid "Departs from:" line in that Input Needed item (`question-departs`, judged by
@@ -1605,6 +1608,9 @@ LANE_REFUSAL = owner_line(
 NO_PAGE_NOTE = "pick not sent: this repo has no waiting page"
 NO_WRITER_NOTE = "question not sent: this repo has no page writer"
 PARENT_TARGETS = set(layout.PARENT_TARGETS)
+# The pick refusal's lease remedy, on the key path with no usable key: a held lease/triage row with no send id, or no row.
+NO_ID_REMEDY = "lease/triage is held with no send id, so its holder gives it back and takes it once"
+NO_ROW_REMEDY = "no live lease/triage row names a writer, so take lease triage, write the item on the waiting page, then give it back"
 # A "?" ends a question unless a word character follows it, so a URL query (a?b=1) never counts. Quoted
 # text, backticked text and a blockquoted line are past words, never a question asked now. A straight
 # quote, double or single, opens and closes only at a non-word edge, so a lone quote or an apostrophe
@@ -1952,29 +1958,47 @@ QUEUED_FACT = ("its send was only queued, and a queued send counts once the same
                "that the message reached it")
 
 
+def _triage_send_id(root):
+    """The send id of the live lease/triage row of the checkout `root`: "" for a held row with no id, None for no row or
+    a row that cannot be read. Every error reads as None: the check's caller swallows an exception, which would let the
+    question pass. Cost: one local git start (own_session._lease_rows)."""
+    try:
+        import own_session  # the one reader of the lease rows
+        rows = own_session._lease_rows(root, (PAGE_WRITER_ROLE,))
+        return rows[0][3] if rows else None
+    except Exception:
+        return None
+
+
 def question_problem(records, turn, text, hook):
     """(refusal, note) for a reply whose Input Needed item asks the owner a question (a pick or a "?"
     sentence), judged on `turn`, the records after the last incoming message (questions-reach-page). The
     ack of a send this turn made to the writer or the parent starts no turn.
     Owner-facing: a send to the page writer, or an items write to this repo's page. The writer is the newest
-    meta/page read's; with no such read at all, the layout's `page-writer` (its ack starts no turn either).
+    meta/page read's. With no such read at all (the key path), it is the send id of the live lease/triage row, else the
+    layout's `page-writer` (the ack of a send to either starts no turn). A lease id beats a key of none.
     A send to the newest read's writer does not count when its desktop result says queued or undelivered
     (`undelivered_tool_use_ids`). Delivery is not required there: a send with no result still counts.
-    The key's writer counts only for a send whose own result shows delivery (`delivered_tool_use_ids`) or a
+    A key path writer, lease or key, counts only for a send whose own result shows delivery (`delivered_tool_use_ids`) or a
     failure of `session_inactive` (`inactive_tool_use_ids`: the writer is gone, the attempt meets the duty); a
     send with no result, any other failed result or a non-delivered one does not. A transcript writer counts on the send alone.
     A repo whose extras key `page-writer` is none or N/A (`layout.page_writer_is_none`) has no writer: with no
-    writer named in the transcript, its question passes with no send and no page item, and one note says it was not sent. A missing or null key keeps the refusal.
-    The refusal names the key and its extras file only when the key was read and gave no usable id; a meta/page read
-    whose result names no writer keeps the refusal's old text, since the key is not read there. The question box counts
+    writer named in the transcript and no lease send id, its question passes with no send and no page item, and one note
+    says it was not sent. A missing or null key keeps the refusal.
+    The refusal names the key and its extras file only when the key was read and gave no usable id. It then also says
+    what to do about the lease: the holder of a lease/triage row with no send id gives it back and takes it once; with
+    no row, or one that cannot be read, the session takes it for the write. A meta/page read whose result names no
+    writer keeps the refusal's old text, since neither the key nor the lease is read there. The question box counts
     only in a repo with no waiting page. A send to @parent reaches no one there.
     Lane: a send to the parent or the page writer; a send to @parent counts only in a lane. A session whose own
     newest get_session record carries cs-build:triage is the page writer, not a lane, though its record names a
     parent: it is owner-facing, so its items write to this repo's page passes.
     Cost: nothing past the text check when the turn has no question or sends to the writer. Else the own-record
-    import and a transcript read, only in a session with a remote id. A lane reads no layout; an owner-facing
-    turn with no counted send reads the extras file for the writer key (`layout.page_writer_key`) first, when the transcript
-    has no meta/page read, then for the page (`layout.waiting_page`); a send to the key writer returns after the first read."""
+    import and a transcript read, only in a session with a remote id. A lane reads no layout and no lease. An
+    owner-facing turn with no counted send, when the transcript has no meta/page read, reads the lease row first
+    (`_triage_send_id`: one local git start, on this path and no other), then the extras file for the writer key
+    (`layout.page_writer_key`) when no row has a send id, then for the page (`layout.waiting_page`); a send to the
+    lease or key writer returns before the page read."""
     if not (offers_a_pick(text) or asks_a_question(text)):
         return "", ""
     writer = page_writer_id(records)
@@ -2004,13 +2028,13 @@ def question_problem(records, turn, text, hook):
             return LANE_REFUSAL, ""
         # The triage session names a parent id in its record but is the page writer: its items write counts too.
     root = repo_root(hook.get("cwd"))
-    if not writer and root and layout.page_writer_is_none(root):
+    key_path = bool(not writer and root and not page_read_ran(records))
+    leased = _triage_send_id(root) if key_path else None
+    if not writer and not leased and root and layout.page_writer_is_none(root):
         # The repo has no page writer, so the question owes no send and no page item; the note shows it was not sent.
         return "", NO_WRITER_NOTE
-    key_read = False
-    if not writer and root and not page_read_ran(records):
-        key_read = True
-        writer = layout.page_writer_key(root)
+    if key_path:
+        writer = leased or layout.page_writer_key(root)
         if writer:
             acks[writer] = {writer}
             uses, sends = _turn_acts(records, turn, acks)
@@ -2033,9 +2057,10 @@ def question_problem(records, turn, text, hook):
         return "", ("" if any(u.get("name") == ASK_TOOL for u in uses) else NO_PAGE_NOTE)
     if writer:
         who = "the page writer is session " + writer
-    elif key_read:
-        who = ("the page writer is not known to this session: the %s key in %s holds no usable session id; "
-               "the waiting page is %s" % (layout.PAGE_WRITER_KEY, layout.layout().get("extras"), page))
+    elif key_path:
+        remedy = NO_ROW_REMEDY if leased is None else NO_ID_REMEDY
+        who = ("the page writer is not known to this session: the %s key in %s holds no usable session id; %s; "
+               "the waiting page is %s" % (layout.PAGE_WRITER_KEY, layout.layout().get("extras"), remedy, page))
     else:
         who = "the page writer is not known to this session; the waiting page is " + page
     return OWNER_REFUSAL % (who + "; " + QUEUED_FACT if queued else who), ""
