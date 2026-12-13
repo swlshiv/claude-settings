@@ -50,11 +50,6 @@ MSG_ID = "5c1e9d20-3b7a-4f8e-a6d4-0b2c9e7f1a35"  # the message id a desktop send
 QUEUED_HOLDING = "that session is holding it (a turn is in progress there, or its host or process is away) and runs it when that clears."
 QUEUED_BEHIND = "that session accepted it behind other work and runs it when that finishes."
 QUEUED_WORDINGS = (("holding", QUEUED_HOLDING), ("behind other work", QUEUED_BEHIND))
-# A live triage lease that a desktop session holds: its holder is the bare uuid, and its `local:` line names the send id.
-LEASE_HOLDER = "0c7b4e1a-5d2f-4a8e-9b63-3f1e2d4c5a60"
-LEASE_ID = "local_" + LEASE_HOLDER  # the send id that lease names: the page writer while the lease is live
-NO_ID_HOLDER = "6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a lease holder that is a bare uuid with no `local:` line: no send id
-NO_QUESTION = "> **Done** BUILT abc123\n> **Next** wait"  # a reply that asks nothing: the check returns before any read
 
 
 def desktop_result(delivery, ok=True, wording=QUEUED_HOLDING):
@@ -78,11 +73,6 @@ def desktop_peer_record(sender):
             "Two ways</cross-session-message>" % sender)
     return {"type": "user", "isSidechain": False, "isMeta": True, "origin": {"kind": "peer"},
             "message": {"role": "user", "content": body}}
-
-
-def live_lease(local=LEASE_ID):
-    """The triage lease a desktop session holds: the bare holder, and the `local:` line that names its send id."""
-    return lease_fixture.lease_text("triage", LEASE_HOLDER, "triage", local=local)
 
 
 def setUpModule():
@@ -322,6 +312,18 @@ class UnknownWriterRemedyTests(PickFixture, unittest.TestCase):
         refusal = self.refusal_for("acts", self.NO_KEY)
         act = trc.ACT_WORDS.search(refusal)
         self.assertIsNone(act, "the unknown-writer refusal names an act, %r: %s" % (act and act.group(), refusal))
+
+
+# A live triage lease that a desktop session holds: its holder is the bare uuid, and its `local:` line names the send id.
+LEASE_HOLDER = "0c7b4e1a-5d2f-4a8e-9b63-3f1e2d4c5a60"
+LEASE_ID = "local_" + LEASE_HOLDER  # the send id that lease names: the page writer while the lease is live
+NO_ID_HOLDER = "6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a lease holder that is a bare uuid with no `local:` line: no send id
+NO_QUESTION = "> **Done** BUILT abc123\n> **Next** wait"  # a reply that asks nothing: the check returns before any read
+
+
+def live_lease(local=LEASE_ID):
+    """The triage lease a desktop session holds: the bare holder, and the `local:` line that names its send id."""
+    return lease_fixture.lease_text("triage", LEASE_HOLDER, "triage", local=local)
 
 
 class LeaseWriterTests(PickFixture, unittest.TestCase):

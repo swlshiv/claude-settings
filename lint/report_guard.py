@@ -1845,6 +1845,20 @@ PARENT_TARGETS = set(layout.PARENT_TARGETS)
 # The pick refusal's lease remedy, on the key path with no usable key: a held lease/triage row with no send id, or no row.
 NO_ID_REMEDY = "lease/triage is held with no send id, so its holder gives it back and takes it once"
 NO_ROW_REMEDY = "no live lease/triage row was found, and the page takes an item from a session that will take lease triage and write it and give it back"
+
+
+def _triage_send_id(root):
+    """The send id of the live lease/triage row of the checkout `root`: "" for a held row with no id, None for no row or
+    a row that cannot be read. Every error reads as None: the check's caller swallows an exception, which would let the
+    question pass. Cost: one local git start (own_session._lease_rows)."""
+    try:
+        import own_session  # the one reader of the lease rows
+        rows = own_session._lease_rows(root, (PAGE_WRITER_ROLE,))
+        return rows[0][3] if rows else None
+    except Exception:
+        return None
+
+
 # A "?" ends a question unless a word character follows it, so a URL query (a?b=1) never counts. Quoted
 # text, backticked text and a blockquoted line are past words, never a question asked now. A straight
 # quote, double or single, opens and closes only at a non-word edge, so a lone quote or an apostrophe
@@ -2192,18 +2206,6 @@ QUEUED_FACT = ("its send was only queued, and a queued send counts once the same
                "that the message reached it")
 
 
-def _triage_send_id(root):
-    """The send id of the live lease/triage row of the checkout `root`: "" for a held row with no id, None for no row or
-    a row that cannot be read. Every error reads as None: the check's caller swallows an exception, which would let the
-    question pass. Cost: one local git start (own_session._lease_rows)."""
-    try:
-        import own_session  # the one reader of the lease rows
-        rows = own_session._lease_rows(root, (PAGE_WRITER_ROLE,))
-        return rows[0][3] if rows else None
-    except Exception:
-        return None
-
-
 def question_problem(records, turn, text, hook):
     """(refusal, note) for a reply whose Input Needed item asks the owner a question (a pick or a "?"
     sentence), judged on `turn`, the records after the last incoming message (questions-reach-page). The
@@ -2211,6 +2213,8 @@ def question_problem(records, turn, text, hook):
     Owner-facing: a send to the page writer, or an items write to this repo's page. The writer is the newest
     meta/page read's. With no such read at all (the key path), it is the send id of the live lease/triage row, else the
     layout's `page-writer` (the ack of a send to either starts no turn). A lease id beats a key of none.
+    A key path turn reads the lease row before the extras file (`_triage_send_id`: one local git start, on that path
+    and no other); a lane reads no lease.
     A send to the newest read's writer does not count when its desktop result says queued or undelivered
     (`undelivered_tool_use_ids`). Delivery is not required there: a send with no result still counts.
     A key path writer, lease or key, counts only for a send whose own result shows delivery (`delivered_tool_use_ids`) or a
@@ -2228,11 +2232,9 @@ def question_problem(records, turn, text, hook):
     newest get_session record carries cs-build:triage is the page writer, not a lane, though its record names a
     parent: it is owner-facing, so its items write to this repo's page passes.
     Cost: nothing past the text check when the turn has no question or sends to the writer. Else the own-record
-    import and a transcript read, only in a session with a remote id. A lane reads no layout and no lease. An
-    owner-facing turn that asks, when the transcript has no meta/page read, reads the lease row first
-    (`_triage_send_id`: one local git start, on this path and no other), then the extras file for the writer key
-    (`layout.page_writer_key`) when no row has a send id, then for the page (`layout.waiting_page`); a send to the
-    lease or key writer returns before the page read."""
+    import and a transcript read, only in a session with a remote id. A lane reads no layout; an owner-facing
+    turn with no counted send reads the extras file for the writer key (`layout.page_writer_key`) first, when the transcript
+    has no meta/page read, then for the page (`layout.waiting_page`); a send to the key writer returns after the first read."""
     if not (offers_a_pick(text) or asks_a_question(text)):
         return "", ""
     writer = page_writer_id(records)
