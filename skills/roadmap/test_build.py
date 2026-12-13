@@ -5152,11 +5152,14 @@ def baked(text, key):
 
 
 class SpotCheckRow(UpkeepFixture):
-    """The upkeep row `test spot check`: the weekly spot check of the added tests (lint/spot_check_pack.py). Its stamp is
-    roadmap/data/meta/test-spot-check.json on the record branch: {"commit": the last commit judged, "time": ISO UTC when the
-    run judged it, "packCount": the packs the run wrote, "packs": [{"pack": id, "score": text, "trusted": bool}, ...]}.
-    Over 7 days old with every pack present and trusted: due, with the pack command for that commit. Any pack untrusted or
-    missing, or the stamp missing or unreadable: unknown. The row shows only in a checkout that holds the plants file
+    """The upkeep row `test spot check`: the weekly spot check of the added tests (lint/spot_check_pack.py). Its last-run file
+    is roadmap/data/meta/test-spot-check.json on the record branch: {"commit": the commit judged, "since": the commit the run
+    started from, "time": ISO UTC when the run judged it, "packCount": the packs the run wrote, "notChecked": the packs that
+    held no plant, "packs": [{"pack": id, "score": text, "trusted": bool}, ...]}.
+    Over 7 days old with every pack present and trusted: due, with the pack command for the commit judged. A pack untrusted,
+    or fewer packs than the run wrote: due, with the pack command from "since". A missing file: due, from the seed commit.
+    A cut-off file, or one that parses but lacks a field: unknown. Each row that reads a whole file ends with the pack tally,
+    "N packs, N checked, N not checked". The row shows only in a checkout that holds the plants file
     (lint/spot_check_labelled.json). The clock is fake (P5)."""
 
     ROW = "test spot check"
@@ -5165,6 +5168,7 @@ class SpotCheckRow(UpkeepFixture):
     OLD = "2026-12-04T14:50:00Z"  # 8 days before NOW: due
     FRESH = "2026-12-06T14:50:00Z"  # 6 days before NOW: not due
     COMMIT = "5bbe377cc4"
+    SINCE = "7f3a9c1e20"  # the commit the run started from
 
     def setUp(self):
         super().setUp()
@@ -5187,8 +5191,9 @@ class SpotCheckRow(UpkeepFixture):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "spot check stamp")
 
-    def last_run_json(self, when, packs=(("p1", "found 2 of 2", True),), count=1):
-        return json.dumps({"commit": self.COMMIT, "time": when, "packCount": count,
+    def last_run_json(self, when, packs=(("p1", "found 2 of 2", True),), count=1, not_checked=0):
+        return json.dumps({"commit": self.COMMIT, "since": self.SINCE, "time": when, "packCount": count,
+                           "notChecked": not_checked,
                            "packs": [{"pack": p, "score": s, "trusted": t} for p, s, t in packs]})
 
     def test_last_run_eight_days_old_with_trusted_packs_is_due_with_the_pack_command(self):
@@ -5207,7 +5212,7 @@ class SpotCheckRow(UpkeepFixture):
         _, out = self.build_from_main()
         count, detail = self.row(out, self.ROW)
         self.assertEqual(count, 0, out)
-        self.assertNotIn("due", detail, "a six-day-old stamp is due:\n" + out)
+        self.assertEqual(detail, "1 packs, 1 checked, 0 not checked", "the green row does not end with the pack tally:\n" + out)
 
     def test_untrusted_pack_is_due_even_when_the_last_run_is_old(self):
         self.plants_file()
@@ -5215,7 +5220,9 @@ class SpotCheckRow(UpkeepFixture):
         _, out = self.build_from_main()
         count, detail = self.row(out, self.ROW)
         self.assertEqual(count, 1, out)
-        self.assertTrue(detail.startswith("due (not trusted: p1)"), "an untrusted pack is not due:\n" + out)
+        self.assertTrue(detail.startswith("due (not trusted: p1; 1 packs, 1 checked, 0 not checked): "),
+                        "an untrusted pack row is not due with its tally:\n" + out)
+        self.assertIn("--since %s " % self.SINCE, detail, "an untrusted pack does not print the command from since:\n" + out)
 
     def test_pack_missing_from_the_last_run_is_due(self):
         self.plants_file()
@@ -5223,8 +5230,10 @@ class SpotCheckRow(UpkeepFixture):
         _, out = self.build_from_main()
         count, detail = self.row(out, self.ROW)
         self.assertEqual(count, 1, out)
-        self.assertTrue(detail.startswith("due (the run wrote 2 packs, the last-run file holds 1)"),
+        self.assertTrue(detail.startswith("due (the run wrote 2 packs, the last-run file holds 1): "),
                         "a pack the run wrote is missing, and the row is not due:\n" + out)
+        self.assertIn("--since %s " % self.SINCE, detail, "fewer packs than the run wrote do not print the command from since:\n" + out)
+        self.assertNotIn(self.COMMIT, detail, "fewer packs than the run wrote print the commit judged:\n" + out)
 
     def test_missing_last_run_is_due(self):
         self.plants_file()
@@ -5233,7 +5242,7 @@ class SpotCheckRow(UpkeepFixture):
         self.assertEqual(count, 1, out)
         self.assertTrue(detail.startswith("due (no last run"), "a missing stamp is not due:\n" + out)
 
-    def test_malformed_last_run_does_not_stop_the_build_and_is_due(self):
+    def test_malformed_last_run_does_not_stop_the_build_and_reads_unknown(self):
         self.plants_file()
         self.last_run('{"commit": "%s", "time": ' % self.COMMIT)  # cut off, as a half-written file is
         self.on_main()
@@ -5242,7 +5251,9 @@ class SpotCheckRow(UpkeepFixture):
         self.assertEqual(code, 0, out + err)
         count, detail = self.row(out, self.ROW)
         self.assertEqual(count, 1, out)
-        self.assertTrue(detail.startswith("due (no last run"), "a cut-off stamp is not read as missing:\n" + out)
+        self.assertTrue(detail.startswith("unknown"), "a cut-off last-run file is not unknown:\n" + out)
+        self.assertIn("cut off", detail, "a cut-off last-run file reads unknown with no cause:\n" + out)
+        self.assertIn("--since 816aaff2d7 ", detail, "a cut-off last-run file does not print the command from the seed:\n" + out)
 
     def test_last_run_that_parses_but_lacks_a_field_reads_unknown(self):
         self.plants_file()
@@ -5259,7 +5270,8 @@ class SpotCheckRow(UpkeepFixture):
         self.last_run(self.last_run_json(self.OLD))
         _, out = self.build_from_main()
         _, detail = self.row(out, self.ROW)
-        self.assertIn("python3 lint/spot_check_pack.py --since %s --head origin/main --out " % self.COMMIT, detail,
+        self.assertIn('git fetch origin main && python3 lint/spot_check_pack.py --since %s --head origin/main --out "$(mktemp -d)/packs"'
+                      % self.COMMIT, detail,
                       "the due row does not print the whole command from origin/main:\n" + out)
 
     def test_no_plants_file_means_no_row(self):
