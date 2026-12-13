@@ -14523,6 +14523,36 @@ class RecordsRebuild(RecordsEnv):
         self.assertIn("`git rm docs/records.md`", out, "the draft step does not name the git rm that settles the conflict:\n" + out)
         self.assertEqual(self.head(), head, "a refused draft step pushed")
 
+    def test_a_conflict_on_a_page_the_base_drops_is_previewed_as_a_removal_and_not_a_repair(self):
+        self.page_base()
+        head = self.head_adds_gap_b()
+        self.on("main", {merge.RECORDS_PAGE: None, ".gitignore": f"{merge.RECORDS_PAGE}\n"}, "untooled push: main drops the page")
+        self.rollup_reads(head)
+        self.flag_follows_branch()
+        rc, out = self.run_merge("7")
+        self.assertEqual(rc, 0, out)
+        base, records = self.preview_line(out, "base"), self.preview_line(out, "records")
+        self.assertIn("removes it from the branch", base, "the base line does not say the merge removes the page from the branch:\n" + out)
+        self.assertIn("drop docs/records.md from the branch", records, "the records line does not say the page leaves the branch:\n" + out)
+        for line in (base, records):
+            self.assertNotIn("repairs it", line, "a line of a dropped page says the merge repairs it:\n" + out)
+            self.assertNotIn("rebuilt", line, "a line of a dropped page says the page is rebuilt:\n" + out)
+        self.assertEqual(self.head(), head, "the preview pushed")
+
+    def test_a_conflict_on_a_page_the_base_drops_beside_a_conflict_on_another_file_is_still_named_and_refused(self):
+        self.page_base()
+        self.head_adds_gap_b()
+        self.on("feat", {"src/app.py": "x = 2\n"}, "feat: edits src/app.py")
+        head = self.head()
+        self.on("main", {merge.RECORDS_PAGE: None, ".gitignore": f"{merge.RECORDS_PAGE}\n", "src/app.py": "x = 3\n"},
+                "untooled push: main drops the page and edits src/app.py")
+        self.rollup_reads(head)
+        self.flag_follows_branch()
+        rc, out = self.run_merge("7")
+        self.assertEqual(rc, 1, "the preview let a conflict on another file pass as a repair of the dropped page:\n" + out)
+        self.assertIn("CONFLICTING", out, "the preview does not report the conflict beside the dropped page:\n" + out)
+        self.assertNotIn("removes it from the branch", out, "the preview calls a conflict on another file a removal of the page:\n" + out)
+
 class RecordsRebuildReal(RecordsEnv):
     """The same seam with the real generator, lint/hook_catalog.py, as merge.RECORDS defaults to it."""
     def test_the_default_generator_is_the_one_in_this_checkout(self):
