@@ -3338,12 +3338,24 @@ def get_record(c, sid=None, tags=None, parent=None):
                             timestamp=OWNER_TS)]
 
 
+TAKE_COMMAND = "~/.claude/bin/lease take coordinator"
+TAKE_TEXT = "lease take coordinator"
+
+
+def take_lines():
+    """A coordinator's start step: the Bash call that takes the coordinator lease, and its success. The Stop's
+    owner-waits check reads the lease only for a transcript that holds TAKE_TEXT (the brief-coordinator step)."""
+    return [bash_call("tu-take", TAKE_COMMAND),
+            tool_result("taken", OWNER_TS, is_error=False, tool_use_id="tu-take")]
+
+
 def as_coordinator(c, sid=None):
-    """The get_session result of the own session (or of sid), with the coordinator lease held for that id in c's repo.
-    The lease is the proof (decision lease): the record carries no tag."""
+    """The take step and the get_session result of the own session (or of sid), with the coordinator lease held for
+    that id in c's repo. The lease is the proof (decision lease): the record carries no tag, and the take step
+    is the text a lease holder's transcript holds."""
     record_id = sid or c.session_id
     hold_lease(c, record_id)
-    return get_record(c, sid=record_id)
+    return take_lines() + get_record(c, sid=record_id)
 
 
 def tagged_by_call(c, add, sid=None):
@@ -3680,6 +3692,22 @@ def case_owner_waits_writes_no_file_and_starts_no_process():
         popens = started.count("subprocess.Popen")
         check("owner waits cost: the run starts at most one process, the lease read", popens <= 1,
               "started: %r" % started)
+        check("owner waits cost (take text): the coordinator's Stop starts the lease read, so the audit sees it",
+              popens >= 1, "started: %r" % started)
+    finally:
+        c.cleanup()
+    # The take step is the text a lease holder's transcript holds. A Stop whose transcript never holds it reads no
+    # lease, even when its session holds the coordinator lease: the text is the precheck in front of the read.
+    c = Case("ow_cost_no_text")
+    try:
+        put(c.handoff_path(), owner_handoff(None))
+        hold_lease(c, c.session_id)
+        plain = get_record(c) + refused_act("tu-r", REFUSED_CMD)
+        nudge(c, 0, lines=plain, via=lambda args, payload: run_audited(c, args, payload))
+        started = audit_events(c)
+        check("owner waits cost (no take text): a Stop whose transcript never holds the take step starts no git "
+              "process and reads no lease, though its session holds the coordinator lease",
+              started.count("subprocess.Popen") == 0, "started: %r" % started)
     finally:
         c.cleanup()
 
@@ -3803,7 +3831,10 @@ def gap_with_decodes(c, lines):
     json.decoder.JSONDecoder.raw_decode = counting
     try:
         with Env(CLAUDE_CONFIG_DIR=c.cfg, CLAUDE_CODE_REMOTE_SESSION_ID=None):
-            reason, err = call_under_test("owner_waits_gap", {"session_id": c.session_id, "transcript_path": tp})
+            # The payload names the case's own checkout. Without cwd the check reads the runner's folder, which is
+            # a real checkout with its own origin.
+            reason, err = call_under_test("owner_waits_gap", {"session_id": c.session_id, "transcript_path": tp,
+                                                            "cwd": c.repo})
     finally:
         json.decoder.JSONDecoder.raw_decode = original
     return reason, err, decodes[0]
@@ -3926,16 +3957,17 @@ def case_owner_waits_odd_message_line_still_blocks():
         c.cleanup()
 
 
-def case_owner_waits_tag_precheck_reads_any_spelling():
+def case_owner_waits_take_text_holder_blocks():
     coordinator_scope(coord_refusal)
-    c = Case("ow_tag_precheck")
+    c = Case("ow_take_text")
     try:
         put(c.handoff_path(), owner_handoff("none"))
         lines = as_coordinator(c) + plain_lines(50) + refused_act("tu-r", REFUSED_CMD)
         reason, err, decodes = gap_with_decodes(c, lines)
-        check("owner waits precheck: a coordinator whose transcript holds no tag text is still blocked, since the "
-              "lease is the proof and no text precheck stands in front of it",
-              err is None and reason is not None,
+        # bool(reason): "" is the no-block answer, and `is not None` would pass on it.
+        check("owner waits take text: a coordinator whose transcript holds the take step is blocked, since the "
+              "lease read runs for that text and the lease is the proof",
+              err is None and bool(reason),
               "error: %r decodes: %r reason: %r" % (err, decodes, reason))
     finally:
         c.cleanup()
@@ -4909,7 +4941,7 @@ def main() -> int:
     case_owner_waits_fenced_comment_keeps_section()
     case_owner_waits_same_head_acts()
     case_owner_waits_odd_message_line_still_blocks()
-    case_owner_waits_tag_precheck_reads_any_spelling()
+    case_owner_waits_take_text_holder_blocks()
     case_owner_waits_tag_spelling_record_blocks()
     case_owner_waits_tag_spelling_set_tags_blocks()
     case_owner_waits_near_miss_tag_stays_quiet()
