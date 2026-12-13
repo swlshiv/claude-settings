@@ -1456,10 +1456,31 @@ class JudgeCalls(unittest.TestCase):
 
     def test_model_caller_passing_its_argv_model_is_no_call(self):
         # A control: the one model caller hands its own `model` argument to the subprocess; callers are judged, not it.
-        text = ("def invoke_model(prompt, model=None, effort=None):\n    return None\n\n\n"
-                "def _run(prompt, model):\n    return ['claude', '-p', '--model', model]\n")
+        text_home = "def invoke_model(prompt, model=None, effort=None):\n    return None\n\n\n"
+        text = text_home + "def _run(prompt, model):\n    return ['claude', '-p', '--model', model]\n"
         code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/decision_watch.py": text}, (self.PROSE_ROW,)))
         self.assertEqual((code, out), (0, ""), "the model caller's own argv is flagged: %r" % out)
+        # The same argv in a file that defines no invoke_model is no model caller. Its `model` is no literal, so it is unknown (exit 2).
+        plain = "def _run(prompt, model):\n    return ['claude', '-p', '--model', model]\n"
+        with self.subTest(file="defines no invoke_model"):
+            self.assertNotIn("def invoke_model", plain)
+            code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/other.py": plain}, (self.PROSE_ROW,)))
+            self.assertEqual(code, 2, "an argv model parameter in a file with no invoke_model is not unknown: %r" % out)
+            self.assertTrue(names_line(out, "hooks/other.py", line_of(plain, "'--model'")), "the unknown argv model is not named: %r" % out)
+        # A helper of that file skips its `effort` parameter only while the parameter is untouched. One that assigns it or gives it a
+        # typed default is not passed in silence. The untouched helper beside them stays clean.
+        call = "    return ['claude', '-p', '--model', model, '--effort', effort]\n"
+        for label, helper in (("assigns its effort parameter", "def _run(prompt, model, effort):\n    effort = effort or 'max'\n" + call),
+                              ("gives its effort parameter a typed default", "def _run(prompt, model, effort='max'):\n" + call)):
+            with self.subTest(helper=label):
+                text = text_home + helper
+                self.assertIn("def invoke_model", text)
+                code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/decision_watch.py": text}, (self.PROSE_ROW,)))
+                self.assertNotEqual(code, 0, "a helper that %s passes in silence: %r" % (label, out))
+                self.assertTrue(names_line(out, "hooks/decision_watch.py", line_of(text, "'--effort'")), "the helper's effort is not named: %r" % out)
+        untouched = text_home + "def _run(prompt, model, effort):\n" + call
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/decision_watch.py": untouched}, (self.PROSE_ROW,)))
+        self.assertEqual((code, out), (0, ""), "a helper's untouched effort parameter is flagged: %r" % out)
 
     def test_bin_script_without_an_extension_is_scanned_for_its_argv_model(self):
         # bin/hook-cap-test runs `claude -p --model MODEL` with no invoke_model. It has no .py extension, so it is found by shebang.
@@ -1492,16 +1513,27 @@ class ModCopies(unittest.TestCase):
                 self.assertTrue(names_line(out, self.MOD, line_of(text, call + "(")), "the mod call %s is not named: %r" % (call, out))
 
     def test_mod_copy_equal_to_its_row_passes(self):
-        # A control: the copy matches the row.
+        # A control: the copy matches the row. A value that holds `effort` and "none" types no effort: `effort` there is one branch
+        # of a ternary, not an entry of the call, so the call passes.
         self.assertEqual(self.run_mod(self.mod("'haiku'")), (0, ""))
+        out = self.run_mod(self.mod("'haiku'", extra='why: ok ? effort : "none", '))
+        self.assertEqual(out, (0, ""), "a ternary that names effort and none is read as a typed effort: %r" % (out,))
 
     def test_mod_call_that_types_an_effort_where_its_row_sets_none_is_red(self):
-        # ROW's effort cell says none set, so its call passes no effort field. A call that types `effort` is red. The control
-        # beside it is test_mod_copy_equal_to_its_row_passes: the same call with no effort field passes.
-        text = self.mod("'haiku'", extra="effort: 'max', ")
-        code, out = self.run_mod(text)
-        self.assertEqual(code, 1, "a mod call that types an effort on a row that sets none passes: %r" % out)
-        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+        # ROW's effort cell says none set, so its call passes no effort field. A call that types `effort` is red under each spelling
+        # of its key: bare, quoted and computed. The control beside it is test_mod_copy_equal_to_its_row_passes: the same call with no
+        # effort field passes. Shorthand `effort,` holds no literal, so the call is unknown (exit 2), never read as none typed.
+        for spelling in ("effort: 'max', ", '"effort": "max", ', '["effort"]: "max", '):
+            with self.subTest(spelling=spelling):
+                text = self.mod("'haiku'", extra=spelling)
+                code, out = self.run_mod(text)
+                self.assertEqual(code, 1, "a mod call that types an effort as %r on a row that sets none passes: %r" % (spelling, out))
+                self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+        with self.subTest(spelling="shorthand"):
+            text = self.mod("'haiku'", extra="effort, ")
+            code, out = self.run_mod(text)
+            self.assertNotEqual(code, 0, "a mod call whose effort is shorthand is read as none typed and passes: %r" % out)
+            self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
 
     def test_mod_call_naming_no_row_is_red(self):
         text = self.mod("'haiku'")
