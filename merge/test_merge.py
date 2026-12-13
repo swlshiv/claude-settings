@@ -3385,11 +3385,27 @@ class CutBranch(Env):
         self.assertNotIn("refs/heads/feat", self.refs())
 
     def test_a_gone_remote_ref_counts_as_deleted(self):
-        self.local_branch(False)
-        sh(self.co, "git", "push", "-q", "origin", "--delete", "feat")
-        out = self.cut(self.head())
-        self.assertIn("origin/feat: already deleted.", out)
-        self.assertNotIn("not deleted", out.split("feat here")[0])
+        # A delete that says the remote ref is gone prints "already deleted". So does a delete that fails with another text while origin lacks
+        # the branch: a race lost to another run, so origin is the one read that tells. The control: the same failure while origin still has
+        # the branch prints "not deleted" with the failure's text. Each row starts from fresh clones, so one row's delete is not the next's origin.
+        real_git, gone_text = merge.git, "unable to delete: the connection reset"
+        rows = (("the delete says the remote ref does not exist, and origin lacks the branch", None, False, "already deleted."),
+                ("the delete fails with another text, and origin lacks the branch", gone_text, False, "already deleted."),
+                ("the delete fails with another text, and origin still has the branch", gone_text, True, "not deleted: " + gone_text))
+        for i, (name, failure, origin_has, want) in enumerate(rows):
+            with self.subTest(delete=name):
+                if i:
+                    self.new_repos()
+                self.local_branch(False)
+                if not origin_has:
+                    sh(self.co, "git", "push", "-q", "origin", "--delete", "feat")
+                def git(cwd, *args, **kwargs):  # only the delete's push is stood in: the reads of origin stay real
+                    if failure and args == ("push", "-q", "origin", "--delete", "feat"):
+                        return 1, failure
+                    return real_git(cwd, *args, **kwargs)
+                with unittest.mock.patch.object(merge, "git", git):
+                    out = self.cut(self.head())
+                self.assertIn("merge: origin/feat: " + want, out.splitlines(), "the delete's line is wrong:\n" + out)
 
     def test_local_only_commits_keep_the_branch(self):
         out = self.cut(self.local_branch(True))
