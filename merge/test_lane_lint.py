@@ -2988,21 +2988,23 @@ class CrossMeasure(LaneFixture):
     # The wide scopes ("all" and the pre-ready "ready") drop a conflicted generated page from a clash: CI and the merge tool rebuild it. The
     # cases call cross_measure in each wide scope, because the lane lint runs scope "lane" and never reads the drop.
 
-    def test_a_clash_only_on_generated_pages_passes_and_prints_the_skipped_line(self):  # the drop: a pair that conflicts only on a generated page
-        page = CATALOG_PAGE
-        head = self.own_writes({page: "lane 7\n"})
-        sib = self.pr_writes(8, {page: "lane 8\n"}, lane_body(OTHER))  # another session's open PR: add/add on the same page
-        self.assertTrue(is_generated_page(page), "precondition: %s is not a generated page, so the case probes nothing" % page)
+    def test_a_clash_only_on_the_generated_index_passes_and_prints_the_skipped_line(self):  # the drop: a pair that conflicts only on the records page and the catalog
+        pages = (merge.RECORDS_PAGE, CATALOG_PAGE)  # the two generated index pages the wide scopes skip
+        head = self.own_writes({page: "lane 7\n" for page in pages})
+        sib = self.pr_writes(8, {page: "lane 8\n" for page in pages}, lane_body(OTHER))  # another session's open PR: add/add on both pages
+        for page in pages:
+            self.assertTrue(is_generated_page(page), "precondition: %s is not a generated page, so the case probes nothing" % page)
         self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
         self.assertEqual(self.clash(sib, "origin/main"), "clean", "precondition: PR 8 does not merge clean with main")
         for scope in ("all", "ready"):
             with self.subTest(scope=scope):
                 fails, reports, stop, printed = self.wide_measure(scope)
-                self.assertEqual(fails, "", "a clash only on the generated page %s refused in scope %s: %s" % (page, scope, fails))
-                self.assertEqual(reports, [], "a clash only on the generated page %s was reported in scope %s: %s" % (page, scope, reports))
-                self.assertEqual(stop, "", "a clash only on the generated page %s stopped in scope %s: %s" % (page, scope, stop))
-                skipped = [line for line in printed.splitlines() if "skipped" in line and page in line]
-                self.assertTrue(skipped, "scope %s printed no skipped-pages line naming %s: %s" % (scope, page, printed))
+                self.assertEqual(fails, "", "a clash only on the generated index %s refused in scope %s: %s" % (pages, scope, fails))
+                self.assertEqual(reports, [], "a clash only on the generated index %s was reported in scope %s: %s" % (pages, scope, reports))
+                self.assertEqual(stop, "", "a clash only on the generated index %s stopped in scope %s: %s" % (pages, scope, stop))
+                for page in pages:
+                    skipped = [line for line in printed.splitlines() if "skipped" in line and page in line]
+                    self.assertTrue(skipped, "scope %s printed no skipped-pages line naming %s: %s" % (scope, page, printed))
 
     def test_a_mixed_clash_refuses_and_names_only_the_real_files(self):  # the keep: a real file beside a generated page keeps the clash
         page = CATALOG_PAGE
