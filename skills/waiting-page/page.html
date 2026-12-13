@@ -295,7 +295,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 /* Options with no picture are one list: thin dividers, one full-width row each, the name with the star, then how, gain and lose on one left edge.
    The row is still the <label> (or, ranked, the label stretched over the row), so a press anywhere on it picks it. The .card prefix outranks the subgrid rows above. */
 .card .opts.rows { grid-template-columns: minmax(0, 1fr); gap: 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
-.card .opts.rows > .opt { grid-row: auto; grid-template-columns: fit-content(calc(100% - 4rem)) minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "head star" "how how" "links links" "tr tr" "rank rank"; gap: 4px 8px; align-content: start; padding: 12px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.card .opts.rows > .opt { grid-row: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "head" "how" "links" "tr" "rank"; gap: 4px 8px; align-content: start; padding: 12px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .card .opts.rows > .opt + .opt { border-top: 1px solid var(--line); }
 .card .opts.rows > .opt:first-child { border-radius: var(--r) var(--r) 0 0; }
 .card .opts.rows > .opt:last-child { border-radius: 0 0 var(--r) var(--r); }
@@ -308,11 +308,11 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .opts.rows .opt > .how { grid-area: how; }
 .opts.rows .opt > :is(.links, .nolinks) { grid-area: links; }
 .opts.rows .opt > .tr { grid-area: tr; }
-.opts.rows .opt > :is(.pick, .nopick) { grid-area: star; align-self: start; justify-self: start; }
-.card .opts.rows .opt > .pick.star { padding: 1px 6px; }
+.opts.rows .opt .lab .nw { display: inline-block; max-width: 100%; }
+.opts.rows .opt .lab .pick.star { display: inline-flex; vertical-align: -3px; margin-inline-start: 6px; padding: 1px 6px; }
 .opts.rows .opt > .rank { grid-area: rank; }
 /* An unticked ranked row has no Up and Down, and keeps no row for them. */
-.card .opts.rows > .opt:has(> .rank.gone) { grid-template-areas: "head star" "how how" "links links" "tr tr"; }
+.card .opts.rows > .opt:has(> .rank.gone) { grid-template-areas: "head" "how" "links" "tr"; }
 .opts.rows .opt > .rank.gone { grid-area: auto; position: absolute; top: 0; left: 0; width: 0; height: 0; overflow: hidden; }
 .opts.rows .opt.ranked > label.head::after { border-radius: 0; }
 
@@ -2246,7 +2246,12 @@ function optCard(it, o, chosen) {
     ? h("input", { type: "checkbox", id, value: o.key, "aria-labelledby": "l-" + sfx, "aria-describedby": desc, checked: sel, onchange: () => toggle(it, o.key) })
     : h("input", { type: "radio", name: "g-" + it.id, id, value: o.key, "aria-labelledby": "l-" + sfx, "aria-describedby": desc, checked: sel, onchange: () => choose(it, o.key),
       onclick: (e) => { if ((eff(it) || {}).choice === o.key) { e.preventDefault(); choose(it, null); } } });
-  const key = h("span", { class: "key" }, letterOf(it, o.key)), lab = h("span", { class: "lab", id: "l-" + sfx }, o.label);
+  // A row keeps no column for the star: it follows the name, in one box with its last word so it never wraps alone. A picture card keeps it in its own cell.
+  // aria-hidden keeps the star out of the option's name; the input's description still reads it.
+  const rows = !hasPics(it);
+  const star = pi >= 0 ? h(rows ? "span" : "div", { class: "pick star", id: "p-" + sfx, "aria-hidden": rows ? "true" : null }, sparkle(), ranked ? h("span", { class: "ord" }, ordinal(pi + 1)) : null) : null;
+  const words = String(o.label == null ? "" : o.label).trimEnd(), cutAt = words.lastIndexOf(" ") + 1;
+  const key = h("span", { class: "key" }, letterOf(it, o.key)), lab = h("span", { class: "lab", id: "l-" + sfx }, rows && star ? [words.slice(0, cutAt), h("span", { class: "nw" }, words.slice(cutAt), star)] : o.label);
   // On a ranked item the tick box holds the rank number.
   const headKids = multi ? [h("span", { class: "tick" + (ranked ? "" : " mark"), "aria-hidden": "true" }, ranked && sel ? String(at + 1) : ""), key, lab] : [key, lab];
   const body = [
@@ -2254,7 +2259,7 @@ function optCard(it, o, chosen) {
       typeof o.note === "string" && o.note.trim() ? h("span", { class: "optnote" }, o.note) : null),
     hasOptLinks(it) ? (linksOf(o).length ? h("div", { class: "links", id: "k-" + sfx }, linksOf(o).map(linkEl)) : h("span", { class: "nolinks" })) : null,
     h("div", { class: "tr", id: "t-" + sfx }, o.widens === true ? h("p", { class: "stake due dwarn widens" }, glyph("due"), h("span", {}, "Goes against your ruling: a repo changes to fit a shared tool, never the tool to fit a repo")) : null, h("div", { class: "gain" + (on("gain") ? " dif" : "") }, mark("gain"), h("span", { class: "s", "aria-label": "You gain" }, "+"), h("span", {}, o.gain), tail("gain")), h("div", { class: "lose" + (on("lose") ? " dif" : "") }, mark("lose"), h("span", { class: "s", "aria-label": "You lose" }, "−"), h("span", {}, o.lose), tail("lose"))),
-    pi >= 0 ? h("div", { class: "pick star", id: "p-" + sfx }, sparkle(), ranked ? h("span", { class: "ord" }, ordinal(pi + 1)) : null) : h("span", { class: "nopick" })];
+    rows ? null : star || h("span", { class: "nopick" })];
   if (!ranked) return h("label", { class: "opt" + (sel ? " sel" : ""), for: id }, pic, input, h("span", { class: "head" }, ...headKids), ...body);
   const n = list.length;
   const mv = (dir) => {
