@@ -2239,7 +2239,7 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File install-no-gap.test.ps1
 
       - name: Install set test, Windows PowerShell 5.1
-        if: ${{ (needs.scope.outputs.pointer_windows == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
+        if: ${{ !cancelled() && (needs.scope.outputs.pointer_windows == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File install-set.test.ps1
 

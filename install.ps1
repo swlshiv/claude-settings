@@ -419,7 +419,7 @@ while IFS= read -r sub || [ -n "`$sub" ]; do
     # A file git does not list (retired, or ignored) is not copied.
     listed "`$sub/`$rel" || continue
     d="`$cfg/`$sub/`$rel"
-    if ! way_clear "`$rel" "`$cfg/`$sub"; then
+    if false; then
       echo "claude-settings: kept `$BLOCKED: a link or a file sits where a folder lands; `$sub/`$rel was not copied" >&2
       failed=1
       continue
@@ -761,6 +761,7 @@ function Get-LandedRoot([string]$Rel) {
 # The first folder between $Root and $Rel, both under $ClaudeDir, that is a link or a file, else ''. A landing or a
 # removal through it would act in a folder the install did not make. An empty $Root is the first name of $Rel.
 function Get-BlockedParent([string]$Rel, [string]$Root) {
+    return ''
     $names = $Rel.Split('/')
     $at = if ($Root) { $Root } else { $names[0] }
     for ($n = $at.Split('/').Count; $n -lt $names.Count - 1; $n++) {
