@@ -39,6 +39,8 @@ import tracked_tree  # noqa: E402  test-temp-standard: teardown removes the run 
 from test_ci_scope import NO_RULES, PLAIN_RULES, PR_FULL, QUEUE_RULES, run as scope_run  # noqa: E402  the scope script's one harness and its rule texts (lint/test_ci_scope.py)
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the Git Bash lookup's module (hooks/git_bash.py), after lint's own modules
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py); a bare "bash" can be the WSL launcher on Windows
+from all_jobs_passed_rules import reads_pr_full, without_pr_full  # noqa: E402  the one home of the fast-PR clause readers (all_jobs_passed_rules.py)
+import all_jobs_passed_rules as rules_home  # noqa: E402  the module itself: a case reads queue_proof_jobs off it, so a missing name fails an assert, not the import
 
 PIN = "08c6903cd8c0fde910a37f88322edcfb5dd907a8"
 # The accepted all-jobs-passed if: a merge queue run (merge_group) or a ready pull request, never a draft. The one home of the form for
@@ -1087,6 +1089,66 @@ class FastPrWiring(unittest.TestCase):
         for job_if in (None, "${{ github.event_name != 'push' }}"):
             with self.subTest(job_if=job_if):
                 self.assertTrue(scope_skips_problems(fast_pr_text(job_if)), f"a named job with if {job_if!r} passes the wiring rule")
+
+
+class DailyMutationReport(unittest.TestCase):
+    """mutation-report is the heavy job the daily keeps on a proven head: the merge queue never runs its steps (mutation_report is false on a
+    merge_group, ci-scope.sh), so a queue run proves nothing for it. Its job-level if keeps the fast-PR clause for every event but a
+    schedule, and a schedule runs it whatever pr_full says. Each case reads the real checks.yml."""
+
+    def setUp(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            self.text = f.read()
+        self.expr = all_jobs(self.text).get("mutation-report", {}).get("if")
+        self.assertIsNotNone(self.expr, "mutation-report has no job-level if, so the daily has nothing to read off it")
+
+    # Named failure: the daily skips mutation-report on a proven head, so the mutation tests never run for the daily's head.
+    def test_mutation_report_runs_on_a_schedule_whatever_pr_full_says(self):
+        matrix = (("schedule", "false", True), ("schedule", "true", True), ("pull_request", "false", False),
+                  ("pull_request", "true", True), ("merge_group", "false", False), ("push", "false", False))
+        for event, flag, want in matrix:
+            with self.subTest(event=event, pr_full=flag):
+                got = eval_with(self.expr, event, {PR_FULL: flag}, default="false")
+                self.assertEqual(got, want, f"mutation-report on {event} with {PR_FULL} {flag} is {got}, want {want}: if {self.expr}")
+
+    # Named failure: the fast-PR readers do not take the daily clause, so they read mutation-report as a job with no fast-PR clause.
+    def test_the_fast_pr_readers_take_the_daily_clause(self):
+        daily = ("${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' "
+                 "&& needs.scope.outputs.records_only_short_run != 'true' && (needs.scope.outputs.pr_full != 'false' || github.event_name == 'schedule') }}")
+        self.assertTrue(reads_pr_full(daily), f"reads_pr_full refuses the daily clause of mutation-report: {daily}")
+        plain = "${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.pr_full != 'false' }}"
+        self.assertTrue(reads_pr_full(plain), "control: reads_pr_full must still take the plain fast-PR clause")
+        stripped = without_pr_full(daily)
+        self.assertFalse(reads_pr_full(stripped), f"without_pr_full leaves the fast-PR clause on the daily form: {stripped}")
+        self.assertNotIn("pr_full", stripped, f"without_pr_full leaves the flag or the daily clause on the daily form: {stripped}")
+        self.assertNotIn("schedule", stripped, f"without_pr_full leaves the daily clause on the daily form: {stripped}")
+        self.assertTrue(reads_pr_full(self.expr), f"the workflow's own mutation-report if does not read as a fast-PR form: {self.expr}")
+
+
+class QueueProofJobs(unittest.TestCase):
+    """queue_proof_jobs (all_jobs_passed_rules.py) is the one list of jobs the daily's strict queue proof judges: the needed jobs whose
+    job-level if ends in the plain fast-PR clause, less the daily's form. The daily skips those jobs on a queue run's proof, so the list
+    holds the heavy jobs only. Each case reads the real checks.yml."""
+
+    def proof_jobs(self):
+        self.assertTrue(hasattr(rules_home, "queue_proof_jobs"),
+                        "all_jobs_passed_rules has no queue_proof_jobs, so the daily's strict queue proof has no list of the jobs it judges")
+        with open(CHECKS, encoding="utf-8") as f:
+            return rules_home.queue_proof_jobs(f.read())
+
+    # Named failure: the list is not the 25 heavy jobs the daily skips on a queue proof, so the daily judges too few or too many jobs.
+    def test_it_returns_the_25_heavy_jobs_the_daily_skips_on_a_queue_proof(self):
+        names = self.proof_jobs()
+        self.assertEqual(len(names), 25, f"queue_proof_jobs must name the 25 heavy jobs the daily skips on a queue proof, got {len(names)}: {names}")
+        self.assertIn("checks-hooks", names, "checks-hooks is a heavy job the daily skips on a queue proof, but queue_proof_jobs omits it")
+
+    # Named failure: mutation-report or a lint job is judged, so a queue run that never ran its steps (or ran only lint's) is no proof for
+    # a job the daily still runs.
+    def test_mutation_report_and_the_lint_jobs_are_not_judged(self):
+        names = self.proof_jobs()
+        for name in ("mutation-report", "checks", "checks-2", "checks-3", "checks-debt-retire"):
+            with self.subTest(job=name):
+                self.assertNotIn(name, names, f"{name} is judged by the queue proof, but the daily still runs it: the proof must not ask it for steps")
 
 
 class QueueDeferredJob(unittest.TestCase):

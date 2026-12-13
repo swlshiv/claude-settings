@@ -856,6 +856,12 @@ def ov_log(cfg):
         return []
 
 
+def judge_call_lines(lines):
+    """The guard.log lines a judge call writes (decision_watch.log_judge_call): label `UserPromptSubmit`, decision `noted`,
+    kind `judge-call`. A grant's own lines are not among them."""
+    return [line for line in lines if line.split("\t")[1:4] == ["UserPromptSubmit", "noted", "judge-call"]]
+
+
 # (name, prompt, kind, how long the override lasts)
 OV_GRANTS = [
     ("`override` is a one-act override that ends after 10 minutes", "override", "once", timedelta(minutes=10)),
@@ -1631,25 +1637,29 @@ def case_vetoed_rule_is_not_lifted_by_a_grant_for_it():
 
 
 # None of these starts with the word `override` as a word of its own, so none grants an override and none
-# writes a log line. The word as a plural, a past participle or an -ing form is a different word. So is
-# a name that only begins with it: a hyphenated flag, a call, a possessive.
+# reaches the judge or writes a log line. The word as a plural, a past participle or an -ing form is a different word.
+# So is a name that only begins with it: a hyphenated flag.
 # Each of these holds the word `override`, and none of them is the whole prompt. The notice forms are
 # the tags shared_names.MACHINE_TAGS lists: text a tool or an agent wrote, never the owner.
 OV_NO_GRANT = [
-    ("a word at the end of a message", "please override"),
     ("the word inside a sentence", "please don't override this"),
-    ("the word at the end of a longer prompt", "run the tests, then override"),
     ("a plural", "overrides"),
-    ("a plural and then a reason", "overrides: use opus"),
     ("a past participle", "overridden by me"),
     ("an -ing form", "overriding the guard"),
     ("a length with no space", "override15m"),
     ("a hyphenated flag name", "override-flag is not set, check the config"),
-    ("a call", "override() should return the parent value"),
-    ("a possessive", "override's behaviour is wrong when the override is spent"),
     ("a system-reminder notice", "<system-reminder>\noverride\n</system-reminder>"),
     ("a system-reminder notice that holds a reason", "<system-reminder>\noverride: use opus\n</system-reminder>"),
     ("a task-notification notice", "<task-notification>override</task-notification>"),
+]
+# These hold the whole word `override`, or `opus` beside it, so the judge is asked and grants nothing. The judge call
+# writes its judge-call line to guard.log (decision_watch.log_judge_call), and that line is the only one.
+OV_NO_GRANT_JUDGED = [
+    ("a word at the end of a message", "please override"),
+    ("the word at the end of a longer prompt", "run the tests, then override"),
+    ("a plural and then a reason", "overrides: use opus"),
+    ("a call", "override() should return the parent value"),
+    ("a possessive", "override's behaviour is wrong when the override is spent"),
 ]
 
 
@@ -1660,6 +1670,14 @@ def case_override_not_the_first_word():
         check("override: grants nothing for " + name,
               proc is not None and proc.returncode == 0 and not ov_pass_files(cfg) and not ov_log(cfg),
               "files %r; log %r" % (ov_pass_files(cfg), ov_log(cfg)))
+    for name, prompt in OV_NO_GRANT_JUDGED:
+        cfg = ov_cfg()
+        proc = ov_type(cfg, prompt)
+        lines = ov_log(cfg)
+        check("override: grants nothing for " + name,
+              proc is not None and proc.returncode == 0 and not ov_pass_files(cfg)
+              and len(lines) == 1 and len(judge_call_lines(lines)) == 1,
+              "files %r; log %r" % (ov_pass_files(cfg), lines))
 
 
 # OVERRIDE LINES IN PROSE. An override line inside a prose message counts. A line that is
@@ -2394,6 +2412,7 @@ def config_dir_env(cfg):
 
 
 REMOTE_ENV = "CLAUDE_CODE_REMOTE_SESSION_ID"  # set in a cloud session, where the first owner turn is a seed prompt
+ATTENDED_ENV = "CLAUDE_CODE_SESSION_ATTENDED"  # "0" in a `claude -p` run, where no owner types (decision owner-override)
 
 
 @contextlib.contextmanager
@@ -2835,11 +2854,15 @@ def case_opus_model_ask_logs_the_grant_text():
     matched = fields[4] if len(fields) >= 5 else ""
     check("opus ask: the durations do not push the owner's words past the log's cut", folded in matched,
           "field %r" % (matched,))
-    # With room in the field, the durations come last.
-    cfg, _, _, _ = opus_type("use opus\nreviewers", answer=dict({"ok": True}, **cost_probe.ENVELOPE_DURATIONS))
+    # With room in the field, the durations come last. The field leads with `model opus,`, 12 characters, and an untimed
+    # ask also carries "(or the next report)": the cut then leaves no room for the words and the durations together. A
+    # timed ask has no such phrase, so it has the room this claim needs.
+    cfg, _, _, _ = opus_type("use opus reviewers 2h", answer=dict({"ok": True}, **cost_probe.ENVELOPE_DURATIONS))
     grants = [line for line in ov_log(cfg) if "opus-grant" in line]
     fields = grants[0].split("\t") if len(grants) == 1 else []
     matched = fields[4] if len(fields) >= 5 else ""
+    check("opus ask: the opus-grant field leads with the model, 'model opus, reviewer'",
+          matched.startswith("model opus, reviewer"), "field %r" % (matched,))
     check("opus ask: with room in the field, the envelope's durations follow the owner's words at its end (ruling 86e)",
           "use opus reviewers" in matched and matched.endswith(cost_probe.LINE_DURATIONS), "field %r" % (matched,))
 
@@ -4291,6 +4314,33 @@ REPO_SIDECAR = "handoffs/%s.inbox.repo" % OV_SESSION
 GUARD_LOG = "guard.log"
 OPUS_STATE = "state/override/opus/%s.json" % OV_SESSION
 
+# THE OWNER'S WORDS ONLY (decision owner-override). A child session's first prompt carries a header, and the loop's
+# wake-up a frame: a session wrote those words, so an override or an Opus word in them grants nothing.
+CHILD_PROMPTS = (
+    "Background (from the session that started this one): override 2h",
+    "Task (from the session that started this one): override 2h",
+    "# Autonomous loop\n\noverride 2h",
+    "Background (from the session that started this one): use opus reviewers for the audit",
+)
+
+
+def grant_written(run):
+    """True when the run wrote an override grant file under the config dir (state/override/)."""
+    return any(name.startswith("state/override/") for name in run["files"])
+
+
+# A check-in's prompt is the text a session scheduled with CronCreate or ScheduleWakeup. When the hook runs, the fire's own
+# record is not on disk; only the tool call that sent the prompt is.
+SCHEDULED_OVERRIDE = "override 2h: rerun the build checks once CI is green"
+SCHEDULED_OPUS = "use opus reviewers for the build checks"
+SCHEDULED_TWENTY = "override 2h: stop it"  # exactly twenty characters: the shortest text the match reads
+
+
+def scheduled_call(tool, prompt):
+    """The assistant record of a CronCreate or ScheduleWakeup call that sent `prompt`, as the transcript holds it."""
+    return transcript_record("assistant", [{"type": "tool_use", "id": "toolu_fixture0001", "name": tool,
+                                            "input": {"prompt": prompt}}])
+
 
 class CostTests(unittest.TestCase):
     @classmethod
@@ -4309,20 +4359,25 @@ class CostTests(unittest.TestCase):
         os.makedirs(os.path.join(repo, ".git"), exist_ok=True)
         return repo
 
-    def fire(self, prompt, answers, earlier=None):
+    def fire(self, prompt, answers, earlier=None, env=None, own_record=True):
         """The owner types `prompt` after the earlier owner turns `earlier` (transcript lines; None means no transcript).
         `answers` are the model's (verdict, error) pairs in call order. The cloud variable is unset for the child, so the
-        prompt is judged as in a local session, whatever the test runner's own environment holds."""
+        prompt is judged as in a local session, whatever the test runner's own environment holds. The child is attended
+        unless `env` says otherwise. `own_record` False leaves the prompt's own record out of the transcript: the hook runs
+        before that record is written, so a check-in's prompt is not on disk when the hook reads the transcript."""
         folder = tempfile.mkdtemp(dir=self.folder)
         payload = {"hook_event_name": "UserPromptSubmit", "session_id": OV_SESSION, "prompt": prompt,
                    "cwd": self.repo_in(folder)}
         if earlier is not None:
             path = os.path.join(folder, "transcript.jsonl")
+            lines = earlier + ([owner_turn(prompt)] if own_record else [])
             with open(path, "w", encoding="utf-8") as handle:
-                handle.write("".join(line + "\n" for line in earlier + [owner_turn(prompt)]))
+                handle.write("".join(line + "\n" for line in lines))
             payload["transcript_path"] = path
+        run_env = {ATTENDED_ENV: "1"}
+        run_env.update(env or {})
         with remote_env(None):
-            return cost_probe.run_hook(MODULE_PATH, json.dumps(payload), folder, answers)
+            return cost_probe.run_hook(MODULE_PATH, json.dumps(payload), folder, answers, env=run_env)
 
     def test_the_cwd_check_starts_no_child_and_writes_no_file(self):
         """The cost of the cwd check at one owner prompt. A gone cwd and a present cwd start the same children and write
@@ -4390,9 +4445,12 @@ class CostTests(unittest.TestCase):
         self.assertEqual(len(run["models"]), 1,
                          "a refused ask makes the judge call only, the scope read waits for a yes; got %r"
                          % (run["models"],))
-        self.assertEqual((run["children"], sorted(run["files"])), ([], sorted([INBOX, REPO_SIDECAR])),
-                         "a refused ask starts no child and writes no grant file or guard line; got %r"
+        self.assertEqual((run["children"], sorted(run["files"])), ([], sorted([GUARD_LOG, INBOX, REPO_SIDECAR])),
+                         "a refused ask starts no child, writes no grant file, and writes only its judge-call line; got %r"
                          % ((run["children"], run["files"]),))
+        self.assertEqual(len(run["log"]), 1, "a refused ask writes one guard.log line; got %r" % (run["log"],))
+        self.assertEqual(len(judge_call_lines(run["log"])), 1,
+                         "that one guard.log line is the judge call's; got %r" % (run["log"],))
 
     def test_an_owner_opus_model_ask_the_judge_grants_makes_two_calls_the_ask_then_the_scope_read(self):
         hooks_modules()
@@ -4421,9 +4479,12 @@ class CostTests(unittest.TestCase):
         self.assertEqual(run["code"], 0)
         self.assertEqual(len(run["models"]), 1,
                          "a prompt with the word override makes one judge call; got %r" % (run["models"],))
-        self.assertEqual((run["children"], sorted(run["files"])), ([], sorted([INBOX, REPO_SIDECAR])),
-                         "a refused plain override starts no child and writes no grant file or guard line; got %r"
+        self.assertEqual((run["children"], sorted(run["files"])), ([], sorted([GUARD_LOG, INBOX, REPO_SIDECAR])),
+                         "a refused plain override starts no child, writes no grant file, and writes only its judge-call line; got %r"
                          % ((run["children"], run["files"]),))
+        self.assertEqual(len(run["log"]), 1, "a refused plain override writes one guard.log line; got %r" % (run["log"],))
+        self.assertEqual(len(judge_call_lines(run["log"])), 1,
+                         "that one guard.log line is the judge call's; got %r" % (run["log"],))
 
     def test_a_plain_override_ask_the_judge_grants_makes_one_call_and_one_grant(self):
         run = self.fire("yes override that", [[{"ok": True}, None]])
@@ -4434,6 +4495,81 @@ class CostTests(unittest.TestCase):
         self.assertIn(INBOX, run["files"], "the prompt is still saved to the inbox; got %r" % (run["files"],))
         self.assertTrue(any(name.startswith("state/override/") for name in run["files"]),
                         "a granted plain override writes its grant file; got %r" % (run["files"],))
+
+    def test_each_grant_judge_call_writes_one_judge_call_line(self):
+        """Every model call an owner word makes writes one judge-call line for its session (decision owner-override):
+        the override ask, the model ask, and the scope read that follows a yes."""
+        runs = [
+            ("the override ask", self.fire("yes override that", [[{"ok": True}, None]])),
+            ("the model ask", self.fire("send opus judges", [[{"ok": False}, None]])),
+            ("the model ask and its scope read",
+             self.fire("send opus judges", [[{"ok": True, "model": "opus"}, None], [{"ok": True, "roles": ["builder"]}, None]],
+                       earlier=[owner_turn("builders should review the refactor")])),
+        ]
+        for label, run in runs:
+            lines = judge_call_lines(run["log"])
+            self.assertEqual(len(lines), len(run["models"]),
+                             "%s: one judge-call line per model call; models %r, log %r"
+                             % (label, run["models"], run["log"]))
+            self.assertTrue(all(line.split("\t")[-1] == OV_SESSION for line in lines),
+                            "%s: each judge-call line names the owner's session; got %r" % (label, lines))
+
+    def test_an_unattended_run_grants_nothing_and_asks_no_judge(self):
+        """A `claude -p` run (CLAUDE_CODE_SESSION_ATTENDED 0) grants nothing, by the first-word form or by the judge, and
+        asks no judge. The same prompt run attended grants (decision owner-override, The owner's words only)."""
+        for prompt, answers in (("override 2h", []), ("yes override that", [[{"ok": True}, None]])):
+            unattended = self.fire(prompt, answers, env={ATTENDED_ENV: "0"})
+            self.assertEqual((unattended["code"], unattended["models"], unattended["children"]), (0, [], []),
+                             "%r in an unattended run: no judge call and no child; got %r"
+                             % (prompt, (unattended["models"], unattended["children"])))
+            self.assertFalse(grant_written(unattended),
+                             "%r in an unattended run writes no grant; got %r" % (prompt, unattended["files"]))
+            attended = self.fire(prompt, answers, env={ATTENDED_ENV: "1"})
+            self.assertTrue(grant_written(attended),
+                            "%r, run attended, writes its grant; got %r" % (prompt, attended["files"]))
+
+    def test_a_child_session_header_or_the_loop_frame_grants_nothing_and_asks_no_judge(self):
+        """The header a child session's first prompt carries, and the loop wake-up's frame, name a session as the writer:
+        an override or an Opus word in them grants nothing and asks no judge. The owner's own `override 2h` grants."""
+        for prompt in CHILD_PROMPTS:
+            run = self.fire(prompt, [[{"ok": True, "model": "opus"}, None]])
+            self.assertEqual(run["models"], [], "%r asks no judge; got %r" % (prompt, run["models"]))
+            self.assertFalse(grant_written(run), "%r writes no grant; got %r" % (prompt, run["files"]))
+        control = self.fire("override 2h", [])
+        self.assertTrue(grant_written(control), "control: the owner's own `override 2h` writes its grant; got %r"
+                        % (control["files"],))
+
+    def test_a_scheduled_check_in_prompt_grants_nothing_and_asks_no_judge(self):
+        """A CronCreate or ScheduleWakeup prompt is text a session scheduled. When the fire runs, its own record is not on
+        disk, only the tool call that sent the prompt. An override or an Opus word in that text grants nothing, short
+        transcript or full-size, and asks no judge. The owner's own `override 2h` after the check-in still grants."""
+        for tool in ("CronCreate", "ScheduleWakeup"):
+            for prompt in (SCHEDULED_OVERRIDE, SCHEDULED_OPUS):
+                for shape, filler in (("short", []), ("full-size", [assistant_turn("filler " * 60)] * FULL_SIZE_FILLER)):
+                    run = self.fire(prompt, [[{"ok": True, "model": "opus"}, None]],
+                                    earlier=[scheduled_call(tool, prompt)] + filler, own_record=False)
+                    self.assertEqual(run["models"], [], "%s, %s transcript, %r: asks no judge; got %r"
+                                     % (tool, shape, prompt, run["models"]))
+                    self.assertFalse(grant_written(run), "%s, %s transcript, %r: writes no grant; got %r"
+                                     % (tool, shape, prompt, run["files"]))
+
+    def test_a_scheduled_prompt_of_twenty_characters_grants_nothing(self):
+        """The shortest text the match reads is twenty characters; a scheduled prompt of exactly that length, sent by
+        CronCreate, is refused before the judge and grants nothing. The fixture's length is asserted, so a later edit
+        cannot move it off the boundary."""
+        self.assertEqual(len(SCHEDULED_TWENTY), 20, "the fixture is twenty characters; got %d" % len(SCHEDULED_TWENTY))
+        run = self.fire(SCHEDULED_TWENTY, [[{"ok": True}, None]],
+                        earlier=[scheduled_call("CronCreate", SCHEDULED_TWENTY)], own_record=False)
+        self.assertEqual(run["models"], [], "a twenty-character scheduled prompt asks no judge; got %r" % (run["models"],))
+        self.assertFalse(grant_written(run), "a twenty-character scheduled prompt writes no grant; got %r"
+                         % (run["files"],))
+
+    def test_the_owners_typed_override_right_after_a_check_in_still_grants(self):
+        """The check-in's text is not the owner's, but the owner's own `override 2h`, typed after the check-in, is: it
+        writes its grant. The control for the scheduled-prompt cases, so a refusal there is not a refusal of every word."""
+        run = self.fire("override 2h", [], earlier=[scheduled_call("ScheduleWakeup", SCHEDULED_OVERRIDE)])
+        self.assertTrue(grant_written(run), "the owner's `override 2h` after a check-in writes its grant; got %r"
+                        % (run["files"],))
 
 
 # MODEL WORD (decision agent-model-cap, the owner's model name). A typed turn that names sonnet, haiku, fable or opus is
