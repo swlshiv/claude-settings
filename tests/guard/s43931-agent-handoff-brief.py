@@ -12,6 +12,7 @@ AB_AGENT = "e91c4a7d2b5f0836"                   # the agent's id on its payload 
 AB_DIR = os.path.join(ROOT, "ab-brief")         # the parent transcripts and the agent files beside them
 AB_NAMED_T = os.path.join(AB_DIR, "named", "session.jsonl")   # the parent transcript whose spawn names the handoff
 AB_PLAIN_T = os.path.join(AB_DIR, "plain", "session.jsonl")   # the parent transcript whose spawn names no handoff
+AB_SPAWN_T = os.path.join(AB_DIR, "spawn-only", "session.jsonl")  # its agent has no transcript of its own: the spawn's prompt is the brief
 AB_OTHER = os.path.join(ROOT, "ab-notes.md")    # another file, not a session handoff
 AB_HANDOFF = hs_handoff(HS_CFG)                 # the parent session's handoff under the installed prompt
 AB_BRIEF_NAMED = "Prior work: none. Rewrite the session handoff at %s whole, keeping every section." % AB_HANDOFF
@@ -23,15 +24,17 @@ AB_WF_AGENT = "5b1e0d3c9a7f2b64"                                # a workflow age
 AB_WF_OK_AGENT = "9c4f2a8e1d6b3075"                             # a workflow agent whose brief names the handoff
 
 
-def ab_brief_transcript(path, brief):
+def ab_brief_transcript(path, brief, own=True):
     """The parent transcript: the Agent spawn with `brief` as its prompt, then its launch result naming AB_AGENT. The
-    agent's own transcript holds the same brief as its first user record."""
+    agent's own transcript holds the same brief as its first user record, unless `own` is False and it has none."""
     spawn = {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Agent",
                                                             "input": {"description": "brief", "prompt": brief}}]}}
     launch = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1",
                                                         "content": "Async agent launched. agentId: " + AB_AGENT}]},
               "toolUseResult": {"isAsync": True, "agentId": AB_AGENT}}
     write(path, json.dumps(spawn) + "\n" + json.dumps(launch) + "\n")
+    if not own:
+        return
     agent_file = os.path.join(os.path.dirname(path), "session", "subagents", "agent-%s.jsonl" % AB_AGENT)
     write(agent_file, json.dumps({"type": "user", "message": {"content": [{"type": "text", "text": brief}]}}) + "\n")
 
@@ -39,6 +42,7 @@ def ab_brief_transcript(path, brief):
 def _build_ab():
     ab_brief_transcript(AB_NAMED_T, AB_BRIEF_NAMED)
     ab_brief_transcript(AB_PLAIN_T, AB_BRIEF_PLAIN)
+    ab_brief_transcript(AB_SPAWN_T, AB_BRIEF_PLAIN, own=False)
     write(AB_HANDOFF, hs_text())                # on disk, so an Edit of it is an edit of the handoff
     for agent, brief in ((AB_WF_AGENT, AB_BRIEF_PLAIN), (AB_WF_OK_AGENT, AB_BRIEF_NAMED)):
         run = os.path.join(AB_DIR, "wf", "session", "subagents", "workflows", "run1", "agent-%s.jsonl" % agent)
@@ -50,9 +54,9 @@ lazy_fixture([AB_DIR], _build_ab)
 add("agent-handoff-brief: an agent's Write to its parent's handoff, whose brief names no handoff, is refused, naming the handoff",
     "deny", AB_RULE, tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_AGENT,
     transcript=AB_PLAIN_T, carries=(AB_HANDOFF,), file_path=AB_HANDOFF, content=hs_text())
-add("agent-handoff-brief: an agent's Edit of its parent's handoff, whose brief names no handoff, is refused, naming the handoff",
+add("agent-handoff-brief: an agent with no transcript of its own, whose parent's spawn names no handoff, is refused on its Edit, naming the handoff",
     "deny", AB_RULE, tool="Edit", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_AGENT,
-    transcript=AB_PLAIN_T, carries=(AB_HANDOFF,), file_path=AB_HANDOFF,
+    transcript=AB_SPAWN_T, carries=(AB_HANDOFF,), file_path=AB_HANDOFF,
     old_string="# Handoff", new_string="# Handoff (edited by the agent)")
 add("agent-handoff-brief: the main session's Write to its handoff passes, silently",
     "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, silent=True,
