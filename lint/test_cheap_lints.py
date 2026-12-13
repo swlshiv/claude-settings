@@ -1067,6 +1067,7 @@ class CodeCheckReady(unittest.TestCase):
         row = [line for line in lines if line.startswith("unknown %s" % CODE_CHECK)]
         self.assertTrue(row, "the ready run printed no `unknown Code check` line with pipx absent: %r" % lines)
         self.assertIn("pipx", row[0], "the unknown Code check line does not name the missing tool: %r" % row[0])
+        self.assertIn("install pipx", row[0], "the unknown Code check line does not say how to install pipx: %r" % row[0])
         self.assertEqual(rc, 2, "a ready run with an unknown check did not exit 2: %r" % lines)
 
     def run_with_pipx(self, lane_text, body):
