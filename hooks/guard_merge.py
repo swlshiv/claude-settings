@@ -972,7 +972,8 @@ def shell_hit(call):
 # A commit that finishes a merge of the base into a lane that edited a page the base removed (a modify/delete conflict) is refused when it
 # keeps the page, for each page of IGNORED_PAGES: the page is in the commit's index, or an earlier `git add` in the call reaches it, MERGE_HEAD lacks
 # it, and the base lists and lacks it (`_merge_keeps_ignored_page`). The page is no copy of HEAD's or the base's: it would put the page back on main.
-# The remedy is `git rm <page>`. A plain commit on a lane that inherited the page and edited none is no hit. Not read: `git merge --continue`;
+# The remedy is `git rm <page>`: an earlier `git rm` of the page in the same call takes it out of what `git add -A` reaches (`git rm <pages> && git add -A && git commit` passes), until a later
+# `git add` names it again or the generator runs; a `git rm` segment costs one `git rev-parse --show-toplevel`. A plain commit on a lane that inherited the page and edited none is no hit. Not read: `git merge --continue`;
 # `lint/hook_catalog.py --check` refuses a tree that tracks a page its own .gitignore lists, so CI backstops that form and the revert that restores a page.
 # Cost: a commit in a repo whose base has no page adds one `git ls-files` (a tracked-page read, and a page's hash when the working
 # copy rides in); the base's .gitignore (one `git ls-tree`, then one `git cat-file`) and the lint import are read only when that commit holds a page of its own.
@@ -1256,10 +1257,13 @@ def records_page_hit(stripped: str, cwd: str) -> str:
     staged_ignore = False   # an earlier `git add` reaches the root .gitignore, so the commit holds its working copy
     forced = False   # an earlier `git add -f` reaches the page, so it stages a page that .gitignore lists
     added = set()   # the pages of IGNORED_PAGES an earlier `git add` reaches
+    removed = set()   # the pages of IGNORED_PAGES an earlier `git rm` takes off the tree and nothing since has put back
     for segment in split_segments(stripped):
         call = git_call_of(segment) if segment.strip() else None
-        if call is None or call[0] not in ("add", "commit"):
-            generated = generated or (call is None and bool(segment.strip()) and _runs_generator(segment))
+        if call is None or call[0] not in ("add", "commit", "rm"):
+            if call is None and bool(segment.strip()) and _runs_generator(segment):
+                generated = True
+                removed.clear()   # the generator writes the pages again, so a later `git add -A` reaches them
             continue
         c_target = _segment_git_c_target(segment_tokens(segment) or [])
         root = command_root(stripped, cwd)
@@ -1268,17 +1272,27 @@ def records_page_hit(stripped: str, cwd: str) -> str:
         if done is None or done.returncode != 0 or not done.stdout.strip():
             continue
         top = os.path.normpath(done.stdout.strip())
+        if call[0] == "rm":
+            # A page `git rm` takes off the tree is no page a later `git add -A` reaches, and no page the commit keeps. `-n` removes nothing.
+            if not any(a in ("-n", "--dry-run") for a in call[1]):
+                gone = {rel for rel in IGNORED_PAGES if _names_page(_add_shape(call[1])[1], where, top, rel)}
+                removed |= gone
+                added -= gone
+            continue
         if call[0] == "add":
             whole, specs = _add_shape(call[1])
             staged = staged or whole or _names_page(specs, where, top)
             staged_ignore = staged_ignore or whole or _names_page(specs, where, top, ".gitignore")
             forced = forced or (_add_forces(call[1]) and (whole or _names_page(specs, where, top)))
-            added |= {rel for rel in IGNORED_PAGES if whole or _names_page(specs, where, top, rel)}
+            named = {rel for rel in IGNORED_PAGES if _names_page(specs, where, top, rel)}
+            added |= {rel for rel in IGNORED_PAGES if rel in named or (whole and rel not in removed)}
+            removed -= named   # a page named again after the `git rm` is put back
             continue
         all_flag, specs = _commit_shape(call[1])
         # The working tree's page rides in when a path names it, or (no paths) an add reached it, or
         # `-a` meets a tracked page. A commit with paths ignores the index.
         working = _names_page(specs, where, top) if specs else staged or (all_flag and _page_tracked(top))
+        working = working and RECORDS_PAGE not in removed   # the commit holds the page's removal, not its working copy
         if specs and not working:
             continue
         base = resolve_default_base(top)

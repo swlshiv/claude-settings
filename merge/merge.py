@@ -6117,6 +6117,7 @@ def preview(root, cfg, cfgrel, n, host, lock, info=None, unknown_ok=""):
         say(f"merge: #{n} is a draft. This is a preview only; --confirm on a draft is the records step, and it never merges.")
     base = info["base"]
     resumed = trailer = records = None
+    dropped = []  # the pages a conflict repair removes from the branch (off_main_pages), read only when the head conflicts
     tmp, wt = open_worktree(root, info, base)  # the same tree confirm checks
     try:
         repair = page_repair(wt, f"origin/{base}", info)  # as confirm reads it: a conflict on the records page alone is named as repaired, any other refuses
@@ -6126,7 +6127,12 @@ def preview(root, cfg, cfgrel, n, host, lock, info=None, unknown_ok=""):
             refuse_dropped_lane(wt, f"origin/{base}", info["head"], unknown_ok)
             if repair:
                 stale = stands = None
-                current = f"{info['head'][:9]} conflicts with origin/{base} on {RECORDS_PAGE} alone. --confirm repairs it and keeps the proof the head already has."
+                dropped = off_main_pages(wt, f"origin/{base}")  # as confirm reads it: pages the base keeps off main leave the branch, so the repair is no page commit
+                if dropped:
+                    current = (f"{info['head'][:9]} conflicts with origin/{base} on {', '.join(dropped)}, which left {base}. --confirm merges {base} in and removes "
+                               f"{'it' if len(dropped) == 1 else 'them'} from the branch. That merge is no clean merge of {base}, so the proof the head has does not carry over it.")
+                else:
+                    current = f"{info['head'][:9]} conflicts with origin/{base} on {RECORDS_PAGE} alone. --confirm repairs it and keeps the proof the head already has."
             else:
                 stale, stands = holds_base(wt, f"origin/{base}", info["head"])
                 current = stale and ("BEHIND: " if "does not hold" in stale else "UNKNOWN: ") + stale + " --confirm refuses it."
@@ -6140,7 +6146,13 @@ def preview(root, cfg, cfgrel, n, host, lock, info=None, unknown_ok=""):
                 resumed = own_claim(wt, sc, f"origin/{base}")
                 trailer = do_claim(wt, sc, f"origin/{base}")  # as confirm: a record still pending is claimed over a resumed claim too
             records = "rebuild docs/records.md" if rebuild_records(wt) else "current"  # after the claim, as confirm does
-            if repair:  # the conflict is the records page's: confirm repairs it, so the page's own state adds no line
+            if repair and dropped:  # the pages left main: confirm removes them from the branch (drop_pages) and stops after its push
+                names = ", ".join(dropped)
+                records = (f"drop {names} from the branch: --confirm pushes one merge commit of the base that removes {'it' if len(dropped) == 1 else 'them'} (no page commit), "
+                           "then stops: that head needs a run of its own, so run --confirm again when its checks are green"
+                           if not (info["draft"] or trailer or resumed or head_claim(wt)) else
+                           f"the conflict on {names} is repairable, but a claim to make or resume stays: --confirm refuses it as CONFLICTING")
+            elif repair:  # the conflict is the records page's: confirm repairs it, so the page's own state adds no line
                 records = ("repair the conflict on docs/records.md: --confirm pushes the base's page, a clean merge of the base and the rebuilt page, and merges those three commits on the proof the head already has, in the one run"
                            if not (info["draft"] or trailer or resumed or head_claim(wt)) else
                            "the conflict on docs/records.md is repairable, but a claim to make or resume stays: --confirm refuses it as CONFLICTING")
