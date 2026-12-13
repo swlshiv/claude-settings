@@ -17,9 +17,8 @@ prints that agent's brief instead: the `## ` headings are BRIEF_FIELDS (hooks/sh
 sections of the same template, and the lane-only lines stay out. An explore brief has Task, Files, Rulings and Report cap
 only; a plan brief adds the premise form (decision premise-format). A template line that starts `[lane] `, `[agent] ` or
 `[plan] ` prints, tag cut off, only in that kind of brief. A brief's first line is the marker the role needs (`Round N of 3`
-from `--round N` for a builder or reviewer when N is 2 or 3, `Fix check` for a fix verifier, `Guard or check: yes` when a
-`--files` path is a guard module). A fix verifier's brief also has a `Guard or check:` line (yes for a guard module, else a
-placeholder for the coordinator) and a finding line after its marker. `--files` lists the paths under Files and puts the suites `mutate_guard.py --tests-for` names
+from `--round N` for a builder or reviewer when N is 2 or 3, `Fix check` for a fix verifier). A fix verifier's brief also has a
+finding line after its marker. `--files` lists the paths under Files and puts the suites `mutate_guard.py --tests-for` names
 for each under Done-check. `--prior-work` fills the Prior work line; `--transcript F` is the session transcript the guard
 reads to back a `none found for ...` there, so a none with no search in it exits 3. `--json` prints {prompt, subagent_type, model,
 effort}, the model and effort from the round rows and the role rows of decision agent-model-cap. The brief is judged by
@@ -47,7 +46,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.append(os.path.join(ROOT, "hooks"))
 import _nowindow  # noqa: E402  the one home for starting a child process with no console window
 from guard_core import PRIOR_WORK_EXEMPT_ROLES  # noqa: E402  the one list of roles that name no prior work
-from shared_names import BRIEF_FIELDS, FIX_CHECK_MARKER, REVIEW_GUARD_MARKER  # noqa: E402  glossary-ok: the name is the code's own; the rename to fix verifier is not built
+from shared_names import BRIEF_FIELDS, FIX_CHECK_MARKER  # noqa: E402  glossary-ok: the name is the code's own; the rename to fix verifier is not built
 
 TEMPLATE = os.path.join(HERE, "..", "templates", "brief.md")  # the one template
 FILES_MARKER = "<coordinator names the files>"
@@ -190,7 +189,6 @@ ROUND_ROLES = ("builder", "reviewer")  # a brief for these may open with `Round 
 EXPLORE_FIELDS = ("Task", "Files", "Rulings", "Report cap")  # a read-only search has no failure classes or done check
 EXPLORE_DROPS = ("Fences:", "For test or merge changes")  # Task lines of a role that changes nothing
 GRANT_PREFIX = "Grant:"  # a line of the step's Why that grants the lane something; a role's brief never carries it
-GUARD_LINE_UNKNOWN = "Guard or check: <coordinator names yes or no>"  # a fix verifier's line when no --files path is a guard module
 FINDING_LINE = "Finding: <coordinator names the finding the fix answers>"
 ROLE_TASK_LINE = {  # the line a role's Task adds, for the coordinator to fill
     "test-author": "Old sha for the red run: <coordinator names the base commit>",
@@ -222,12 +220,6 @@ def template_sections():
     return sections
 
 
-def guard_module_files(files):
-    """The `--files` paths that are a guard module: a row of mutate_guard.GUARD_MODULE_FAMILIES, the one home of them."""
-    import mutate_guard
-    return [f for f in files if os.path.normpath(f).replace(os.sep, "/") in mutate_guard.GUARD_MODULE_FAMILIES]
-
-
 def suites_for(files):
     """The sorted suites `mutate_guard.py --tests-for` names for the `--files` paths, each once. A run that fails adds
     `unknown (...)` for that path, never a silent gap."""
@@ -245,22 +237,16 @@ def suites_for(files):
     return sorted(suites) + unknown
 
 
-def role_markers(role, rnd, files):
-    """The lines a role's brief opens with, in order: its round or fix-check marker, then the guard marker. A fix
-    verifier's brief always has a `Guard or check:` line (yes for a guard module, else a placeholder for the coordinator) and a finding
+def role_markers(role, rnd):
+    """The lines a role's brief opens with, in order: its round or fix-check marker. A fix verifier's brief also has a finding
     line, so the verifier knows what it checks."""
-    guard = guard_module_files(files)
     lines = []
     if role == "fix-verifier":
         lines.append(FIX_CHECK_MARKER)  # glossary-ok: the name is the code's own; the rename to fix verifier is not built
-        # Only a guard module row proves `yes`; no row proves nothing about `no`, so the coordinator names it.
-        lines.append(REVIEW_GUARD_MARKER if guard else GUARD_LINE_UNKNOWN)
         lines.append(FINDING_LINE)
         return lines
     if role in ROUND_ROLES and rnd > 1:
         lines.append("Round %d of 3" % rnd)
-    if guard:
-        lines.append(REVIEW_GUARD_MARKER)
     return lines
 
 
@@ -314,7 +300,7 @@ def role_brief(slug, role, repo=".", ref=ruled_store.STORE_REF, topic=None, cap=
         "Done-check": role_done_check(first("Done-check"), files),
         "Report cap": first("Report cap"),  # the template's `[agent]` line: an agent has no triage, coordinator or other repo
     }
-    head = role_markers(role, rnd, files)
+    head = role_markers(role, rnd)
     fields = EXPLORE_FIELDS if role == "explore" else BRIEF_FIELDS
     return "".join(line + "\n" for line in head) + ("\n" if head else "") \
         + "\n\n".join("## %s\n\n%s" % (name, bodies[name]) for name in fields) + "\n"
@@ -329,15 +315,15 @@ def refused(role, text, transcript=""):
         raise BriefRefused("%s: %s" % (hits[0][0], hits[0][1]))
 
 
-def role_row(role, rnd, files):
-    """(subagent_type, model, effort) of one role. The round row wins over the role row (decision agent-model-cap); a
-    reviewer's first-round row follows the guard marker. Any part the record does not give is "unknown"."""
+def role_row(role, rnd):
+    """(subagent_type, model, effort) of one role. The round row wins over the role row (decision agent-model-cap).
+    Any part the record does not give is "unknown"."""
     import guard
     agent = ROLE_AGENT[role]
     if role == "fix-verifier":
-        key = (guard.ROLE_ROUND_FIX, "other")
+        key = (guard.ROLE_ROUND_FIX,)
     else:
-        key = (str(rnd), "guard" if role == "reviewer" and rnd == 1 and guard_module_files(files) else "other")
+        key = (str(rnd),)
     for pointer in (guard.pointer_checkout(), ROOT):
         rounds = guard.role_round_table(pointer)
         models, efforts = guard.role_model_table(pointer) or {}, guard.role_effort_table(pointer) or {}
@@ -345,8 +331,8 @@ def role_row(role, rnd, files):
         model = guard.role_round_model(rounds, agent, *key) or models.get(spelled)
         if not model:
             continue
-        row = next((r for r in guard.role_round_rows(pointer) or () if (r[0], r[1], r[2]) == (agent,) + key), None)
-        cell = row[4].strip().strip("|").split("|")[3] if row else ""
+        row = next((r for r in guard.role_round_rows(pointer) or () if (r[0], r[1]) == (agent,) + key), None)
+        cell = row[3].strip().strip("|").split("|")[3] if row else ""
         word = guard.ROLE_FIRST_WORD.match(cell.replace("`", ""))
         effort = word.group(1).lower() if word else efforts.get(spelled)
         return agent, model, effort or "unknown"
@@ -394,7 +380,7 @@ def main(argv):
         print("brief_from_step: %s" % e, file=sys.stderr)
         return 3
     if a.json:
-        agent, model, effort = role_row(a.role, a.rnd or 1, a.files)
+        agent, model, effort = role_row(a.role, a.rnd or 1)
         sys.stdout.write(json.dumps({"prompt": out, "subagent_type": agent, "model": model, "effort": effort}) + "\n")
     else:
         sys.stdout.write(out)

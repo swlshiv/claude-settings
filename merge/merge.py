@@ -53,31 +53,28 @@
                           runner gets the `combine_train.py --build` command and any other session is told to hand them to the batch runner; otherwise they merge alone. Each line gives the verdict's reason. A member whose head
                           clashes with this one (`git merge-tree`) is named. A failed read, a failed fetch of heads for the clash read, or a merge-tree answer of unknown prints one line saying so. A hint only: no verdict and no exit code changes. Cost: one GET, and on a non-empty queue one ready-list read, up to four reads for the verdict's measures (combine_train.read_measures) and, on a fold, the member runs.
   merge --unlock [branch] remove the merge lock on the branch (default: the default branch). Never checks the holder. A cloud run reads the lock first and skips one already released.
-  merge <pr> --review-record --head SHA --kind K --guard yes|no [--round N:ROLE:MODEL:VERDICT ...]
+  merge <pr> --review-record --head SHA [--kind docs-only] [--round N:ROLE:MODEL:VERDICT ...]
                           [--fix-check HEAD:reviewer:MODEL:PASS|FAIL] [--net-value V] [--grant "#PR, item N x, owner, YYYY-MM-DD HH:MM CST|CDT"]
-                          [--accepted "RULING_ID,YYYY-MM-DD HH:MM CST|CDT"]
-                          print the review record for the head SHA that was reviewed. It refuses a Kind or Guard that the diff contradicts. Stops (exit 1) when the PR's live head is another
+                          print the review record for the head SHA that was reviewed. --kind docs-only (omitted: a normal change) prints a `Kind: docs-only` line and owes no round; it refuses (exit 1) a diff that touches a file that is not a doc. Stops (exit 1) when the PR's live head is another
                           sha. Posts nothing: the lane posts it as a PR comment. --fix-check adds the optional `Fix check:` line after
                           the rounds; HEAD is the reviewed head the fix diff starts from, and differs from SHA. It refuses (exit 2)
                           unless HEAD is the Head of an earlier record on the PR (the newest, or an older one when the new record carries its rounds; see older_start_record), read from the PR's issue comments since the PR opened, and that record
                           has no Fix check line or a PASS one (owner item 741); after a PASS one, when SHA is a merge commit (a fix after a merge of main), that record reads done and HEAD is an ancestor of SHA
                           (the fix verifier reviews every commit since HEAD) and SHA's second parent is on the base, with no edit beyond git's own merge (a merge that conflicts may edit its conflicted paths only).
                           The fix check's MODEL must be sonnet (exit 2 otherwise), and a reviewer's later rounds must equal their round row's model.
-                          The first round takes its row's model (the `1 guard` row with --guard yes, else the `1 other` row), or `unknown`; a first-round model
+                          The first round takes its row's model, or `unknown`; a first-round model
                           below its row prints with a stderr flag and is not refused.
                           A review log stays done when the live head differs from its Head only by clean merges of main: each
                           commit after Head is a merge with two parents, its second parent on main and its tree `git merge-tree --write-tree` of them.
                           Any commit with one parent ends the walk as stale. `merge --reviewed` proves it
                           (live_review_state). A read or a merge-tree that cannot run, such as a commit the checkout lacks after one fetch, keeps
                           the record stale and the line says unknown; the fix verifier then refuses. Any other difference keeps today's rules.
-                          --accepted adds the optional `Owner accepted: <ruling id>, <time>` line directly before Net value. The id must be own-<PR>-<letters>
-                          for this PR. For a negative record, at its own Head only, `merge --reviewed` reads that ruling through the ruled store reader (two git
-                          starts, no fetch: this checkout's origin/roadmap; the entry must be open, checked, and name its own id) and then reads the record as at
-                          Net value zero; a ruling it cannot prove keeps the hold. A clean merge of main or a new head needs a new record.
+                          A negative Net value reads open and never done, and nothing lifts it: the part that makes main worse does not land, and the lane puts
+                          it in a new pull request with its own three rounds (decision hold-unsafe-after-round-3).
                           A replacement PR with no log of its own starts the fix check from its source's newest log when the trees match, or the live tree is
                           a clean merge of main into the Head (see --reviewed).
                           The refusal of a restarting record offers, in order, carry by tree (this head holds the tree the earlier record reviewed: a new PR
-                          whose body says `Replaces #N`), a fix verifier on the delta (the trees differ and no fix check failed), then a new branch as the last resort.
+                          whose body says `Replaces #N`), a fix verifier on the delta (the trees differ and no fix check failed) or, after a failed fix check, the next full round, then a new branch as the last resort.
   merge --reviewed        one line per open PR, with its review state (bad when the newest record does not parse; no record when it has none),
                           its one next act, owner and age (`; next: ACT, owner OWNER, age Nh[, RED]`; ACT is batch, in #N (a done lane that open integration PR #N carries), lane round N, fix check,
                           fresh full review, waits on debt:SLUG|page:ID, batch run, blocked on #N, lane lint or none; RED when the act is batch or batch run over its limit
@@ -92,7 +89,7 @@
                           of its Head equals the tree of the live head, or the live tree is git's clean merge of that Head and main's current tip
                           exactly (carry_source, carries_by_tree). #M's lane-lint PASS counts for it on the equal-tree test only (lint_carried, which the
                           join's lint check, `--reviewed` and `--release-check` call). Trees are compared, never head shas. The carried record reads as
-                          it reads at its own Head: held stays held and a failed fix check stays open; its why says `carried from #M by tree`. #M may be
+                          it reads at its own Head: a negative net value and a failed fix check stay open; its why says `carried from #M by tree`. #M may be
                           closed. The record's carry (carry_source) is read the same way by `--reviewed`, `--release-check` and the fix check of `--review-record`.
                           Cost: for a PR that names a source and has no record or lint of its own, one paged read of issue M's comments (once a run)
                           and two commit reads; when the trees differ, also one `git fetch origin <main>` a run (at most one), then four git rev-parse
@@ -479,12 +476,6 @@ WORKFLOW_READ_CITE = "(decision private-repos-no-ci, the workflow files on the b
 HEAD_STAMP_CITE = "(decision private-repos-no-ci, a setup PR's own stamp that turns CI off is read and checked in full, so a broken one stops the merge)"
 HEAD_CONFIG_CITE = "(decision config-lands-after-its-reader, a merge config change that needs new tool code lands in a second pull request, after the stable branch holds that code)"
 HEAD_VALUE_CITE = "(decision config-lands-after-its-reader, a head config value that no version of the merge tool takes is fixed in the file and pushed)"
-# The paths a review record's `--guard no` refuses: the rule dirs, then the tool and the hooks, as folder prefixes. GUARD_FILES match a whole path.
-# It reads RULE_DIRS, never a copy.
-GUARD_PATHS = stale_cites.RULE_DIRS + ("merge/", "githooks/")
-GUARD_FILES = ("settings.json",)
-# The model record is a guard path too: its round rows set the model each reviewer runs on, so a docs-only edit of them is a guard change
-# (decision agent-model-cap). guard_hits builds its path from the layout's decisions folder and the guard's file name.
 REVIEW_CITE = "(decision pr-review-record, a review record names the head it reviewed and only an open pull request takes one)"
 OFF_CITE = "(decision standing-merge-grant, the owner's grant for a repo decides whether a session merges there)"
 TYPE_LABEL_CITE = "(decision pr-ledger, the merge tool alone sets a pull request's type labels, and a failed label write is reported as unknown and never stops the run)"
@@ -7528,7 +7519,8 @@ def lint_passed(bodies):
 LINT_NOT_READY ={"none": ("no lint", "no lane-lint PASS names this head"), "fail": ("lint fail", "the lane-lint at this head is FAIL"),
                   "unknown": ("lint unknown", "the lane-lint comment for this head has no readable Result")}  # lint_state -> (state word, why)
 REVIEW_CI_LINE = "CI: read live by merge --reviewed"  # the comment never stores CI state
-REVIEW_KINDS, REVIEW_GUARDS = ("normal", "delete-only", "docs-only"), ("yes", "no")
+REVIEW_KINDS = ("normal", "docs-only")  # docs-only is the one kind a record names; a change with no Kind line is normal (owner page item 1065 asks whether docs-only stays)
+REVIEW_KIND_READ = {"normal": "normal", "delete-only": "normal", "docs-only": "docs-only"}  # the Kind values a record may hold; a stale delete-only reads as normal
 REVIEW_ROLES, REVIEW_VERDICTS = ("reviewer", "design-reviewer"), ("PASS", "FAIL", "PARTIAL")
 REVIEW_NETS = ("not owed", "zero", "positive", "negative")
 REVIEW_MODEL = r"[A-Za-z0-9][A-Za-z0-9._-]*"
@@ -7538,30 +7530,27 @@ REVIEW_GRANT = r"item \d+ [a-z], owner, \d{4}-\d{2}-\d{2} \d{2}:\d{2} (?:CST|CDT
 REVIEW_GRANT_RULING = r"own-(\d+)-[a-z]+"  # the other form of a grant's cite: an open ruling of the pull request (grant_pr binds the number, ruling_cite_unproven reads the store)
 REVIEW_GRANTED_FLOOR = "haiku"  # the lowest model a granted round past REVIEW_LAST_ROUND may run beside its row's (ruling own-1043-haiku-fine-round-4-three-fresh-rounds)
 REVIEW_SHA = r"[0-9a-f]{40}"
-REVIEW_ACCEPT_TIME = r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} (?:CST|CDT)"  # the time on an Owner accepted line
 REVIEW_FIX_VERDICTS = REVIEW_VERDICTS[:2]  # a fix verifier is PASS or FAIL, never PARTIAL (decision hold-unsafe-after-round-3)
 REVIEW_FIX_ROW = "fix verifier"  # the round cell of a fix verifier's row in the model record's round rows (decision agent-model-cap)
 
-def review_round_model(n, guard=False):
+def review_round_model(n):
     """-> the model word a reviewer's round `n` (a number, or REVIEW_FIX_ROW) runs: the model record's round row, read through the guard's
     reader (hooks/guard_agent_spawn.py role_round_table), else the guard's fallback. A round past REVIEW_LAST_ROUND reads its own row when the record holds
     one (the guard reads the same row for a `Round N of 3` brief), else the last round's row.
-    `guard` (a guard or check change) makes the first round read the `1 guard` row, the only round whose row differs by kind.
-    Reads the record once per call; the guard is imported here for the reason guard_hits gives."""
+    Reads the record once per call; the guard is imported here because it loads the whole guard set, and only the review record needs it."""
     import guard as hook_guard
     rounds = hook_guard.role_round_table(hook_guard.pointer_checkout())
-    kind = "guard" if guard and n == 1 else "other"
     if not isinstance(n, int):
-        return hook_guard.role_round_model(rounds, REVIEW_ROLES[0], n, kind)
-    return (hook_guard.role_round_model(rounds, REVIEW_ROLES[0], str(n), kind)
-            or hook_guard.role_round_model(rounds, REVIEW_ROLES[0], str(min(n, REVIEW_LAST_ROUND)), kind))
+        return hook_guard.role_round_model(rounds, REVIEW_ROLES[0], n)
+    return (hook_guard.role_round_model(rounds, REVIEW_ROLES[0], str(n))
+            or hook_guard.role_round_model(rounds, REVIEW_ROLES[0], str(min(n, REVIEW_LAST_ROUND))))
 
-def review_policy(kind, guard):
-    """-> (owed, last, net) for a change of this kind and Guard or check: the model record's review row, read through the guard's reader
+def review_policy():
+    """-> (owed, last, net) for any change: the model record's review row, read through the guard's reader
     (hooks/guard_review_policy.py review_policy_table), else REVIEW_POLICY_FALLBACK. owed is the round a PASS must reach, last the final round, net true when
     a failed final round still owes its net value. Reads the record once per call, like review_round_model."""
     import guard as hook_guard
-    return hook_guard.review_policy(hook_guard.review_policy_table(hook_guard.pointer_checkout()), kind, guard)
+    return hook_guard.review_policy(hook_guard.review_policy_table(hook_guard.pointer_checkout()))
 
 def __getattr__(name):
     """REVIEW_FIX_GUARD_MODEL, the model every fix verifier runs (owner item 444 a; decision pr-review-record): the round row's fallback in the
@@ -7569,7 +7558,7 @@ def __getattr__(name):
     REVIEW_POLICY_FALLBACK, the review rows' built-in rule, is read the same way."""
     if name == "REVIEW_FIX_GUARD_MODEL":
         import guard as hook_guard
-        return hook_guard.ROLE_ROUND_FALLBACK[(REVIEW_ROLES[0], REVIEW_FIX_ROW, "other")]
+        return hook_guard.ROLE_ROUND_FALLBACK[(REVIEW_ROLES[0], REVIEW_FIX_ROW)]
     if name == "REVIEW_POLICY_FALLBACK":
         import guard as hook_guard
         return hook_guard.REVIEW_POLICY_FALLBACK
@@ -7598,53 +7587,62 @@ def grant_pr(text):
         return (int(m.group(1)), m.group(2)) if int(ruling.group(1)) == int(m.group(1)) else None
     return (int(m.group(1)), m.group(2)) if grant_valid(m.group(2)) else None
 
-def review_body(n, head, kind, guard, rounds, net, fix=None, grant=None, accepted=None):
-    """-> the record text, one field per line, in the order of the form. `rounds` is a list of (number, role, model, verdict). `fix` is None or the
+def review_body(n, head, rounds, net, fix=None, grant=None, kind="normal"):
+    """-> the record text, one field per line, in the order of the form. `rounds` is a list of (number, role, model, verdict). `kind` is printed as a
+    `Kind: docs-only` line directly after Head, and only for docs-only. `fix` is None or the
     fix check (reviewed head, role, model, verdict), printed after the rounds and before Net value. `grant` is None or the Grant text
-    `#<pr>, <cite>`, printed after Guard or check. `accepted` is None or the owner's (ruling id, time), printed last, directly before Net value."""
-    return "\n".join([REVIEW_MARKER, f"PR: #{n}", f"Head: {head}", f"Kind: {kind}", f"Guard or check: {guard}",
+    `#<pr>, <cite>`, printed directly after Head (after the Kind line)."""
+    return "\n".join([REVIEW_MARKER, f"PR: #{n}", f"Head: {head}",
+                      *(["Kind: docs-only"] if kind == "docs-only" else []),
                       *([f"Grant: {grant}"] if grant else []),
                       *(f"Round {i}: {role}, {model}, {verdict}" for i, role, model, verdict in rounds),
                       *([f"Fix check: {', '.join(fix)}"] if fix else []),
-                      *([f"Owner accepted: {', '.join(accepted)}"] if accepted else []),
                       f"Net value: {net}", REVIEW_CI_LINE]) + "\n"
 
+def header_end(lines):
+    """-> (kind, index of the first line after the header) of the record `lines`. The header is the marker, PR and Head lines, then an optional
+    `Kind:` line and an optional stale `Guard or check:` line, which an old record carries and which is read and ignored. kind is the line's value read
+    through REVIEW_KIND_READ (a stale delete-only reads as normal), "normal" when there is no Kind line, and None for a value no record holds."""
+    i, kind = 3, "normal"
+    m = re.fullmatch(r"Kind: (\S+)", lines[i], re.ASCII) if len(lines) > i else None
+    if m:
+        kind, i = REVIEW_KIND_READ.get(m.group(1)), i + 1
+        if len(lines) > i and re.fullmatch(r"Guard or check: (\S+)", lines[i], re.ASCII):
+            i += 1
+    return kind, i
+
 def parse_review(text):
-    """-> {n, head, kind, guard, rounds, net, fix, grant}, or None when `text` is not a well-formed record: the marker is not the exact first line, a field is
-    malformed or out of order, Kind is docs-only with Guard or check yes, round numbers skip or open at neither 1 nor REVIEW_LAST_ROUND, or a round is above REVIEW_LAST_ROUND. `grant` is None, or the text of the one
-    optional `Grant: #<pr>, <REVIEW_GRANT>` line directly after Guard or check, whose PR is the record's own; with it the rounds must reach round REVIEW_LAST_ROUND + 1, and without it
+    """-> {n, head, kind, rounds, net, fix, grant}, or None when `text` is not a well-formed record: the marker is not the exact first line, a field is
+    malformed or out of order, round numbers skip or open at neither 1 nor REVIEW_LAST_ROUND, or a round is above REVIEW_LAST_ROUND. `grant` is None, or the text of the one
+    optional `Grant: #<pr>, <REVIEW_GRANT>` line directly after Head (and its Kind line), whose PR is the record's own; with it the rounds must reach round REVIEW_LAST_ROUND + 1, and without it
     they stop at REVIEW_LAST_ROUND. The rounds open at 1, or at REVIEW_LAST_ROUND. `fix` is None, or the one optional
     `Fix check: <40-hex reviewed head>, reviewer, <model>, PASS|FAIL` line (after the rounds, before Net value) as a (head, role, model, verdict)
-    tuple; a malformed line, a second one, a round after it, or a reviewed head equal to Head is None. `accepted` is None, or the (ruling id, time) of the
-    one optional `Owner accepted: <ruling id>, <YYYY-MM-DD HH:MM CST|CDT>` line directly before Net value (after any fix check); a second one, or one
-    anywhere else, makes the record None. Parsing reads no ruling: live_review_state does. Trailing blank lines are allowed. The
+    tuple; a malformed line, a second one, a round after it, or a reviewed head equal to Head is None. A line `Owner accepted: ...` (an old record's lift of a
+    negative net value, which nothing lifts now) is no line of the form, so the record is None. Trailing blank lines are allowed. The
     record ends at the first line that is exactly `---`; it and everything after it (the GitHub attribution footer) are ignored."""
     lines = text.splitlines()
     if "---" in lines:
         lines = lines[:lines.index("---")]
     while lines and not lines[-1].strip():
         lines.pop()
-    if len(lines) < 7 or lines[0] != REVIEW_MARKER or lines[-1] != REVIEW_CI_LINE:
+    if len(lines) < 5 or lines[0] != REVIEW_MARKER or lines[-1] != REVIEW_CI_LINE:
         return None
-    pats = (r"PR: #(\d+)", rf"Head: ({REVIEW_SHA})", r"Kind: (\S+)", r"Guard or check: (\S+)")
-    fields = [re.fullmatch(pat, line, re.ASCII) for pat, line in zip(pats, lines[1:5])]
+    pats = (r"PR: #(\d+)", rf"Head: ({REVIEW_SHA})")
+    fields = [re.fullmatch(pat, line, re.ASCII) for pat, line in zip(pats, lines[1:3])]
     net = re.fullmatch(r"Net value: (.+)", lines[-2])
     if not all(fields) or not net:
         return None
-    n, head, kind, guard = (m.group(1) for m in fields)
-    owner = re.fullmatch(rf"Owner accepted: ({RULING_ID.pattern}), ({REVIEW_ACCEPT_TIME})", lines[-3], re.ASCII) if len(lines) > 7 else None
-    accepted = owner.group(1, 2) if owner and time_real(owner.group(2)) else None
-    tail = 2 + bool(accepted)  # the rounds stop before Net value and the CI line, and before the Owner accepted line when one stands there
-    if kind not in REVIEW_KINDS or guard not in REVIEW_GUARDS or net.group(1) not in REVIEW_NETS:
+    n, head = (m.group(1) for m in fields)
+    kind, start = header_end(lines)  # start: the first line after the header, where the Grant line or a round begins
+    if kind is None or net.group(1) not in REVIEW_NETS or start > len(lines) - 2:
         return None
-    if kind == "docs-only" and guard == "yes":  # a docs-only change touches no guard or check (decision docs-only-prs-skip-review)
-        return None
-    g = re.fullmatch(r"Grant: (.*)", lines[5], re.ASCII)
+    tail = 2  # the rounds stop before Net value and the CI line
+    g = re.fullmatch(r"Grant: (.*)", lines[start], re.ASCII) if len(lines) - tail > start else None
     bound = grant_pr(g.group(1)) if g else None
     grant = g.group(1) if bound and bound[0] == int(n) else None  # a malformed or foreign Grant line falls through to the round loop, which refuses it
     ceiling = REVIEW_LAST_ROUND + bool(grant)
     rounds, last, fix = [], 0, None
-    for line in lines[5 + bool(grant):-tail]:
+    for line in lines[start + bool(grant):-tail]:
         if fix:  # nothing follows the fix check line
             return None
         f = re.fullmatch(rf"Fix check: ({REVIEW_SHA}), ({REVIEW_ROLES[0]}), ({REVIEW_MODEL}), ({'|'.join(REVIEW_FIX_VERDICTS)})", line, re.ASCII)
@@ -7657,18 +7655,18 @@ def parse_review(text):
         if not m:
             return None
         i = int(m.group(1))
-        if (i not in (last, last + 1) and not (last == 0 and i == REVIEW_LAST_ROUND)) or i < 1 or i > ceiling:  # a record may open at REVIEW_LAST_ROUND when a failed second round or a failed fix verifier stands behind it; the CLI reads that chain (round_three_refusal)
+        if (i not in (last, last + 1) and not (last == 0 and i == REVIEW_LAST_ROUND)) or i < 1 or i > ceiling:  # a record may open at REVIEW_LAST_ROUND when a failed second round stands behind it; the CLI reads that chain (round_three_refusal)
             return None
         rounds.append((i, *m.group(2, 3, 4)))
         last = i
     if grant and last != ceiling:  # a grant that holds no granted round is not a record
         return None
-    return {"n": int(n), "head": head, "kind": kind, "guard": guard, "rounds": rounds, "net": net.group(1), "fix": fix, "grant": grant, "accepted": accepted}
+    return {"n": int(n), "head": head, "kind": kind, "rounds": rounds, "net": net.group(1), "fix": fix, "grant": grant}
 
 def unparsed_cause(text):
     """-> why parse_review(text) is None, as one phrase naming the offending line or the missing field, for a comment that opens with the marker.
-    It names one real break, checking in this order: the marker, the four fields, text after or before the CI line, the values, then the first
-    line of the middle that is no Grant, Fix check, Owner accepted or well-formed Round line. parse_review checks the CI line and the length
+    It names one real break, checking in this order: the marker, the PR and Head fields, text after or before the CI line, the values, then the first
+    line of the middle that is no Grant, Fix check or well-formed Round line. parse_review checks the CI line and the length
     before the fields, so on a record with two breaks the two may name different ones.
     A break it has no line for (rounds out of order, a skipped number, a misplaced optional line) gets the general phrase at the end."""
     lines = text.splitlines()
@@ -7681,7 +7679,7 @@ def unparsed_cause(text):
         return "the marker is not the whole first line"
     if len(lines) == 1:
         return "the record holds the marker and no field after it: the PR: line is missing"
-    fields = (("PR", r"PR: #(\d+)"), ("Head", rf"Head: ({REVIEW_SHA})"), ("Kind", r"Kind: (\S+)"), ("Guard or check", r"Guard or check: (\S+)"))
+    fields = (("PR", r"PR: #(\d+)"), ("Head", rf"Head: ({REVIEW_SHA})"))
     for i, (label, pat) in enumerate(fields, 1):
         if i >= len(lines):
             return f"the {label}: line is missing"
@@ -7691,19 +7689,18 @@ def unparsed_cause(text):
         if REVIEW_CI_LINE in lines:
             return f"text after the CI line: {quote(lines[lines.index(REVIEW_CI_LINE) + 1])}"
         return "the CI line is missing as the last line"
-    if len(lines) < 7 or not re.fullmatch(r"Net value: (.+)", lines[-2]):
+    if len(lines) < 5 or not re.fullmatch(r"Net value: (.+)", lines[-2]):
         return f"text before the CI line, where the Net value: line belongs: {quote(lines[-2])}"
-    kind, guard, net = lines[3][6:], lines[4][16:], lines[-2][11:]
-    for label, value, allowed in (("Kind", kind, REVIEW_KINDS), ("Guard or check", guard, REVIEW_GUARDS), ("Net value", net, REVIEW_NETS)):
-        if value not in allowed:
-            return f"the {label}: value {quote(value)} is not one of {', '.join(sorted(allowed))}"
-    if kind == "docs-only" and guard == "yes":
-        return "a docs-only record cannot be Guard or check: yes"
-    known = (r"Grant: .*", r"Owner accepted: .*", r"Fix check: .*", REVIEW_ROUND_LINE)
-    odd = next((l for l in lines[5:-2] if not any(re.fullmatch(k, l, re.ASCII) for k in known)), None)
+    kind, start = header_end(lines)
+    if kind is None:
+        return f"the Kind: value {quote(lines[3][6:])} is not one of {', '.join(sorted(REVIEW_KIND_READ))}"
+    if lines[-2][11:] not in REVIEW_NETS:
+        return f"the Net value: value {quote(lines[-2][11:])} is not one of {', '.join(sorted(REVIEW_NETS))}"
+    known = (r"Grant: .*", r"Fix check: .*", REVIEW_ROUND_LINE)
+    odd = next((l for l in lines[start:-2] if not any(re.fullmatch(k, l, re.ASCII) for k in known)), None)
     if odd is not None:
-        return f"a line that is no Grant, Round, Fix check or Owner accepted line: {quote(odd)}"
-    return "a Grant, Round, Fix check or Owner accepted line is malformed, out of order, or breaks a rule of the form"
+        return f"a line that is no Grant, Round or Fix check line: {quote(odd)}"
+    return "a Grant, Round or Fix check line is malformed, out of order, or breaks a rule of the form"
 
 def unparsed_note(body):
     """-> `comment <id> does not parse: <cause>` for the review record comment `body` that parse_review refuses (unparsed_cause gives the cause).
@@ -7721,47 +7718,53 @@ def last_design_line(recs):
     return None
 
 def review_state(rec, head, earlier=()):
-    """-> (state, why) of a parsed record against the PR's live `head`. States: bad (rec is None), stale, held, done, open.
+    """-> (state, why) of a parsed record against the PR's live `head`. States: bad (rec is None), stale, done, open.
     `earlier` is this pull request's earlier parsed records, oldest first. A record with no round line carries the last design-reviewer line of the
     newest earlier record that holds one (last_design_line), so a fix verifier alone cannot read done over a design reviewer FAIL or PARTIAL.
     The done rules follow roles-review-cap-three and the decision pr-review-record: a passing round, or a passing sonnet fix verifier, ends
-    the review for every change, Guard or check yes or no, with no net value owed. The last round is all PASS, or a fix verifier PASS counts as
+    the review for every change, with no net value owed. The last round is all PASS, or a fix verifier PASS counts as
     that round passing (every fix verifier runs on sonnet), and the last design-reviewer line (by position, across all rounds) is PASS
     or absent; or the row owes no round and none is recorded. The rounds a pass must reach, the final round and whether net value is owed
-    come from the change's review row (review_policy: the model record's second table, decision agent-model-cap). Net value negative holds
-    the change. A design-reviewer FAIL or PARTIAL as the last such line keeps the PASS path open, and the why of a final-round done names it.
+    come from the one review row (review_policy: the model record's second table, decision agent-model-cap); a docs-only record owes no round and no net value.
+    A Net value of negative is open and never done, whatever the rounds say, and nothing lifts it: a head that makes main worse on net does not land, and its fix is a new
+    pull request (decision hold-unsafe-after-round-3). A design-reviewer FAIL or PARTIAL as the last such line keeps the PASS path open, and the why of a final-round done names it.
     A failed round is open. A failed final round (the row's last, or the granted one past it) is done when the row owes no net value, or
     when Net value is zero or positive, and open while a row that owes its net value has none.
-    A fix check (rec["fix"], decision hold-unsafe-after-round-3) is not a round and is read after the held rule. A FAIL is open, whatever the
-    rounds say. A non-sonnet fix check is open. A PASS counts as the last recorded round passing, even when that round failed. With no round recorded it is done when the row owes a
+    A fix check (rec["fix"], decision hold-unsafe-after-round-3) is not a round and is read after the negative net value rule. A FAIL is open, whatever the
+    rounds say, and its why names the next full round: one past the top recorded round, or none left after the final round. A non-sonnet fix check is open.
+    A PASS counts as the last recorded round passing, even when that round failed. With no round recorded it is done when the row owes a
     round after a pass (the fix verifier is the first passing reviewer), and open when the row owes none."""
     if rec is None:
         return "bad", "the newest record does not parse"
     if rec["head"] != head:
         return "stale", f"the record is for head {rec['head'][:9]}"
     if rec["net"] == "negative":
-        return "held", "net value is negative"
+        return "open", "net value is negative, so this head does not land: land the part that works and put the rest in a new pull request with its own three rounds"
     rounds = rec["rounds"]
     top = max((i for i, *_ in rounds), default=0)
     design = last_design_line([*earlier, rec] if not rounds else [rec])  # the last design-reviewer line, by position; a record with no round line walks back
     bad = design if design and design[1] != "PASS" else None
     note = f"; the {REVIEW_ROLES[1].replace('-', ' ')} in round {bad[0]} is {bad[1]}" if bad else ""
     fix = rec.get("fix")
+    owed, last, net_owed = review_policy()  # the model record's one review row
+    final = last + bool(rec.get("grant"))  # the row's last round, or a granted round after it, is the final round
     if fix and fix[3] != "PASS":
-        return "open", "the fix verifier failed, so the fix needs a new lane: one fresh full review at the live head, which a clean merge of main does not replace"
+        seen = max([top, *(i for e in earlier if e for i, *_ in e["rounds"])])  # a record with only a fix check line stands on the rounds the earlier records hold
+        return "open", (f"the fix verifier failed, so the next full round is round {seen + 1}, a fresh review of the live head, which a clean merge of main does not replace"
+                        if seen < final else f"the fix verifier failed after round {final}, the last round, so no round is left: land what works, and what still fails goes into a new pull request in a new lane at round 1")
     fix_model = review_round_model(REVIEW_FIX_ROW) if fix else None
     if fix and fix[2].lower() != fix_model:
         return "open", f"the fix check must run on {fix_model}, not {fix[2]}"
-    owed, last, net_owed = review_policy(rec["kind"], rec["guard"])  # the model record's review row for this change
+    if rec["kind"] == "docs-only":  # the exemption lives here, not in the row (owner page item 1065 asks whether it stays)
+        owed, net_owed = 0, False
     if fix and not top and not owed:
         return "open", "the fix check passed, but no round is recorded"
-    final = last + bool(rec.get("grant"))  # the row's last round, or a granted round after it, is the final round
     top_pass = all(v == "PASS" for i, _, _, v in rounds if i == top)
     reached = top and (fix or top_pass)  # a fix PASS, read here, counts as round `top` passing
     passed = (reached and top >= owed) or bool(fix and not top)  # a pass below the rounds the row owes does not end the review; a fix verifier PASS with no round is the first passing reviewer
     # the why keeps a failed round in view, so a fix PASS never reads as a passed round
     lead = "the fix verifier passed" if not top else f"round {top} is FAIL, and the fix check passed" if fix and not top_pass else f"round {top} passed"
-    if passed and not bad:  # a passing round or fix verifier ends the review, a guard or check change too (owner item 741)
+    if passed and not bad:  # a passing round or fix verifier ends the review (owner item 741)
         return "done", lead
     if top >= final:  # a passing final round is done above, so this reads a failed one
         if not net_owed:
@@ -7770,13 +7773,13 @@ def review_state(rec, head, earlier=()):
             return "done", f"round {final} is done, net value {rec['net']}" + note
         if bad and (fix or all(v == "PASS" for i, role, _, v in rounds if i == top and role == REVIEW_ROLES[0])):  # the reviewer passed and the design reviewer did not
             return "open", f"{lead}, but the {REVIEW_ROLES[1].replace('-', ' ')} in round {bad[0]} is {bad[1]}"
-        return "open", f"round {final} is done on a guard or check change, and its net value is owed"
+        return "open", f"round {final} is done, and its net value is owed"
     if passed:
         return "open", f"{lead}, but the {REVIEW_ROLES[1].replace('-', ' ')} in round {bad[0]} is {bad[1]}"
     if reached:
-        return "open", f"{lead}, but this kind of change owes {owed} rounds"
+        return "open", f"{lead}, but the review row owes {owed} rounds"
     if not rounds and not owed:
-        return "done", "no round owed for this kind of change"
+        return "done", "no round owed for a docs-only change"
     return "open", f"round {top} is not passed" if top else "no round is recorded"
 
 def round_three_refusal(a, earlier):
@@ -7784,9 +7787,9 @@ def round_three_refusal(a, earlier):
     the first round or fix verifier that passes, so the last round follows only a failed second round). `a` is the parsed command line, `earlier` this
     pull request's parsed earlier records, oldest first. An earlier entry that did not parse is None and is skipped. A record that holds the second
     and the last round is refused when its rounds up to the second already read done. A record that opens at the last round stands on the chain:
-    no record from the newest one holding a second round onward may read done (a passed fix verifier after a failed second round reads done), or,
-    with no second round written, the first round must have failed and every earlier fix verifier must have failed (a failed fix verifier stands
-    in for a failed second round). A last round after an earlier last round is refused. Reads no host."""
+    an earlier record must hold a second round, and no record from the newest one holding it onward may read done (a passed fix verifier after a
+    failed second round reads done). A failed first round and a failed fix verifier lead to the second round, never to the last: no fix verifier
+    stands in for a failed second round. A last round after an earlier last round is refused. Reads no host."""
     earlier = [e for e in earlier if e]
     rounds = [r for r in a.round if r[0] <= 2]
     if not any(r[0] == REVIEW_LAST_ROUND for r in a.round):
@@ -7794,21 +7797,15 @@ def round_three_refusal(a, earlier):
     def done(rec):
         return review_state(rec, rec["head"])[0] == "done"
     if min(r[0] for r in a.round) < REVIEW_LAST_ROUND:  # the record repeats the earlier rounds before its last one
-        shown = {"head": a.head, "kind": a.kind, "guard": a.guard, "net": a.net_value, "rounds": rounds, "fix": None, "grant": None}
+        shown = {"head": a.head, "kind": a.kind or "normal", "net": a.net_value, "rounds": rounds, "fix": None, "grant": None}
         return "round 3 follows a passed round 2, and a pass ends the review." if rounds and done(shown) else ""
     if any(r[0] >= REVIEW_LAST_ROUND for e in earlier for r in e["rounds"]):
         return "this pull request already holds a round 3."
     two = [i for i, e in enumerate(earlier) if any(r[0] == 2 for r in e["rounds"])]
-    if two:
-        if any(done(e) for e in earlier[two[-1]:]):
-            return "round 3 follows a failed round 2, and a passed round or fix verifier after it ends the review."
-        return ""
-    one = [e for e in earlier if any(r[0] == 1 for r in e["rounds"])]
-    fixes = [e["fix"] for e in earlier if e["fix"]]
-    if not one or done(dict(one[-1], fix=None)):
-        return "a record that opens at round 3 needs a failed round 1 on this pull request before it."
-    if not fixes or any(f[3] != "FAIL" for f in fixes):
-        return "a record that opens at round 3 needs a failed round 2, or a failed fix verifier, before it."
+    if not two:
+        return "a record that opens at round 3 needs a failed round 2 on this pull request before it: a failed round 1 and a failed fix verifier lead to round 2."
+    if any(done(e) for e in earlier[two[-1]:]):
+        return "round 3 follows a failed round 2, and a passed round or fix verifier after it ends the review."
     return ""
 
 def older_start_record(earlier, base, rounds):
@@ -8001,7 +7998,9 @@ def restart_remedies(h, n, last, head):
     """-> the remedies the refusal of a restarting review record prints, in order. `last` is the newest earlier record on pull request `n`, parsed
     (None when it does not parse, as the fix check reads it) and `head` the head the new record reviews. Carry by tree comes first when the tree of that record's Head equals the tree
     of `head`: a new pull request whose body says `Replaces #n` takes the record by tree (carry_source) and the lane lint by equal tree (lint_carried). When the trees differ and
-    that record has no failed fix check, a fix verifier on the delta comes next. A new branch with a new PR is always the last resort. A tree read that
+    that record has no failed fix check, a fix verifier on the delta comes next; when it has one, the next full round does, unless the earlier records already hold the final round
+    (REVIEW_LAST_ROUND, or one past it with a grant): then no round is left and the remedy is the ruling of decision hold-unsafe-after-round-3 alone: land what works, and put what still fails in a
+    new pull request with its own three rounds, named in the report. Otherwise a new branch with a new PR is the last resort. A tree read that
     cannot run offers neither, and says so. Cost: two commit reads (same_tree) when a record exists."""
     steps, unknown = [], ""
     try:
@@ -8012,15 +8011,17 @@ def restart_remedies(h, n, last, head):
         steps.append(f"First, carry by tree: this head holds the tree the earlier record reviewed, so open a new PR for it whose body has the line `Replaces #{n}`; the record and the lane lint carry to it.")
     elif match is False and not (last["fix"] and last["fix"][3] != "PASS"):
         steps.append(f"First, a fix verifier on the delta: post the earlier rounds again, with --fix-check {last['head']}:reviewer:{review_round_model(REVIEW_FIX_ROW)}:PASS, after a reviewer has read only the diff since that head.")
+    elif match is False:  # the earlier fix check failed: the next full round follows it, never a new lane first
+        top = max((i for i, *_ in last["rounds"]), default=0)
+        final = REVIEW_LAST_ROUND + bool(last.get("grant"))
+        if top >= final:
+            return unknown + (f"The fix verifier failed after round {final}, the last round, so no round is left: land what works, put what still fails in a new pull request "
+                              "with its own three rounds, which starts at round 1, and name that pull request in the report.")
+        steps.append(f"First, the next full round: after a fresh reviewer reads the whole diff of this head as round {top + 1}, post the earlier rounds again with that round's line and no --fix-check.")
     return unknown + " ".join(steps + ["A new branch with a new PR is the last resort."])
 
-def ruling_unproven(h, rec):
-    """-> "" when the record's Owner accepted line cites a ruling that holds, else one line on why it does not, so the caller keeps the hold. See
-    ruling_cite_unproven, which reads it."""
-    return ruling_cite_unproven(h.cwd, rec["n"], rec["accepted"][0])
-
 def ruling_cite_unproven(cwd, n, rid):
-    """-> "" when `rid`, a ruling cited by pull request `n` (an Owner accepted line, or a grant), holds, else one line on why it does not. The
+    """-> "" when `rid`, a ruling cited by pull request `n` (a grant), holds, else one line on why it does not. The
     id must be `own-<N>-<letters>` with N the pull request's own number, so a ruling of another pull request or a bare slug lifts nothing. The
     ruling is an entry of the one store reader (ruled_store) at the checkout `cwd`'s origin/roadmap: its own id is the cited id, its status is open,
     check_entry flags nothing and it is not unchecked. Cost: the reader's two git starts (ls-tree, cat-file --batch), no fetch: it reads the copy
@@ -8048,7 +8049,7 @@ def live_review_state(h, rec, live, main, claims=None, earlier=(), source=None):
     and with `claims` (the stamp config path, clean_merges_after's) a claim commit too.
     `source` is the number a replacement pull request names as its source (replaces_source), given only when the pull request has no record of its own
     (`rec` None). Then the newest record on the source carries when its Head and the live head hold one tree, or the live tree is git's clean merge of its
-    Head and the tip of `main` (carry_source, carries_by_tree), and reads as it reads at its own Head, so held stays held and a failed fix check stays open:
+    Head and the tip of `main` (carry_source, carries_by_tree), and reads as it reads at its own Head, so a negative net value and a failed fix check stay open:
     a carry changes the head test only (step review-carries-by-tree). Its why says `carried from #M by tree`, and names a clean merge of main when that
     carried it. -> "none" when nothing carries, and "unknown" when the read could not run, never done. Cost: carry_source's."""
     if rec is None and source is not None:
@@ -8062,18 +8063,7 @@ def live_review_state(h, rec, live, main, claims=None, earlier=(), source=None):
         state, why = review_state(got[0], got[0]["head"], own_records(source, [r[0] for r in rows[:-1]]))
         how = "by tree, as a clean merge of main into its Head" if got[2] == CARRY_BY_MERGE else "by tree"
         return state, f"carried from #{source} {how}; {why}"
-    def read(head):
-        state, why = review_state(rec, head, earlier)
-        if state != "held" or not rec.get("accepted"):
-            return state, why
-        said = ruling_unproven(h, rec)
-        if said:
-            return state, f"{why}; the owner's acceptance is unproven: {said}"
-        # a recorded ruling lifts the hold only: every other rule reads the record as at Net value zero
-        lifted, why = review_state(dict(rec, net="zero"), head, earlier)
-        return lifted, f"{why}; the owner accepted the negative net value in ruling {rec['accepted'][0]}"
-
-    state, why = read(live)
+    state, why = review_state(rec, live, earlier)
     if state != "stale":
         return state, why
     try:
@@ -8081,8 +8071,8 @@ def live_review_state(h, rec, live, main, claims=None, earlier=(), source=None):
             return state, why
     except (Stop, subprocess.TimeoutExpired, OSError) as e:
         return state, f"{why}; {REVIEW_SURVIVAL_UNKNOWN} ({' '.join(str(e).split())[:300]})"
-    state, why = review_state(rec, rec["head"], earlier)  # an acceptance covers its Head only, so a clean merge of main carries the rest of the record and not the lift
-    return state, why + "; the head is the reviewed head plus clean merges of main" + ("; the owner's acceptance covers the reviewed head only" if rec.get("accepted") and state == "held" else "")
+    state, why = review_state(rec, rec["head"], earlier)
+    return state, why + "; the head is the reviewed head plus clean merges of main"
 
 def rollup_green(h, n, head):
     """True only when the ROLLUP_JOB rows of the newest run on `head` are all a pass and no older run's red row survives `superseded`. The newest run is the largest id in
@@ -8212,7 +8202,7 @@ def lint_proves_head(h, n, info, root, cfgrel):
 PR_STATE_AGE_HOURS = {"batch": 24, "batch run": 24}  # hours a next act may wait before it reads RED, by act. Only the batch acts have a limit, an unmeasured first guess at one batch cycle (decision pr-ledger). An act with no key has no limit: the lane acts, waits on, blocked on
 PR_HOLD_LABELS = ("held", "parked", "replaced")  # a label that holds a pull request when a `Waits on:` line names what it waits for
 PR_BATCH_LABEL = "batch"  # an integration pull request in a batch run
-PR_RECORD_STATES = ("done", "open", "stale")  # the review states that give a record act; held and bad give none, so they fall to the label, blocked and draft rules
+PR_RECORD_STATES = ("done", "open", "stale")  # the review states that give a record act; bad gives none, so it falls to the label, blocked and draft rules
 PR_WAITS_LINE = re.compile(r"Waits on: ((?:debt|page):[A-Za-z0-9][A-Za-z0-9._-]*)(?: \([^()]*\))?")  # an optional trailing `(note)` is not part of the item
 
 def gh_epoch(ts):
@@ -8231,11 +8221,11 @@ def pr_waits_item(notes):
                 return m.group(1)
     return None
 
-def pr_next_round(rec):
-    """-> the round an open record owes next: 1 after a failed fix check, else one past the top recorded round, never past the final round."""
-    if rec.get("fix") and rec["fix"][3] != "PASS":
-        return 1
+def pr_next_round(rec, earlier=()):
+    """-> the round an open record owes next: one past the top recorded round, never past the final round. A failed fix check owes the next full round too. `earlier` is the pull request's earlier parsed records: a record with only a fix check line stands on their rounds."""
     top = max((i for i, *_ in rec["rounds"]), default=0)
+    if not rec["rounds"]:
+        top = max([top, *(i for e in earlier if e for i, *_ in e["rounds"])])
     return min(top + 1, REVIEW_LAST_ROUND + bool(rec.get("grant")))
 
 def pr_event_label(row):
@@ -8355,7 +8345,7 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
                 rec = parse_review(source_log[-1][0]) if source_log else None
             row["state"], row["fix"] = state, rec and rec.get("fix")
             if state == "open":
-                row["next_round"] = pr_next_round(rec) if rec else 1
+                row["next_round"] = pr_next_round(rec, own_records(n, bodies[:-1]) if bodies else ()) if rec else 1
             log_state = state  # the log's own state, kept before a missing lane-lint turns the line's state into a lint state; lost_work_rows judges the log
             if state == "done":
                 lint, lint_head = lint_state(lints.get(n, []), sha), sha
@@ -9293,13 +9283,6 @@ def grant_arg(text):
         raise argparse.ArgumentTypeError(f"{text!r} is not `#PR, item N x, owner, YYYY-MM-DD HH:MM CST|CDT`, with x one lowercase letter, or `#PR, own-PR-letters`, a ruling of that pull request")
     return text
 
-def accepted_arg(text):
-    """argparse type of --accepted RULING_ID,TIME -> (ruling id, time), when the id and a real time are well formed."""
-    m = re.fullmatch(rf"({RULING_ID.pattern}),[ \t]*({REVIEW_ACCEPT_TIME})", text, re.ASCII)
-    if not m or not time_real(m.group(2)):
-        raise argparse.ArgumentTypeError(f"{text!r} is not `RULING_ID,YYYY-MM-DD HH:MM CST|CDT` with a real time")
-    return m.group(1, 2)
-
 def fix_verifier_arg(text):
     """argparse type of --fix-check REVIEWED_HEAD:reviewer:MODEL:PASS|FAIL -> (head, role, model, verdict)."""
     m = re.fullmatch(rf"({REVIEW_SHA}):({REVIEW_ROLES[0]}):({REVIEW_MODEL}):({'|'.join(REVIEW_FIX_VERDICTS)})", text, re.ASCII)
@@ -9546,7 +9529,7 @@ def session_link_note(info):
 
 def standing_refusal(h, n, info, head, main=None, claims=None):
     """-> why a standing session may not merge pull request `n`, or "" when it may (ruling own-tiny-fixes-b). It must be the session's own,
-    and the head's own checks must be green. A pull request past docs, code and guard paths included, needs one passing reviewer record, of any model, on the relayed head `head`,
+    and the head's own checks must be green. A pull request past docs needs one passing reviewer record, of any model, on the relayed head `head`,
     read as `merge --reviewed` reads it (live_review_state): a record carries across a clean merge of `main` (the default branch; None reads the host's base) and, with `claims`
     (the stamp config path), a claim commit, never across a conflicted or edited merge (decision pr-review-record).
     No size bound (decision session-tiers). A docs-only one needs no record.
@@ -9560,7 +9543,7 @@ def standing_refusal(h, n, info, head, main=None, claims=None):
     not_green = head_not_green(h.head_state(n, info["head"]))
     if not_green:
         return f"the head's own checks are not green: {not_green}."
-    if kind_misfits("docs-only", files) or guard_hits(paths):  # any file past docs, code and guard paths included: one passing reviewer record on the live head (decision session-tiers)
+    if kind_misfits("docs-only", files):  # any file past docs: one passing reviewer record on the live head (decision session-tiers)
         bodies = h.review_comments(info.get("created") or "1970-01-01T00:00:00Z").get(n, [])
         if bodies and parse_review(bodies[-1]) is None:  # the newest record counts: an older pass stands behind a newer one that cannot be read
             return f"this pull request's newest review record cannot be read, so its head has no passing review record ({unparsed_note(bodies[-1])})."
@@ -9576,15 +9559,6 @@ def standing_refusal(h, n, info, head, main=None, claims=None):
             return "this pull request changes code, rule text or a guard path, and its head has no passing review record."
     return ""
 
-def guard_hits(paths):
-    """-> the sorted paths that start with a GUARD_PATHS entry, or equal a GUARD_FILES entry or the model record, less each test path: a test
-    file alone is no guard change (decision hold-unsafe-after-round-3). hooks/guard.py is_test_rel is the one home of what a test path is."""
-    import guard as hook_guard  # here, not at the top: it loads the whole guard set, and only the review record needs it
-    import layout  # lint/layout.py: where the decisions folder is
-    folder = layout.path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "decisions")
-    whole = GUARD_FILES + ("/".join((folder, hook_guard.ROLE_TABLE_FILE)),)
-    return sorted(p for p in paths if (p.startswith(GUARD_PATHS) or p in whole) and not hook_guard.is_test_rel(p))
-
 def is_doc(path):
     """A doc is a .md under docs/, or the root README.md. Case is ignored and the path is not stripped, so a stray space makes it a non-doc.
     Why this strict: a file that steers behaviour is a rule, and decision docs-only-prs-skip-review keeps rules out of a docs-only change."""
@@ -9592,11 +9566,9 @@ def is_doc(path):
     return low.endswith(".md") and (low.startswith("docs/") or low == "readme.md")
 
 def kind_misfits(kind, files):
-    """-> the sorted paths that break the kind, over (path, status, additions) triples. docs-only: a path that is not a doc: a .md under docs/, or the root README.md. delete-only: a path that adds lines or is new (added, renamed, copied)."""
+    """-> the sorted paths that break the kind, over (path, status, additions) triples. docs-only: a path that is not a doc: a .md under docs/, or the root README.md. Any other kind has no misfit."""
     if kind == "docs-only":
         return sorted(p for p, _, _ in files if not is_doc(p))
-    if kind == "delete-only":
-        return sorted(p for p, st, add in files if add > 0 or st in ("added", "renamed", "copied"))
     return []
 
 IDLE_BUILD = pathlib.Path(__file__).resolve().parents[1] / "skills/roadmap/build.py"  # the one home of the idle-lane rules
@@ -9839,13 +9811,11 @@ def build_parser():
     p.add_argument("--lint", action="append", type=lint_arg, default=[], metavar="N@SHA:VERDICT", help="with --release-check: the lint verdict of pull request N on head SHA (full lowercase 40-hex; PASS, FAIL or UNKNOWN-AT-CAP); a SHA that is not the live head FAILs, and a number with none FAILs")
     p.add_argument("--review-record", action="store_true", help="print the review record for the pull request's live head (posts nothing)")
     p.add_argument("--head", type=head_arg, metavar="SHA", help="with --review-record: the 40-hex head the review read; the live head must equal it. With --confirm: the 40-hex head a relayed yes named; a moved head is refused before anything is claimed")
-    p.add_argument("--kind", choices=REVIEW_KINDS, help="with --review-record: the kind of change")
-    p.add_argument("--guard", choices=REVIEW_GUARDS, help="with --review-record: whether the change touches a guard or check")
+    p.add_argument("--kind", choices=("docs-only",), help="with --review-record: docs-only for a change whose every file is a doc, which owes no round; omit it for any other change")
     p.add_argument("--round", action="append", type=round_arg, default=[], metavar="N:ROLE:MODEL:VERDICT", help="with --review-record: one reviewer line; repeat it")
     p.add_argument("--fix-check", type=fix_verifier_arg, metavar="HEAD:reviewer:MODEL:VERDICT", help="with --review-record: the `Fix check:` line, after the rounds; HEAD is the reviewed head the fix diff starts from; the review log that names HEAD (the newest, or an older one under older_start_record's guards) has no Fix check line or a PASS one; after a PASS one, a head that is a merge of main must be a merge of the base into that Head with no edit beyond git's own merge")
     p.add_argument("--grant", type=grant_arg, metavar="TEXT", help="with --review-record: the owner's grant of round 4, `#PR, item N x, owner, YYYY-MM-DD HH:MM CST|CDT`, with PR the pull request's own number; the rounds must then reach round 4")
-    p.add_argument("--accepted", type=accepted_arg, metavar="ID,TIME", help="with --review-record: the owner's acceptance of a negative net value, `RULING_ID,YYYY-MM-DD HH:MM CST|CDT`; prints the `Owner accepted:` line directly before Net value. `merge --reviewed` then reads the record as at Net value zero only at the record's own Head, and only when this checkout's origin/roadmap holds an open, checked ruling named own-<PR>-<letters> for this PR (the ruled store reader's two git starts, only for a negative record with the line)")
-    p.add_argument("--net-value", choices=REVIEW_NETS, default="not owed", help="with --review-record: the net value of a guard or check change after the final round (round 3, or 4 with --grant) when that round failed; a passing round, or a passing fix check after any round, owes none")
+    p.add_argument("--net-value", choices=REVIEW_NETS, default="not owed", help="with --review-record: the net value of a change after the final round (round 3, or 4 with --grant) when that round failed; a passing round, or a passing fix check after any round, owes none")
     p.add_argument("--touches", action="store_true", help="list the open pull requests that touch a failing case or a named file; takes no lock, merges and posts nothing")
     p.add_argument("--run", default=None, metavar="RUN", help="a workflow run, by its id or its Actions run URL. With --touches: the run whose failing log lines name the cases")
     p.add_argument("--main-run", type=main_run_arg, default=None, metavar="SHA", help="judge the push run of commit SHA on main against the push run before it and print one line, `main run <sha9>: <outcome>. <detail>`; stands alone; takes no lock, merges and writes nothing")
@@ -9871,10 +9841,9 @@ def main(argv, host=None, lock=None, hosts=None):
     p = build_parser()
     a = p.parse_args(argv)
     UNDO_MEMO.clear()  # one merge run owns the memo: equal shas in another run (or test) must not reuse its verdict
-    if ((a.head and not a.confirm) or a.kind or a.guard or a.round or a.fix_check or a.grant or a.accepted or a.net_value != "not owed") and not a.review_record:
-        p.error("--head, --kind, --guard, --round, --fix-check, --net-value and --grant go with --review-record (--head also goes with --confirm)" if a.grant
-                else "--head, --kind, --guard, --round, --fix-check and --net-value go with --review-record (--head also goes with --confirm)" if not a.accepted
-                else "--head, --kind, --guard, --round, --fix-check, --net-value and --accepted go with --review-record (--head also goes with --confirm)")
+    if ((a.head and not a.confirm) or a.kind or a.round or a.fix_check or a.grant or a.net_value != "not owed") and not a.review_record:
+        p.error("--head, --kind, --round, --fix-check, --net-value and --grant go with --review-record (--head also goes with --confirm)" if a.grant
+                else "--head, --kind, --round, --fix-check and --net-value go with --review-record (--head also goes with --confirm)")
     if a.main_run is not None and any(v != p.get_default(k) for k, v in vars(a).items() if k not in ("main_run", "repo_dir")):  # -C names the checkout, not a second mode
         p.error("--main-run stands alone")
     if a.run is not None and not a.touches:
@@ -9983,10 +9952,8 @@ def main(argv, host=None, lock=None, hosts=None):
             p.error("--review-record needs a pull request number")
         if a.confirm or a.unlock is not None:
             p.error("--review-record takes no --confirm and no --unlock")
-        if a.head is None or a.kind is None or a.guard is None:
-            p.error("--review-record needs --head, --kind and --guard")
-        if a.kind == "docs-only" and a.guard == "yes":
-            p.error("--kind docs-only means no guard or check, so --guard must be no")
+        if a.head is None:
+            p.error("--review-record needs --head")
         if a.grant and grant_pr(a.grant)[0] != int(a.pr):
             p.error("--grant: the PR in the grant must be the pull request number")
         if a.grant and re.fullmatch(REVIEW_GRANT_RULING, grant_pr(a.grant)[1], re.ASCII):  # a ruling cite must name an open, checked ruling of this pull request
@@ -10008,11 +9975,11 @@ def main(argv, host=None, lock=None, hosts=None):
                     p.error(f"--round {n}: a reviewer's round {n} runs {want}, not {model!r}; no round runs another model (decision agent-model-cap, the round rows)")
             elif role == REVIEW_ROLES[0] and n == 1:  # the first round is flagged, not refused: the lane may not know its reviewer's model
                 import guard as hook_guard
-                want, got = review_round_model(1, a.guard == "yes"), hook_guard.role_model_rank(model)
+                want, got = review_round_model(1), hook_guard.role_model_rank(model)
                 if want and got is not None and got < hook_guard.role_model_rank(want):  # no row for the first round leaves nothing to flag against
                     print(f"merge: round 1 ran {model}, below its row's {want} (decision agent-model-cap, the round rows)", file=sys.stderr)
-        if parse_review(review_body(a.pr, a.head, a.kind, a.guard, a.round, a.net_value, fix=a.fix_check, grant=a.grant, accepted=a.accepted)) is None:
-            p.error("--round: the rounds must start at 1, rise by one at a time and stop at 3; a record may open at round 3 after a failed round 2 or a failed fix verifier; give round 1 with its real model, or unknown if not known" if not a.grant
+        if parse_review(review_body(a.pr, a.head, a.round, a.net_value, fix=a.fix_check, grant=a.grant, kind=a.kind or "normal")) is None:
+            p.error("--round: the rounds must start at 1, rise by one at a time and stop at 3; a record may open at round 3 after a failed round 2; give round 1 with its real model, or unknown if not known" if not a.grant
                     else "--round: with --grant the rounds must start at 1, rise by one at a time and end at 4; a record may open at round 3; give round 1 with its real model, or unknown if not known")
     elif (a.unlock is None) == (a.pr is None) or (a.unlock is not None and a.confirm):
         p.error("give a pull request number, --unlock, --reviewed, or --role TIER")
@@ -10113,13 +10080,10 @@ def main(argv, host=None, lock=None, hosts=None):
                 raise Stop(f"the pull request is {info['state']} " + REVIEW_CITE)
             if info["head"] != a.head and not pr_had_head(h, a.head, info["head"], info["base"]):  # a head the pull request never had must not relabel the old rounds as current
                 raise Stop(f"the pull request head is {info['head'][:9]}, not the reviewed {a.head[:9]}. Review the new head, then write its record. " + REVIEW_CITE)
-            files = h.pr_files(a.pr, info["changed_files"])
-            hits = guard_hits([p for p, _, _ in files])
-            if a.guard == "no" and hits:
-                raise Stop("Guard or check: the diff changes " + ", ".join(hits) + ", so --guard no is false. Write the record with --guard yes. " + REVIEW_CITE)
+            files = h.pr_files(a.pr, info["changed_files"]) if a.kind == "docs-only" else []  # only a docs-only record diff-checks the PR files
             misfits = kind_misfits(a.kind, files)
             if misfits:
-                raise Stop(f"Kind: the diff breaks --kind {a.kind} at " + ", ".join(misfits) + ". Write the record with the kind the diff has. " + REVIEW_CITE)
+                raise Stop(f"Kind: the diff breaks --kind {a.kind} at " + ", ".join(misfits) + ". Write the record with no --kind, since the diff holds more than docs. " + REVIEW_CITE)
             earlier = [e for e in (parse_review(b) for b in h.review_comments(info.get("created") or "1970-01-01T00:00:00Z").get(a.pr, [])) if not (e and e["n"] != a.pr)]  # a record for another PR is no earlier record here, as --reviewed reads it
             earlier_top = max((r[0] for e in earlier if e for r in e["rounds"]), default=0)
             new_top = max((r[0] for r in a.round), default=0)
@@ -10185,7 +10149,7 @@ def main(argv, host=None, lock=None, hosts=None):
                 if not ok:
                     print("merge: --fix-check: the reviewed head must be the Head of an earlier review log on this pull request (the newest one, or an older one when the new record carries its rounds, no later log is unreadable, and no later Fix check from that head FAILed), and that log must have no Fix check line or a PASS one. After a PASS one, the head must descend from that Head (the fix verifier reviews every commit since it). A head that is a merge must also be a merge of the base, or of the current head of another open pull request, and the log must read done, with no edit beyond git's merge; a merge that conflicts may edit its conflicted paths only. A clean merge of main needs no fix verifier. " + REVIEW_CITE, file=sys.stderr)
                     return 2
-            say(review_body(a.pr, a.head, a.kind, a.guard, a.round, a.net_value, fix=a.fix_check, grant=a.grant, accepted=a.accepted).rstrip("\n"))
+            say(review_body(a.pr, a.head, a.round, a.net_value, fix=a.fix_check, grant=a.grant, kind=a.kind or "normal").rstrip("\n"))
             print("merge: nothing was posted. Post the lines above as a comment on the pull request.", file=sys.stderr)
             return 0
         merged_by_queue = bool(a.confirm and not a.reviewed and queue_merged(h, info))
