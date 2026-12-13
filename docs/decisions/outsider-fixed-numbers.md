@@ -6,6 +6,8 @@ owner, 2026-12-12 14:10 CST: Static counts that cut a run are banned. A static s
 
 owner, 2026-12-13 11:15 CST: A self-set size limit may stop, refuse, fail, cut, alter or affect a run only when it carries a specific citation that shows the owner approved that number, dated after this ruling. No existing fixed number is grandfathered. Counts and time limits stay barred as before.
 
+owner, 2026-12-13 11:27 CST: A self-set size limit with no cited owner approval may merge, but it is tagged. A tagged limit is not permitted. It stays tagged until the owner approves it with a citation dated after the 11:15 CST ruling, or until it is removed. A check flags each tagged limit in every report it runs. The flag is mandatory, not a red build, until the owner resolves the limit.
+
 A fixed number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it, the owner picked it, or it is a self-set size limit that the 2026-12-13 ruling above allows. Each outsider or owner number is one row in `hooks/limits.json`, the one home. Step one lists the
 numbers there, with a reader, `hooks/limits.py`. Only the catalog generator reads the home today. Step two
 moves each reader to the home and deletes the copies. Copies stand until then. `hooks/swlshiv_precompaction.py`
@@ -50,7 +52,25 @@ A self-set size limit is a size the code sets for itself. No `source_kind` fits 
 The 2026-12-13 ruling (above) is the one route for a self-set size limit to stop or alter a run. The route needs a
 specific citation that shows the owner approved that number, dated after that ruling. A marker that cites this
 decision by id claims only the form, unless it carries that citation. The reply judge's four markers in
-`hooks/reply_judge.py` cite this decision and carry no such citation, so they claim only the form.
+`hooks/reply_judge.py` cite this decision and carry no such citation, so they claim only the form. They are tagged:
+the table below lists them.
+
+## Tag table: uncited self-set size limits
+
+Each row is a self-set size limit with no cited owner approval, tagged under the 11:27 CST ruling above. The four
+rows come from PR 4748, the reply-judge read-list PR. A row leaves the table when the owner approves its limit with a
+citation dated after the 11:15 CST ruling, or when the limit is removed.
+
+| File | Constant | Value | What it limits |
+|---|---|---|---|
+| `hooks/reply_judge.py` | `READS_MAX` | 3000 characters | The read list's total size in the reply judge's prompt. Entries fill in rank order until the total reaches this size. |
+| `hooks/reply_judge.py` | `READ_ITEM_MAX` | 200 characters | One read-list entry. A longer entry is cut to this size. |
+| `hooks/reply_judge.py` | `AGENT_FILES_BYTES_MAX` | 20 MiB (20 × 1024 × 1024 bytes) | Bytes of subagent transcript files read, newest file first. A file left out makes the list partial. |
+| `hooks/reply_judge.py` | `MAIN_TRANSCRIPT_BYTES_MAX` | 8 MiB (8 × 1024 × 1024 bytes) | Bytes read from the end of the main transcript, back to its last compaction. A cut makes the list partial. |
+
+Step `size-limit-tag-flag` is a roadmap step, not built yet. It is the check that reads this table. It flags each row
+in every report it runs. The flag is mandatory, not a red build. It lasts until the owner resolves the row. Its cost is
+unmeasured until it is built. The build states the cost, and a test proves it.
 
 ## Scope test
 
