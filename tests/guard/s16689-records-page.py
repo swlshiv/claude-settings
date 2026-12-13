@@ -698,7 +698,7 @@ def _build_records_more():
         run(where, "add", *edits)
         run(where, "commit", "-q", "-m", "lane edits the pages")
         if merge:
-            run_vcs(where, "merge", "-q", "--no-commit", "--no-ff", "origin/main")
+            run_vcs(where, *IDENT, "merge", "-q", "--no-commit", "--no-ff", "origin/main")
             need(run_vcs(where, "rev-parse", "--verify", "-q", "MERGE_HEAD").returncode == 0,
                  "no merge is in progress in the drop lane %r" % where)
 
@@ -724,7 +724,7 @@ def _build_records_more():
     keep = run(REC_DROP, "commit-tree", "main^{tree}", "-p", "main", "-m", "keep-drop holds the page")
     run(REC_DROP, "update-ref", "refs/heads/keep-drop", keep)
     drop_lane(REC_DROP_LANES["keep"], {"docs/records.md": REC_LANE}, merge=False)
-    run_vcs(REC_DROP_LANES["keep"], "merge", "-q", "--no-ff", "--no-commit", "keep-drop")
+    run_vcs(REC_DROP_LANES["keep"], *IDENT, "merge", "-q", "--no-ff", "--no-commit", "keep-drop")
     need(run(REC_DROP_LANES["keep"], "rev-parse", "--verify", "-q", "MERGE_HEAD") == keep
          and run(REC_DROP_LANES["keep"], "ls-files", "-u", "--", "docs/records.md") == ""
          and run(REC_DROP_LANES["keep"], "ls-tree", "MERGE_HEAD", "--", "docs/records.md") != "",
