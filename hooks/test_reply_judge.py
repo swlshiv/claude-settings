@@ -3123,6 +3123,36 @@ def case_reads_claim_backed_by_a_listed_read_sends_that_read():
     check("backed claim: not flagged, exit 0 with nothing printed", run.code == 0 and run.out.strip() == "", run.out)
 
 
+# The Reads list's size bounds, as the reply judge decision states them: the list holds at most READS_CAP_CHARS
+# characters, and each entry is cut to READ_ITEM_CHARS.
+READS_CAP_CHARS = 3000
+READ_ITEM_CHARS = 200
+
+
+def case_reads_list_keeps_the_newest_entries_cut_to_the_item_cap():
+    short = read_of("docs/old-short.md")  # the oldest read; the gap the cut-off leaves would fit it
+    longs = [read_of("docs/long/entry-%02d/%s" % (n, "p" * 240)) for n in range(1, 21)]
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=read_records([short] + longs))
+    check("cap: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BARE_REPLY)
+    newest = entries[-1] if entries else ""
+    numbers = [int(e[len("docs/long/entry-"):][:2]) for e in entries if e.startswith("docs/long/entry-")]
+    check("cap: the newest entry rides the list, cut to the item cap and ending in ...",
+          newest.startswith("docs/long/entry-20") and len(newest) == READ_ITEM_CHARS and newest.endswith("..."),
+          newest)
+    check("cap: the list runs oldest first, from the oldest entry the cap leaves in, with no gap",
+          numbers == list(range(7, 21)), numbers)
+    check("cap: the short entry older than the cut-off stays out", "docs/old-short.md" not in entries, entries[:1])
+    check("cap: every long entry is cut and ends in ...",
+          all(e.endswith("...") for e in entries if e.startswith("docs/long/")), entries)
+    check("cap: every entry is at most the item cap", all(len(e) <= READ_ITEM_CHARS for e in entries),
+          [len(e) for e in entries])
+    total = sum(len(e) + 1 for e in entries)
+    check("cap: the list holds at most the list cap", total <= READS_CAP_CHARS, total)
+    check("cap: the next older entry would not fit the list cap", total + READ_ITEM_CHARS + 1 > READS_CAP_CHARS,
+          total)
+
+
 CASES = (
     case_stop_hook_active_never_calls_model,
     case_reply_with_no_older_trigger_makes_one_call,
@@ -3271,6 +3301,7 @@ CASES = (
     case_reads_claim_backed_by_a_listed_read_sends_that_read,
     case_unreadable_transcript_sends_no_list_and_no_note,
     case_reads_list_rides_the_older_prompt_only,
+    case_reads_list_keeps_the_newest_entries_cut_to_the_item_cap,
 )
 
 
