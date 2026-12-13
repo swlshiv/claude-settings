@@ -66,7 +66,7 @@ file takes a walk up to `.git` and one file check, with no git, no file read and
 page's repo with nothing changed takes a few stats and no git. git runs only when the settings clone's origin/main ref or
 FETCH_HEAD, the repo's origin/roadmap ref, a packed-refs file or the local page stamp changed since the session's last
 check: then 2 read-only git starts, and <session_id>.pagecheck is rewritten. <session_id>.pageshown, the mark, gets one line
-when the line prints. No fetch, no timer. 2 is the measured count; the test's bound of 4 (TURN_GIT_BOUND) is a chosen ceiling.
+when the line prints. No fetch, no timer. 2 is the measured count, and the test's bound (TURN_GIT_BOUND).
 """
 import json
 import os
