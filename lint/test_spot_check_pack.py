@@ -819,7 +819,7 @@ class ScoreModeTests(unittest.TestCase):
         self.repo, self.base = history(self.root)
         self.head = git(self.repo, "rev-parse", "HEAD").strip()
         self.answers = os.path.join(self.root, "answers")
-        self.stamp = os.path.join(self.root, "stamp.json")
+        self.last_run = os.path.join(self.root, "stamp.json")
         # Score mode reads the key folder alone, so these cases write a two-pack key by hand: the shape pack mode writes.
         self.key = score_key(self.base, self.head)
         self.keydir = key_folder(os.path.join(self.root, "packs"))
@@ -834,27 +834,27 @@ class ScoreModeTests(unittest.TestCase):
             write_answer(folder, pid, repeat_pairs(entry) if right(pid) else [])
 
     def by_pack(self):
-        return dict((p["pack"], p) for p in read_json(self.stamp)["packs"])
+        return dict((p["pack"], p) for p in read_json(self.last_run)["packs"])
 
     def test_a_missed_repeat_distrusts_only_its_pack(self):
         self.answer_all(self.answers, lambda pid: pid != self.second)
-        rc, text = score_cli(self.keydir, self.answers, self.stamp)
+        rc, text = score_cli(self.keydir, self.answers, self.last_run)
         trusted = dict((pid, p["trusted"]) for pid, p in self.by_pack().items())
         self.assertEqual(trusted, dict((pid, pid != self.second) for pid in self.key["packs"]), text)
         self.assertEqual(rc, 1, text)
 
-    def test_the_stamp_keeps_the_old_commit_while_a_pack_is_untrusted(self):
+    def test_the_last_run_keeps_the_old_commit_while_a_pack_is_untrusted(self):
         self.answer_all(self.answers, lambda pid: pid != self.second)
-        rc, text = score_cli(self.keydir, self.answers, self.stamp)
-        self.assertEqual(read_json(self.stamp)["commit"], self.base, text)
+        rc, text = score_cli(self.keydir, self.answers, self.last_run)
+        self.assertEqual(read_json(self.last_run)["commit"], self.base, text)
 
-    def test_all_trusted_exits_0_and_the_stamp_takes_the_head(self):
+    def test_all_trusted_exits_0_and_the_last_run_takes_the_head(self):
         self.answer_all(self.answers, lambda pid: True)
-        rc, text = score_cli(self.keydir, self.answers, self.stamp)
-        stamp = read_json(self.stamp)
+        rc, text = score_cli(self.keydir, self.answers, self.last_run)
+        last_run = read_json(self.last_run)
         self.assertEqual(rc, 0, text)
-        self.assertEqual(stamp["commit"], self.head, text)
-        self.assertEqual(stamp["packCount"], len(self.key["packs"]))
+        self.assertEqual(last_run["commit"], self.head, text)
+        self.assertEqual(last_run["packCount"], len(self.key["packs"]))
 
     def test_pack_output_scores_clean_end_to_end(self):
         root = os.path.join(self.root, "e2e")
@@ -876,43 +876,43 @@ class ScoreModeTests(unittest.TestCase):
         self.answer_all(self.answers, lambda pid: pid != self.second)
         retry = os.path.join(self.root, "retry")
         write_answer(retry, self.second, repeat_pairs(self.key["packs"][self.second]))
-        rc, text = score_cli(self.keydir, self.answers, self.stamp, retry=retry)
+        rc, text = score_cli(self.keydir, self.answers, self.last_run, retry=retry)
         self.assertEqual(rc, 0, text)
         got = self.by_pack()[self.second]
         self.assertTrue(got["trusted"], got["score"])
         self.assertIn("read twice", got["score"])
-        self.assertEqual(read_json(self.stamp)["commit"], self.head)
+        self.assertEqual(read_json(self.last_run)["commit"], self.head)
 
     def test_a_second_read_that_still_misses_stays_untrusted_and_stops(self):
         self.answer_all(self.answers, lambda pid: pid != self.second)
         retry = os.path.join(self.root, "retry")
         write_answer(retry, self.second, [])
-        rc, text = score_cli(self.keydir, self.answers, self.stamp, retry=retry)
+        rc, text = score_cli(self.keydir, self.answers, self.last_run, retry=retry)
         self.assertEqual(rc, 1, text)
         self.assertIn("still not trusted after the second read: %s" % self.second, text)
         got = self.by_pack()[self.second]
         self.assertFalse(got["trusted"], got["score"])
         self.assertIn("read twice", got["score"])
-        self.assertEqual(read_json(self.stamp)["commit"], self.base)
+        self.assertEqual(read_json(self.last_run)["commit"], self.base)
 
     def test_a_pack_with_no_answer_reads_unknown(self):
         self.answer_all(self.answers, lambda pid: True)
         os.remove(os.path.join(self.answers, self.second + ".json"))
-        rc, text = score_cli(self.keydir, self.answers, self.stamp)
+        rc, text = score_cli(self.keydir, self.answers, self.last_run)
         self.assertEqual(rc, 1, text)
         got = self.by_pack()[self.second]
         self.assertFalse(got["trusted"], got["score"])
         self.assertIn("unknown", got["score"])
 
-    def test_an_answer_file_that_is_not_utf8_stops_with_exit_2_and_no_stamp(self):
+    def test_an_answer_file_that_is_not_utf8_stops_with_exit_2_and_no_last_run(self):
         self.answer_all(self.answers, lambda pid: True)
         with open(os.path.join(self.answers, "pack-01.json"), "wb") as fh:
             fh.write(b'{"repeats": [["T001", "T002"]], "notes": "caf\xe9"}')
-        rc, text = score_cli(self.keydir, self.answers, self.stamp)
+        rc, text = score_cli(self.keydir, self.answers, self.last_run)
         self.assertEqual(rc, 2, text)
         self.assertIn("unknown:", text)
         self.assertIn("UTF-8", text)
-        self.assertFalse(os.path.exists(self.stamp), "an unknown read wrote a stamp")
+        self.assertFalse(os.path.exists(self.last_run), "an unknown read wrote a stamp")
 
     def test_each_reads_claims_are_printed_with_its_read_and_its_packs_trust(self):
         # pack-01: the first read finds one planted repeat and names a pair of its own; the second read finds both
@@ -930,7 +930,7 @@ class ScoreModeTests(unittest.TestCase):
         write_answer(self.answers, "pack-02", [["T105", "T106"]])
         retry = os.path.join(self.root, "retry")
         write_answer(retry, "pack-01", [one, two, ["T103", "T104"]])
-        rc, text = score_cli(self.keydir, self.answers, self.stamp, retry=retry)
+        rc, text = score_cli(self.keydir, self.answers, self.last_run, retry=retry)
         self.assertEqual(rc, 1, text)
         for want in (
                 "claimed repeat (pack-01, named by the first read, pack trusted): %s"
@@ -947,7 +947,7 @@ class ScoreModeTests(unittest.TestCase):
         look = [p["ids"] for p in self.key["packs"]["pack-01"]["plants"] if p["kind"] == "look-alike"][0]
         write_answer(self.answers, "pack-01", repeat_pairs(self.key["packs"]["pack-01"]) + [look])
         write_answer(self.answers, self.second, repeat_pairs(self.key["packs"][self.second]))
-        rc, text = score_cli(self.keydir, self.answers, self.stamp)
+        rc, text = score_cli(self.keydir, self.answers, self.last_run)
         self.assertEqual(rc, 1, text)
         trusted = dict((pid, p["trusted"]) for pid, p in self.by_pack().items())
         self.assertEqual(trusted, {"pack-01": False, self.second: True}, text)
@@ -956,9 +956,9 @@ class ScoreModeTests(unittest.TestCase):
         for pid, entry in self.key["packs"].items():
             everything = repeat_pairs(entry) + [p["ids"] for p in entry["plants"] if p["kind"] == "look-alike"]
             write_answer(self.answers, pid, everything)
-        rc, text = score_cli(self.keydir, self.answers, self.stamp)
+        rc, text = score_cli(self.keydir, self.answers, self.last_run)
         self.assertEqual(rc, 1, text)
-        self.assertEqual([p["trusted"] for p in read_json(self.stamp)["packs"]], [False] * len(self.key["packs"]), text)
+        self.assertEqual([p["trusted"] for p in read_json(self.last_run)["packs"]], [False] * len(self.key["packs"]), text)
 
 
 # ---- ranking --------------------------------------------------------------------------------------------------------
