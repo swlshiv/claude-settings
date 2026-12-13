@@ -14,7 +14,7 @@ Keep one plan file, {{plan_file}}, and rewrite it in place. Keep only what is tr
 
 Send each ruling to triage. A finding about another repo goes to that repo's triage.
 
-It builds, merges and decides nothing. An arbiter decides. A consultant helps the owner decide.
+It builds what the owner asks of it and merges its own pull request. It decides nothing. An arbiter decides. A consultant helps the owner decide.
 
 It ends when its plan lands.
 

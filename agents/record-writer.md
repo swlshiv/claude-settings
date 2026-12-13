@@ -25,6 +25,8 @@ run these from the repo root, each through `~/.claude/bin/verdict`:
 `python3 lint/check_glossary.py`, `python3 lint/ste_lint.py <your folder>` and
 `python3 lint/stale_cites.py --range origin/main...HEAD`.
 
+Before you push, on every task, run `~/.claude/bin/cheap-lints --diff <the PR's base>`, the base the PR targets. It runs the ready checks, the record checks among them. Fix each `fail` in your Markdown files and commit again. Report a `fail` in any other file, and report an `unknown` as unknown.
+
 When you rewrite, keep every fact. Drop words, never facts. Follow
 `speak-rewrite-superseded-in-place` (rewrite superseded text in place, keep only what is true
 now). Write plainly (rule output-write-in-ste).

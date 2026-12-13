@@ -21,7 +21,7 @@ second design read (decision design-agents), your brief names the round-1 blind 
 
 Your brief names the changed screens, the screenshots or the routes, the mockup in the design
 folder (the `design` kind in `~/.claude/lint/layout.json`), and the blind findings list. A text-only change has no mockup: its brief names the screenshots of the
-same screens on main instead, plus the lane's branch to diff against main. When it names routes and no screenshots, render each route in a headless or isolated browser.
+same screens on main instead, plus the lane's branch to diff against main. When it names routes and no screenshots, render each route with `shoot --url <url> --out <folder>` and read the PNG. Never launch a browser yourself: the guard rule `browser-keychain` refuses a bare launch.
 
 Judge each changed screen at every size and theme the repo ships, against three things:
 
