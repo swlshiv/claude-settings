@@ -493,11 +493,22 @@ class RulingLines(BriefCase):
         self.assertGreater(len(GRANT_SOURCE), source_near, "control: the grant's source is not over the source bound")
         repo = self.make_repo(step=step_doc(), rulings={
             "lane-grant": fixture.entry("lane-grant", step=SLUG, ruling=statement, quote=GRANT_QUOTE, at=AT_GRANT,
-                                        source=GRANT_SOURCE)})
+                                        source=GRANT_SOURCE),
+            "lane-grant-marked": fixture.entry("lane-grant-marked", step=SLUG, ruling=statement,
+                                               quote='"%s"' % GRANT_QUOTE, at=AT_GRANT, source=GRANT_SOURCE)})
         self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
         out = self.build(repo)
-        self.assertIn('- lane-grant [grant]: "%s" (%s, %s)' % (GRANT_QUOTE, AT_GRANT, GRANT_SOURCE), out.splitlines(),
-                      "a grant with a quote is not one line of his words and its whole source, tagged [grant]")
+        lines = out.splitlines()
+        with self.subTest(case="quote adds words"):
+            self.assertIn('- lane-grant [grant]: %s His words: "%s" (%s, %s)' % (statement, GRANT_QUOTE, AT_GRANT,
+                                                                             GRANT_SOURCE), lines,
+                          "a grant whose quote adds words is not its whole statement, then his words, then its whole "
+                          "source")
+        with self.subTest(case="quote marks"):
+            self.assertNotIn('""', out, "a quote that starts and ends with quotation marks prints a second pair")
+            self.assertIn('- lane-grant-marked [grant]: %s His words: "%s" (%s, %s)' % (statement, GRANT_QUOTE,
+                                                                                    AT_GRANT, GRANT_SOURCE), lines,
+                          "a quote that starts and ends with quotation marks is not one pair in its grant line")
         self.assertNotIn(tool_const(self, "CUT_MARK"), out, "a grant's line is marked [cut]")
 
     def test_grant_without_quote_prints_its_statement_whole_with_no_cut(self):
