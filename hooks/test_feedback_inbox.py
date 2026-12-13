@@ -4518,6 +4518,22 @@ def case_capture_leaves_a_mid_turn_key_only_for_a_queued_message():
           repr(mid_keys_of(cfg, ctl)))
 
 
+def case_app_led_queued_message_keys_its_saved_words():
+    """An app-led prompt (an app block, then the owner's typed words) whose own record is a queued_command attachment
+    leaves its mid-turn key on the saved words. The Stop guard then blocks on that lone message, as it does on a plain
+    queued one: a key on the whole prompt would match no saved block, and the guard would pass."""
+    cfg, sid = new_cfg(), "mid-key-app-led"
+    queued = {"type": "attachment", "isSidechain": False,
+              "attachment": {"type": "queued_command", "prompt": app_owner_content(TYPED_NOTE)}}
+    p = capture_from(cfg, sid, app_prompt(TYPED_NOTE), transcript_lines(cfg, queued))
+    check("app-led queued: hook ran", ran_central(p), p.desc())
+    check("app-led queued: the typed words are saved once", captured_texts(cfg, sid) == [TYPED_NOTE],
+          captured_texts(cfg, sid))
+    check("app-led queued: its own queued record leaves one mid-turn key", len(mid_keys_of(cfg, sid)) == 1,
+          repr(mid_keys_of(cfg, sid)))
+    expect_block("app-led queued: the lone message needs an item", guard(cfg, sid), named=(TYPED_NOTE,))
+
+
 def case_two_messages_in_a_turn_are_a_burst():
     cfg, sid = new_cfg(), "burst-two"
     p = turn(cfg, sid, "first short note", "second short note")
@@ -7379,6 +7395,7 @@ CASES = (
     case_non_string_transcript_path_saves,
     case_one_line_messages_never_trigger_the_guard,
     case_capture_leaves_a_mid_turn_key_only_for_a_queued_message,
+    case_app_led_queued_message_keys_its_saved_words,
     case_two_messages_in_a_turn_are_a_burst,
     case_long_or_bulleted_message_is_a_burst,
     case_burst_jotted_passes,
