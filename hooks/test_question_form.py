@@ -3046,6 +3046,132 @@ def case_record_plural_pair_counts_as_a_shared_word():
           "decisions/rq-ceiling is left out: 'cap' is 3 letters, so it is never a shared word and never pairs with 'caps'")
 
 
+# ------------------------------------------------------------------ step rulings: a slug, path or bookkeeping phrase is no citation
+#
+# question_form._step_rulings keeps a step sentence that holds a ruling word (RULING_WORDS: ruling, owner, shiv). A word
+# in a slug or a path (owner-decisions, /srv/shivkit/x) or in a bookkeeping phrase (Lane: owner, State: waiting on owner,
+# waiting on the owner) names no ruling, so the word test runs on the sentence with those removed first. Not slugs, so
+# the sentence keeps them: owner-typed, owner-approved, owner-ruled, owner-picked, and an own- ruling id. A sentence with
+# no slug, and an undated or unquoted ruling sentence, stays as main keeps it. Each step note here is one sentence, so
+# no neighbour can be its tail. Each fixture repo is made by tcj.make_repo under its own name, and past_rulings reads it
+# through _past_candidates (the pointer is patched to it). A step line reads `<step id>: <text>`.
+STEP_RULE_QUESTION = "merge gate reads the batch step"
+
+
+def _step_lines(name, steps, question=STEP_RULE_QUESTION):
+    """The step lines (`<step id>: <text>`) that past_rulings gives for the step notes `steps` in a fixture repo `name`,
+    or None when question_form has no past_rulings."""
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    if not callable(fn):
+        return None
+    repo = tcj.make_repo(name, steps=steps)
+    candidates, _unknown = _past_candidates(fn, repo, question)
+    return [str(c) for c in candidates if str(c).split(": ", 1)[0] in steps]
+
+
+def _step_kept(lines, step_id):
+    """True when `lines` holds the step line of `step_id`."""
+    return any(line.startswith(step_id + ": ") for line in lines)
+
+
+def case_step_ruling_slug_or_path_holding_the_word_is_no_citation():
+    steps = {"rs-real": "Ruling (owner): the batch merge gate stays closed on main.",
+             "rs-slug-decisions": "The batch merge gate reads owner-decisions on each run.",
+             "rs-slug-grant": "The batch merge gate needs owner-gh-admin-grant set first.",
+             "rs-path-shiv": "The batch merge gate reads /srv/shivkit/x on each run."}
+    lines = _step_lines("step-slugs", steps)
+    check("step slug: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    check("step slug (scope): a real ruling sentence in the same fixture is a step line",
+          _step_kept(lines, "rs-real"), str(lines)[:200])
+    check("step slug: a sentence whose only ruling word is in the slug owner-decisions is no step line",
+          not _step_kept(lines, "rs-slug-decisions"), str(lines)[:200])
+    check("step slug: a sentence whose only ruling word is in the slug owner-gh-admin-grant is no step line",
+          not _step_kept(lines, "rs-slug-grant"), str(lines)[:200])
+    check("step slug: a sentence whose only ruling word is in the path /srv/shivkit/x is no step line",
+          not _step_kept(lines, "rs-path-shiv"), str(lines)[:200])
+
+
+def case_step_ruling_bookkeeping_phrases_are_no_citation():
+    steps = {"rs-real": "Ruling (owner): the batch merge gate stays closed on main.",
+             "rs-lane": "The batch merge gate runs in Lane: owner on each step.",
+             "rs-state": "The batch merge gate, State: waiting on owner, runs on each step.",
+             "rs-waiting": "The batch merge gate is waiting on owner for each step.",
+             "rs-waiting-the": "The batch merge gate is waiting on the owner for each step.",
+             "rs-empty": "The batch merge gate\nLane: owner\nState: waiting on owner\nwaiting on the owner"}
+    lines = _step_lines("step-bookkeeping", steps)
+    check("step bookkeeping: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    check("step bookkeeping (scope): a real ruling sentence in the same fixture is a step line",
+          _step_kept(lines, "rs-real"), str(lines)[:200])
+    check("step bookkeeping: a sentence whose only ruling word is in 'Lane: owner' is no step line",
+          not _step_kept(lines, "rs-lane"), str(lines)[:200])
+    check("step bookkeeping: a sentence whose only ruling word is in 'State: waiting on owner' is no step line",
+          not _step_kept(lines, "rs-state"), str(lines)[:200])
+    check("step bookkeeping: a sentence whose only ruling word is in 'waiting on owner' is no step line",
+          not _step_kept(lines, "rs-waiting"), str(lines)[:200])
+    check("step bookkeeping: a sentence whose only ruling word is in 'waiting on the owner' is no step line",
+          not _step_kept(lines, "rs-waiting-the"), str(lines)[:200])
+    check("step bookkeeping (empty): a multi-line note whose only ruling words are bookkeeping phrases is no step line",
+          not _step_kept(lines, "rs-empty"), str(lines)[:200])
+
+
+def case_step_ruling_false_citations_do_not_cut_a_real_ruling():
+    # 32 steps whose only ruling word is in a slug share four words with the question, the real ruling two, so on main
+    # the 32 outrank it and STEP_TOP (30) cuts it. Full size: more false citations than the cap holds.
+    steps = {"rs-real": "Ruling (owner): the merge gate stays closed."}
+    for i in range(32):
+        steps["rs-false-%02d" % i] = "The batch merge gate reads owner-decisions on run %02d." % i
+    lines = _step_lines("step-full", steps)
+    check("step full: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    check("step full: a real ruling is still a step line when 32 slug-only sentences share more words with the question",
+          _step_kept(lines, "rs-real"),
+          "the real ruling is cut: %d step lines, none of them the real ruling" % len(lines))
+
+
+def case_step_ruling_undated_and_unquoted_sentences_stay_kept():
+    # Pins main: a ruling sentence needs no date and no quote. A fix that asks for one drops both of these.
+    steps = {"rs-undated": "Ruling (owner): the batch merge gate stays closed on main.",
+             "rs-plain": "The owner keeps the batch merge gate closed on each run."}
+    lines = _step_lines("step-undated", steps)
+    check("step undated: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    check("step undated: a ruling sentence with no date and no quote is a step line",
+          _step_kept(lines, "rs-undated"), str(lines)[:200])
+    check("step undated: a sentence that says the owner keeps the gate, with no date and no quote, is a step line",
+          _step_kept(lines, "rs-plain"), str(lines)[:200])
+
+
+def case_step_ruling_owner_compounds_that_are_no_slug_stay_kept():
+    # Pins main: owner-typed, owner-approved, owner-ruled and owner-picked are not slugs, and an own- ruling id of the
+    # live shape counts. A real ruling word beside a slug keeps its sentence. A fix that drops every sentence with
+    # `owner-` in it drops all of these.
+    steps = {"rs-typed": "The batch merge gate was owner-typed on each run.",
+             "rs-approved": "The batch merge gate was owner-approved on each run.",
+             "rs-ruled": "The batch merge gate was owner-ruled on each run.",
+             "rs-picked": "The batch merge gate was owner-picked on each run.",
+             "rs-own": "The batch merge gate follows own-818-c-owner-edit on each run.",
+             "rs-mixed": "Ruling (owner): the batch merge gate reads owner-decisions on each run."}
+    lines = _step_lines("step-owner-words", steps)
+    check("step owner words: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    for step_id, word in (("rs-typed", "owner-typed"), ("rs-approved", "owner-approved"),
+                          ("rs-ruled", "owner-ruled"), ("rs-picked", "owner-picked")):
+        check("step owner words: %s is no slug, so its sentence is a step line" % word,
+              _step_kept(lines, step_id), str(lines)[:200])
+    check("step owner words: an own- ruling id of the live shape (own-818-c-owner-edit) is not a slug, so its sentence is a step line",
+          _step_kept(lines, "rs-own"), str(lines)[:200])
+    check("step owner words: a real ruling word beside a slug (owner-decisions) keeps the sentence",
+          _step_kept(lines, "rs-mixed"), str(lines)[:200])
+
+
 # ------------------------------------------------------------------ records: rare words, no fixed count, the cut said
 #
 # A record's score counts its shared words, a rare word for more than a common one. Equal scores go to the newer ruling.
@@ -5674,6 +5800,55 @@ def case_based_source_hit_names_and_reads_sources():
     check("based source: a bold Based on (read) line naming a source a read holds passes",
           QF.based_source_hit(bold_read, ["hooks/guard.py"]) == "", QF.based_source_hit(bold_read, ["hooks/guard.py"]))
 
+# ------------------------------------------------------- reply_item_writes selects the page reply writes
+#
+# A reply write (a page item's `reply`, with the owner's note in lastAnswer) is read by the reply judge. reply_item_writes
+# selects it. judged_item_writes skips a closed item, and reads no reply. Its control, a closed item with no reply, is
+# skipped by judged_item_writes on main, and stays so.
+def reply_items(writes, cwd):
+    """question_form.reply_item_writes(writes, cwd). None when the build has no such selector, so a check fails with its
+    own name and no case raises."""
+    selector = getattr(question_form, "reply_item_writes", None)
+    return None if selector is None else selector(writes, cwd)
+
+
+def case_reply_selector_selects_a_reply_batch_update():
+    """(reply selector) A reply-batch update is selected once, and the selected write carries its reply."""
+    reply = tcj.reply_pair("P13")["reply"]
+    writes = [("update", {"collection": tcj.PAGE_ITEMS, "doc_id": "p13",
+                          "data": tcj.reply_update(reply, "whats this mean/about")})]
+    got = reply_items(writes, tcj.PAGE_REPO)
+    check("reply selector: a reply-batch update is selected once, carrying its reply",
+          got is not None and len(got) == 1 and got[0].get("doc_id") == "p13" and tcj.reply_marker(reply) in json.dumps(got),
+          got)
+
+
+def case_reply_selector_selects_a_close_batch():
+    """(reply selector) A close batch (status closed) with its reply is selected: the closed-item skip is for a decision."""
+    reply = tcj.reply_pair("P11")["reply"]
+    data = dict(tcj.reply_update(reply, "yes file it as a ruling"), status="closed", replied=True)
+    got = reply_items([("update", {"collection": tcj.PAGE_ITEMS, "doc_id": "p11", "data": data})], tcj.PAGE_REPO)
+    check("reply selector: a close batch with its reply is selected once",
+          got is not None and len(got) == 1 and got[0].get("doc_id") == "p11" and tcj.reply_marker(reply) in json.dumps(got),
+          got)
+
+
+def case_reply_selector_selects_a_str_replace_on_reply():
+    """(reply selector) A str_replace on reply is selected: its new_str is read, and its old_str is not."""
+    reply = tcj.reply_pair("P02")["reply"]
+    writes = [("str_replace", {"collection": tcj.PAGE_ITEMS, "doc_id": "p2", "field": "reply", "old_str": tcj.REPLY_OLD,
+                               "new_str": reply})]
+    got = reply_items(writes, tcj.PAGE_REPO)
+    check("reply selector: a str_replace on reply is selected once, its new_str read and its old_str not",
+          got is not None and len(got) == 1 and got[0].get("new_str") == reply and tcj.REPLY_OLD not in json.dumps(got), got)
+
+
+def case_closed_item_without_reply_stays_unjudged():
+    """(reply selector, control) A closed item with no reply is skipped by judged_item_writes, as on main."""
+    writes = [("set", {"collection": tcj.PAGE_ITEMS, "doc_id": "p1", "data": tcj.good_page_item(status="closed")})]
+    got = judged_items(writes, tcj.PAGE_REPO)
+    check("reply control: a closed item with no reply is not judged", got == [], got)
+
 
 def main():
     names = sys.argv[1:]
@@ -5691,6 +5866,11 @@ def main():
                  case_past_ruling_text_decides_stops_at_the_first_sentence_end,
                  case_past_ruling_text_unchecked_ruled_entry_keeps_its_mark,
                  case_past_ruling_text_record_with_several_rulings_shows_its_first,
+                 case_step_ruling_slug_or_path_holding_the_word_is_no_citation,
+                 case_step_ruling_bookkeeping_phrases_are_no_citation,
+                 case_step_ruling_false_citations_do_not_cut_a_real_ruling,
+                 case_step_ruling_undated_and_unquoted_sentences_stay_kept,
+                 case_step_ruling_owner_compounds_that_are_no_slug_stay_kept,
                  case_named_rulings_full_id, case_named_rulings_bare_slug, case_named_rulings_ruled_store_id,
                  case_named_rulings_several_lines_name_two_ids, case_named_rulings_code_line_yields_none,
                  case_named_rulings_problem_line_yields_none, case_named_rulings_longer_word_is_no_name,
@@ -5793,6 +5973,8 @@ def main():
                  case_cross_repo_writer_call_judge, case_cross_repo_update_checked_with_needs_repo,
                  case_cross_repo_checked_with_local_id_refused,
                  case_judged_relative_file_path_read_at_cwd, case_judged_absolute_and_empty_are_unchanged,
+                 case_reply_selector_selects_a_reply_batch_update, case_reply_selector_selects_a_close_batch,
+                 case_reply_selector_selects_a_str_replace_on_reply, case_closed_item_without_reply_stays_unjudged,
                  case_judged_mixed_writes_all_returned,
                  case_stops_names_each_entry_in_holds, case_stops_consistent_items_pass,
                  case_stops_item_passes_the_real_page_fields,
