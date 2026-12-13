@@ -136,10 +136,10 @@ class Fixture(unittest.TestCase):
         self.serial += 1
         return "lint/test_widgets_%d.py" % self.serial
 
-    def commit(self, subject, files, red=None, verified=VERIFIED, case=None):
+    def commit(self, subject, files, red=None, verified=VERIFIED, case=None, extra=()):
         """Write files (a None value deletes one), commit them, return the full sha. `red` is the Red-run line.
         `verified` is the Verified line: the default is a valid one, and None leaves the line out. `case` is the
-        Case trailer, such as `Case: extended <path>::<case>`; None leaves it out."""
+        Case trailer, such as `Case: extended <path>::<case>`; None leaves it out. `extra` is more body lines, after `red`."""
         for rel, text in files.items():
             path = os.path.join(self.tree, *rel.split("/"))
             if text is None:
@@ -150,7 +150,7 @@ class Fixture(unittest.TestCase):
                 f.write(text)
         if files:
             self.git("add", "--", *files)  # only the named paths join the commit
-        body = ([red] if red else []) + ([case] if case else []) + ([verified] if verified else []) + ATTRIBUTION
+        body = ([red] if red else []) + list(extra) + ([case] if case else []) + ([verified] if verified else []) + ATTRIBUTION
         self.git("commit", "-q", "--allow-empty", "--cleanup=verbatim", "-F", "-",
                  input=subject + "\n\n" + "\n".join(body) + "\n")
         return self.git("rev-parse", "HEAD")
@@ -751,6 +751,83 @@ class CheckCase(Fixture):
         self.assertEqual(self.judge_shas(base, "--remotes=other"), [first[:7]],
                          "--remotes=other leaves out the commit only other holds, and judges the one origin holds")
         self.assertEqual(self.judge_shas(base, "--remotes"), [], "--remotes, every remote's refs, leaves out both gaps")
+
+
+class CiPendingCase(Fixture):
+    """Cases for the ci-pending route (decision red-run-trailer-on-test-commits): a test commit whose Red-run line is `ci-pending`
+    passes the commit-time read, and the CLI fails it until a later commit names its CI run with `Red-run: ci <run> -> N failed on
+    <sha>`, N 1 or more. The gap line's phrase is held here as text, since a check without the route has no such line."""
+
+    PENDING_FAIL = "its Red-run is pending a CI run, and no later commit names it"
+
+    def pending_commit(self, extra=()):
+        """A test commit of one new path whose Red-run line is `ci-pending`. Returns (sha, path)."""
+        self.base()
+        rel = self.new_test_path()
+        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red="Red-run: ci-pending: " + rel, extra=extra)
+        return sha, rel
+
+    def ci_line(self, run, failed, sha):
+        """A later commit, with no files, whose Red-run line says the CI run `run` failed `failed` tests on `sha`."""
+        return self.commit("record the draft run", {}, red="Red-run: ci %s -> %d failed on %s" % (run, failed, sha))
+
+    def assertClean(self):
+        rc, out = self.lint()
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("Traceback", out, out)
+
+    def test_ci_pending_line_is_a_valid_trailer(self):
+        """The commit-time read takes a ci-pending line as a trailer, so the test commit gets no `no valid Red-run trailer` gap.
+        The pending read still names it, which the cases below pin."""
+        self.pending_commit()
+        rc, out = self.lint()
+        self.assertNotIn("no valid Red-run trailer", out, "a ci-pending line is read as no trailer:\n" + out)
+
+    def test_pending_commit_resolved_by_a_later_ci_line_is_clean(self):
+        """A later ci line that cites the pending commit by a 7-character prefix, with N 1 or more, resolves it: the check is clean."""
+        sha, _rel = self.pending_commit()
+        self.ci_line("4321", 3, sha[:7])
+        self.assertClean()
+
+    def test_pending_commit_with_no_later_ci_line_is_flagged(self):
+        """Control for the resolved case: the pending commit alone is one pending gap, named by its short sha."""
+        sha, _rel = self.pending_commit()
+        rc, out = self.lint()
+        self.assertEqual(rc, 1, out)
+        self.assertIn(self.PENDING_FAIL, out, "a pending commit with no ci line is not named as pending:\n" + out)
+        self.assertIn(sha[:7], out, out)
+
+    def test_ci_line_for_another_commit_does_not_resolve_it(self):
+        """A later ci line that cites a commit other than the pending one leaves the pending commit unresolved."""
+        self.pending_commit()
+        self.ci_line("4321", 3, self.base_sha[:7])
+        rc, out = self.lint()
+        self.assertEqual(rc, 1, out)
+        self.assertIn(self.PENDING_FAIL, out, "a ci line for another commit resolves the pending one:\n" + out)
+
+    def test_ci_line_with_zero_failures_does_not_resolve_it(self):
+        """A later ci line that says the CI run failed 0 tests is no red run, so the pending commit stays unresolved."""
+        sha, _rel = self.pending_commit()
+        self.ci_line("4321", 0, sha[:7])
+        rc, out = self.lint()
+        self.assertEqual(rc, 1, out)
+        self.assertIn(self.PENDING_FAIL, out, "a ci line with 0 failures resolves the pending commit:\n" + out)
+
+    def test_pending_revert_is_not_judged(self):
+        """A revert of a test commit, with a ci-pending line, is no gap: git's `This reverts commit` line leaves it out of the
+        pending read. The control is test_pending_commit_with_no_later_ci_line_is_flagged."""
+        self.base()
+        rel = self.new_test_path()
+        self.commit("Revert \"add widget tests\"", {rel: TEST_TEXT}, red="Red-run: ci-pending: " + rel,
+                    extra=("This reverts commit %s." % self.base_sha,))
+        self.assertClean()
+
+    def test_pending_line_beside_a_real_red_is_not_pending(self):
+        """A commit with a real red run and a ci-pending line has run its tests, so nothing is pending and the check is clean."""
+        self.base()
+        rel = self.new_test_path()
+        self.commit("add widget tests", {rel: TEST_TEXT}, red=GOOD, extra=("Red-run: ci-pending: " + rel,))
+        self.assertClean()
 
 
 class VerifiedCase(Fixture):
