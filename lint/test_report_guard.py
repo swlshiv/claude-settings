@@ -8750,9 +8750,11 @@ class QueueMergeTurnTests(unittest.TestCase):
 
     def test_ql_green_tracking_turns_stay_one_line(self):
         # Green on the old code. Catches: a tracking turn is read as landing when a word MERGED or a merged-as notice shows in
-        # its records. The six turns below begin with a notice and land nothing: an enqueue, another session's pull request
-        # (read by gh pr view, then by gh api), a merge in an earlier turn, the word MERGED in an agent's report, and a gh api
-        # read whose merged_at is null. A three-line reply is refused for its length, and a one-line reply passes.
+        # its records. The turns below begin with a notice and land nothing: an enqueue, another session's pull request
+        # (read by gh pr view, then by gh api), a merge in an earlier turn, the word MERGED in an agent's report, a gh api
+        # read whose merged_at is null, a background grep whose result is not read even when it shows the line, and a cat
+        # of the output file whose merged line is prose (after `see`, or quoted). A three-line reply is refused for its
+        # length, and a one-line reply passes.
         notice = side_notice("Session 3f9a merged pull request 77 for its lane.", NOTICE_AT)
         earlier = ([dated(human("merge it"), OWNER_AT)]
                    + bash_call("merge 12 --confirm", "merge: #12 merged as 1a2b3c4d5.", EARLIER_MERGE, "tu_earlier")
@@ -8777,9 +8779,18 @@ class QueueMergeTurnTests(unittest.TestCase):
              notice_calls(side_notice("Pull request 12 changed state.", NOTICE_AT),
                           [("gh api repos/swlshiv/claude-settings/pulls/12",
                             '{"number":12,"state":"open","merged":false,"merged_at":null}')])),
+            ("a background grep of the merge run's output file, its result showing the line", background_history(),
+             [side_notice("Pull request 12 changed state.", NOTICE_AT)]
+             + tool_call("Bash", {"command": "grep merged %s" % BG_OUTPUT, "run_in_background": True}, QUEUE_LINE_12,
+                         MERGED_AT, "tu_bg_grep")),
+            ("a cat of the output file whose merged line is prose after see", background_history(),
+             notice_calls(side_notice("Pull request 12 changed state.", NOTICE_AT), [("cat %s" % BG_OUTPUT, "see " + QUEUE_LINE_12)])),
+            ("a cat of the output file whose merged line is quoted", background_history(),
+             notice_calls(side_notice("Pull request 12 changed state.", NOTICE_AT),
+                          [("cat %s" % BG_OUTPUT, "> " + MERGED_AS_LINE_12)])),
         )
         # Scope first: the enqueue line is a future merge, the other pull request is 77, and the agent's report is the agent's
-        # words, not a tool's output.
+        # words, not a tool's output. The grep runs in the background, and the prose lines are text the output file holds.
         self.assertIn("enqueued, not merged", QUEUED_OUT, "scope: the enqueue line says it is not merged")
         self.assertIn("pull request 77", json.dumps(notice), "scope: the notice names pull request 77")
         self.assertEqual(agent_turn[0]["message"]["content"][0]["name"], "Agent", "scope: the report comes from an agent call")
