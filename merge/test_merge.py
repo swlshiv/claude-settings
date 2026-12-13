@@ -32591,8 +32591,8 @@ class DraftReady(CloudSession):
         self.assertTrue(ran, "scope: the quick checks made no ci-job call while the draft run was not finished: " + out)
         refusal = out.find("is not finished, not a pass")
         self.assertNotEqual(refusal, -1, "scope: the draft run was not refused as not finished: " + out)
-        self.assertNotEqual(self.checked_page(merge.CATALOG_PAGE), "stale catalog",
-                            "the waiting check read the head's stale catalog, not the page the tool would push: " + out)
+        self.assertEqual(self.checked_page(merge.CATALOG_PAGE), "catalog\n- hooks/guard.sh",
+                         "the waiting check read a catalog other than the page the tool would push: " + out)
         self.assertIn("pass Hook catalog check", out[:refusal], "the catalog check did not pass before the refusal: " + out)
         self.assertEqual(rc, 1, "a draft run not finished exited %s, not 1: %s" % (rc, out))
         self.assertEqual(self.host.readies, [], "a draft run not finished marked #101 ready: " + out)
@@ -32641,6 +32641,72 @@ class DraftReady(CloudSession):
                          % (keys[0][0][:9], keys[1][0][:9]))
         self.assertNotEqual(keys[0][3], keys[1][3], "a moved main left the base sha the cache key reads the same, so main is not in the key")
 
+    def waiting_stale_catalog_refusal(self, head):
+        """`merge 101 --ready` on a draft whose draft run is not finished, with the ready checks answering pass. The check reads the tree the
+        waiting pass leaves, which holds the catalog as it stood unless the pass rebuilt it. -> (rc, out): the case reads the page from it."""
+        self.host.batch_pulls[101]["draft"] = True
+        self.host.draft_rows = {head: [draft_row("touched", status="in_progress")]}
+        with self.ready_check_answers("pass") as ran:
+            rc, out = self.ready_text()
+        self.assertTrue(ran, "scope: the waiting ready checks made no ci-job call: " + out)
+        self.assertIn("is not finished, not a pass", out, "scope: the draft run was not refused as not finished: " + out)
+        self.assertEqual(rc, 1, "a draft run not finished exited %s, not 1: %s" % (rc, out))
+        self.assertEqual(self.lane_pushes(), [], "the waiting pass pushed to the lane: " + out)
+        return rc, out
+
+    def test_a_waiting_draft_on_another_base_rebuilds_no_page_and_checks_the_head_as_it_stands(self):  # red on the old code: the waiting pass rebuilds the stale catalog for a base that is not the default
+        self.use_fake_generator()
+        self.ready_checks_on_main()
+        sh(self.other, "git", "fetch", "-q", "origin")
+        sh(self.other, "git", "push", "-q", "origin", "origin/main:refs/heads/other-base")  # a base other than the default, at main's tip
+        head = self.lane(101, workflow=True, files={"hooks/guard.sh": "echo guard\n", merge.CATALOG_PAGE: "stale catalog\n"})
+        self.host.batch_pulls[101]["base"] = "other-base"
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertEqual(self.page_at(head, merge.CATALOG_PAGE), "stale catalog", "scope: the head does not carry the stale catalog")
+        rc, out = self.waiting_stale_catalog_refusal(head)
+        self.assertEqual(self.checked_page(merge.CATALOG_PAGE), "stale catalog",
+                         "the waiting pass rebuilt the stale catalog for base feat, which is not the default branch: " + out)
+
+    def test_a_waiting_draft_on_a_record_claim_head_rebuilds_no_page(self):  # red on the old code: the waiting pass rebuilds the stale catalog on a head the draft step stops as a claim
+        self.use_fake_generator()
+        self.ready_checks_on_main()
+        head = self.lane(101, claim=True, workflow=True, files={"hooks/guard.sh": "echo guard\n", merge.CATALOG_PAGE: "stale catalog\n"})
+        self.assertIn("Record-claim: D-002", self.commit_message(head), "scope: the head is not a Record-claim head")
+        self.assertEqual(self.page_at(head, merge.CATALOG_PAGE), "stale catalog", "scope: the head does not carry the stale catalog")
+        rc, out = self.waiting_stale_catalog_refusal(head)
+        self.assertEqual(self.checked_page(merge.CATALOG_PAGE), "stale catalog",
+                         "the waiting pass rebuilt the stale catalog on a Record-claim head: " + out)
+
+    def test_a_waiting_draft_rebuilds_no_page_the_default_base_dropped(self):  # red on the old code: the waiting pass rebuilds the catalog main dropped, since it names no base
+        self.use_fake_generator()
+        self.ready_checks_on_main()
+        self.main_keeps_pages((merge.CATALOG_PAGE,), text="stale catalog\n")
+        head = self.lane(101, workflow=True, files={"hooks/guard.sh": "echo guard\n", merge.CATALOG_PAGE: "stale catalog\n"})
+        self.main_drops_pages((merge.CATALOG_PAGE,))
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", head, "--", merge.CATALOG_PAGE), merge.CATALOG_PAGE,
+                         "scope: the lane head does not track the catalog main dropped")
+        self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", merge.CATALOG_PAGE), "",
+                         "scope: origin/main still tracks the catalog it dropped")
+        rc, out = self.waiting_stale_catalog_refusal(head)
+        self.assertEqual(self.checked_page(merge.CATALOG_PAGE), "stale catalog",
+                         "the waiting pass rebuilt the catalog the default base dropped: " + out)
+
+    def test_a_failing_check_while_the_draft_run_is_not_finished_names_the_lanes_head_not_the_scratch_commit(self):  # red on the old code: the refusal names the scratch page commit the check ran on
+        head = self.stale_waiting_lane()  # the stale catalog makes the waiting pass commit a scratch page commit, so its head differs from the lane's
+        with self.ready_check_answers("fail") as ran:
+            rc, out = self.ready_text()
+        self.assertTrue(ran, "scope: the waiting ready checks made no ci-job call: " + out)
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertNotEqual(self.check_reads[0][0], sh(self.co, "git", "rev-parse", f"{head}^{{tree}}"),
+                            "scope: the failed check read the head's own tree, so the waiting pass made no scratch commit")
+        self.assertIn("the ready checks of %s against main FAIL" % head[:9], out,
+                      "the failed check of the waiting run does not name the lane's head %s: %s" % (head[:9], out))
+        self.assertIn("is not finished, not a pass", out, "scope: the draft run was not refused as not finished: " + out)
+        self.assertEqual(rc, 1, "a failing check while the draft run is not finished exited %s, not 1: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [], "a failing check while the draft run is not finished marked #101 ready: " + out)
+        self.assertEqual(self.lane_pushes(), [], "a failing check while the draft run is not finished pushed to the lane: " + out)
+
     def test_a_finished_green_ready_run_reads_as_a_pass_for_its_head(self):  # control: the reader finds the head a passing ready run stood for
         self.ready_checks_on_main()
         head = self.lane(101, workflow=True)  # no debt: the page is current, so the head is the one the pass line names
@@ -32662,10 +32728,11 @@ class DraftReady(CloudSession):
             put(os.path.join(o, *rel.split("/")), text)
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "main keeps the generated pages"); sh(o, "git", "push", "-q", "origin", "main")
 
-    def main_drops_pages(self, rels):
-        """origin/main deletes each page in `rels`, as a base that no longer tracks them does: one commit, pushed to origin."""
+    def main_drops_pages(self, rels, start="origin/main"):
+        """origin/main deletes each page in `rels`, as a base that no longer tracks them does: one commit, pushed to origin. `start`: the commit
+        main's new commit sits on (a lane's head, when the lane edits a page main drops: a merge of the two would conflict)."""
         o = self.other
-        sh(o, "git", "fetch", "-q", "origin"); sh(o, "git", "checkout", "-q", "-B", "main", "origin/main")
+        sh(o, "git", "fetch", "-q", "origin"); sh(o, "git", "checkout", "-q", "-B", "main", start)
         sh(o, "git", "rm", "-q", *rels); sh(o, "git", "commit", "-qm", "main drops the generated pages"); sh(o, "git", "push", "-q", "origin", "main")
 
     def page_pushes(self, rel):
@@ -32730,11 +32797,13 @@ class DraftReady(CloudSession):
         kept = "docs/concepts/second-pilot.md"
         concept_store(self, "Keep the merge pilot small.")
         self.main_keeps_pages((CONCEPT_PAGE, kept), text=concept_page_text())
-        head = self.lane(101, workflow=True, files={CONCEPT_PAGE: concept_page_text(), kept: concept_page_text(block="STALE TWO\n")})
-        self.main_drops_pages((CONCEPT_PAGE,))
+        head = self.lane(101, workflow=True, files={CONCEPT_PAGE: concept_page_text(block="LANE EDIT\n"), kept: concept_page_text(block="STALE TWO\n")})  # the lane's own edit to the page main drops
+        self.main_drops_pages((CONCEPT_PAGE,), start=head)  # main's drop sits on the lane's head: a merge of a lane edit with the drop would conflict
         self.host.batch_pulls[101]["draft"] = True
         self.host.draft_rows = {head: self.green_rows()}
         sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertNotEqual(self.page_at(head, CONCEPT_PAGE), self.page_at(self.parents(head)[0], CONCEPT_PAGE),
+                            "scope: the lane head's concept page is the copy at the cut, so the lane made no edit to it")
         self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", head, "--", CONCEPT_PAGE), CONCEPT_PAGE, "scope: the lane head does not track the concept page main dropped")
         self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", CONCEPT_PAGE), "", "scope: origin/main still tracks the concept page it dropped")
         self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", kept), kept, "scope: origin/main does not track the concept page it kept")
