@@ -30671,6 +30671,13 @@ class ProseJudgeFixture(Env):
             sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "feat: move the prose file" if renames and not later else "feat: add lines to the prose")
             sh(o, "git", "push", "-q", "origin", "feat")
 
+    def skip_unless_symlinks(self, target):
+        """Skip the case when this host cannot make a symlink to `target` (a Windows host with no symlink right). setup_range makes one."""
+        try:
+            os.symlink(target, os.path.join(self.t, "probe-link"))
+        except (OSError, NotImplementedError) as e:
+            self.skipTest("this host cannot make a symlink: %s" % e)
+
     def run_capped(self, cap=PROSE_CAP):
         """The merge with the cap at `cap`, or at the default PROSE_JUDGE_MAX_CALLS when `cap` is None. -> (rc, out)."""
         if cap is None:
@@ -31412,10 +31419,7 @@ class ProseJudge(ProseJudgeFixture):
         marker = "OUTSIDE-MARKER-4c1e"
         outside = os.path.join(self.t, "outside.txt")
         put(outside, "".join("%s line %d\n" % (marker, n) for n in range(1, 8)))  # long enough that the cited line 4 exists
-        try:
-            os.symlink(outside, os.path.join(self.t, "probe-link"))
-        except (OSError, NotImplementedError) as e:
-            self.skipTest("this host cannot make a symlink: %s" % e)
+        self.skip_unless_symlinks(outside)
         self.setup_range({PROSE: CITE_DOC}, {}, links={BACKING: outside})
         stub, rc, out = self.judge(verdict_for(3, "unbacked", "no cited file backs the line"))
         self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the line cites the changed %s" % (len(stub.prompts), BACKING))
@@ -31423,6 +31427,20 @@ class ProseJudge(ProseJudgeFixture):
         self.assertNotIn(marker, stub.prompts[0], "the prompt carries text read through the symlink %s to a file outside the repo" % BACKING)
         self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file %s cannot be read" % (PROSE, BACKING)],
                          "the unbacked line over the symlinked %s does not read unknown with the reason the tool recorded\n%s" % (BACKING, out))
+
+    def test_a_symlink_checked_out_as_a_plain_file_reads_unknown(self):
+        # Windows with core.symlinks off: git writes a tracked symlink (index mode 120000) as a plain file that holds the target path. The disk
+        # alone reads that as a file, so read_backing asks the index too: the cited line reads unknown, and the target path is never judged as text.
+        outside = os.path.join(self.t, "outside.txt")
+        self.skip_unless_symlinks(outside)
+        self.setup_range({PROSE: CITE_DOC}, {}, links={BACKING: outside})
+        self.assertTrue(sh(self.other, "git", "ls-files", "-s", "--", BACKING).startswith("120000 "),
+                        "the fixture did not commit %s as a symlink (index mode 120000)" % BACKING)
+        sh(self.co, "git", "config", "core.symlinks", "false")  # the merge's worktree is checked out from this clone, so its checkout writes the link as a plain file
+        stub, rc, out = self.judge(verdict_for(3, "unbacked", "no cited file backs the line"))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the line cites the changed %s" % (len(stub.prompts), BACKING))
+        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file %s cannot be read" % (PROSE, BACKING)],
+                         "the line that cites a tracked symlink checked out as a plain file is judged, not read unknown\n" + out)
 
     def test_a_cite_to_a_file_this_change_deletes_stays_unbacked(self):
         # The change deletes docs/decisions/first.md, which main keeps, and this line cites it: a dead cite, not a source the prompt left out. Its
