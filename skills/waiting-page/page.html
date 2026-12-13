@@ -1835,6 +1835,7 @@ function draftReady(it) {
   return isMulti(it) ? validKeys(it, d.choice) : (it.options || []).some((o) => o.key === d.choice);
 }
 // Whether a mockup holds an element for the selector, read as a page, never as text.
+// DOMParser's document is inert (no script, handler or load runs) and only a boolean leaves it. Escaped, the mockup would hold no elements.
 const finds = (html, sel) => { try { return !!new DOMParser().parseFromString(html, "text/html").querySelector(sel); } catch (e) { return false; } };
 // A mockup marks made-up data with data-sample. Its question's card says so, in one badge.
 const SAMPLES = {};
