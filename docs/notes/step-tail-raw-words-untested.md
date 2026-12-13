@@ -1,0 +1,1 @@
+- step-tail-raw-words-untested: No test pins that the tail test in `_step_rulings` (`hooks/question_form.py`) reads the raw ruling words, not the stripped text. Decision `question-form`. Seen: 2026-12-13 x1

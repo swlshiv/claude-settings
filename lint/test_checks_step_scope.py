@@ -139,6 +139,9 @@ NO_MD = [
     'Wait-until helper fixture suite',
     'Hook-cap-test classify fixture suite',
     'Hook text helper fixture suite',
+    'Cut list helper fixture suite',
+    'Red-run refusal reason fixture suite',
+    'Cut list check fixture suite',
     'Outline helper fixture suite',
     'sim-lease fixture suite',
     'Fixture copy helper suite',
@@ -149,7 +152,6 @@ NO_MD = [
     'Scope detector fixture suite',
     'install.sh shard pins suite',
     'Touched-test selector fixture suite',
-    'Mutation names check fixture suite',
     'Mutation report-mode fixture suite',
     'Hook platform exit fixture suite',
     'Hook dup-name fixture suite',
@@ -163,6 +165,7 @@ NO_MD = [
     'Time-pinned finder fixture suite',
     'Hook dup-name check',
     'Label once fixture suite',
+    'Spot check pack fixture suite',  # reads lint/spot_check_pack.py and its own fixtures only: no .md at run time
     'Repo colour fixture suite',
     'Waiting page staleness fixture suite',
     'Waiting page splice fixture suite',
@@ -174,7 +177,6 @@ NO_MD = [
     'Roadmap builder fixture suite',
     'Layout readers hold no record path',
     'Shared resource declaration fixture suite',
-    'Shared resource declaration check',
     'iPhone mockup check fixture suite',
     'Unknown-read contract fixture suite',
     'Python 3.9 floor check',
@@ -187,6 +189,7 @@ NO_MD = [
 NAMES_ONLY = [
     'Windows split guard',
     'Hook stub check',
+    'Cut list check',
 ]
 
 # The audit's MUST-STAY-UNSCOPED steps: each reads a .md file at run time, or is not audited yet (fail safe), so each stays unscoped.
@@ -222,7 +225,6 @@ MUST_STAY_UNSCOPED = [
     'Guard probe helper fixture suite',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
     'Job runner fixture suite (bin/ci-job)',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
     'Deny checks never raise suite',  # opens hooks/precompact_handoff_prompt.md at run time (audit hook, run-time open)
-    'CLAUDE.md size fixture suite',  # opens CLAUDE.md at run time (audit hook, run-time open)
     'Mutation JS engine fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
     'Mutation replay fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
     'Mutation CI report fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
@@ -235,7 +237,6 @@ MUST_STAY_UNSCOPED = [
 # groups. A step whose read is wider than its groups, or not verified, takes ("any",): it runs on every docs-only pull request.
 # Each entry script is read to pin its groups. Not pinned here, and left in MUST_STAY_UNSCOPED as on main:
 #   'Mod version fixture suite' and 'Mod version bump': the map gives them code and doc_other, but their reads are mods/ paths.
-#   'CLAUDE.md size fixture suite': the #3408 list keeps it unscoped on purpose (it opens CLAUDE.md at run time).
 #   'Skill model rows check': its `if:` stays absent (test_check_skill_model_rows.py pins it).
 # copy-of: .github/workflows/checks.yml: DocStepScopeConditions.test_each_doc_step_carries_the_scope_condition_of_its_groups fails when a name leaves the workflow
 DOC_STEPS = {
@@ -246,7 +247,6 @@ DOC_STEPS = {
     'Session start notice suite': ("decisions",),  # its test class SessionStartRolePickTests reads docs/decisions/session-tiers.md
     'Stop-hook review-record fixture suite': ("rules",),
     'Call judge fixture suite': ("rules",),  # reads output-styles/shiv-stylisms.md at run time (REAL_STYLE, the reply-judge rule text)
-    'CLAUDE.md size (warns, never fails)': ("rules",),
     'Landed-directory manifest agreement': ("skills",),
     'project-ops skill scaffold suite': ("skills",),
     'ios-apps skill starter suite': ("skills",),
@@ -280,6 +280,8 @@ DOC_STEPS = {
     'Prompt rule-id fixture suite': ("any",),
     'Hook catalog fixture suite': ("any",),
     'Hook catalog check': ("any",),
+    'Decisions on a concept page': ("any",),
+    'Pages script fixture suite': ("any",),
     'Stale prose check fixture suite': ("any",),
     'Compliance probes fixture suite': ("any",),
     'Now-central helper fixture suite': ("any",),
@@ -459,6 +461,9 @@ MAIN_STEPS = [
     'Wait-until helper fixture suite',
     'Hook-cap-test classify fixture suite',
     'Hook text helper fixture suite',
+    'Cut list helper fixture suite',
+    'Red-run refusal reason fixture suite',
+    'Cut list check fixture suite',
     'Outline helper fixture suite',
     'Now-central helper fixture suite',
     'sim-lease fixture suite',
@@ -473,7 +478,6 @@ MAIN_STEPS = [
     'Scope detector fixture suite',
     'install.sh shard pins suite',
     'Touched-test selector fixture suite',
-    'Mutation names check fixture suite',
     'Nightly skip fixture suite',
     'rm shim fixture suite',
     'Mutation verdict fixture suite',
@@ -502,7 +506,10 @@ MAIN_STEPS = [
     'Mod version fixture suite',
     'Hook catalog fixture suite',
     'Hook catalog check',
+    'Decisions on a concept page',
+    'Pages script fixture suite',
     'Hook stub check',
+    'Cut list check',
     'Hook dup-name check',
     'Record slug length',
     'Cost line pins',
@@ -514,6 +521,7 @@ MAIN_STEPS = [
     'Map check',
     'Layout fixture suite',
     'Label once fixture suite',
+    'Spot check pack fixture suite',
     'Repo colour fixture suite',
     'Retired repo fixture suite',
     'Waiting page staleness fixture suite',
@@ -528,11 +536,8 @@ MAIN_STEPS = [
     'Roadmap builder fixture suite',
     'Layout readers hold no record path',
     'Shared resource declaration fixture suite',
-    'Shared resource declaration check',
     'iPhone mockup check fixture suite',
     'Compliance probes fixture suite',
-    'CLAUDE.md size fixture suite',
-    'CLAUDE.md size (warns, never fails)',
     'Glossary fixture suite',
     'Glossary homes and avoided names',
     'Retired names, one word per meaning',
@@ -586,9 +591,9 @@ MAIN_STEPS = [
 ALLOWED = {
     "hooks/test_agent_brief.py": (["debts/notes.md", "docs/debts/notes.md"], "the old notes file names the brief is compared against, in its text and in a temp cwd; neither file is opened"),
     "hooks/test_call_judge.py": (["README.md", "docs/design/last-answer-notes.md", "docs/todo.md", "skills/waiting-page/SKILL.md"], "README.md and docs/todo.md are written into a temp repo; the other names are in comments"),
-    "hooks/test_decision_watch.py": (["CLAUDE.md", "decisions/reply-judge-samples-never-refuses.md"], "CLAUDE.md is written into temp repos; the record name is in a comment"),
+    "hooks/test_decision_watch.py": (["CLAUDE.md", "decisions/reply-judge-samples-never-refuses.md", "docs/decisions/agent-model-cap.md"], "CLAUDE.md and the model record are written into temp repos; the reply-judge record name is in a comment"),
     "hooks/test_feedback_inbox.py": ([".claude/CLAUDE.md", "CLAUDE.md", "README.md", "docs/debts/notes.md", "docs/notes/README.md", "docs/todo.md"], "fixture repos track or write these names in temp dirs; docs/notes/README.md is written into a temp repo, and the suite never reads the root copy; the frozen notes file is named by the case that checks the home judge refuses it"),
-    "hooks/test_prose_judge.py": (["README.md", "decisions/test-strategy-reset.md"], "a hook payload's file path and edit text"),
+    "hooks/test_prose_judge.py": (["README.md", "decisions/test-strategy-reset.md", "CLAUDE.md", "docs/decisions/agent-model-cap.md"], "a hook payload's file path and edit text; CLAUDE.md and the model record are written into temp folders only"),
     "hooks/test_question_form_letters_frozen.py": (["docs/decisions/option-keys-are-letters.md"], "named in the module docstring"),
     "hooks/test_session_start.py": ([".claude/CLAUDE.md", "CLAUDE.md"], "written into temp config and checkout dirs"),
     "hooks/test_page_link_check.py": (["README.md"], "the shared fixture writes it into a temp repo; it is never read"),

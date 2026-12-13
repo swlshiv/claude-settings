@@ -6,7 +6,8 @@ FAMILY = "compaction-audit"
 # guard_core.layout_module() through role_model_check, and a lint folder with no lint/layout.py raises there.
 CA_SID = "5d1e8c4a-0000-4000-8000-00000000a0a1"   # the main session in these cases
 # The session's transcript path, as the payload carries it (ca_call sends it). The rule compares strings: an Audit: brief
-# clears the flag only when it names this path. Relative, as in hooks/test_handoff_wave2.py (SESSION_TRANSCRIPT).
+# clears the flag only when it names this path. Relative: the guard process runs in the case's config folder (ca_call), so
+# the transcript the case writes there (ah_write_transcript, section 43741) is the one the guard reads.
 CA_TRANSCRIPT = "transcript-%s.jsonl" % CA_SID
 CA_AUDIT = {"description": "audit", "subagent_type": "Explore", "model": "sonnet",
             "prompt": "Audit: check the handoff against the repo. Transcript: " + CA_TRANSCRIPT}
@@ -67,7 +68,8 @@ def ca_hook(folder, mode, payload, cfg):
 def ca_call(folder, cfg, tool, tool_input, where=None, agent_id=None, transcript=CA_TRANSCRIPT):
     """One call through the copy's guard.py, in session CA_SID. `where` is the folder the call runs from: the payload's
     cwd and the guard process's own working folder, so a relative script path resolves there, as in a session. None
-    keeps the default, a folder that is not a git tree, with the guard process in the folder the suite runs from.
+    keeps the payload's cwd a folder that is not a git tree, and runs the guard process in cfg, so a relative
+    transcript path resolves to the transcript the case wrote there.
     `agent_id` marks a call made inside an agent; `transcript` is the payload's transcript_path (None leaves the key out)."""
     payload = {"tool_name": tool, "tool_input": tool_input, "cwd": where or NOGIT, "session_id": CA_SID}
     if transcript:
@@ -75,7 +77,7 @@ def ca_call(folder, cfg, tool, tool_input, where=None, agent_id=None, transcript
     if agent_id:
         payload["agent_id"] = agent_id
     return subprocess.run(guard_start(os.path.join(folder, "hooks", "guard.py")), input=json.dumps(payload),
-                          capture_output=True, text=True, env=ca_env(cfg), timeout=120, cwd=where)
+                          capture_output=True, text=True, env=ca_env(cfg), timeout=120, cwd=where or cfg)
 
 
 def ca_owed(folder, cfg):
@@ -116,8 +118,9 @@ def ca_crash_line(cfg):
 
 def ca_crash_clears_check():
     """A pointer checkout whose lint folder lacks layout.py. The Audit: spawn is let through (the crash fails open), so
-    the spawn marks the flag sent, and the next call (no transcript to read, so the hold opens) must be allowed and
-    clear the flag. A guard that clears at the spawn itself fails the mark step."""
+    the spawn marks the flag sent. The transcript then holds that spawn and its reply, so the next call reads the audit
+    as reported: the hold opens, and the call must be allowed and clear the flag. A guard that clears at the spawn
+    itself fails the mark step."""
     folder = ca_copy("nolayout", drop_layout=True)
     cfg = ca_config("nolayout-pointer", folder)
     flag, why = ca_owed(folder, cfg)
@@ -130,6 +133,7 @@ def ca_crash_clears_check():
     why = ca_sent_why(flag)
     if why:
         return False, "after the crashed-through Audit: spawn, %s. Crash: %s" % (why, ca_crash_line(cfg))
+    ah_write_transcript(cfg, [ah_spawn("t1", AH_RUNNING), ah_result("t1", AH_REPLY, AH_RUNNING)])
     after = _decision(ca_call(folder, cfg, "Bash", CA_BASH))
     why = ov_want(after[0], after[1], "allow", "compaction-audit")
     if why:
@@ -141,8 +145,9 @@ def ca_crash_clears_check():
 
 
 def ca_control_check(name, drop_layout, pointer, label):
-    """A green control: the Audit: spawn marks the flag sent, and the next call (no transcript, so the hold opens) is
-    allowed and clears the flag, in a copy of the named shape."""
+    """A green control: the Audit: spawn marks the flag sent, and once the transcript holds that spawn and its reply, the
+    next call reads the audit as reported: the hold opens, the call is allowed and clears the flag, in a copy of the
+    named shape."""
     folder = ca_copy(name, drop_layout=drop_layout)
     cfg = ca_config(name + "-cfg", folder if pointer else None)
     flag, why = ca_owed(folder, cfg)
@@ -155,6 +160,7 @@ def ca_control_check(name, drop_layout, pointer, label):
     why = ca_sent_why(flag)
     if why:
         return False, "control (%s): after the Audit: spawn, %s" % (label, why)
+    ah_write_transcript(cfg, [ah_spawn("t1", AH_RUNNING), ah_result("t1", AH_REPLY, AH_RUNNING)])
     after = _decision(ca_call(folder, cfg, "Bash", CA_BASH))
     why = ov_want(after[0], after[1], "allow", "compaction-audit")
     if why:
@@ -189,7 +195,7 @@ def ca_later_refusal_check():
     """An Audit: spawn that a later rule refuses (a builder spawn with no Prior work line) clears nothing: the spawn did
     not run, so the flag stays and the next call is refused. Refusal on the intact copy, with no pointer checkout."""
     folder = ca_copy("intact", drop_layout=False)
-    cfg = ca_config("intact-cfg", None)
+    cfg = ca_config("later-refusal", None)   # its own config folder: the intact control leaves its flag paused
     flag, why = ca_owed(folder, cfg)
     if why:
         return False, why
@@ -211,7 +217,7 @@ def ca_pathless_refused_check():
     and the next call is refused. The same brief with the path (CA_AUDIT) is the control, which clears the flag. On the
     unchanged guard the stray brief clears the flag, so this check is the red."""
     folder = ca_copy("intact", drop_layout=False)
-    cfg = ca_config("intact-cfg", None)
+    cfg = ca_config("pathless", None)   # its own config folder: the intact control leaves its flag paused
     flag, why = ca_owed(folder, cfg)
     if why:
         return False, why

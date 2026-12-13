@@ -40,6 +40,8 @@ LANDED_REPORT = trg.GOOD_REPORT  # a report that passes on a landing turn (the l
 APP_BLOCK = "<system-reminder>\nThe desktop app's notes for this session.\n</system-reminder>\n\n"
 LANDING_COMMANDS = ("git commit -m x", "git push origin HEAD:x", "gh pr merge 12 --squash")
 ONE_LINE_RE = re.compile(r"one[ -]line", re.I)  # the refusal offers the one-line form
+OTHER_LANE_QUESTION = "what is the status of the other lane?"  # the owner's words in the mid-turn rows
+CALLS_AROUND_QUEUED = ("git status", "git status")  # two read-only calls; a message queued mid-turn lands after the first result
 
 
 def setUpModule():
@@ -71,6 +73,14 @@ def queued_owner(prompt):
     return {"type": "attachment", "isSidechain": False, "attachment": {"type": "queued_command", "prompt": prompt}}
 
 
+def queued_peer(body):
+    """A peer note queued between two tool calls: queued_owner's record, with the attachment's own origin, which a peer note
+    carries (lint/_transcript.py peer_sender reads it). Only that origin differs from queued_owner(body)."""
+    rec = queued_owner(body)
+    rec["attachment"]["origin"] = trg.peer_msg(body)["origin"]
+    return rec
+
+
 def side_frame(body=""):
     """A side-sessions-event frame: no origin, and its text opens with an app block, then the frame element."""
     frame = "<side-sessions-event>The sessions you started have finished; their notes are above." + body + "</side-sessions-event>"
@@ -78,12 +88,15 @@ def side_frame(body=""):
             "message": {"role": "user", "content": APP_BLOCK.rstrip("\n") + "\n" + frame}}
 
 
-def relay_turn(first, reply, calls=()):
+def relay_turn(first, reply, calls=(), queued=None):
     """The owner's turn that started a lane, then the relay turn: `first` opens it, then each Bash command in `calls` (with
-    its result), then Claude's `reply`."""
+    its result), then Claude's `reply`. With `queued`, that record reaches the session right after the first call's result,
+    so it sits between two tool calls."""
     records = [owner("start the lane"), trg.assistant_text("Started the lane."), first]
     for n, command in enumerate(calls):
         records += [trg.tool_use_msg("Bash", {"command": command}), trg.tool_result_msg("tu_%d" % n)]
+        if queued is not None and n == 0:
+            records.append(queued)
     return records + [trg.assistant_text(reply)]
 
 
@@ -108,6 +121,12 @@ class RelayTurnTests(unittest.TestCase):
         decision, reason = self.verdict(records)
         self.assertNotEqual(decision, "block", "%s: the Stop guard blocked it: %r" % (label, reason))
 
+    def assert_between_calls(self, records, record):
+        """Scope (P7): `record` sits after a tool result and before the next tool call, where a message queued mid-turn lands."""
+        i = next(n for n, rec in enumerate(records) if rec is record)
+        self.assertIn("tool_result", json.dumps(records[i - 1]), "scope: the record before the queued one is a tool result")
+        self.assertIn("tool_use", json.dumps(records[i + 1]), "scope: the record after the queued one is a tool call")
+
     def test_rl_red_relay_turn_long_reply_blocks(self):
         # Catches: a reply of three lines passes when the turn began with a lane's peer note or a task-notification, as a user
         # record or as a queued_command attachment (the form the app queues while a session runs).
@@ -124,6 +143,14 @@ class RelayTurnTests(unittest.TestCase):
         for label, first in shapes:
             with self.subTest(first=label):
                 self.assert_refused(relay_turn(first, THREE_LINES), label)
+        # Control for the owner's queued prompt in test_rl_green_owner_turn_long_reply_passes: the same turn with a peer note
+        # queued between the two calls stays a relay turn, so its three-line reply is refused and one line passes.
+        peer_note = queued_peer(OTHER_LANE_QUESTION)
+        peer = relay_turn(side_frame(), THREE_LINES, calls=CALLS_AROUND_QUEUED, queued=peer_note)
+        self.assert_between_calls(peer, peer_note)
+        self.assert_refused(peer, "side-sessions-event, peer note queued between calls")
+        self.assert_passes(relay_turn(side_frame(), ONE_LINE, calls=CALLS_AROUND_QUEUED, queued=queued_peer(OTHER_LANE_QUESTION)),
+                           "side-sessions-event, peer note queued between calls, one line")
 
     def test_rl_red_pure_lane_relay_turn_long_reply_blocks(self):
         # Catches: a lane's relay turn passes a three-line reply when the transcript holds no owner message at all. A lane's
@@ -200,6 +227,13 @@ class RelayTurnTests(unittest.TestCase):
                 records = [owner("start the lane"), trg.assistant_text("Started."), trg.peer_msg("status?"),
                            trg.assistant_text(ONE_LINE), queued_owner(prompt), trg.assistant_text(THREE_LINES)]
                 self.assert_passes(records, "owner's queued prompt as blocks (%s) after a peer note" % label)
+        # A side-sessions frame opens the turn, and the owner's prompt is queued between two tool calls. The owner's prompt began
+        # a turn of its own, so the three-line reply passes. The peer-note twin of this turn is refused (test_rl_red_relay_turn_long_reply_blocks).
+        owner_note = queued_owner(OTHER_LANE_QUESTION)
+        mid = relay_turn(side_frame(), THREE_LINES, calls=CALLS_AROUND_QUEUED, queued=owner_note)
+        self.assert_between_calls(mid, owner_note)
+        self.assertTrue(RG.one_line_turn_opened(mid[2]), "scope: the side-sessions frame opens a relay turn by itself")
+        self.assert_passes(mid, "side-sessions-event, owner's prompt queued between calls, three lines")
 
     def test_rl_green_app_block_owner_turn_still_counts_as_the_owner(self):
         # Catches: a prompt that opens with an app block is read as no owner message, so its landed turn skips the report check.
