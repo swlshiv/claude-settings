@@ -1310,6 +1310,50 @@ class JudgeCalls(unittest.TestCase):
         self.assertTrue(names_line(out, "hooks/judge.py", line_of(red, "invoke_model(")), "the red call is not named: %r" % out)
         self.assertTrue(names_line(out, "hooks/other.py", line_of(unknown, "invoke_model(")), "the unknown call is not named: %r" % out)
 
+    def test_typed_model_on_a_call_through_an_import_alias_is_red(self):
+        # `home` is invoke_model under another name. Its *args is the wrapper's own, so the typed model is the one finding.
+        text = ("from decision_watch import invoke_model as home\n\n\ndef invoke_model(*args, **kwargs):\n"
+                "    return home(*args, model='x')\n")
+        code, out = run_root(self.root(text))
+        self.assert_red_at(code, out, "hooks/judge.py", text, "home(")
+
+    def test_pool_submit_that_types_a_model_is_red(self):
+        # A reference handed to another call is a model call: the carrying call's keywords are the model call's.
+        text = ("import decision_watch\n\n\ndef judge(pool, prompt):\n"
+                "    return pool.submit(decision_watch.invoke_model, prompt, model='haiku', row='prose judge')\n")
+        code, out = run_root(self.root(text))
+        self.assert_red_at(code, out, "hooks/judge.py", text, "submit(")
+
+    def test_pool_submit_that_names_its_row_and_no_model_is_clean(self):
+        # A control: the same submit with the row and no model passes.
+        code, out = run_root(self.root("import decision_watch\n\n\ndef judge(pool, prompt):\n"
+                                       "    return pool.submit(decision_watch.invoke_model, prompt, row='prose judge')\n"))
+        self.assertEqual((code, out), (0, ""), "a pool submit that names its row fails the check: %r" % out)
+
+    def test_argv_model_meets_only_the_row_its_function_names(self):
+        # Two rows name one file with two models. The function spells `alpha judge`, so its `sonnet` differs from that row's haiku.
+        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku"), judge_row("beta judge", "hooks/judge.py", model="sonnet"))
+        text = ("def alpha(prompt):\n    return ['claude', '-p', '--model', 'sonnet', '--name', 'alpha judge']\n\n\n"
+                "def beta(prompt):\n    return ['claude', '-p', '--model', 'sonnet', '--name', 'beta judge']\n")
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
+        self.assertEqual(code, 1, "an argv model that differs from the row its function names passes: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "'--model'")), "the argv model is not named: %r" % out)
+
+    def test_argv_model_that_its_function_names_row_states_passes(self):
+        # A control: the function that spells `alpha judge` carries that row's model.
+        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku"), judge_row("beta judge", "hooks/judge.py", model="sonnet"))
+        text = "def alpha(prompt):\n    return ['claude', '-p', '--model', 'haiku', '--name', 'alpha judge']\n"
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
+        self.assertEqual((code, out), (0, ""), "an argv model that matches the row its function names fails: %r" % out)
+
+    def test_spread_that_is_not_the_wrappers_own_is_unknown(self):
+        # A spread of a value the function does not own cannot be read, so the call is unknown, never a pass.
+        text = ("import decision_watch\n\n\ndef judge(prompt, rows):\n"
+                "    return decision_watch.invoke_model(*rows, row='prose judge')\n")
+        code, out = run_root(self.root(text))
+        self.assertEqual(code, 2, "a spread that is not the wrapper's own is not unknown: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "invoke_model(")), "the unknown call is not named: %r" % out)
+
     def test_model_word_in_a_comment_docstring_test_file_or_testing_folder_is_no_call(self):
         # A control: text that looks like a call is no call. Only the ast call counts, and test files are not scanned.
         text = ('"""Docstring: decision_watch.invoke_model(prompt, model="haiku")."""\n'
