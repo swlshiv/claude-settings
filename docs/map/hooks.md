@@ -1,6 +1,6 @@
 # Hooks
 
-The hooks under `hooks/`. The pilot map covers five files here. What each hook does is in `docs/catalog.md`.
+The hooks under `hooks/`. The pilot map covers five files here. What each hook does is on the catalog page, which is not on main: `git show origin/pages:docs/catalog.md`, or `python3 lint/hook_catalog.py` writes a local copy. Compare the page's line 3 (`Built from commit <sha>`) with `git rev-parse origin/main`; where they differ, prefer the local copy. <!-- ste-disable-line STALE001 -->
 
 ## Code files
 
