@@ -1510,16 +1510,27 @@ class ModCopies(unittest.TestCase):
                 self.assertTrue(names_line(out, self.MOD, line_of(text, call + "(")), "the mod call %s is not named: %r" % (call, out))
 
     def test_mod_copy_equal_to_its_row_passes(self):
-        # A control: the copy matches the row.
+        # A control: the copy matches the row. A value that holds `effort` and "none" types no effort: `effort` there is one branch
+        # of a ternary, not an entry of the call, so the call passes.
         self.assertEqual(self.run_mod(self.mod("'haiku'")), (0, ""))
+        out = self.run_mod(self.mod("'haiku'", extra='why: ok ? effort : "none", '))
+        self.assertEqual(out, (0, ""), "a ternary that names effort and none is read as a typed effort: %r" % (out,))
 
     def test_mod_call_that_types_an_effort_where_its_row_sets_none_is_red(self):
-        # ROW's effort cell says none set, so its call passes no effort field. A call that types `effort` is red. The control
-        # beside it is test_mod_copy_equal_to_its_row_passes: the same call with no effort field passes.
-        text = self.mod("'haiku'", extra="effort: 'max', ")
-        code, out = self.run_mod(text)
-        self.assertEqual(code, 1, "a mod call that types an effort on a row that sets none passes: %r" % out)
-        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+        # ROW's effort cell says none set, so its call passes no effort field. A call that types `effort` is red under each spelling
+        # of its key: bare, quoted and computed. The control beside it is test_mod_copy_equal_to_its_row_passes: the same call with no
+        # effort field passes. Shorthand `effort,` holds no literal, so the call is unknown (exit 2), never read as none typed.
+        for spelling in ("effort: 'max', ", '"effort": "max", ', '["effort"]: "max", '):
+            with self.subTest(spelling=spelling):
+                text = self.mod("'haiku'", extra=spelling)
+                code, out = self.run_mod(text)
+                self.assertEqual(code, 1, "a mod call that types an effort as %r on a row that sets none passes: %r" % (spelling, out))
+                self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+        with self.subTest(spelling="shorthand"):
+            text = self.mod("'haiku'", extra="effort, ")
+            code, out = self.run_mod(text)
+            self.assertNotEqual(code, 0, "a mod call whose effort is shorthand is read as none typed and passes: %r" % out)
+            self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
 
     def test_mod_call_naming_no_row_is_red(self):
         text = self.mod("'haiku'")
