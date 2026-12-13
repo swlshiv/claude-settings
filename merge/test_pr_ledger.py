@@ -70,9 +70,9 @@ def pull(n, head=LIVE, *, draft=False, labels=(), body="", hours_ago=2, base="ma
     return {**d, "updated_at": iso(hours_ago), "body": body, "labels": [{"name": name} for name in labels]}
 
 
-def record(n, hours_ago=3, rounds=tm.REVIEW_PASS, head=LIVE, fix=(), grant=(), guard="no"):
+def record(n, hours_ago=3, rounds=tm.REVIEW_PASS, head=LIVE, fix=(), grant=()):
     """The review record comment of pull request n, posted `hours_ago` before NOW. `grant` holds its Grant line, which lets one round past the cap read."""
-    return tm.review_comment(1000 + n, n, tm.record_text(rounds=rounds, head=head, n=n, fix=fix, grant=grant, guard=guard), created=iso(hours_ago))
+    return tm.review_comment(1000 + n, n, tm.record_text(rounds=rounds, head=head, n=n, fix=fix, grant=grant), created=iso(hours_ago))
 
 
 def lint(n, head=LIVE):
@@ -402,13 +402,13 @@ class NextActShapes(LedgerCase):
     def test_a_granted_round_4_at_1000_h_is_not_red(self):
         grant = ("Grant: #7, item 444 a, owner, 2026-11-10 12:00 CST",)
         # Ruling own-572-a-ledger-by-age-only (23:10 CST Nov 15) gives every lane act no age limit. A passing granted round ends
-        # the review, so the fixture ends in a FAIL: a failed final round on a guard change owes its net value and reads open, and its lane
+        # the review, so the fixture ends in a FAIL: a failed final round owes its net value and reads open, and its lane
         # act has no limit. A grant parses only with its granted round recorded.
         rounds = tm.REVIEW_FAILED_THREE + ("Round 4: reviewer, opus, FAIL",)
-        out = self.reviewed(LedgerHost([pull(7)], comments=[record(7, 1000, rounds=rounds, grant=grant, guard="yes")]))
+        out = self.reviewed(LedgerHost([pull(7)], comments=[record(7, 1000, rounds=rounds, grant=grant)]))
         self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} open: ", "control: #7's record does not read open at the live head")
         act, red = self.next_act(out, 7)
-        self.assertEqual(act, "lane round 4", f"control: #7's record has a Grant line and round 4 recorded on a guard change, so round 4 is the act:\n{out}")
+        self.assertEqual(act, "lane round 4", f"control: #7's record has a Grant line and round 4 recorded, so round 4 is the act:\n{out}")
         self.assertFalse(red, f"#7's lane round 4 has waited 1000 h, and it has no age limit, so its line reads RED:\n{out}")
 
     def test_a_done_record_with_no_lint_at_1000_h_reads_lane_lint_and_not_red(self):

@@ -292,5 +292,5 @@ rvw_flag_api("review-log-form: a Bash gh api call that posts a hand-typed review
 rvw_flag_api("review-log-form: a Bash gh api call that posts a hand-typed review log with --raw-field is refused",
              "deny", '--raw-field body="%s"', RVW_HAND_KIND, rule=RVW_FORM, carries=RVW_REMEDY)
 sh("review-log-form: a Bash gh pr comment whose body is the merge tool's own record command is allowed",
-   'gh pr comment 12 --body "$(merge 12 --review-record --head %s --kind normal --guard no '
+   'gh pr comment 12 --body "$(merge 12 --review-record --head %s '
    '--round 1:reviewer:sonnet:PASS)"' % RVW_HEAD, "allow", cwd=RVW_REPO)
