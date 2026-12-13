@@ -423,6 +423,10 @@ class RecordsBodyRead(unittest.TestCase):
                 not_run = [line for line in lines if RECORDS_STEP in line and "not run" in line]
                 self.assertTrue(not_run, "no not-run line for the records step with %s: %r" % (label, lines))
                 self.assertRegex(not_run[0], r"not run .*: \S", "the not-run line for %s names no reason: %r" % (label, not_run[0]))
+                if gh[0] == "fail":  # a read that failed is unknown, never taken for an absent pull request
+                    self.assertIn("(unknown: ", not_run[0], "the not-run line for a read that fails does not say unknown: %r" % not_run[0])
+                else:
+                    self.assertNotIn("unknown", not_run[0], "the not-run line for %s says unknown, though no read failed: %r" % (label, not_run[0]))
                 self.assertFalse([v for v in verdicts(lines) if v[1] == RECORDS_STEP], "the records step has a verdict line with %s, so it ran: %r" % (label, lines))
                 self.assertEqual(rc, 0, "exit %d with %s: the records step is not counted, so want 0" % (rc, label))
 
