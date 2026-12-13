@@ -4336,6 +4336,35 @@ def case_capture_leaves_a_mid_turn_key_only_for_a_queued_message():
                   turn(cfg, ctl, "a lone typed line"))
 
 
+def case_app_led_queued_message_keys_its_saved_words():
+    """An app-led prompt (an app block, then the owner's typed words) whose own record is a queued_command attachment
+    leaves its mid-turn key on the saved words, not on the whole prompt. feedback_guard.burst_indexes reads the key
+    against the saved text, so the lone message joins the burst and the Stop check blocks until it has an item.
+    Control: a plain queued prompt with the same words is keyed on them already."""
+    cfg, sid = new_cfg(), "mid-key-app-led"
+    queued = {"type": "attachment", "isSidechain": False,
+              "attachment": {"type": "queued_command", "prompt": app_owner_content(TYPED_NOTE)}}
+    p = capture_from(cfg, sid, app_prompt(TYPED_NOTE), transcript_lines(cfg, queued))
+    check("app-led queued: hook ran", ran_central(p), p.desc())
+    check("app-led queued: the typed words are saved once", captured_texts(cfg, sid) == [TYPED_NOTE],
+          captured_texts(cfg, sid))
+    check("app-led queued: its own queued record leaves one mid-turn key", len(mid_keys_of(cfg, sid)) == 1,
+          repr(mid_keys_of(cfg, sid)))
+    mod = guard_module()
+    blocks = mod.parse(read_or_empty(inbox_of(cfg, sid)))
+    burst = mod.burst_indexes(blocks, 0, set(), set(mid_keys_of(cfg, sid)))
+    check("app-led queued: the key is on the saved words, so burst_indexes puts the message in the burst",
+          0 in burst, "burst %r; keys %r" % (sorted(burst), mid_keys_of(cfg, sid)))
+    ctl_cfg, ctl = new_cfg(), "mid-key-plain-queued"
+    write_transcript(ctl_cfg, ctl, [queued_rec(TYPED_NOTE)])
+    capture(ctl_cfg, ctl, TYPED_NOTE, transcript=transcript_of(ctl_cfg, ctl))
+    ctl_blocks = mod.parse(read_or_empty(inbox_of(ctl_cfg, ctl)))
+    ctl_burst = mod.burst_indexes(ctl_blocks, 0, set(), set(mid_keys_of(ctl_cfg, ctl)))
+    check("plain queued control: burst_indexes puts the same words in the burst",
+          0 in ctl_burst, "burst %r; keys %r" % (sorted(ctl_burst), mid_keys_of(ctl_cfg, ctl)))
+    expect_block("app-led queued: the lone message needs an item", guard(cfg, sid), named=(TYPED_NOTE,))
+
+
 def case_lone_mid_turn_message_needs_an_item():
     """A message typed while the turn ran is an inbox item like any other: a lone one blocks the Stop until the session
     files it. A lone typed one- or two-line message does not (case_one_line_messages_never_trigger_the_guard)."""
@@ -7296,6 +7325,7 @@ CASES = (
     case_non_string_transcript_path_saves,
     case_one_line_messages_never_trigger_the_guard,
     case_capture_leaves_a_mid_turn_key_only_for_a_queued_message,
+    case_app_led_queued_message_keys_its_saved_words,
     case_lone_mid_turn_message_needs_an_item,
     case_two_messages_in_a_turn_are_a_burst,
     case_long_or_bulleted_message_is_a_burst,
