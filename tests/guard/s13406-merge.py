@@ -739,6 +739,9 @@ MERGE_SHIM = "~/.claude/bin/merge"
 # A lane's proof, for `--role lane` and the lane `--ready` refusal, needs this repo tag beside cs-build:lane: no lane role file exists
 # in another repo (ruling own-lanes-merge-claude-settings-prs).
 CS_REPO_TAG = "cs-repo:" + ARCH_REPO_SETTINGS
+# A lane's own record without tags (tags are retired): its title opens `Lane <step>:`, and its sources name the claude-settings repo.
+LANE_RECORD_TITLE = "Lane " + ARCHIVE_SLUG + ": fix-the-thing"
+LANE_RECORD_SOURCES = [{"git_repository": {"url": "https://github.com/" + ARCH_REPO_SETTINGS}}]
 
 
 def role_use(tool_id, name, tool_input=None):
@@ -771,9 +774,10 @@ def role_record(tags, session=ROLE_OWN, title="a lane session", parent=True, sou
     return json.dumps({"ccr": ccr})
 
 
-def role_call(tool_id, tags, session=ROLE_OWN, title="a lane session"):
-    """One paired get_session call whose record carries `tags`."""
-    return [role_use(tool_id, GET_SESSION), role_result(tool_id, role_record(tags, session, title))]
+def role_call(tool_id, tags, session=ROLE_OWN, title="a lane session", sources=None, parent=True):
+    """One paired get_session call whose record carries `tags`, its title and, when given, its session_context.sources.
+    `parent` False leaves out parent_session_id: a record with no parent and no lane title is no lane."""
+    return [role_use(tool_id, GET_SESSION), role_result(tool_id, role_record(tags, session, title, parent, sources))]
 
 
 def role_tag_call(tool_id, session=ROLE_OWN, ids=True):
@@ -944,9 +948,16 @@ NO_TEXT_DICT = {"ccr": {"id": ROLE_OTHER, "title": "a triage record", "tags": AR
 DEEP_DEPTH = 100000
 DEEP_RECORD = ('{"ccr": {"id": "%s", "title": "a lane session", "tags": %s, "nested": %s%s}}'
                % (ROLE_OTHER, json.dumps(ARCH_LANE_TAGS), "[" * DEEP_DEPTH, "]" * DEEP_DEPTH))
+# A record that carries a lane tag and nothing else: no parent id, and a title that is no lane form. No guard reads a tag,
+# so this record is no lane (section 15173 pins it).
+TAG_ONLY_RECORD = (role_own_sources()
+                   + role_target_call("t1", ["cs-build:lane", "cs-topic:icons", "cs-repo:o/r"], title="a session",
+                                      parent=False, sources=SENDER_SOURCES))
 ROLE_LINES = {
     "runner": role_call("g1", RUNNER_TAGS),
-    "coordinator": role_call("g1", COORD_TAGS),
+    # A standing coordinator's own record: no parent and no lane title, so it is no lane. Its push is refused and its refusal
+    # names the hat to take, not the lane step (a record with a parent and no hat lease reads as a lane).
+    "coordinator": role_call("g1", COORD_TAGS, parent=False),
     "lane": role_call("g1", LANE_TAGS),
     "lane-title": role_call("g1", LANE_TAGS, title="handed to cs-build:batch-runner"),
     "other-session": role_call("g1", RUNNER_TAGS, session=ROLE_OTHER),
@@ -1012,11 +1023,12 @@ ROLE_LINES = {
     "repo-runner-claude-settings": role_call("g1", ["cs-build:batch-runner", CS_REPO_TAG]),
     "repo-runner-children": role_call("g1", ["cs-build:batch-runner", "cs-repo:shivinate7/mailaudit"]),
     "repo-empty-tags": role_call("g1", []),
-    # lane-one-topic shapes. A lane is one topic: its cs-topic tag, beside one or more cs-step tags. An older
-    # lane has no cs-topic, so its cs-step tags alone judge a brief. The create shapes read the start of the lane.
-    "step-topic-lane": role_target_call("t1", STEP_TOPIC_TAGS),
+    # lane-one-topic shapes. A lane is one topic, and its title holds it: `Lane <step>: <topic>` gives the step and the
+    # topic (tags are retired). The create shapes read the start of the lane.
+    "step-topic-lane": role_target_call("t1", None, title="Lane icon-a: icons"),
     "step-old-lane": role_target_call("t1", STEP_OLD_TAGS),
-    "step-triage": role_target_call("t1", None),  # a standing session: its record has no tag and a parent id
+    # A standing session: no lane title, a parent id, and the repo its sources name (a brief's step needs that repo).
+    "step-triage": role_target_call("t1", None, sources=LANE_RECORD_SOURCES),
     "step-lane-then-triage": role_target_call("t1", STEP_TOPIC_TAGS) + role_target_call("t2", TRIAGE_TAGS),
     "step-create-json": role_create_call("c1", STEP_TOPIC_TAGS),
     "step-create-text": role_create_call("c1", STEP_TOPIC_TAGS, plain=True),
@@ -1030,7 +1042,7 @@ ROLE_LINES = {
     "step-topic-lane-listed": role_target_call("t1", STEP_TOPIC_TAGS) + LIST_NO_CARRIER,
     "step-create-json-listed": role_create_call("c1", STEP_TOPIC_TAGS) + LIST_NO_CARRIER,
     "step-create-text-listed": role_create_call("c1", STEP_TOPIC_TAGS, plain=True) + LIST_NO_CARRIER,
-    "step-triage-listed": role_target_call("t1", None) + LIST_NO_CARRIER,
+    "step-triage-listed": role_target_call("t1", None, sources=LANE_RECORD_SOURCES) + LIST_NO_CARRIER,
     "step-lane-then-triage-listed": role_target_call("t1", STEP_TOPIC_TAGS) + role_target_call("t2", TRIAGE_TAGS)
                                     + LIST_NO_CARRIER,
     "step-create-session-id-listed": role_create_call("c1", STEP_TOPIC_TAGS, key="session_id") + LIST_NO_CARRIER,
@@ -1044,11 +1056,10 @@ ROLE_LINES = {
     # title opens `Lane <slug>: <topic>`, or one that names a parent session (section 15173 reads them).
     "title-topic-lane": role_own_sources() + role_target_call("t1", None, title=TITLE_TOPIC_LANE, sources=SENDER_SOURCES),
     "title-colors-lane": role_own_sources() + role_target_call("t1", None, title=TITLE_COLORS_LANE, sources=SENDER_SOURCES),
-    # A record that carries a lane tag and nothing else: no parent id, and a title that is no lane form. No guard reads a tag,
-    # so this record is no lane (section 15173 pins it).
-    "tag-only-record": role_own_sources()
-                       + role_target_call("t1", ["cs-build:lane", "cs-topic:icons", "cs-repo:o/r"], title="a session",
-                                          parent=False, sources=SENDER_SOURCES),
+    "tag-only-record": TAG_ONLY_RECORD,
+    # The same record, then a whole list read with no live session. A brief that names a step the record does not hold
+    # needs that read to prove no other lane holds the step (lane-step-dup part one).
+    "tag-only-listed": TAG_ONLY_RECORD + stepdup_list("t-list", []),
     "title-no-form-lane": role_own_sources()
                           + role_target_call("t1", None, title=TITLE_NO_FORM_LANE, sources=SENDER_SOURCES),
     "title-no-form-lane-retagged": role_own_sources()
@@ -1193,10 +1204,11 @@ ROLE_LINES = {
     "other-consultant": role_call("g1", CONSULTANT_TAGS, session=ROLE_OTHER),
     "consultant-title": role_call("g1", LANE_TAGS, title="handed to cs-build:consultant"),
     "consultant-then-tags": role_call("g1", CONSULTANT_TAGS) + role_tag_call("t1"),
-    # Ruling own-lanes-merge-claude-settings-prs: a lane records `--role lane --step <slug>`. The step must be a cs-step tag of the
-    # lane's own newest record; a title, another session's record, or a triage record never gives it.
-    "lane-step": role_call("g1", ARCH_LANE_TAGS + [CS_REPO_TAG]),
-    "lane-step-old": role_call("g1", STEP_OLD_TAGS + [CS_REPO_TAG]),
+    # Ruling own-lanes-merge-claude-settings-prs: a lane records `--role lane --step <slug>`. The step is the slug that the lane's
+    # own newest record's title opens with, and its sources name the claude-settings repo (tags are retired, owner 16:04 CST Dec 12).
+    # Another session's record, or a title with no lane form, never gives it.
+    "lane-step": role_call("g1", None, title=LANE_RECORD_TITLE, sources=LANE_RECORD_SOURCES),
+    "lane-step-old": role_call("g1", None, title="Lane icon-b: colors", sources=LANE_RECORD_SOURCES),
     # A lane whose own step is `own`, in another repo, and with no repo tag: the lane role is not proven by either.
     "lane-step-degen": role_call("g1", ["cs-build:lane", "cs-step:own", "cs-repo:shivinate7/degen"]),
     "lane-step-none": role_call("g1", ["cs-build:lane", "cs-step:own"]),
