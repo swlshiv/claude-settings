@@ -3073,6 +3073,33 @@ def case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim():
           run.code == 0 and isinstance(note, str) and note.startswith(BARE_FLAG), (run.code, run.out))
 
 
+def case_unreadable_transcript_sends_no_list_and_no_note():
+    # Four shapes the hook cannot read: no transcript key, a missing file, a folder, and bytes that are not UTF-8.
+    folder = os.path.join(ROOT, "reads-folder")
+    os.makedirs(folder, exist_ok=True)
+    not_utf8 = os.path.join(ROOT, "reads-not-utf8.jsonl")
+    with open(not_utf8, "wb") as f:
+        f.write(b'{"type": "assistant"}\n\xff\xfe\x80 not UTF-8\n')
+    shapes = (
+        ("no transcript key", None),
+        ("a missing file", os.path.join(ROOT, "reads-missing.jsonl")),
+        ("a folder", folder),
+        ("bytes that are not UTF-8", not_utf8),
+    )
+    for label, transcript in shapes:
+        config = sample_config("unreadable-" + label.replace(" ", "-"))
+        run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=transcript, config=config,
+                       session="unreadable-" + label.replace(" ", "-"))
+        check("unreadable, %s: Stop 1 judges the older rules" % label, carries_older_rules(run), run.calls)
+        check("unreadable, %s: the prompt carries no Reads list entry" % label,
+              reads_in_prompt(run, BARE_REPLY) == [], reads_in_prompt(run, BARE_REPLY))
+        check("unreadable, %s: the prompt carries no bare-claim sentence" % label, not reads_sentence(run),
+              prompt_head(run.prompt())[-200:])
+        check("unreadable, %s: no note printed, exit 0" % label, run.code == 0 and run.out.strip() == "", run.out)
+        check("unreadable, %s: no guard.log finding line" % label, finding_lines(config) == [],
+              finding_lines(config))
+
+
 def case_reads_claim_backed_by_a_listed_read_sends_that_read():
     reads = [read_of(".github/rulesets/main.json"), read_of("hooks/reply_judge.py")]
     run = run_hook(BACKED_REPLY, answer=OK_ANSWER, transcript=read_records(reads))
@@ -3229,6 +3256,7 @@ CASES = (
     case_domain_and_maintain_are_not_judged_off_sample,
     case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim,
     case_reads_claim_backed_by_a_listed_read_sends_that_read,
+    case_unreadable_transcript_sends_no_list_and_no_note,
 )
 
 
