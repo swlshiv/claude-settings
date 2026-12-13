@@ -238,6 +238,23 @@ def json_block(key, items):
     return '{\n  "%s": [\n%s\n  ]\n}\n' % (key, ",\n".join('    "%s"' % item for item in items))
 
 
+def python_second_way(home):
+    """The end of a refusal for a Python copy: the second way out, with the marker line that names `home`."""
+    return (" Or, only where a pointer cannot work and a check or test keeps the two equal, "
+            "put `# copy-of: %s: <reason>` on the line above the list." % home)
+
+
+# The end of a refusal for a JSON copy. A workflow copy takes no second way: its refusal ends at the fix alone.
+JSON_SECOND_WAY = (" Or, only where a pointer cannot work and a check or test keeps the two equal, "
+                   "add a JSON_KEPT row that names the test.")
+
+
+def refusals_of(out, prefix):
+    """Every line of `out` that starts with `prefix`: the refusals of one copy. Each must end the same way; the caller asserts
+    that at least one exists."""
+    return [line for line in out.splitlines() if line.startswith(prefix)]
+
+
 class RetypedCopies(unittest.TestCase):
     """Behaviour 1 and 2: a range that adds a copy of a home's strings is refused, for each kind of list, and when the home is
     a workflow's step names or run commands."""
@@ -258,20 +275,31 @@ class RetypedCopies(unittest.TestCase):
                 self.assertIn("%s:1: copied-lists:" % path, out)
                 self.assertIn("held by %s:1" % HOME, out)
                 self.assertIn("import or read the home", out)
+                # A Python copy ends with the marker sentence that names its home; a JSON copy with the JSON_KEPT sentence.
+                ending = "Fix: import or read the home." + (JSON_SECOND_WAY if path.endswith(".json") else python_second_way(HOME))
+                lines = refusals_of(out, "%s:1: copied-lists:" % path)
+                self.assertTrue(lines, out)
+                for line in lines:
+                    self.assertTrue(line.endswith(ending), "the refusal does not end with its second way: %r" % line)
 
     def test_copy_of_workflow_step_names_is_refused(self):
         # A CRLF workflow reads as its LF text, so a CRLF home and a CRLF copy are refused as the LF ones are.
         crlf = WORKFLOW.replace("\n", "\r\n").encode("utf-8")
         copy = py_list("STEP_NAMES", SUITE_NAMES)
+        # A Python copy of a workflow ends with the marker sentence naming the workflow; a workflow copy ends at its fix.
+        py_end = "Fix: import or read the home." + python_second_way(WORKFLOW_PATH)
         shapes = [
-            ("LF home", {WORKFLOW_PATH: WORKFLOW}, {"lint/test_windows_split.py": copy}, "lint/test_windows_split.py:1: copied-lists:"),
-            ("CRLF home", {WORKFLOW_PATH: crlf}, {"lint/test_windows_split.py": copy}, "lint/test_windows_split.py:1: copied-lists:"),
+            ("LF home", {WORKFLOW_PATH: WORKFLOW}, {"lint/test_windows_split.py": copy}, "lint/test_windows_split.py:1: copied-lists:",
+             py_end),
+            ("CRLF home", {WORKFLOW_PATH: crlf}, {"lint/test_windows_split.py": copy}, "lint/test_windows_split.py:1: copied-lists:",
+             py_end),
             ("CRLF copy", {WORKFLOW_PATH: WORKFLOW}, {".github/workflows/checks_copy.yml": crlf},
-             ".github/workflows/checks_copy.yml:%d: copied-lists:" % line_of(WORKFLOW, "Suite 01")),
+             ".github/workflows/checks_copy.yml:%d: copied-lists:" % line_of(WORKFLOW, "Suite 01"),
+             "Fix: import or read the home."),
             ("unnamed uses steps", {WORKFLOW_PATH: WORKFLOW_UNNAMED},
-             {"lint/test_windows_split.py": py_list("MAIN_STEPS", USES_REFS)}, "lint/test_windows_split.py:1: copied-lists:"),
+             {"lint/test_windows_split.py": py_list("MAIN_STEPS", USES_REFS)}, "lint/test_windows_split.py:1: copied-lists:", py_end),
         ]
-        for kind, base_files, head, expect in shapes:
+        for kind, base_files, head, expect, ending in shapes:
             with self.subTest(kind=kind):
                 root, base = make_repo("names-" + kind.replace(" ", "-"), base=base_files, head=head)
                 rc, out = check_range(root, base)
@@ -279,6 +307,10 @@ class RetypedCopies(unittest.TestCase):
                 self.assertIn(expect, out)
                 self.assertIn("held by %s" % WORKFLOW_PATH, out)
                 self.assertIn("import or read the home", out)
+                lines = refusals_of(out, expect)
+                self.assertTrue(lines, out)
+                for line in lines:
+                    self.assertTrue(line.endswith(ending), "the refusal does not end with its second way: %r" % line)
 
     def test_copy_of_workflow_run_commands_is_refused(self):
         # A one-line run and each line of a multi-line run body are run commands, so a copy of either is refused. A run body
@@ -454,22 +486,24 @@ class TestFiles(unittest.TestCase):
         mark_a, mark_b = "hooks/marks_a.py", "hooks/marks_b.py"
         shapes = [
             ("older test holds it equal", {pin: py_list("PINNED", TWELVE)}, {product: py_list("UV_FLAGS", TWELVE)},
-             product, "12 of 12 strings are held by %s:1. Fix: %s" % (pin, test_home), [pin], False),
+             product, "12 of 12 strings are held by %s:1. Fix: %s%s" % (pin, test_home, python_second_way(pin)), [pin], False),
             ("older test holds it inside a bigger list", {pin: py_list("PINNED", TWENTY)},
-             {product: py_list("UV_FLAGS", TWELVE)}, product, "12 of 12 strings are held by %s:1. Fix: %s" % (pin, test_home), [pin], False),
+             {product: py_list("UV_FLAGS", TWELVE)}, product,
+             "12 of 12 strings are held by %s:1. Fix: %s%s" % (pin, test_home, python_second_way(pin)), [pin], False),
             ("product list grows beside an older pin test", {product: py_list("UV_FLAGS", TWELVE), pin: py_list("PINNED", TWELVE)},
              {product: py_list("UV_FLAGS", TWELVE + ["cpl-flag-13"])}, None, None, [product, pin], False),
             ("product list and its pin test both new", {"lint/unrelated.py": "VALUE = 1\n"},
              {product: py_list("UV_FLAGS", TWELVE), pin: py_list("PINNED", TWELVE)},
-             pin, "12 of 12 strings are held by %s:1. Fix: import or read the home." % product, [product], False),
+             pin, "12 of 12 strings are held by %s:1. Fix: import or read the home.%s" % (product, python_second_way(product)),
+             [product], False),
             ("new product list beside an older test the change edits", {pin: py_list("PINNED", TWELVE)},
              {product: py_list("UV_FLAGS", TWELVE), pin: py_list("PINNED", TWELVE) + "VALUE = 2\n"}, None, None, [product, pin], False),
             ("new list beside another list of its product file", {pin: py_list("PINNED", TWELVE), product: py_list("OTHER", other_list)},
              {product: py_list("OTHER", other_list) + py_list("UV_FLAGS", TWELVE)},
-             product, "12 of 12 strings are held by %s:1. Fix: %s" % (pin, test_home), [pin], False),
+             product, "12 of 12 strings are held by %s:1. Fix: %s%s" % (pin, test_home, python_second_way(pin)), [pin], False),
             ("new list beside a list of its file that shares 2 of 12", {pin: py_list("PINNED", TWELVE), product: py_list("MIXED", shared_list)},
              {product: py_list("MIXED", shared_list) + py_list("UV_FLAGS", TWELVE)},
-             product, "12 of 12 strings are held by %s:1. Fix: %s" % (pin, test_home), [pin], False),
+             product, "12 of 12 strings are held by %s:1. Fix: %s%s" % (pin, test_home, python_second_way(pin)), [pin], False),
             ("markers name each other, in --all",
              {mark_a: "# copy-of: %s: the reader keeps its own copy\n" % mark_b + py_list("UV_FLAGS", TWELVE),
               mark_b: "# copy-of: %s: the reader keeps its own copy\n" % mark_a + py_list("UV_FLAGS", TWELVE)},
