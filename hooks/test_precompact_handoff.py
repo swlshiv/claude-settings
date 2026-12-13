@@ -4965,7 +4965,7 @@ def extract_named(brief):
 
 def case_audit_brief_names_extract_and_the_rules():
     """The one audit brief: its first line is the `Audit:` marker, it names the extract file that PreCompact wrote, and it
-    carries the rules the hand-run audit used. An id alone does not hold an owner ask. A line that says done when only part
+    carries the rules the hand-run audit used. An id alone does not hold the ask itself. A line that says done when only part
     is done lists its open part under MISSING. The owner's feedback log is read too. The brief states no line or word
     count of its own, so no self-set number caps what the audit reports. Control: the brief names the transcript path."""
     c = Case("brief-rules")
@@ -5008,11 +5008,6 @@ def case_audit_brief_names_extract_and_the_rules():
 ASK_TYPED = "put the sidebar on the right and keep the old width until I say so"
 MID_TYPED = "also check that the audit hold is still on after the rewrite"
 LONG_TYPED = "long " + "word " * 350   # about 1,750 characters: a long message the extract must not cut
-
-
-def boundary_line():
-    """A compact_boundary record, the transcript's compaction marker."""
-    return json.dumps({"type": "system", "subtype": "compact_boundary"})
 
 
 def mid_turn_line(text):
@@ -5125,7 +5120,7 @@ def stop_is_live(c, tpath):
     return "lane:sidebar-width" in reason, reason
 
 
-def case_owner_quote_is_kept_only_when_it_is_whole_owner_words():
+def case_owner_quote_is_kept_only_when_its_words_are_whole():
     """A quoted line that holds the owner's whole words is kept: a rewrite that drops it is blocked at Stop, and the block
     names it. A quoted word that is not the owner's, or that is only part of a word he typed (`ship` in `shipping`), is
     not kept. Control: Stop judges here, and a rewrite that keeps every quoted line passes Stop."""
@@ -5326,7 +5321,7 @@ def main() -> int:
     case_audit_brief_names_extract_and_the_rules()
     case_extract_keeps_an_ask_typed_before_an_earlier_boundary()
     case_extract_keeps_long_and_mid_turn_messages_whole()
-    case_owner_quote_is_kept_only_when_it_is_whole_owner_words()
+    case_owner_quote_is_kept_only_when_its_words_are_whole()
     case_two_word_owner_quote_is_kept()
     case_owner_quote_past_any_cap_is_kept()
     run_goal_order_cases()
