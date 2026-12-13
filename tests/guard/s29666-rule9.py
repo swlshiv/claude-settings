@@ -108,8 +108,9 @@ add("lane-effort-pin: lane tag given as a string with a wrong prompt is denied",
 # is judged by no lane rule, whatever its prompt says after the marker.
 add("lane-effort-pin: a standing start with any prompt is allowed", "allow",
     tool=LANE_TOOL, prompt=STANDING_START_PROMPT)
+# The marker line names its hat and the effort command follows on the next line. A marker with no hat word is a lane start.
 add("lane-effort-pin: a standing start whose prompt is the effort command alone is allowed", "allow",
-    tool=LANE_TOOL, prompt=STANDING_BRIEF + " /effort high")
+    tool=LANE_TOOL, prompt=STANDING_BRIEF + " triage\n/effort high")
 add("lane-effort-pin: a create_session with no tags and no marker is judged: a prompt with no Grant line is denied", "deny",
     "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt="do the task", effort=LANE_EFFORT_FIELD)
 # Grant start. The owner ruled ("B is good"): a lane starts with the effort field at
