@@ -61,6 +61,36 @@ mkdir -p "$macos_caller/.github/workflows"
 cp "$root/.github/workflows/checks.yml" "$macos_caller/.github/workflows/checks.yml" \
   || { echo "FAIL - fixture: the macOS caller could not be written"; exit 1; }
 
+# The queue caller: CHILD_GOOD with two more jobs. checks-hooks has the fast-PR clause, so the daily's strict queue proof judges it, and
+# checks-debt-retire is a lint job the proof does not judge. Both are needed by all-jobs-passed. The scope-skips map names checks-hooks with
+# a flag push-skip reads. The step is spelled $/actions/all-jobs-passed, as the mapped caller's is (see mapped below).
+queue_caller="$work/queue_caller"
+mkdir -p "$queue_caller/.github/workflows"
+cat > "$work/queue_caller.py" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import test_all_jobs_passed as t
+jobs_anchor = "  all-jobs-passed:\n"
+needs_anchor = "      # - retired-job\n"
+step_anchor = "          needs: ${{ toJSON(needs) }} # every job above\n"
+pinned_uses = "swlshiv/claude-settings/actions/all-jobs-passed@" + t.CHILD_PIN
+for anchor in (jobs_anchor, needs_anchor, step_anchor, pinned_uses):
+    assert t.CHILD_GOOD.count(anchor) == 1, "the child's workflow changed: the queue caller must follow it (%r)" % anchor
+hooks = "  checks-hooks:\n    runs-on: ubuntu-latest\n    if: ${{ needs.scope.outputs.pr_full != 'false' }}\n    steps:\n      - run: echo hooks\n"
+debt = "  checks-debt-retire:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo debt\n"
+text = t.CHILD_GOOD.replace(jobs_anchor, hooks + debt + jobs_anchor, 1)
+text = text.replace(needs_anchor, needs_anchor + "      - checks-hooks\n      - checks-debt-retire\n", 1)
+text = text.replace(pinned_uses, "$/actions/all-jobs-passed", 1)
+text = text.replace(step_anchor, step_anchor + "          scope-skips: '{\"checks-hooks\":[\"code\"]}'\n", 1)
+sys.stdout.write(text)
+PY
+python3 -I "$work/queue_caller.py" "$root/lint" > "$queue_caller/.github/workflows/checks.yml" \
+  || { echo "FAIL - fixture: the queue caller could not be written"; exit 1; }
+# P7: the queue caller's map reads back before any queue verdict is read from it.
+qreadback=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import all_jobs_passed_rules as r; print(sorted(r.scope_skips_map(open(sys.argv[2], encoding="utf-8").read())))' "$root/lint" "$queue_caller/.github/workflows/checks.yml") || qreadback=""
+[ "$qreadback" = "['checks-hooks']" ] && ok "fixture: the queue caller's scope-skips map reads back as checks-hooks" \
+  || no "fixture: the queue caller's scope-skips map reads back as $qreadback, wanted ['checks-hooks']"
+
 # The scope-skips proof, on a literal map: the mapped caller is CHILD_GOOD with a scope-skips input that names lint, one of its own suite
 # jobs. No macOS job is named, so these cases do not depend on the macOS jobs. The step is spelled $/actions/all-jobs-passed, the spelling
 # the rules reader matches (ALL_JOBS_PASSED_USES in lint/all_jobs_passed_rules.py); a child's pinned spelling reads as no map.
@@ -105,6 +135,19 @@ def job(name, conclusion="success", steps=None):
             "steps": [step("Run")] if steps is None else steps}
 
 
+JUDGED = "checks-hooks"  # the queue caller's one job the strict queue proof judges: its if ends in the fast-PR clause
+RUNNER_ONLY = [step("Set up job"), step("Complete job")]  # the steps the runner adds to a job; the strict proof reads none of them as a step
+
+
+def queue_jobs(judged=None, debt=None):
+    """The jobs of a green merge queue group of the queue caller: `judged` is the judged job's row (green with a step by default), `debt` is
+    the lint job checks-debt-retire's row (it ran only the runner's steps by default, the real shape), and the rest green with a step that
+    ran. A case that judges the proof's gap on `judged` gives `debt` a step of its own, so only `judged` can be the gap."""
+    judged = job(JUDGED) if judged is None else judged
+    debt = job("checks-debt-retire", steps=RUNNER_ONLY) if debt is None else debt
+    return [job(ROLLUP), job("scope"), job("lint"), job("test-mac"), judged, debt]
+
+
 def batch_reads(runs=None):
     runs = [run(ROLLUP), run("lint"), run("test-mac")] if runs is None else runs
     return {"commits/%s/pulls" % PUSH: [{"head": {"ref": "batch-x", "sha": BATCH}}],
@@ -126,7 +169,7 @@ def queue_reads(jobs=None, runs=None):
     """The reads of a push commit that a merge queue group ran as its head, and no pull request covers: no pull request, the push's
     tree, and the group's checks.yml run and its jobs. `runs` replaces the runs read, so a case can give none."""
     if jobs is None:
-        jobs = [job(ROLLUP), job("scope"), job("lint"), job("test-mac")]
+        jobs = queue_jobs()
     if runs is None:
         runs = [{"id": 8, "name": "checks", "path": ".github/workflows/checks.yml", "event": "merge_group", "head_sha": PUSH,
                  "status": "completed", "conclusion": "success", "created_at": WHEN}]
@@ -194,16 +237,27 @@ CASES["map_lane_scope_failed"] = (lane_reads([job(ROLLUP), job("scope", "failure
 CASES["map_lane_scope_absent"] = (lane_reads([job(ROLLUP), job("lint", "skipped", steps=[]), job("test-mac")]), {})
 # No map at all (the empty state): the same run as map_batch_proven gives skip=false on the caller with no scope-skips input.
 CASES["unmapped_batch_proven"] = (batch_reads([run(ROLLUP), run("scope"), run("lint", "skipped"), run("test-mac")]), {})
-# The daily's queue proof (queue mode): the group's run must pass in full, with no records-only skip and no suite job skipped by scope.
+# The daily's queue proof (queue mode) on the queue caller: the group's run must pass every job the strict proof judges (JUDGED, with a step
+# that ran), with no records-only skip and no judged job skipped by scope. The lint job the proof does not judge keeps the runner's steps only.
 CASES["queue_green"] = (queue_reads(), {})
-CASES["queue_records_only"] = (queue_reads([job(ROLLUP), job("scope"), job("lint", "skipped", steps=[]), job("test-mac", "skipped", steps=[])]), {})
-CASES["queue_scope_skipped"] = (queue_reads([job(ROLLUP), job("scope"), job("lint", "skipped", steps=[]), job("test-mac")]), {})
+CASES["queue_records_only"] = (queue_reads([job(ROLLUP), job("scope"), job("lint", "skipped", steps=[]), job("test-mac", "skipped", steps=[]),
+                                            job(JUDGED, "skipped", steps=[]), job("checks-debt-retire", "skipped", steps=[])]), {})
+CASES["queue_scope_skipped"] = (queue_reads(queue_jobs(job(JUDGED, "skipped", steps=[]), job("checks-debt-retire"))), {})
 CASES["queue_no_run"] = (queue_reads(runs=[]), {})
-# A suite job that ended success with every step skipped ran nothing: the daily refuses it, the push path does not. mutation-report is
-# the one job whose steps a queue run never runs, so its empty steps leave a full repo queue run proven (the control).
-CASES["queue_lint_steps_skipped"] = (queue_reads([job(ROLLUP), job("scope"), job("lint", steps=[step("Run", "skipped")]), job("test-mac")]), {})
+# A judged job that ended success with every step skipped ran nothing: the daily refuses it, the push path does not. checks-debt-retire
+# gets a step of its own in these three, so the judged job is the only gap a case can see.
+CASES["queue_judged_steps_skipped"] = (queue_reads(queue_jobs(job(JUDGED, steps=[step("Run", "skipped")]), job("checks-debt-retire"))), {})
+# A judged job with no steps list, or a null one, shows no step ran: the daily refuses it, and the push path reads its conclusion only.
+CASES["queue_judged_steps_missing"] = (queue_reads(queue_jobs({"name": JUDGED, "status": "completed", "conclusion": "success"},
+                                                             job("checks-debt-retire"))), {})
+CASES["queue_judged_steps_null"] = (queue_reads(queue_jobs(dict(job(JUDGED), steps=None), job("checks-debt-retire"))), {})
 CASES["queue_repo_green"] = (queue_reads(repo_queue_jobs()), {})
+# mutation-report is the one job whose steps a queue run never runs, so its empty steps leave a full repo queue run proven.
 CASES["queue_repo_mutation_steps_skipped"] = (queue_reads(repo_queue_jobs({"mutation-report": ("success", [step("Run", "skipped")])})), {})
+# The real shape of a repo queue run: checks-debt-retire on the runner's steps only, and mutation-report with every step skipped. Neither is
+# judged by the strict proof, so the run still proves the daily.
+CASES["queue_repo_real_shape"] = (queue_reads(repo_queue_jobs({"checks-debt-retire": ("success", RUNNER_ONLY),
+                                                             "mutation-report": ("success", [step("Run", "skipped")])})), {})
 routes, extra = CASES[case]
 
 
@@ -266,15 +320,20 @@ queued() { # queued <case> <want> [the calling checkout, the child's by default]
   if [ "$got" = "$2" ]; then ok "queued: $1 gives proven=$2 for the daily"
   else no "queued: $1 gives proven=$got for the daily, wanted $2 ($(head -c 300 "$work/$1.queue.err" | tr '\n' ' '))"; fi
 }
-queued queue_green true
-queued queue_records_only false
-queued queue_scope_skipped false "$mapped"
-queued queue_no_run false
-pinned queue_records_only true
-pinned queue_scope_skipped true "$mapped"
-queued queue_lint_steps_skipped false
-pinned queue_lint_steps_skipped true
+queued queue_green true "$queue_caller"
+queued queue_records_only false "$queue_caller"
+queued queue_scope_skipped false "$queue_caller"
+queued queue_no_run false "$queue_caller"
+queued queue_judged_steps_skipped false "$queue_caller"
+queued queue_judged_steps_missing false "$queue_caller"
+queued queue_judged_steps_null false "$queue_caller"
+pinned queue_records_only true "$queue_caller"
+pinned queue_scope_skipped true "$queue_caller"
+pinned queue_judged_steps_skipped true "$queue_caller"
+pinned queue_judged_steps_missing true "$queue_caller"
+pinned queue_judged_steps_null true "$queue_caller"
 queued queue_repo_green true "$macos_caller"
 queued queue_repo_mutation_steps_skipped true "$macos_caller"
+queued queue_repo_real_shape true "$macos_caller"
 
 exit "$bad"
