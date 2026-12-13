@@ -532,15 +532,28 @@ QUEUE_RUN = 555001  # a merge group run's id, far from the ids of the other case
 QUEUE_BRANCH = "gh-readonly-queue/main/pr-7-%s" % HEAD[:7]  # the head branch a merge queue names its group with
 
 
+def step(name, conclusion="success"):
+    """One step of a job, in the shape of the jobs API: the steps list a job carries, which the strict reader judges."""
+    return {"name": name, "status": "completed", "conclusion": conclusion}
+
+
 def queue_jobs(changes=None):
-    """The jobs of a green merge queue run of checks.yml, as the jobs API lists them: every job the queue starts passed, and the macOS
-    jobs and the Windows shards 2 to 10, which a merge group never starts, are skipped (the nightly-skip docstring names them).
-    `changes` maps a job name to the conclusion it gets instead."""
+    """The jobs of a green merge queue run of checks.yml, as the jobs API lists them, each with its steps: every job the queue starts
+    passed with one step that ran, and the macOS jobs and the Windows shards 2 to 10, which a merge group never starts, are skipped with
+    no steps (the nightly-skip docstring names them). `changes` maps a job name to the conclusion it gets instead, or to a
+    (conclusion, steps) pair for a job whose steps the case sets."""
     names = sorted(windows.all_jobs(open(CHECKS, encoding="utf-8").read()))
     off = set(windows.MACOS_JOBS) | set(windows.PUSH_OFF_SHARDS)
-    conclusions = {name: "skipped" if name in off else "success" for name in names}
-    conclusions.update(changes or {})
-    return [job(name, conclusion) for name, conclusion in conclusions.items()]
+    rows = {}
+    for name in names:
+        conclusion = "skipped" if name in off else "success"
+        rows[name] = (conclusion, [] if conclusion == "skipped" else [step("Run", "success")])
+    for name, change in (changes or {}).items():
+        if isinstance(change, tuple):
+            rows[name] = change
+        else:
+            rows[name] = (change, [] if change == "skipped" else [step("Run", change)])
+    return [dict(job(name, conclusion), steps=steps) for name, (conclusion, steps) in rows.items()]
 
 
 class QueueProven(unittest.TestCase):
@@ -586,6 +599,24 @@ class QueueProven(unittest.TestCase):
                                         jobs={QUEUE_RUN: queue_jobs({"scope": "skipped"})})
         self.assert_queue_read(urls)
         self.assertEqual(queued, "false", "a queue run whose scope job did not succeed gives queue_proven=false: %s" % got["text"][-300:])
+
+    # Named failure: a suite job ends success with every step skipped, so it ran nothing, and the queue run would prove the daily a skip
+    # that no step of the job tested.
+    def test_a_suite_job_whose_every_step_skipped_gives_queue_proven_false(self):
+        queued, got, urls = self.queued([run("merge_group", created=LATE, id_=QUEUE_RUN, branch=QUEUE_BRANCH)],
+                                        jobs={QUEUE_RUN: queue_jobs({"checks-rest": ("success", [step("Run", "skipped")])})})
+        self.assert_queue_read(urls)
+        self.assertEqual(queued, "false", "a suite job that ended success with every step skipped ran nothing, so queue_proven=false: %s"
+                         % got["text"][-300:])
+
+    # Control, green on the old reader: the queue never runs mutation-report's steps (mutation_report is false on a merge group), so a
+    # success there with every step skipped is the queue's own shape, and the queue run still proves the daily.
+    def test_mutation_report_with_every_step_skipped_keeps_queue_proven_true(self):
+        queued, got, urls = self.queued([run("merge_group", created=LATE, id_=QUEUE_RUN, branch=QUEUE_BRANCH)],
+                                        jobs={QUEUE_RUN: queue_jobs({"mutation-report": ("success", [step("Run", "skipped")])})})
+        self.assert_queue_read(urls)
+        self.assertEqual(queued, "true", "mutation-report ran no step on the queue, which it never does, so queue_proven=true: %s"
+                         % got["text"][-300:])
 
     def test_a_cancelled_queue_run_gives_queue_proven_false(self):
         queued, got, urls = self.queued([run("merge_group", created=LATE, id_=QUEUE_RUN, conclusion="cancelled", branch=QUEUE_BRANCH)],
