@@ -126,6 +126,10 @@ ROLE_WORD = re.compile(r"[A-Za-z][A-Za-z-]*$")
 ROLE_FIRST_WORD = re.compile(r"\W*([A-Za-z]+)")
 ROLE_PARENTHETICAL = re.compile(r"\([^)]*\)")
 ROLE_DEFAULT = "general-purpose"
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")  # the words an effort cell or an `effort:` key can hold
+# The cells that say a row sets no effort (`model default: the call passes no effort`, `none set: ...`, `session default: ...`, `n/a`).
+# An effort cell that starts with neither a level nor one of these is a typo, and lint/check_agent_models.py (judge_row_problems) says so.
+NO_EFFORT_CELL = re.compile(r"\W*(?:model default|session default|none set|default|n/a)\b", re.IGNORECASE)
 # A reviewer brief whose round has a round row above the reviewer's row (a `Round N of 3` marker, a guard marker line, a
 # fix verifier brief) may run on that row's model: role_round_table reads the rows, and ROLE_ROUND_FALLBACK stands in for any row the
 # record does not hold. A reviewer whose brief's first non-blank line starts with FIX_CHECK_MARKER (a fix verifier) runs its fix verifier row.
@@ -199,6 +203,89 @@ def role_model_table(pointer_root):
     for name, model, _ in _role_rows(pointer_root) or ():
         table.setdefault(name, model)
     return table or None
+
+
+# THE JUDGE ROWS (decision agent-model-cap, "All should be in one spot only"). A row of the model table that names a judge or a
+# model call by its first cell gives that call's model and effort. The key is the first cell before its `(`, lowercase
+# (`prose judge`). Each Python call of invoke_model passes `row='<key>'` and types no model or effort; the call reads both when it
+# runs, so one edit of the record changes the call, and lint/check_agent_models.py compares the copies that cannot read it (a mod, an
+# argv, settings.json env). Cost: one more read of the record per model call.
+# THE FALLBACK. A call reads the pointer checkout's record, then the record of the clone that holds this file; only when neither can be read
+# (no pointer and no record beside the code; no row for the key in either) it runs on JUDGE_FALLBACK_MODEL at JUDGE_FALLBACK_EFFORT and says so once on stderr. Haiku is never above a row's model.
+JUDGE_FALLBACK_MODEL = "haiku"
+JUDGE_FALLBACK_EFFORT = "xhigh"
+JUDGE_KEY_CUT = re.compile(r"\s*\(")
+JUDGE_MODEL_WORD = re.compile(r"[A-Za-z][A-Za-z0-9.-]*$")
+JUDGE_FALLBACK_SAID = set()
+
+
+def judge_row_key(cell):
+    """The key of a row from its first cell: the text before the first `(`, backticks dropped, spaces joined, lowercase."""
+    return " ".join(JUDGE_KEY_CUT.split(cell.replace("`", ""), 1)[0].split()).lower()
+
+
+def judge_row_cells(pointer_root):
+    """[(key, model, effort, cells)] for each row of the record that gives a model, in file order, or None when the record cannot be
+    read. The model is the text of the second cell before its first comma when that is one ranked model name (`sonnet`, `claude-opus-5-5`).
+    The effort is the first word of the third cell when it is an effort level, else None (`model default`, `n/a`). `cells` is the row's
+    cells as written. The one parser of the judge rows, on the text of role_model_table."""
+    text = _role_record_text(pointer_root)
+    if text is None:
+        return None
+    rows = []
+    for line in text.splitlines():
+        if not line.lstrip().startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) < 3:
+            continue
+        model = cells[1].replace("`", "").split(",")[0].strip()
+        if not JUDGE_MODEL_WORD.match(model) or role_model_rank(model) is None:
+            continue
+        word = ROLE_FIRST_WORD.match(cells[2].replace("`", ""))
+        effort = word.group(1).lower() if word and word.group(1).lower() in EFFORT_LEVELS else None
+        rows.append((judge_row_key(cells[0]), model, effort, cells))
+    return rows
+
+
+def judge_rows(pointer_root):
+    """{key: (model, effort)} of judge_row_cells, the first row for a key winning, or None when the record cannot be read."""
+    rows = judge_row_cells(pointer_root)
+    if rows is None:
+        return None
+    table = {}
+    for key, model, effort, _ in rows:
+        table.setdefault(key, (model, effort))
+    return table
+
+
+def judge_model_effort(key):
+    """(model, effort) of judge row `key`, read when the call runs: from the pointer checkout's record, else from the record of the
+    clone that holds this file (hooks/ and docs/decisions/ sit in one clone, and a symlinked hooks/ resolves to it), else
+    (JUDGE_FALLBACK_MODEL, JUDGE_FALLBACK_EFFORT) with one stderr line that says `fallback`. One file read per source; a source with no
+    record or no such row is passed over."""
+    import sys
+    whys = []
+    try:
+        clone = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+        pointer = pointer_checkout()
+        for name, root in (("rules pointer", pointer), ("this clone", clone)):
+            if not root:
+                whys.append("no %s" % name)
+            elif name == "this clone" and os.path.normcase(root) == os.path.normcase(pointer or ""):
+                continue  # the pointer is this clone: its record was read once already
+            else:
+                rows = judge_rows(root)
+                if rows is not None and key.lower() in rows:
+                    return rows[key.lower()]
+                whys.append("%s has %s" % (name, "no model record" if rows is None else "no row for it"))
+    except Exception as exc:  # a judge never dies for the table
+        whys.append("%s: %s" % (type(exc).__name__, exc))
+    if key not in JUDGE_FALLBACK_SAID:
+        JUDGE_FALLBACK_SAID.add(key)
+        print("judge row %r: %s, so its call runs on the fallback %s at %s (hooks/guard_agent_spawn.py)."
+              % (key, "; ".join(whys), JUDGE_FALLBACK_MODEL, JUDGE_FALLBACK_EFFORT), file=sys.stderr)
+    return JUDGE_FALLBACK_MODEL, JUDGE_FALLBACK_EFFORT
 
 
 # THE ROUND ROWS (decision agent-model-cap, "The round rows"). A table under the header `Role | Round | Model | Effort` names the
