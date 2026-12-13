@@ -2852,7 +2852,7 @@ def head_render_differs(wt, base_ref):
         c2, theirs = git(wt, "hash-object", RECORDS)
     return bool(c or c2) or mine != theirs
 
-def commit_claim(wt, trailer, verified=None, pages=None, ran=None, base_ref=None, dropped=None):
+def commit_claim(wt, trailer, verified=None, pages=None, ran=None, base_ref=None, dropped=None, env=None):
     """One commit for the claim and the rebuilt records page. No trailer: the page alone. `verified`: the Verified line of a page-only commit whose page is not
     the generator's output (take_base_page), so the commit keeps PAGE_SUBJECT, which page_only reads, and carries no Drops-lines line: the rebuilt page that follows it has one.
     `pages`: the paths rebuild_pages changed, for the ready pass's one commit. It carries a Drops-lines line for the records page and for the catalog when it holds them,
@@ -2860,7 +2860,8 @@ def commit_claim(wt, trailer, verified=None, pages=None, ran=None, base_ref=None
     reads it through concept_regenerated, which renders with the base's generator. It gets one only when it is in `dropped` (rebuild_pages' third result: the concept pages whose
     lines the concept write itself dropped) and `base_ref` is given and the head's own generator differs from that one (head_render_differs), since a page rendered by another
     copy may drop lines the base's render keeps. The trailer excuses the page's path for the whole PR range, so it cannot tell a line the write dropped from a line the lane
-    dropped earlier on the same page. None, or the records page alone: the line of old."""
+    dropped earlier on the same page. None, or the records page alone: the line of old.
+    `env`: the environment of the commit, for a caller whose commit must repeat (merge_dates); None takes the clock."""
     git(wt, "add", "-A")
     # One last paragraph holds each trailer, so git reads Record-claim and Drops-lines beside the Verified line (lint/check_red_run.py).
     drops = [f"Drops-lines: {p} -- a generated page, rebuilt by the generator" for p in (pages or [RECORDS_PAGE]) if p in GENERATED_PAGES]  # the silent-undo check reads a rebuilt whole page as generated
@@ -2870,7 +2871,7 @@ def commit_claim(wt, trailer, verified=None, pages=None, ran=None, base_ref=None
     verified_pages = VERIFIED_PAGE if pages in (None, [RECORDS_PAGE]) else VERIFIED_PAGES.format(ran="; ".join(ran or [_GENERATOR]))
     msg = ["-m", "Claim record numbers", "-m", trailer + "\n" + VERIFIED_CLAIM] if trailer else ["-m", PAGE_SUBJECT, "-m", verified] if verified else ["-m", PAGE_SUBJECT,
            "-m", "\n".join(drops + [verified_pages])]
-    c, out = git(wt, *identity(wt), "commit", "-q", *msg)
+    c, out = sh(["git", "-C", wt, *identity(wt), "commit", "-q", *msg], env=env)
     if c:
         raise Stop("cannot commit the claim " + STAMP_RUN_CITE + ": " + out)
     return git(wt, "rev-parse", "HEAD")[1]
@@ -5186,7 +5187,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
 PROSE_JUDGE_MAX_CALLS = 3  # model calls one merge makes. They run at once, after the lock is released, so the judge adds at most PROSE_JUDGE_TIMEOUT s to the merge command, whatever the count; the where-else read then runs after it. A line that fits no call reads UNKNOWN
 PROSE_JUDGE_TIMEOUT = 300  # seconds one judge call may run: one sample took 195 s for a 24 KB call, past MODEL_TIMEOUT; today's prompt is unmeasured. Only this judge passes it; every other invoke_model caller keeps MODEL_TIMEOUT
 PROSE_JUDGE_CALL_BYTES = 24000  # UTF-8 bytes one prose judge prompt may hold, excerpts included; the lines are packed into at most PROSE_JUDGE_MAX_CALLS calls by this budget
-PROSE_JUDGE_MAX_LINES = 20  # finding lines (stale, unbacked) one merge prints for the prose judge; the rest are one count line. UNKNOWN lines never count against it
+PROSE_JUDGE_MAX_LINES = 20  # time-pinned-ok: the cap only keeps the merge output readable, and the count line says how many rows there were; finding rows (stale, unbacked, unknown) one merge prints for the prose judge, in file order; past the cap the stale rows stay first, then the unbacked, then the unknown, and the rest are one count line. The UNKNOWN count line of lines not judged never counts against it
 PROSE_JUDGE_CAUSES = ("timed out", "model error", "no readable verdict", "past the call cap", "skipped by the reply")  # the buckets of the one UNKNOWN count line, in print order; the count line carries no raw error text
 TIMED_OUT, MODEL_ERROR, NO_VERDICT, PAST_CAP, SKIPPED = PROSE_JUDGE_CAUSES
 
@@ -5256,24 +5257,26 @@ PROSE_JUDGE_REPLY = ("Each line below is labelled `<path>:<N>`. Give each one ve
 PROSE_JUDGE_LINE_CHARS = 2000  # a line over one call's budget on its own is cut to this many characters, and its cited rows to NAMED_ROW_CHARS, so its call fits
 
 def prose_judge_named_entry(p, names, body, memo):
-    """The prompt text of the excerpt of named path `p` for `names`: the rows around the names, a one-line note when the file is over 256 KB, or None when the
-    file is missing or holds no name. Kept in `memo`, so lines that give the same names build it once. An excerpt is at most 40 rows of 200 characters."""
+    """-> (text, left_out): the prompt text of the excerpt of named path `p` for `names`: the rows around the names, a one-line note when the file is over 256 KB, or None when the
+    file is missing or holds no name. `left_out` is the reason the file was left out of the prompt (the over-256 KB note), else None. Kept in `memo`, so lines that give the same
+    names build it once. An excerpt is at most 40 rows of 200 characters."""
     import stale_cites
     key = ("named", p, tuple(names))
     if key not in memo:
         got = body(p)
         if got and stale_cites.named_too_large(got):
-            memo[key] = f"  named path: {p} skipped for size (over 256 KB), no excerpt shown"
+            memo[key] = (f"  named path: {p} skipped for size (over 256 KB), no excerpt shown", f"the named file {p} skipped for size (over 256 KB)")
         else:
             shown = stale_cites.named_excerpt(names, got) if got else None
-            memo[key] = None if shown is None else (
-                f"  named path: {p}\n  lines of {p} around the names this line gives:\n" + "\n".join("    " + r for r in shown.split("\n")))
+            memo[key] = (None if shown is None else (
+                f"  named path: {p}\n  lines of {p} around the names this line gives:\n" + "\n".join("    " + r for r in shown.split("\n"))), None)
     return memo[key]
 
 def prose_judge_row_block(row, body, memo, tight=False):
-    """-> (head, entries) for one selected line `row` = (path, number, text, cites), built once per line and kept in `memo`. `head` is the line's `<path>:<N>:`
+    """-> (head, entries, left_out) for one selected line `row` = (path, number, text, cites), built once per line and kept in `memo`. `head` is the line's `<path>:<N>:`
     label, the line, and each cite as written with the text it points at. `entries` is [(key, text)]: the excerpt of each backticked path the line names but
-    does not cite, with the windows around the names this line gives (prose_judge_named_entry). `body(path)` is the text of a file or None.
+    does not cite, with the windows around the names this line gives (prose_judge_named_entry). `left_out` is the reason of each source the prompt leaves out of
+    that line: a cited file that cannot be read, a named file over 256 KB. `body(path)` is the text of a file or None.
     `tight` cuts the line to PROSE_JUDGE_LINE_CHARS and each cited row to NAMED_ROW_CHARS, for a line that is over one call's budget alone."""
     import stale_cites
     path, number, text, cites = row
@@ -5281,28 +5284,33 @@ def prose_judge_row_block(row, body, memo, tight=False):
     if memo_key in memo:
         return memo[memo_key]
     parts = [f"{path}:{number}:", f"Line {number}: {stale_cites.cut_row(text, PROSE_JUDGE_LINE_CHARS) if tight else text}"]
+    left_out = []
     for cite in cites:
         backing = stale_cites.backing_path(*stale_cites.cite_kind(cite))
         got = body(backing) if backing else None
         shown = stale_cites.cited_excerpt(cite, got, row_chars=stale_cites.NAMED_ROW_CHARS if tight else None) if got is not None else None
         if shown is None:
             shown = "(the cited file cannot be read)"
+            if backing and body.present(backing):  # a cite of a file that is not at the head (missing, or this change deletes it) is a dead cite, no source the prompt left out
+                left_out.append(f"the cited file {backing} cannot be read")
         parts.append(f"  cite: ({cite})\n  cited text of {backing}:\n" + "\n".join("    " + r for r in shown.split("\n")))
     cited = {stale_cites.backing_path(*stale_cites.cite_kind(c)) for c in cites}
     paths, names = stale_cites.named_in_code_spans(text)
     entries = []
     for p in paths:
-        entry = None if p in cited or not names else prose_judge_named_entry(p, names, body, memo)
+        entry, skipped = (None, None) if p in cited or not names else prose_judge_named_entry(p, names, body, memo)
         if entry:
             entries.append(((p, entry), entry))
-    memo[memo_key] = (plain_text("\n".join(parts)), entries)
+        if skipped:
+            left_out.append(skipped)
+    memo[memo_key] = (plain_text("\n".join(parts)), entries, list(dict.fromkeys(left_out)))
     return memo[memo_key]
 
 def prose_judge_pieces(state, row, block):
     """-> (pieces, shown): the prompt pieces that line `row` adds to a call in `state` = {"file": the file of the last line, "seen": {entry key: label of the line
     that showed it}}, and the entry keys this line shows first. A `File:` header opens a run of one file. An excerpt that another line of the call already shows is
     a one-line note naming that line, so a call holds each window once. The state is not changed here; prose_judge_take does that."""
-    head, entries = block
+    head, entries, _ = block
     label = f"{row[0]}:{row[1]}"
     pieces = [f"File: {row[0]}"] if row[0] != state["file"] else []
     pieces.append(head)
@@ -5342,13 +5350,16 @@ def prose_judge_prompt_of(rows, body, memo):
     return "\n".join(parts)
 
 def prose_judge_body(wt, read=None):
-    """-> `body(path)`: the text of a file at `wt` through `read` (read_backing by default), each file read once per body."""
+    """-> `body(path)`: the text of a file at `wt` through `read` (read_backing by default), each file read once per body. `body.present(path)` is True when the
+    path exists at `wt` (a symlink counts), so a read that gave None for a file that exists is told from a file that is not there. It costs one lstat, asked only
+    for a cited file that read None."""
     fetch, seen = read or read_backing, {}
 
     def body(path):
         if path not in seen:
             seen[path] = fetch(wt, path)
         return seen[path]
+    body.present = lambda path: os.path.lexists(os.path.join(wt, path))
     return body
 
 def prose_judge_prompt(wt, path, by_line, read=None):
@@ -5360,39 +5371,53 @@ def prose_judge_prompt(wt, path, by_line, read=None):
     return prose_judge_prompt_of(rows, prose_judge_body(wt, read), {})
 
 def prose_judge_alone(row, body, memo, room):
-    """-> the pieces of line `row`, which is over one call's budget alone, at most `room` UTF-8 bytes: the line cut to PROSE_JUDGE_LINE_CHARS and each cited row
-    cut to NAMED_ROW_CHARS, both with stale_cites.cut_row's marker. When that is still over `room` (many cites), the pieces are one text cut at the byte room, with the same marker."""
-    pieces, _ = prose_judge_pieces(prose_judge_new_state(), row, prose_judge_row_block(row, body, memo, tight=True))
+    """-> (pieces, left_out): the pieces of line `row`, which is over one call's budget alone, at most `room` UTF-8 bytes: the line cut to PROSE_JUDGE_LINE_CHARS and each cited row
+    cut to NAMED_ROW_CHARS, both with stale_cites.cut_row's marker. When that is still over `room` (many cites), the pieces are one text cut at the byte room, with the same marker.
+    `left_out` is the reason of each source the call leaves out of that line: what the row block records, and each cited or named file whose section the byte cut removed."""
+    block = prose_judge_row_block(row, body, memo, tight=True)
+    pieces, _ = prose_judge_pieces(prose_judge_new_state(), row, block)
+    left_out = list(block[2])
     if prose_judge_bytes(pieces) <= room:
-        return pieces
+        return pieces, left_out
     marker = " [row cut at %d characters]"
     kept = "\n".join(pieces).encode("utf-8")[:max(room - 1 - len((marker % 10 ** 9).encode("utf-8")), 0)].decode("utf-8", "ignore")
-    return [kept + marker % len(kept)]
+    import stale_cites
+    for backing in dict.fromkeys(stale_cites.backing_path(*stale_cites.cite_kind(c)) for c in row[3]):
+        if backing and body(backing) is not None and f"cited text of {backing}:" not in kept and not any(f"cited file {backing} cannot" in x for x in left_out):
+            left_out.append(f"the cited file {backing} is over the call budget")
+    for (named, _), entry in block[1]:
+        if f"  named path: {named}" not in kept and not any(f"named file {named} skipped" in x for x in left_out):
+            left_out.append(f"the named file {named} is over the call budget")
+    return [kept + marker % len(kept)], left_out
 
 def prose_judge_pack(wt, picked):
     """-> (jobs, past): the selected lines of `picked` ({path: {line: (text, cites)}}) packed in stable order (path, then line) into at most
     PROSE_JUDGE_MAX_CALLS calls. A call takes lines while its prompt, excerpts included, stays at most PROSE_JUDGE_CALL_BYTES (UTF-8); a file
     splits across calls at a line boundary. A line over the budget on its own is cut (prose_judge_alone) and gets a call of its own, so no call is over the
-    budget. Each line's block is built once, and its bytes are added to the call's running size. A job is (paths, [(path, line)], prompt).
-    `past` counts the lines that fit no call."""
+    budget. Each line's block is built once, and its bytes are added to the call's running size. A job is (paths, [(path, line)], prompt, left_out), where
+    `left_out` is {(path, line): reason} for each line the prompt leaves a source out of (prose_judge_row_block, prose_judge_alone). `past` counts the lines that fit no call."""
     rows = [(path, number, text, tuple(cites)) for path, by_line in sorted(picked.items()) for number, (text, cites) in sorted(by_line.items())]
     body, memo, jobs, i = prose_judge_body(wt), {}, [], 0
     while i < len(rows) and len(jobs) < PROSE_JUDGE_MAX_CALLS:
-        state, take, parts, alone = prose_judge_new_state(), [], [PROSE_JUDGE_HEADER], False
+        state, take, parts, alone, left_out = prose_judge_new_state(), [], [PROSE_JUDGE_HEADER], False, {}
         size = len(PROSE_JUDGE_HEADER.encode("utf-8"))
         while i < len(rows) and not alone:
             row = rows[i]
-            pieces, shown = prose_judge_pieces(state, row, prose_judge_row_block(row, body, memo))
+            block = prose_judge_row_block(row, body, memo)
+            pieces, shown = prose_judge_pieces(state, row, block)
+            reasons = block[2]
             if size + prose_judge_bytes(pieces) > PROSE_JUDGE_CALL_BYTES:
                 if take:
                     break
-                pieces, shown, alone = prose_judge_alone(row, body, memo, PROSE_JUDGE_CALL_BYTES - size), {}, True
+                (pieces, reasons), shown, alone = prose_judge_alone(row, body, memo, PROSE_JUDGE_CALL_BYTES - size), {}, True
+            if reasons:
+                left_out[(row[0], row[1])] = "; ".join(reasons)
             prose_judge_take(state, row, shown)
             take.append(row)
             parts += pieces
             size += prose_judge_bytes(pieces)
             i += 1
-        jobs.append((tuple(dict.fromkeys(r[0] for r in take)), [(r[0], r[1]) for r in take], "\n".join(parts)))
+        jobs.append((tuple(dict.fromkeys(r[0] for r in take)), [(r[0], r[1]) for r in take], "\n".join(parts), left_out))
     return jobs, len(rows) - i
 
 def prose_judge_row(n, path, number, word, why):
@@ -5400,7 +5425,7 @@ def prose_judge_row(n, path, number, word, why):
 
 def prose_judge_plan(wt, sha, base_ref, names, n):
     """Under the merge lock: read the tree and build every prompt, because the worktree goes when the lock does. -> a list in report order, each
-    item a finished report line or a (paths, [(path, line)], prompt) job for prose_judge_run, which calls the model once the lock is released.
+    item a finished report line or a (paths, [(path, line)], prompt, left_out) job for prose_judge_run, which calls the model once the lock is released.
     The selected lines of all files are packed into at most PROSE_JUDGE_MAX_CALLS jobs (prose_judge_pack). A selection that failed is an UNKNOWN
     line here. The lines that fit no job are one (PAST_CAP, count) item."""
     try:
@@ -5460,14 +5485,18 @@ def prose_judge_calls(decision_watch, prompts):
 
 def prose_judge_run(plan, n):
     """Report-only (outcomes-mechanize-rules), after the lock is released: one decision_watch.invoke_model call per job in `plan`, all at once (prose_judge_calls), looked up
-    at call time. A verdict maps to its line by (path, line). -> the report lines: one per line the model calls stale or unbacked, at most PROSE_JUDGE_MAX_LINES, then one count line for
-    the rest; then one UNKNOWN count line for every line not judged, by cause (PROSE_JUDGE_CAUSES; it carries no raw error text). A plan-level failure line names its exception type and message. Nothing here refuses a merge or writes a file."""
-    findings = []
+    at call time. A verdict maps to its line by (path, line). -> the report lines: one row per line the model calls stale or unbacked, in file order, at most PROSE_JUDGE_MAX_LINES, then one count line for the rest.
+    Past the cap the stale rows stay first, then the unbacked, then the unknown. An unbacked verdict on a line whose prompt left a source out (the job's `left_out`: a file too big, unreadable or past
+    the call budget) is an unknown row with that reason, because the model could not see the source; a stale verdict stays stale. Then one UNKNOWN count line for every line not judged, by cause
+    (PROSE_JUDGE_CAUSES; it carries no raw error text). A plan-level failure line names its exception type and message. The last line is the total of every row and every unjudged line, past
+    the cap too, and is absent when all four counts are 0. Nothing here refuses a merge or writes a file."""
+    rows_by = {"stale": [], "unbacked": [], "unknown": []}
+    in_order = []  # (kind, row) in file order
     plan_failures = []  # a plan-level UNKNOWN line stands alone, whole
     counts = dict.fromkeys(PROSE_JUDGE_CAUSES, 0)
     try:
         import decision_watch
-        prompts = [item[2] for item in plan or [] if not isinstance(item, str) and len(item) == 3]
+        prompts = [item[2] for item in plan or [] if not isinstance(item, str) and len(item) == 4]
         try:
             answers = prose_judge_calls(decision_watch, prompts)
         except Exception:  # the calls could not start: each one reads as a call that raised, so its lines are counted, not judged
@@ -5479,7 +5508,7 @@ def prose_judge_run(plan, n):
             if len(item) == 2:
                 counts[item[0]] += item[1]
                 continue
-            paths, rows, prompt = item
+            paths, rows, prompt, left_out = item
             answer = next(answers)
             if answer is None:  # a model that cannot run is unknown, never a refusal
                 counts[MODEL_ERROR] += len(rows)
@@ -5501,17 +5530,29 @@ def prose_judge_run(plan, n):
                     counts[NO_VERDICT] += 1
                     continue
                 e = given[-1]
-                if e["verdict"] != "holds":
-                    findings.append(prose_judge_row(n, path, number, e["verdict"], e.get("why") or ""))
+                if e["verdict"] == "unbacked" and (path, number) in left_out:
+                    in_order.append(("unknown", prose_judge_row(n, path, number, "unknown", left_out[(path, number)])))
+                elif e["verdict"] != "holds":
+                    in_order.append((e["verdict"], prose_judge_row(n, path, number, e["verdict"], e.get("why") or "")))
     except Exception as e:
         plan_failures.append(f"merge: #{n} prose judge UNKNOWN: it could not run ({type(e).__name__}: {' '.join(str(e).split())[:200]}).")
-    report = findings
-    if len(report) > PROSE_JUDGE_MAX_LINES:
-        report[PROSE_JUDGE_MAX_LINES:] = [f"merge: #{n} prose judge: {len(findings) - PROSE_JUDGE_MAX_LINES} more lines not shown"]
+    for kind, row in in_order:
+        rows_by[kind].append(row)
+    report = [row for _, row in in_order]
+    if len(report) > PROSE_JUDGE_MAX_LINES:  # the cap keeps stale rows first, then unbacked, then unknown, so it never hides a stale row behind another kind; the kept rows print in file order
+        kept = set(range(len(in_order)))
+        for kind in ("unknown", "unbacked", "stale"):  # drop from the end of the lowest kind first
+            for i in reversed([i for i, (k, _) in enumerate(in_order) if k == kind]):
+                if len(kept) > PROSE_JUDGE_MAX_LINES:
+                    kept.discard(i)
+        report = [in_order[i][1] for i in sorted(kept)] + [f"merge: #{n} prose judge: {len(in_order) - PROSE_JUDGE_MAX_LINES} more lines not shown"]
     report += plan_failures
     total = sum(counts.values())
     if total:
         report.append(f"merge: #{n} prose judge UNKNOWN: {total} lines not judged ({', '.join(f'{counts[c]} {c}' for c in PROSE_JUDGE_CAUSES if counts[c])})")
+    sums = (len(rows_by["stale"]), len(rows_by["unbacked"]), len(rows_by["unknown"]), total)
+    if any(sums):
+        report.append(f"merge: #{n} prose judge total: {sums[0]} stale, {sums[1]} unbacked, {sums[2]} unknown, {sums[3]} not judged")
     return report
 
 WHERE_ELSE_MAX_PLACES = 10  # candidate lines one merge prints; the rest are one count line
@@ -6444,13 +6485,14 @@ def pre_ready_rows(wt, n, base, checks, pre, body=None, part=None):
         *[f"not run {name}: {READY_CHEAPER_FAILED_DETAIL}" for name in [*missed, *(["debt retire"] if pre else [])] if stopped])
     return rows, (state, lines, log)
 
-def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, and run --confirm again.", pre=None, pushed=None, body=None, part=None):
+def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, and run --confirm again.", pre=None, pushed=None, body=None, part=None, named=None):
     """The ready checks of the draft step: run the repo's `merge.readyChecks` through ci-job in the tree `wt`, which holds what the step
     would push (the merge of the head with the base, for a PR whose base is not the default branch: open_merge_worktree). One ci-job run per job, and a second for each job that lists a suite check, which runs only when every no-suite check of every job passed (pre_ready_rows).
     Returns on a pass; a FAIL or an unknown raises Stop, and no flag lifts it. `checks` is a non-empty list.
     A listed action step this tool cannot run, and a listed step CI's scope job skips for this diff (step_skip), are skipped, each with one `skip` line and a count on the pass line (READY_PASS_SKIPPED_FMT), when another listed step passes.
     `remedy` is the route the refusal names: the draft step's by default.
     `pushed`, when given, is the sentence a refusal says in place of "nothing was pushed": the draft step pushed the rebuilt records page first (READY_PAGE_FIRST_FMT). The verdict is the same.
+    `named`: the sha the verdict lines name in place of the tree's HEAD (the waiting run names the lane's head, never its scratch commit).
     `body`: the pull request's body for a run with no `pre` (pre_ready_rows). `part` is pre_ready_rows': "checks" or "debt" prints no pass line, and the caller says the returned line once both parts have passed. -> the pass line, which a run with no `part` has said.
     A FAIL is a LintFail, with the step lines and the log; an unknown is a plain Stop.
     `pre` is (root, host, info) for the pre-ready run: it reads the open-PR clash first (pre_ready_rows), then the debt-close lint, and any of them that is not a pass refuses the same way.
@@ -6461,7 +6503,7 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
         import guard_load_brake  # here, not at the top: it loads part of the guard set, as mutate_load_per_cpu does
         guard_load_brake.wait_for_cpu("ready-checks")  # the brake's one CPU wait, before any ci-job run
     rows, (state, lines, log) = pre_ready_rows(wt, n, base, checks, pre, body, part)
-    short = git(wt, "rev-parse", "--short=9", "HEAD")[1]
+    short = named[:9] if named else git(wt, "rev-parse", "--short=9", "HEAD")[1]
     lone_clash = len(rows) == 1 and rows[0][1] == CLASH_ROW_NAME and rows[0][0] != "pass"  # pre_ready_rows stopped at a clash row that is no pass: no job ran, so the bad-row refusal below names it. A stopped cheap phase whose only row is a passing clash is no lone clash: its state refuses
     if state != "pass" and not lone_clash:
         message = "\n".join([f"the ready checks of {short} against {base} {'FAIL' if state == 'fail' else 'are unknown, not a pass'}:", *lines, *log,
@@ -6588,7 +6630,7 @@ def open_merge_worktree(root, info, base, host=None, n=None, announce=False):
     already holds the base tip the merge is the head's own tree, and the worktree is at the head. `announce` (the draft step) says READY_DRY_FMT when it
     makes a dry merge commit, so the guard maps a ready result on that commit to the head. A conflict raises Stop `fail merge with <base>` with the
     conflicted paths; a read that cannot run raises Stop `unknown merge with <base>`. Fetches as open_worktree does (fetch_pr_head); pushes nothing.
-    Cost: two fetches, three git starts (merge-tree and its two rev-parse), one commit-tree, one worktree."""
+    Cost: two fetches, four git starts (merge-tree, its two rev-parse, and the date read of merge_dates), one commit-tree, one worktree."""
     info = fetch_pr_head(root, info, base, host, n)
     head, tip = info["head"], f"refs/remotes/origin/{base}"
     state, tree, files = merge_tree(root, head, tip)
@@ -6598,7 +6640,8 @@ def open_merge_worktree(root, info, base, host=None, n=None, announce=False):
         raise Stop(f"unknown merge with {base}: {files[0]}. Run again. Nothing was pushed. {READY_CHECKS_CITE}")
     if tree == git(root, "rev-parse", f"{head}^{{tree}}")[1]:
         return add_worktree(root, head)
-    c, sha = git(root, "-c", "user.name=merge", "-c", "user.email=merge@localhost", "commit-tree", tree, "-p", head, "-p", tip, "-m", f"dry merge of {head[:9]} into {base}")
+    c, sha = sh(["git", "-C", root, "-c", "user.name=merge", "-c", "user.email=merge@localhost", "commit-tree", tree, "-p", head, "-p", tip, "-m", f"dry merge of {head[:9]} into {base}"],
+                env=merge_dates(root, head, tip))  # fixed dates: a rerun on one head and one tip builds the same commit, so ci-job's saved pass (keyed on HEAD) is read
     if c:
         raise Stop(f"unknown merge with {base}: git commit-tree failed: {sha}. Run again. Nothing was pushed. {READY_CHECKS_CITE}")
     if announce:
@@ -6723,15 +6766,17 @@ def ready_checks_while_waiting(root, checks, n, info, base, default):
     cures it, and a failure shown here is one the lane has to fix. A Record-claim head is not rebuilt (draft_step stops it after its checks). They make no push, no ready mark and no lock. The verdict lines print as the ready pass prints them. -> [] when they pass, else the lines of the refusal they raised, for the caller to put before its own:
     a failing check never hides the unfinished run, and the unfinished run never hides a failing check. Another base reads the dry merge of the head into it (open_merge_worktree), as the ready pass does.
     A pass says READY_WAITING_PASS_FMT, never READY_PASS_FMT: the ready-mark guard reads that line as a ready pass for the head (guard_merge `_ready_stood_shas`), and a head whose draft run is not finished has none.
-    Cost: the ready pass's ready checks once (one ci-job run per job, one worktree), with no open-PR clash read and no debt-close lint, and on the default base the page rebuild (rebuild_pages: its generator runs, unmeasured here)."""
+    The scratch commit (default base) and the dry merge commit (another base) carry fixed dates (merge_dates), so a poll on the same head, main and pages builds the same HEAD and ci-job's saved passes answer it (`PASS (cached)`); a changed head, a changed main or a changed page is a new tree and a new key.
+    The verdict lines name the lane's head, never the scratch commit (run_ready_checks `named`).
+    Cost: the ready pass's ready checks once (one ci-job run per job, one worktree), with no open-PR clash read and no debt-close lint, and on the default base the page rebuild (rebuild_pages: its generator runs, unmeasured here). A poll that repeats a head, main and pages reads each saved pass (`PASS (cached)`) and runs no check: the page rebuild, two fetches and the worktree remain. Probe, Dec 12 2026, one machine, three checks (STE lint, Hook catalog check, Comment narration check) on a head with a stale page, n = 1 each: 47.3 s first poll, 23.8 s repeat; before the fixed dates 43.4 s and 46.1 s, no cache read. The full list's repeat is unmeasured; its first poll is about 215 s (reported to this lane, not measured here)."""
     tmp = wt = None
     try:  # the open is inside the try: a conflict with the base is a line to print before the unfinished run's refusal, not a stop that hides it
         tmp, wt = open_worktree(root, info, base) if default else open_merge_worktree(root, info, base)
         if default and not head_claim(wt):
             rebuilt, ran, lines_dropped = rebuild_pages(wt, base)
             if rebuilt:
-                commit_claim(wt, None, pages=rebuilt, ran=ran, base_ref=f"origin/{base}", dropped=lines_dropped)
-        run_ready_checks(wt, n, base, checks, remedy=READY_WAITING_REMEDY, body=info.get("body"), part="checks")  # `part` keeps the pass line unsaid; with no `pre` it changes nothing else
+                commit_claim(wt, None, pages=rebuilt, ran=ran, base_ref=f"origin/{base}", dropped=lines_dropped, env=merge_dates(wt, info["head"]))  # the lane's head dates the commit: a poll on one head, main and page builds one sha
+        run_ready_checks(wt, n, base, checks, remedy=READY_WAITING_REMEDY, body=info.get("body"), part="checks", named=info["head"])  # `part` keeps the pass line unsaid; with no `pre` it changes nothing else
         say(READY_WAITING_PASS_FMT.format(sha=info["head"][:9]))  # the lane's own head: the scratch page commit is never pushed
     except Stop as e:
         return [str(e)]
