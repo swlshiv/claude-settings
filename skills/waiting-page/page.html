@@ -67,7 +67,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .g.done { background: var(--good); border-radius: 50%; position: relative; }
 .g.done::after { content: ""; position: absolute; left: 4px; top: 1.5px; width: 3px; height: 6px; border: solid var(--surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 
-/* Main grid: the overview beside the list on wide screens, below it on a narrow one. */
+/* Main grid: the overview beside the list on wide screens, above it on a narrow one. */
 .main { padding-block: 18px 40px; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start; }
 .rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 60px); display: grid; gap: 16px; align-content: start; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
 /* A sticky rail taller than the window would run off its bottom edge, so on the wide layout it scrolls on its own. The height is the window less the top offset above, the send bar and a 16px gap (vh first, dvh after it where supported).
@@ -119,9 +119,21 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 }
 @media (pointer: coarse) { .nchip, .pairchips .nchip { height: 44px; } }
 @media (max-width: 960px) { .main { grid-template-columns: minmax(0, 1fr); } .main > .rail { position: static; padding: 16px; gap: 16px; } .ov-tier { padding-top: 12px; gap: 12px; } }
+/* No number chips on a narrow screen, so the first question comes first: the overview is the progress and one line of tier names and counts. */
+@media (max-width: 960px) {
+  .rail .chips-n, .rail .tlegend { display: none; }
+  .main > .rail:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 0; }
+  .rail .ov-prog { flex-basis: 100%; margin-bottom: 6px; }
+  .rail .ov-tier { display: inline-flex; padding-top: 0; border-top: 0; gap: 0; }
+  .rail .ov-tier + .ov-tier::before { content: "\00B7"; align-self: center; margin: 0 10px; color: var(--muted); }
+  .rail .ov-head { gap: 6px; font-size: 15px; }
+  .rail .ov-head .ct { margin-left: 0; padding-left: 0; }
+}
 
 .list { display: grid; gap: 30px; min-width: 0; grid-column: 2; }
 @media (max-width: 960px) { .list { grid-column: 1; } }
+/* One reading column, about 75 characters. A card with pictures takes the list's whole width, so its pictures still grow with the window. */
+.main :is(.card, .bundle):not(:has(.opts.pics, .dprev)) { max-width: 50rem; }
 .main :is(p, li, .lab, .tsub) { text-wrap: pretty; }
 .whyhere .w { white-space: nowrap; }
 .tier { display: grid; gap: 12px; scroll-margin-top: 64px; }
@@ -137,14 +149,10 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .card.answered { background: color-mix(in srgb, var(--good-soft) 45%, var(--surface)); }
 .top { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 14px; color: var(--muted); }
 .top .num { font: 600 15px var(--mono); color: var(--acc); }
-/* A card the owner answers on has a header of two lines: number and title, then every small fact. The top row spans both, and the title sits beside the number in its first row. */
-.card.twoline { grid-template-columns: max-content minmax(0, 1fr); column-gap: 10px; }
-.card.twoline > * { grid-column: 1 / -1; }
-.card.twoline > .top { grid-row: 1 / span 2; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; }
-.card.twoline > .title { grid-column: 2; grid-row: 1; align-self: start; }
-.card.twoline > .top > .num { grid-area: 1 / 1; align-self: start; line-height: calc(clamp(19px, 2vw, 22px) * 1.3); }
-.tier.sunk .card.twoline > .top > .num { line-height: 22px; }
-.hline { grid-area: 2 / 1 / 3 / -1; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin-top: -8px; min-width: 0; }
+/* A card the owner answers on: the number and every small fact share the top row, and the title runs under them from the card's own left edge. */
+.card.twoline > .top { gap: 4px 12px; }
+.card.twoline > .title { margin-top: -6px; }
+.hline { display: contents; }
 .hline .stake { display: inline-flex; gap: 6px; align-items: baseline; min-width: 0; padding: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .hline .stake .g { align-self: center; }
 /* A bare turn mark keeps the line's height, so every mark starts where the line does. */
@@ -227,15 +235,11 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .recline p { margin: 0; }
 .recline .rechead { font-size: 15px; }
 .recline .rechead > b { font-weight: 700; }
-.recline .rechead.single { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.recline .rechead .rn { font-weight: 600; }
 .recline .key { display: inline-block; max-width: none; vertical-align: 1px; border-color: var(--gold-ink); color: var(--gold-ink); background: transparent; }
 /* Inside a sentence the chip keeps the line's height, so the first line does not sit lower than the rest. */
 .recline .rechead.single .key { height: 20px; min-width: 22px; line-height: 17px; padding-inline: 4px; vertical-align: 2px; }
-.recline .rl { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; }
-.recline ol { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
-.recline li { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 8px; align-items: baseline; }
-.recline ol.unordered li { grid-template-columns: auto minmax(0, 1fr); }
+.recline ol { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.recline li { display: flex; gap: 6px; align-items: baseline; }
 .recline li .ord { font: 600 13px var(--mono); color: var(--gold-ink); min-width: 3ch; }
 .recline .recwhy { font-size: 14.5px; overflow-wrap: anywhere; }
 /* The Waiting on line: parsed out of the context, so the context clamp never hides it. Shaped like .stake, neutral. */
@@ -305,6 +309,9 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .opts.rows .opt > :is(.pick, .nopick) { grid-area: star; align-self: start; justify-self: start; }
 .card .opts.rows .opt > .pick.star { padding: 1px 6px; }
 .opts.rows .opt > .rank { grid-area: rank; }
+/* An unticked ranked row has no Up and Down, and keeps no row for them. */
+.card .opts.rows > .opt:has(> .rank.gone) { grid-template-areas: "head star" "how how" "links links" "tr tr"; }
+.opts.rows .opt > .rank.gone { grid-area: auto; position: absolute; top: 0; left: 0; width: 0; height: 0; overflow: hidden; }
 .opts.rows .opt.ranked > label.head::after { border-radius: 0; }
 
 .ready { min-height: 1.55em; margin: 0; overflow-wrap: anywhere; font-size: 14.5px; color: var(--muted); }
@@ -331,6 +338,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 @container (max-width: 699px) { .sendrow .btn { padding-inline: 10px; } .btn.csend { min-width: 64px; } .sendrow > .ready, .sendrow > .readybox { order: 2; flex-basis: 100%; text-align: left; } }
 /* The facts behind a card's Details. */
 .facts { display: grid; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.facts > .dest { padding: 0; border: 0; }
 .departs { margin: 0; font-size: 14px; max-width: 70ch; overflow-wrap: anywhere; }
 .facts .about { overflow-wrap: anywhere; }
 .btn { min-height: 44px; padding: 8px 16px; border-radius: var(--r); border: 1.5px solid var(--acc); background: var(--acc); color: var(--on-acc); font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
@@ -417,8 +425,11 @@ ol.steps { margin: 0; padding-left: 22px; display: grid; gap: 4px; min-width: 0;
 .receipt.last .line { grid-template-columns: minmax(0, 1fr); min-height: 0; }
 .receipt.last .line b { grid-column: 1; color: var(--ink); font-weight: 600; }
 .thread .reply { font-size: 15px; }
-/* A card's reply thread: one ruled list. The owner's and triage's messages, then the box he writes in. Who and when sit over the text at every width. */
+/* A card's reply thread: one ruled list of the owner's and triage's messages, then the box he writes in. Who sits over the text at every width. With no message it is only that box, with no frame around it. */
 .thread.rows { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; border: 1px solid var(--line); background: var(--surface); }
+.thread.rows:not(:has(> .msgrow:not(.msgbox))) { border: 0; background: none; }
+.thread.rows:not(:has(> .msgrow:not(.msgbox))) > .msgbox:not(.need) { padding: 0; }
+.thread.rows:not(:has(> .msgrow:not(.msgbox))) textarea { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); }
 .msgrow { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px 16px; padding: 8px 12px; margin: 0; min-width: 0; }
 .msgrow + .msgrow { border-top: 1px solid var(--line); }
 .msgwho { margin: 0; line-height: 22px; display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; align-self: start; font-size: 13px; color: var(--muted); }
@@ -431,12 +442,14 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 /* Show more sits under an earlier reply's clamped lines. */
 .msgrow:not(.foldrow) > .morebtn { justify-self: start; margin-top: -4px; }
 @media (pointer: coarse) { .msgrow > .morebtn, .msgrow.foldrow .morebtn, .bg > .morebtn { min-height: 44px; } }
-/* The age in the top row. Its add time shows over it on hover, focus or a tap, in the shape of the Send reason, and takes no row. A touch target of 44px reaches past the text. */
-.age { position: relative; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
-.agetip { display: none; position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 4; width: max-content; max-width: min(32ch, calc(100vw - 32px)); padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); box-shadow: 0 4px 12px color-mix(in srgb, #000 20%, transparent); font-size: 13.5px; }
+/* Words with a time behind them: the age, the due line, a message's writer. The time shows over their row on hover, focus or a tap, in the shape of the Send reason, and takes no room.
+   The tip hangs from the row, not from the word, so it never leaves the card. A touch target of 44px reaches past the text. */
+.top, .msgwho { position: relative; }
+.age { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+.agetip { display: none; position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 4; width: max-content; max-width: min(32ch, 100%); padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); box-shadow: 0 4px 12px color-mix(in srgb, #000 20%, transparent); font-size: 13.5px; }
 .age:focus .agetip, .age[aria-expanded="true"] .agetip { display: block; }
 @media (hover: hover) { .age:hover .agetip { display: block; } }
-@media (pointer: coarse) { .age::before { content: ""; position: absolute; inset: -11px -6px; } }
+@media (pointer: coarse) { .age { padding: 12px 6px; margin: -12px -6px; } }
 .msgrow.foldrow { padding-block: 0; }
 .msgrow.foldrow .morebtn { justify-self: start; }
 .msgrow.await { display: flex; gap: 8px; align-items: baseline; color: var(--due); font-weight: 600; font-size: 13.5px; }
@@ -2093,13 +2106,13 @@ function splitFacts(ctx) {
 function recLine(it) {
   const ks = pickKeys(it);
   if (!ks) return null;
-  const full = (k) => String(((it.options || []).find((o) => o.key === k) || {}).label || letterOf(it, k)), ranked = it.ranked === true;
+  const ranked = it.ranked === true;
   const chip = (k) => h("span", { class: "key" }, letterOf(it, k));
   let head;
-  if (!isMulti(it)) head = h("p", { class: "rechead single", title: full(ks[0]) }, h("b", {}, "Recommended:"), " ", chip(ks[0]), " ", h("span", { class: "rn" }, full(ks[0])));
+  if (!isMulti(it)) head = h("p", { class: "rechead single" }, h("b", {}, "Recommended:"), " ", chip(ks[0]));
   else head = [h("p", { class: "rechead" }, h("b", {}, ranked ? "Recommended, in order:" : "Recommended:")),
     h("ol", { class: ranked ? "inorder" : "unordered", "aria-label": ranked ? "Recommended order" : "Recommended options" },
-      ks.map((k, i) => h("li", {}, ranked ? h("span", { class: "ord" }, ordinal(i + 1)) : null, chip(k), h("span", { class: "rl", title: full(k) }, full(k)))))];
+      ks.map((k, i) => h("li", {}, ranked ? h("span", { class: "ord" }, ordinal(i + 1)) : null, chip(k))))];
   return h("div", { class: "recline", id: "rec-" + it.id }, sparkle(true), h("div", {}, head, typeof it.why === "string" && it.why.trim() ? h("p", { class: "recwhy" }, it.why) : null));
 }
 const hasPics = (it) => !!it.look || (it.options || []).some((o) => o.design) || designsOf(it).some((d) => d.option);
@@ -2249,14 +2262,26 @@ function lastAnswerEl(it) {
   const la = saidOf(it), t = fmt(la.at);
   return h("div", { class: "receipt last" }, h("p", { class: "lhead" }, "Your last answer" + (t ? ", " + t : "")), ...answerParts(it, la));
 }
-// One message of a thread: who wrote it and when, then what it says. A time that does not parse is left out.
-const msgRow = (who, at, ...body) => h("div", { class: "msgrow " + who }, h("p", { class: "msgwho" }, h("b", {}, who === "you" ? "You" : "Triage"), validT(at) ? h("span", {}, fmt(at)) : null), ...body);
-const answerRow = (it, la) => msgRow("you", la.at, h("div", { class: "msgtext" }, h("div", { class: "receipt last" }, ...answerParts(it, la))));
+// Words with a time behind them: hover, focus or a tap shows it over them, and a second tap hides it.
+function tapTip(id, words, detail) {
+  const b = h("button", { class: "age", type: "button", id, "aria-expanded": "false", "aria-describedby": id + "-tip",
+    onclick: () => { const on = b.getAttribute("aria-expanded") !== "true"; b.setAttribute("aria-expanded", String(on)); if (!on) b.blur(); },
+    onblur: () => b.setAttribute("aria-expanded", "false") }, words, h("span", { class: "agetip", id: id + "-tip", role: "tooltip" }, detail));
+  return b;
+}
+// One message of a thread: who wrote it, with the time behind a tap on the name, then what it says. A time that does not parse is left out.
+const msgRow = (who, at, key, ...body) => {
+  const name = who === "you" ? "You" : "Triage";
+  return h("div", { class: "msgrow " + who }, h("p", { class: "msgwho" }, h("b", {}, validT(at) ? tapTip("at-" + key, h("span", {}, name), fmt(at)) : name)), ...body);
+};
+const answerRow = (it, la, key) => msgRow("you", la.at, it.id + "-" + key, h("div", { class: "msgtext" }, h("div", { class: "receipt last" }, ...answerParts(it, la))));
 // The past exchanges of a thread, oldest first. An exchange is { answer, reply, replied }, and each part of it may be absent. The page writer alone writes them.
 // A plain-text entry is the writer's words with no time.
 const earlierOf = (it) => (Array.isArray(it.earlier) ? it.earlier.map((r) => (typeof r === "string" ? { reply: r } : r)).filter((r) => r && typeof r === "object") : []);
-const pastRows = (it) => earlierOf(it).flatMap((r, i) => [r.answer && typeof r.answer === "object" ? answerRow(it, r.answer) : null,
-  replyOf(r) ? earlierRow(it, r, i) : null]);
+const pastRows = (it) => earlierOf(it).flatMap((r, i) => [r.answer && typeof r.answer === "object" ? [answerRow(it, r.answer, "e" + i), r.answer.at] : null,
+  replyOf(r) ? [earlierRow(it, r, i), r.replied] : null]).filter(Boolean);
+// The earlier of his last look and his last Send. A message at or before it is old and folds. With no look or no Send yet, nothing does.
+const sinceCut = () => Math.min(VISIT ?? -Infinity, state.sendAt ?? -Infinity);
 // An earlier reply shows its first three lines, measured by fitEarlier, with Show more when it has more.
 function earlierRow(it, r, i) {
   const id = "rpe-" + it.id + "-" + i, open = !!(state.moreReply[it.id] || {})[i];
@@ -2266,7 +2291,7 @@ function earlierRow(it, r, i) {
   const p = h("p", { class: "msgtext" + (open ? "" : " clamp"), id }, replyOf(r));
   if (!open && window.ResizeObserver) earlierWatch.observe(p);
   else btn.hidden = false;
-  return msgRow("triage", r.replied, p, btn);
+  return msgRow("triage", r.replied, it.id + "-e" + i + "r", p, btn);
 }
 // Show more draws only when the three lines cut the text. A reply with no box yet (not drawn, or inside a closed fold) is measured when it gets one.
 function fitEarlier(p) {
@@ -2276,19 +2301,21 @@ function fitEarlier(p) {
 const earlierWatch = window.ResizeObserver ? new ResizeObserver((es) => es.forEach((e) => fitEarlier(e.target))) : null;
 // The reply thread of a question, one builder for a card and for a line that waits on triage: the earlier exchanges, the owner's last answer and the
 // writer's reply, and `more` (the messages a waiting question holds), drawn newest first, then `tail` (the waiting row, the box he writes in). With
-// none of these it draws nothing. More than 3 messages fold to the newest 2, behind one control. The newest reply never folds.
+// none of these it draws nothing. Old messages (sinceCut) fold behind one control. The newest reply never folds.
 // noLast: the card already draws the last answer as its answer line (answered by its wait), so the thread holds no row for it.
 function threadEl(it, noLast, more = [], tail = []) {
   const la = noLast ? null : saidOf(it) || supersededOf(it), rp = replyOf(it);
-  const msgs = [...pastRows(it), la ? answerRow(it, la) : null,
-    rp ? msgRow("triage", it.replied, h("div", { class: "msgtext" }, h("p", { class: "ctx reply", id: "rp-" + it.id }, rp))) : null,
-    ...more].filter(Boolean).reverse();
+  const cut = sinceCut(), old = (at) => Number.isFinite(cut) && !(Date.parse(at) > cut);
+  // An earlier entry with no time is old. The current answer with no time is not.
+  const msgs = [...pastRows(it).map(([el, at]) => ({ el, old: old(at) })),
+    la ? { el: answerRow(it, la, "last"), old: Date.parse(la.at) <= cut } : null,
+    rp ? { el: msgRow("triage", it.replied, it.id + "-reply", h("div", { class: "msgtext" }, h("p", { class: "ctx reply", id: "rp-" + it.id }, rp))) } : null,
+    ...more.map((el) => ({ el }))].filter(Boolean).reverse();
   if (!msgs.length && !tail.length) return null;
-  const folds = msgs.length > 3, all = !!state.allMsgs[it.id], hid = folds && !all ? msgs.length - 2 : 0;
-  const fold = folds ? h("div", { class: "msgrow foldrow" }, h("button", { class: "morebtn", id: "b-earlier-" + it.id, type: "button", "aria-expanded": String(all), onclick: () => { state.allMsgs[it.id] = !all; repaint(it); } },
-    all ? "Show only the last 2" : "Show " + hid + " earlier message" + (hid === 1 ? "" : "s"))) : null;
-  const shown = hid ? msgs.slice(0, 2) : msgs, rest = folds && all ? shown.splice(2) : [];
-  return h("section", { class: "thread rows", id: "thread-" + it.id, "aria-label": (msgs.length ? "Comments with triage on" : "Comment on") + " No. " + it.n }, ...[...shown, fold, ...rest, ...tail].filter(Boolean));
+  const shown = msgs.filter((m) => !m.old).map((m) => m.el), past = msgs.filter((m) => m.old).map((m) => m.el), all = !!state.allMsgs[it.id];
+  const fold = past.length ? h("div", { class: "msgrow foldrow" }, h("button", { class: "morebtn", id: "b-earlier-" + it.id, type: "button", "aria-expanded": String(all), onclick: () => { state.allMsgs[it.id] = !all; repaint(it); } },
+    all ? "Hide earlier" : "Show " + past.length + " earlier message" + (past.length === 1 ? "" : "s"))) : null;
+  return h("section", { class: "thread rows", id: "thread-" + it.id, "aria-label": (msgs.length ? "Comments with triage on" : "Comment on") + " No. " + it.n }, ...[...shown, fold, ...(all ? past : []), ...tail].filter(Boolean));
 }
 // The one list of top-level item fields is the itemFields block (the guard reads the same one). A missing, bad or empty block reads as unknown: no warning.
 const PAGE_ADDED = ["optionsBad"]; // set by the page when it reads an item, never stored
@@ -2470,7 +2497,7 @@ function lineBody(it, a, msgs) {
   const idle = () => !state.db || blocked(it) || !!state.adding[it.id] || !ta.value.trim();
   const go = h("button", { class: "btn alt", type: "button", id: "add-send-" + it.id, "aria-label": "Send what you add to No. " + it.n, title: "Write something to add, then send it", disabled: idle(), onclick: () => addToQuestion(it) }, "Send");
   ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); go.disabled = idle(); renderRail(); renderBar(); });
-  const sent = msgs.map((m, i) => msgRow("you", m.at, h("p", { class: "msgtext" }, i === 0 && none ? "None of these. " + m.text : m.text)));
+  const sent = msgs.map((m, i) => msgRow("you", m.at, it.id + "-sent" + i, h("p", { class: "msgtext" }, i === 0 && none ? "None of these. " + m.text : m.text)));
   const waiting = h("p", { class: "msgrow await" },svgEl(CLOCK_SVG), h("span", {}, "Waiting for triage to reply." + (rc.filed ? " Filed in " + it.home + "." : rc.read ? " Read by " + it.owner + " " + fmt(rc.read, false) + "." : " It reads this at its next wake.") + (lane ? " It waits on lane " + lane + "." : "")));
   return h("div", { class: "wlb", id: "wlb-" + it.id },
     outsideFilter(it) ? h("span", { class: "outtag" }, "Outside filter: " + outsideWhy(it)) : null,
@@ -2543,15 +2570,6 @@ function soloCard(it) {
       h("p", { id: "told-" + it.id }, p.status),
       h("button", { class: "btn alt", type: "button", id: "undo-" + it.id, onclick: () => undoSend(p) }, "Undo"))));
 }
-// The age, with the add time behind it: hover, focus or a tap shows it, and a second tap hides it.
-function ageEl(it) {
-  if (!validT(it.added)) return h("span", {});
-  const tip = "added-" + it.id;
-  const b = h("button", { class: "age", type: "button", id: "age-" + it.id, "aria-expanded": "false", "aria-describedby": tip,
-    onclick: () => { const on = b.getAttribute("aria-expanded") !== "true"; b.setAttribute("aria-expanded", String(on)); if (!on) b.blur(); },
-    onblur: () => b.setAttribute("aria-expanded", "false") }, waited(it.added), h("span", { class: "agetip", id: tip, role: "tooltip" }, "Added " + fmt(it.added)));
-  return b;
-}
 function buildCard(it) {
   if (soloOf(it)) return soloCard(it);
   if (isRuling(it)) return buildRuling(it);
@@ -2563,12 +2581,12 @@ function buildCard(it) {
   const top = h("div", { class: "top" }, num,
     // In its section a card's pill drops the word "Answered": the ring or tick carries it.
     byWait ? h("span", { class: "ans" }, h("span", { class: "t" }, "Sent" + (fmt(lastOf(it).at) ? " " + fmt(lastOf(it).at) : "")))
-    : saved ? h("span", { class: "ans" + (rc.filed ? " filed" : "") }, rc.filed ? "Filed in " + it.home + " " : "Sent ", h("span", { class: "t" }, rc.filed ? fmt(rc.filed) : fmt(savedOf(it).at))) : ageEl(it));
+    : saved ? h("span", { class: "ans" + (rc.filed ? " filed" : "") }, rc.filed ? "Filed in " + it.home + " " : "Sent ", h("span", { class: "t" }, rc.filed ? fmt(rc.filed) : fmt(savedOf(it).at))) : h("span", {}, validT(it.added) ? tapTip("age-" + it.id, waited(it.added), "Added " + fmt(it.added)) : null));
   // The stake leads the age: what waits on this, or the deadline.
   if (!saved && it.holds) top.lastChild.before(h("span", { class: "stake holds" }, glyph("holds"), h("span", {}, it.holds)));
   if (!saved && it.by && validT(it.by)) {
     const left = Date.parse(it.by) - Date.now();
-    top.lastChild.before(h("span", { class: "stake due" }, glyph("due"), h("span", {}, left >= 0 ? "Due " + fmt(it.by) + ", in " + span(left) + "." : "Overdue since " + fmt(it.by) + ".")));
+    top.lastChild.before(h("span", { class: "stake due" }, glyph("due"), h("span", {}, tapTip("due-" + it.id, left >= 0 ? "Due in " + span(left) + "." : "Overdue by " + span(left) + ".", "Due " + fmt(it.by)))));
   }
   if (newReply(it)) num.after(replyMark(it));
   // A card in a tier is the owner's turn. An answered card has no mark.
@@ -2619,6 +2637,7 @@ function buildCard(it) {
     departs ? h("p", { class: "departs" }, h("b", {}, "Departs from:"), " " + departs) : null,
     it.ref ? h("p", { class: "about" }, h("b", {}, "Goes to:"), " ", it.ref) : null,
     why,
+    typeof it.home === "string" && it.home.trim() ? h("p", { class: "dest" }, "Lands in " + it.home + ".") : null,
   ].filter(Boolean);
   // The required form (decision question-form) shows its Goal and Problem lines in full. Any other context shows its first paragraph, and a long one
   // clamped. One Details control after them opens the rest of the context and the facts.
@@ -2677,7 +2696,6 @@ function buildCard(it) {
   put(threadEl(it, false, [], [nb]), row(main));
   if (fold) card.append(...foldEls(it, fold, ncmd));
   if (blocked(it)) card.querySelectorAll(".opts input, .mv, .nonebtn, .donebtn, .parkbtn, .note textarea").forEach((e) => { e.disabled = true; });
-  if (typeof it.home === "string" && it.home.trim()) card.append(h("p", { class: "dest" }, "Lands in " + it.home + "."));
   return card;
 }
 // Withdraw deletes the saved record of each changed answer left empty. The page cannot pin a delete to a version,
@@ -2730,17 +2748,18 @@ function releaseSent() {
   held.forEach((el) => { el.style.minHeight = ""; heldWatch.unobserve(el); });
   if (mark) window.scrollBy(0, mark.getBoundingClientRect().top - before);
 }
-// One home for holding the cards in view still across a render that moves cards (Send, Undo). It works with the browser's scroll anchoring on or off:
+// One home for holding the cards in view still across a render that moves cards (Send, Undo) or changes the rail above the list. It works with the browser's scroll anchoring on or off:
 // it measures one anchor before the render and scrolls by the anchor's viewport-top change after it, and the forced layout of that read has already taken any scroll the browser made.
 // The anchor is the list's top, which moves only with the rail (the Answered row appears or goes). If the first card to move starts above the viewport, its leaving would shift the
 // cards in view, so the anchor is the first card after it that is in view. A card wholly below the view is no anchor: a sent card taller than the view leaves the list top as
 // the anchor, so the next card takes the sent card's top. `ids` are the cards that move. The returned function carries `tops`: each moving card's viewport top now, kept by a Send.
 // `back` (Undo) is that map from the Send. A card that left from above the band comes back to its old top: the first such card in page order is the anchor.
-// It holds nothing under SENT_MOVE "stay" (no card moves).
+// It holds nothing under SENT_MOVE "stay" (no card moves), and not while the rail is in view above the list: the owner sees the rail change, so the list below it follows.
 function holdView(ids, back) {
   const tops = new Map(), none = Object.assign(() => {}, { tops });
   if (SENT_MOVE !== "sink") return none;
   const band0 = document.querySelector(".hdr").getBoundingClientRect().bottom, el = (id) => document.getElementById("item-" + id);
+  const rail = $("rail").getBoundingClientRect();
   const cardsNow = [...document.querySelectorAll("#list article.card")], movers = cardsNow.filter((c) => ids.includes(c.id.slice(5)));
   movers.forEach((c) => tops.set(c.id.slice(5), c.getBoundingClientRect().top));
   const returns = back ? ids.filter((id) => back.has(id) && back.get(id) < band0) : [];
@@ -2750,6 +2769,7 @@ function holdView(ids, back) {
     const c = cardsNow.find((x) => { const r = x.getBoundingClientRect(); return !movers.includes(x) && first.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING && r.bottom > band0 && r.top < innerHeight; });
     if (c) { key = c.id.slice(5); a0 = c.getBoundingClientRect().top; }
   }
+  if (!returns.length && !key && rail.bottom <= a0 + 1 && rail.bottom > band0) return none;
   return Object.assign(() => {
     const ret = returns.map(el).filter(Boolean).sort((x, y) => x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)[0];
     const a = ret || (key && el(key)) || $("list"), d = a.getBoundingClientRect().top - (ret ? back.get(ret.id.slice(5)) : a0);
@@ -3298,7 +3318,7 @@ function renderRail() {
 }
 // The rail ends above the send bar and no lower than the row it shares with the list. So it clears the bar before it sticks, and at the page's end it shrinks and stays under the header. With too little room left to read, it is not drawn.
 function fitRail() {
-  if (!matchMedia("(min-width: 961px)").matches) return; // the narrow layout stacks the rail below the list, so it has nothing to fit
+  if (!matchMedia("(min-width: 961px)").matches) return; // the narrow layout stacks the rail, so it has nothing to fit
   const rail = $("rail"), list = $("list"), stuck = parseFloat(getComputedStyle(rail).top) || 0;
   // A rail not drawn (the Status tab, or nothing to list) holds no row open.
   if (!rail.getClientRects().length) { rail.parentElement.style.removeProperty("--rail-full"); return; }
@@ -3318,10 +3338,6 @@ let railFitDue = 0;
 const queueFitRail = () => { railFitDue = railFitDue || requestAnimationFrame(() => { railFitDue = 0; fitRail(); }); };
 addEventListener("scroll", queueFitRail, { passive: true });
 addEventListener("resize", queueFitRail);
-// On a narrow screen the overview sits below the list, so no run of number chips comes before the first question. It moves in the page too, so the tab order matches.
-const narrow = matchMedia("(max-width: 960px)");
-const placeRail = () => (narrow.matches ? $("qView").append($("rail")) : $("list").before($("rail")));
-narrow.addEventListener("change", placeRail); placeRail();
 $("rail").addEventListener("scroll", () => picEdges($("rail")), { passive: true });
 if (window.ResizeObserver) { const ro = new ResizeObserver(queueFitRail); ro.observe($("rail")); ro.observe($("list")); ro.observe($("bar")); }
 
