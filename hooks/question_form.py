@@ -1588,7 +1588,7 @@ def ask_writes(tool_input, cwd=""):
     form rule judges an ask."""
     writes = [(op, e) for op, e in _write_entries(tool_input)
               if op in ITEM_OPS and e.get("collection") == WAITING_ASKS]
-    return writes if writes and is_waiting_page(tool_input, cwd) else []
+    return writes if writes and is_waiting_page(tool_input, cwd) else []  # glossary-ok: the name main already uses
 
 
 def page_item_hit(tool_input, cwd="", session_id=None):
