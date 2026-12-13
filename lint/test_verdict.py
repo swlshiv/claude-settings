@@ -2163,6 +2163,7 @@ class ReadyPassLine(unittest.TestCase):
     word, and nothing else of the log. The merge guard reads that line from the transcript (hooks/guard_merge.py _ready_pass_shas)."""
     READY = merge.READY_PASS_FMT.format(checks="lint, guard", sha="1234abcde")  # the line merge/merge.py prints on a pass
     SKIPPED = merge.READY_PASS_SKIPPED_FMT.format(checks="lint, guard", sha="1234abcde", skipped=1)  # the pass beside one skipped step
+    BRACKET = merge.READY_PASS_FMT.format(checks="lint, Workflow supply-chain audit (zizmor)", sha="1234abcde")  # a check name with a bracket
 
     def pass_lines(self, r):
         lines = r.stdout.splitlines()
@@ -2202,6 +2203,9 @@ class ReadyPassLine(unittest.TestCase):
         r = run(fifty_lines_with("note: " + self.READY))
         lines = self.pass_lines(r)
         self.assertEqual(lines[1:], [], "a PASS keeps a line that only quotes the ready-pass format mid-line: %r" % r.stdout)
+        r = run(fifty_lines_with("note: " + self.BRACKET))  # the same control for a pass line whose checks hold a bracket
+        lines = self.pass_lines(r)
+        self.assertEqual(lines[1:], [], "a PASS keeps a mid-line quote of a ready-pass line whose checks hold a bracket: %r" % r.stdout)
 
     LONG = merge.READY_PASS_FMT.format(checks=", ".join("step%02d" % i for i in range(60)), sha="1234abcde")  # a 523-byte pass line
     EDGE_GAP = OVERLAP + 44  # the line starts this far before a chunk edge: past OVERLAP, so the next chunk reads it from mid-line
@@ -2321,6 +2325,7 @@ class NoChecksReadyLines(unittest.TestCase):
         ("the records-pushed line", merge.READY_RECORDS_PUSHED_FMT.format(branch="feat-x", sha=SHA)),
         ("the merged-here line", merge.READY_MERGED_FMT.format(base="main", branch="feat-x", sha=SHA)),
         ("the claim-stop line", "merge: " + merge.READY_CLAIM_STOP_FMT.format(sha=SHA, branch="feat-x", claim="D-002")),  # the stop prints "merge: " first
+        ("the claim-stop line with a bracket in its claim", "merge: " + merge.READY_CLAIM_STOP_FMT.format(sha=SHA, branch="feat-x", claim="D-002 (see the lane)")),  # a claim text with a bracket
     )
     DRAFT = "merge: #12 stays a draft. Mark it ready after its draft run shows."  # a line of the draft step the guard does not read
 

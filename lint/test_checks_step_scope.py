@@ -56,6 +56,7 @@ from test_windows_split import PUSH_RULING, top_level_conjuncts, top_level_disju
 from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACOS_SLICE_ENV, VERDICT_FULL_LOG_VAR, VERDICT_RUN, all_jobs, windows_jobs  # noqa: E402  the six steps' commands and env, the verdict prefix, the job readers
 from test_windows_split import MUTATE_JOBS  # noqa: E402  the three mutation shard jobs, in shard order (shard i/3 runs in job i)
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
+from test_ci_scope import runs_suite  # noqa: E402  the one home of the test-suite step reader (SUITE_CMD: a step that runs a test_*.py file)
 
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(ROOT, "merge"))
@@ -79,6 +80,7 @@ LINUX_SUITE_JOBS = (*LINT_FAMILY, "checks-hooks", "checks-rest", "checks-guard",
 FALLBACK = "github.event_name != 'pull_request'"
 
 # The audit's NO-MD steps: each reads no .md file at run time, so each takes the scope condition.
+# copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps each name in the workflow
 NO_MD = [
     'Config watch fixture suite',
     'Config watch fast-exit suite',
@@ -88,7 +90,6 @@ NO_MD = [
     'Refusal note fixture suite',
     'Refusal note agent row suite',
     'Refusal note route row suite',
-    'Call judge fixture suite',
     'Question form option-key gap suite',
     'Question form option-label suite',
     'Question form letters-frozen suite',
@@ -144,6 +145,7 @@ NO_MD = [
     'Test-run signing opt-out fixture suite',
     'Debt notes union merge fixture suite',
     'all-jobs-passed job list check',
+    'all-jobs-passed job list fixture suite',
     'Scope detector fixture suite',
     'install.sh shard pins suite',
     'Touched-test selector fixture suite',
@@ -189,6 +191,7 @@ NAMES_ONLY = [
 
 # The audit's MUST-STAY-UNSCOPED steps: each reads a .md file at run time, or is not audited yet (fail safe), so each stays unscoped.
 # The doc steps are not listed here: DOC_STEPS below gives each one the scope condition of the doc groups it reads.
+# copy-of: .github/workflows/checks.yml: UnscopedAndPrOnlySteps.test_each_must_stay_unscoped_step_reads_no_scope_output fails when a name leaves the workflow
 MUST_STAY_UNSCOPED = [
     'Skill model rows check',
     'Precompact handoff fixture suite',
@@ -234,6 +237,7 @@ MUST_STAY_UNSCOPED = [
 #   'Mod version fixture suite' and 'Mod version bump': the map gives them code and doc_other, but their reads are mods/ paths.
 #   'CLAUDE.md size fixture suite': the #3408 list keeps it unscoped on purpose (it opens CLAUDE.md at run time).
 #   'Skill model rows check': its `if:` stays absent (test_check_skill_model_rows.py pins it).
+# copy-of: .github/workflows/checks.yml: DocStepScopeConditions.test_each_doc_step_carries_the_scope_condition_of_its_groups fails when a name leaves the workflow
 DOC_STEPS = {
     # One group.
     'SendMessage state fixture suite': ("decisions",),
@@ -241,6 +245,7 @@ DOC_STEPS = {
     'Settings matcher fixture suite': ("decisions",),
     'Session start notice suite': ("decisions",),  # its test class SessionStartRolePickTests reads docs/decisions/session-tiers.md
     'Stop-hook review-record fixture suite': ("rules",),
+    'Call judge fixture suite': ("rules",),  # reads output-styles/shiv-stylisms.md at run time (REAL_STYLE, the reply-judge rule text)
     'CLAUDE.md size (warns, never fails)': ("rules",),
     'Landed-directory manifest agreement': ("skills",),
     'project-ops skill scaffold suite': ("skills",),
@@ -266,6 +271,7 @@ DOC_STEPS = {
     'STE lint': ("any",),
     'STE lint action fixture suite': ("any",),
     'Retired names, one word per meaning': ("any",),
+    'Retired names fixture suite': ("any",),
     'Retired repo fixture suite': ("any",),
     'Record slug length': ("any",),
     'Cost line pins': ("any",),
@@ -345,16 +351,19 @@ def runs_on(expr, flags):
 
 
 # The steps that run only on a pull request, each with its own `if:`. The scope condition does not touch them.
+# copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps each name in the workflow
 PR_ONLY = [
     'Red-run trailer',
     'Plan refuter line',
     'Ruling kind check',
     'Silent undo check',
     'Comment narration check',
+    'Copied lists check',
     'Time-pinned new-finding check',
 ]
 
 # The checks job's step names. An unnamed step is its `uses:` reference.
+# copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps each name in the workflow
 MAIN_STEPS = [
     'uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8',
     'uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c',
@@ -460,6 +469,7 @@ MAIN_STEPS = [
     'Rule mechanization audit',
     'Windows split guard',
     'all-jobs-passed job list check',
+    'all-jobs-passed job list fixture suite',
     'Scope detector fixture suite',
     'install.sh shard pins suite',
     'Touched-test selector fixture suite',
@@ -526,6 +536,7 @@ MAIN_STEPS = [
     'Glossary fixture suite',
     'Glossary homes and avoided names',
     'Retired names, one word per meaning',
+    'Retired names fixture suite',
     'project-ops skill scaffold suite',
     'ios-apps skill starter suite',
     'sim-test fixture suite',
@@ -540,6 +551,7 @@ MAIN_STEPS = [
     'Silent undo check',
     'Comment narration fixture suite',
     'Comment narration check',
+    'Copied lists check',
     'Unknown-read contract fixture suite',
     'Unknown-read contract (guard + session_start)',
     'Guard-set lists (guardset4, guardset7, guardset8)',
@@ -573,7 +585,7 @@ MAIN_STEPS = [
 # turns the guard red; so does a listed name the file no longer names.
 ALLOWED = {
     "hooks/test_agent_brief.py": (["debts/notes.md", "docs/debts/notes.md"], "the old notes file names the brief is compared against, in its text and in a temp cwd; neither file is opened"),
-    "hooks/test_call_judge.py": (["README.md", "docs/design/last-answer-notes.md", "docs/todo.md"], "README.md and docs/todo.md are written into a temp repo; the other name is in comments"),
+    "hooks/test_call_judge.py": (["README.md", "docs/design/last-answer-notes.md", "docs/todo.md", "skills/waiting-page/SKILL.md"], "README.md and docs/todo.md are written into a temp repo; the other names are in comments"),
     "hooks/test_decision_watch.py": (["CLAUDE.md", "decisions/reply-judge-samples-never-refuses.md"], "CLAUDE.md is written into temp repos; the record name is in a comment"),
     "hooks/test_feedback_inbox.py": ([".claude/CLAUDE.md", "CLAUDE.md", "README.md", "docs/debts/notes.md", "docs/notes/README.md", "docs/todo.md"], "fixture repos track or write these names in temp dirs; docs/notes/README.md is written into a temp repo, and the suite never reads the root copy; the frozen notes file is named by the case that checks the home judge refuses it"),
     "hooks/test_prose_judge.py": (["README.md", "decisions/test-strategy-reset.md"], "a hook payload's file path and edit text"),
@@ -967,6 +979,52 @@ class StepNames(ChecksStepBase):
         listed = NO_MD + NAMES_ONLY + MUST_STAY_UNSCOPED + PR_ONLY + list(DOC_STEPS)
         twice = sorted({n for n in listed if listed.count(n) > 1})
         self.assertEqual(twice, [], "a step is on two pinned lists")
+
+
+# A step's name says what it runs. Read from checks.yml, every job: a step named check runs no test file, and a step that runs a test
+# file says suite. Each exception below names a step that tests something other than a suite, with its reason. Its name stays: it is a
+# ready-list name (merge.readyChecks) or a guard family, and other pins read that name.
+CHECK_WORDS = ("check", "checks")
+SUITE_WORDS = ("suite", "suites")
+SUITE_NAME_EXCEPTIONS = {
+    ("checks", "Windows split guard"): "the guard's own test file; the name is the ready-list name of that guard",
+    ("checks-rest", "Scanner trap lint"): "a node test file named for the lint it runs; the name is a ready-list name",
+}
+
+
+def all_job_steps():
+    """(job, step block) for each step of each job of checks.yml, in file order. The pins read every job, not only the checks job."""
+    text = read_repo(WORKFLOW)
+    body = text.split("\njobs:\n", 1)[1]
+    return [(job, st) for job in re.findall(r"^  ([A-Za-z0-9_.-]+):\s*$", body, re.M)
+            for st in ws.step_blocks(ws.job_block(text, job))]
+
+
+def last_word(name):
+    """The last word of a step name, a trailing parenthesised note set aside."""
+    words = re.findall(r"[A-Za-z]+", re.sub(r"\([^()]*\)\s*$", "", name or ""))
+    return words[-1].lower() if words else ""
+
+
+class StepNameSaysWhatItRuns(unittest.TestCase):
+    def test_a_step_named_check_runs_no_test_file(self):
+        bad = ["%s / %s" % (job, identity(st)) for job, st in all_job_steps()
+               if last_word(identity(st)) in CHECK_WORDS and runs_suite(st)]
+        self.assertEqual(bad, [], "a step named check runs a test file, so the ready pass reads it as a suite: %s" % bad)
+
+    def test_a_step_that_runs_a_test_file_says_suite_or_is_an_exception(self):
+        bad = ["%s / %s" % (job, identity(st)) for job, st in all_job_steps()
+               if runs_suite(st) and last_word(identity(st)) not in SUITE_WORDS and (job, identity(st)) not in SUITE_NAME_EXCEPTIONS]
+        self.assertEqual(bad, [], "a step that runs a test file does not say suite, and is no exception: %s" % bad)
+
+    def test_each_exception_names_a_step_that_runs_a_test_file_and_not_suite(self):
+        steps = {(job, identity(st)): st for job, st in all_job_steps()}
+        for key, reason in SUITE_NAME_EXCEPTIONS.items():
+            with self.subTest(step=key):
+                self.assertTrue(reason.strip(), "SUITE_NAME_EXCEPTIONS[%r] has no reason" % (key,))
+                self.assertIn(key, steps, "the exception names a step that no job has")
+                self.assertTrue(runs_suite(steps[key]), "the exception names a step that runs no test file")
+                self.assertNotIn(last_word(key[1]), SUITE_WORDS, "the exception names a step that already says suite")
 
 
 class DocsOnlyPullRequest(ChecksStepBase):

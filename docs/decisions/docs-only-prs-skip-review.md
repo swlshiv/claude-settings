@@ -8,11 +8,11 @@ The exemption is its own ruling and sits outside the review table, which has one
 
 Sources: owner, 2026-09-26 (no reviewer for a docs-only PR); owner, 2026-11-04 07:56 CST (waiting-page item 205 b, a short read for a record that files an owner ruling). The second ruling's source is the coordinator's brief. The waiting page is not in this repo.
 
-Why: a full review of a change that simple is wasted. A record that files an owner ruling can still misquote the ruling. `roles-solo-reviews-logic-diffs-only` says the same for a run with one lane. This record extends it to every other session role.
+Why: a full review of a change that simple is wasted. A record that files an owner ruling can still misstate the ruling. `roles-solo-reviews-logic-diffs-only` says the same for a run with one lane. This record extends it to every other session role.
 
 ## The round
 
-When the brief says the change files an owner ruling, round 1 checks two things only. It checks that the record matches the ruling's words, and that it contradicts no older ruling on the same question. The report stays under about 10 lines (the coordinator's brief for waiting-page item 205 b).
+When the brief says the change files an owner ruling, round 1 checks two things only. It checks that the record matches the ruling's meaning, read by the ruling's id and date; a record of a grant must also match his exact words. It also checks that the record contradicts no older ruling on the same question. The report stays under about 10 lines (the coordinator's brief for waiting-page item 205 b).
 
 The review log is one `Round` line and carries no `Kind` line. It is never `docs-only`.
 
