@@ -353,6 +353,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `swift-tests-at-milestones` | Owner, 2026-10-27 12:07 CDT, roadmap step c95 (decision `ci-cut-in-steps`, step 3, milestone runs): full-scale test runs happen at milestones, not on every merge. | [`docs/decisions/swift-tests-at-milestones.md`](../docs/decisions/swift-tests-at-milestones.md) |
 | `task-names-its-check` | A session never hands the owner an act that a session can do. | [`docs/decisions/task-names-its-check.md`](../docs/decisions/task-names-its-check.md) |
 | `test-practices` | A test must catch a real defect before the person meets it; a test that misses it, or fails with no defect, costs time and trust and catches nothing. | [`docs/decisions/test-practices.md`](../docs/decisions/test-practices.md) |
+| `test-spot-check` | Owner, 14:18 and 14:53 CST Dec 12, 2026. | [`docs/decisions/test-spot-check.md`](../docs/decisions/test-spot-check.md) |
 | `test-strategy-reset` | A test must not fail on runner speed. | [`docs/decisions/test-strategy-reset.md`](../docs/decisions/test-strategy-reset.md) |
 | `test-temp-standard` | Each test run writes temp files only in its own run folder, under one temp root per repo, and removes that folder at teardown. | [`docs/decisions/test-temp-standard.md`](../docs/decisions/test-temp-standard.md) |
 | `tests-set-config` | A test file must not pop, delete or `os.environ.clear()` `CLAUDE_CONFIG_DIR` at import and leave it unset. | [`docs/decisions/tests-set-config.md`](../docs/decisions/tests-set-config.md) |
@@ -690,6 +691,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `sim-reuse-takes-no-lease` | The sim-test reuse path takes no lease for a phone that is already booted. | [`docs/debts/sim-reuse-takes-no-lease.md`](../docs/debts/sim-reuse-takes-no-lease.md) |
 | `skill-copy-no-typescript` | A copy of the skill folder outside the clone finds no `node_modules`, so `map-check.mjs` and `map-picture.mjs` cannot load `typescript` there. | [`docs/debts/skill-copy-no-typescript.md`](../docs/debts/skill-copy-no-typescript.md) |
 | `spawn-judge-carries-reason` | A refusal of a spawn by the judge (rule `spawn-judge`, an `Agent` call) carries the judge's reason as written, then `SPAWN_CITE`. | [`docs/debts/spawn-judge-carries-reason.md`](../docs/debts/spawn-judge-carries-reason.md) |
+| `spot-check-plants-repeat` | `plants_for` picks the planted pairs of a pack by its pack number only. | [`docs/debts/spot-check-plants-repeat.md`](../docs/debts/spot-check-plants-repeat.md) |
 | `squash-lane-branch-kept` | `cut_local` deletes a local branch only when its tip is an ancestor of the merged head. | [`docs/debts/squash-lane-branch-kept.md`](../docs/debts/squash-lane-branch-kept.md) |
 | `stable-has-no-ruleset` | `stable` has no ruleset, so nothing blocks a delete or a force-push of it. | [`docs/debts/stable-has-no-ruleset.md`](../docs/debts/stable-has-no-ruleset.md) |
 | `stack-breaks-review-log` | Lane lint refuses two pull request heads that conflict and says to stack one on the other. | [`docs/debts/stack-breaks-review-log.md`](../docs/debts/stack-breaks-review-log.md) |
