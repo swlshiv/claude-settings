@@ -79,7 +79,7 @@ LINUX_SUITE_JOBS = (*LINT_FAMILY, "checks-hooks", "checks-rest", "checks-guard",
 FALLBACK = "github.event_name != 'pull_request'"
 
 # The audit's NO-MD steps: each reads no .md file at run time, so each takes the scope condition.
-# copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps equal to the workflow
+# copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps each name in the workflow
 NO_MD = [
     'Config watch fixture suite',
     'Config watch fast-exit suite',
@@ -190,6 +190,7 @@ NAMES_ONLY = [
 
 # The audit's MUST-STAY-UNSCOPED steps: each reads a .md file at run time, or is not audited yet (fail safe), so each stays unscoped.
 # The doc steps are not listed here: DOC_STEPS below gives each one the scope condition of the doc groups it reads.
+# copy-of: .github/workflows/checks.yml: UnscopedAndPrOnlySteps.test_each_must_stay_unscoped_step_reads_no_scope_output fails when a name leaves the workflow
 MUST_STAY_UNSCOPED = [
     'Skill model rows check',
     'Precompact handoff fixture suite',
@@ -235,6 +236,7 @@ MUST_STAY_UNSCOPED = [
 #   'Mod version fixture suite' and 'Mod version bump': the map gives them code and doc_other, but their reads are mods/ paths.
 #   'CLAUDE.md size fixture suite': the #3408 list keeps it unscoped on purpose (it opens CLAUDE.md at run time).
 #   'Skill model rows check': its `if:` stays absent (test_check_skill_model_rows.py pins it).
+# copy-of: .github/workflows/checks.yml: DocStepScopeConditions.test_each_doc_step_carries_the_scope_condition_of_its_groups fails when a name leaves the workflow
 DOC_STEPS = {
     # One group.
     'SendMessage state fixture suite': ("decisions",),
@@ -346,7 +348,7 @@ def runs_on(expr, flags):
 
 
 # The steps that run only on a pull request, each with its own `if:`. The scope condition does not touch them.
-# copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps equal to the workflow
+# copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps each name in the workflow
 PR_ONLY = [
     'Red-run trailer',
     'Plan refuter line',
@@ -358,7 +360,7 @@ PR_ONLY = [
 ]
 
 # The checks job's step names. An unnamed step is its `uses:` reference.
-# copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps equal to the workflow
+# copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps each name in the workflow
 MAIN_STEPS = [
     'uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8',
     'uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c',
