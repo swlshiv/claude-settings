@@ -114,9 +114,28 @@ export function register(on) {
     return result
   }).catch(($, e, next) => next(e)) // a failure here lets the tool run as the others decided
 
+  // The usage brake (rule usage-brake), the rows of BRAKE_LEVELS. Refused in tool.call, because only this event carries the agent's
+  // id: the main loop and each agent are stopped alike. Under the lowest row it reads nothing and starts nothing. A refusal asks
+  // hooks/override.py in one python start, which also writes the guard.log line. It is a function of the one tool.call hook
+  // below, not a second registration: the host refuses a module that registers one event twice without a matcher. A
+  // refused call still reaches that hook's cleanup. A failure here lets the call through.
+  const brakeGate = async ($, e) => {
+    try {
+      if (typeof usage !== 'number' || usage < brakeLowest(brake.rows)) return null
+      const id = await ident($)
+      const refusal = brakeRefusal(usage, e.tool, e.input, id, e.agentId, brake.rows)
+      if (!refusal) return null
+      const verdict = await brakeLift($, id, e.agentId, e.tool, refusal.matched)
+      if (verdict.lifted) return null
+      return { deny: refusal.reason + (verdict.offer ? ' ' + verdict.offer : '') }
+    } catch { return null }
+  }
+
   // The host runs the permission check inside next(): the ask is answered once next() returns.
   on('tool.call', async ($, e, next) => {
     try {
+      const denied = await brakeGate($, e)
+      if (denied) return denied
       let result
       try { result = await next(e) } catch (err) {
         if (e.tool === 'TaskStop') bgTasks.delete(goneTaskId(err))
@@ -136,20 +155,6 @@ export function register(on) {
     } finally {
       try { if (tracker.toolCall(e.tool_use_id)) await soon($, flush($, false)) } catch { /* ignore */ }
     }
-  }).catch(($, e, next) => next(e))
-
-  // The usage brake (rule usage-brake), the rows of BRAKE_LEVELS. Refused here, in tool.call, because only this event carries the agent's
-  // id: the main loop and each agent are stopped alike. Under the lowest row it reads nothing and starts nothing. A refusal asks
-  // hooks/override.py in one python start, which also writes the guard.log line. It sits inside the hook above, so a
-  // refused call still reaches that hook's cleanup. A failure here lets the call through.
-  on('tool.call', async ($, e, next) => {
-    if (typeof usage !== 'number' || usage < brakeLowest(brake.rows)) return next(e)
-    const id = await ident($)
-    const refusal = brakeRefusal(usage, e.tool, e.input, id, e.agentId, brake.rows)
-    if (!refusal) return next(e)
-    const verdict = await brakeLift($, id, e.agentId, e.tool, refusal.matched)
-    if (verdict.lifted) return next(e)
-    return { deny: refusal.reason + (verdict.offer ? ' ' + verdict.offer : '') }
   }).catch(($, e, next) => next(e))
 
   // The rate-limit windows. At the wind-down row: one prompt per crossing. The level is set first and synchronously, so the next

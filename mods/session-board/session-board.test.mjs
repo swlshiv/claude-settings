@@ -480,6 +480,10 @@ async function start(opts = {}) {
   const h = host(opts)
   const register = (await import(pathToFileURL(REGISTER).href + '?case=' + ++loads)).register
   register((event, a, b) => {
+    // The real host refuses the whole module when one event takes two hooks with no matcher; a fake that allowed it hid that.
+    if (b === undefined && h.hooks.some(x => x.event === event && Object.keys(x.matcher).length === 0)) {
+      throw new Error(`hooks module did not load: on("${event}") is registered twice without a matcher`)
+    }
     h.hooks.push(b === undefined ? { event, matcher: {}, fn: a } : { event, matcher: a, fn: b })
     return { catch() { return this } }
   })
