@@ -5306,7 +5306,7 @@ class GhHalf(Env):
         rc, out = self.go()
         self.assertEqual(rc, 0, out)
         self.assertIn("checks", out)
-        self.assertIn("GET actions/runs branch=main per_page=50", self.calls())
+        self.assertIn("GET actions/runs branch=main per_page=100", self.calls())  # one page of 100, the most a page gives (MAIN_RUNS_READ)
         self.assertIn("PUT pulls/7/merge", self.calls(), "the red main refused the merge call (ruling Q5 v)")
 
     def red_main_then_merge(self, *flags, unreadable=False):
@@ -16697,7 +16697,8 @@ class MainRunsHost(FakeHost, merge.Host):
         if self.runs_fail:
             return 1, self.runs_fail
         runs = [r for r in self.main_runs if fields.get("event") in (None, r["event"])]  # GitHub's event filter, when one is sent
-        return 0, json.dumps({"total_count": len(runs), "workflow_runs": runs})
+        page = runs[:min(int(fields.get("per_page", 30)), 100)]  # GitHub's page: per_page runs at most, 100 the most a page gives; total_count counts all
+        return 0, json.dumps({"total_count": len(runs), "workflow_runs": page})
 
     def pages(self, rel, key=None, fields=None):
         self.reads.append(rel)
@@ -19097,12 +19098,99 @@ class MainRunVerdict(Env):
         jobs = {self.NOW: [main_job("scope", "success"), self.red_job("checks", 9102)]}
         self.judged(self.UNKNOWN, self.NEW_SHA, runs, jobs, job_logs={9102: self.NEW_LOG})
 
+    def test_a_red_checks_run_stays_red_after_25_pushes_of_three_runs_each(self):
+        """The read holds 100 runs (MAIN_RUNS_READ). 25 pushes of three runs each (checks, pages, links) after a red checks run are 75 runs,
+        so the red run is still on the page and reads first red. A page of 50 would cut it off, and the verdict would read unknown."""
+        pushes = [main_run(3000 + 3 * i + k, "success", name=name, sha="%040x" % (7000 + i))
+                  for i in range(25) for k, name in enumerate(("checks", "pages", "links"))]  # newest first, three runs per push
+        runs = pushes + [main_run(self.NOW, "failure", sha=self.NEW_SHA), main_run(self.PREV, "success", sha=self.GREEN_SHA)]
+        jobs = {self.NOW: [main_job("scope", "success"), self.red_job("checks", 9102)],
+                self.PREV: [main_job("scope", "success"), main_job("checks", "success", 20)]}
+        self.judged(self.FIRST_RED, self.NEW_SHA, runs, jobs, job_logs={9102: self.NEW_LOG})
+
     def test_a_green_run_with_no_earlier_run_to_compare_reads_green(self):
         """A green run is green whatever came before. The earlier run only tells a red run apart (carried, first red, new break), so a green
         run with no earlier run on the page reads green. Ruling: consultant's pick, 14:11 CST Nov 24 2026."""
         runs = [main_run(self.NOW, "success", sha=self.NEW_SHA)]
         jobs = {self.NOW: [main_job("scope", "success"), main_job("checks", "success", 20)]}
         self.judged(self.GREEN, self.NEW_SHA, runs, jobs)
+
+
+class MainRunCallerIgnores(Env):
+    """merge.ignoreChecks reaches `merge --main-run <sha>`. The CLI builds its host with `merge.Host(cwd=...)`, which starts with no ignore list, so the
+    caller must read the config's list onto that host, or a run named there still decides the verdict. Each case drives the CLI with no host of its own:
+    `caller_verdict` stands a MainRunsHost in for merge.Host (the one stand-in; the Host's default ignore list is the one the caller sees) and counts the
+    hosts the CLI built. The checks run of the judged commit is red, a newer pages run of the same commit is green, and the config is on origin main."""
+    PREV, NOW, PAGES = 1001, 1002, 1003  # PAGES is a newer push run of the judged commit, so it is listed first
+    GREEN_SHA, NEW_SHA = MainRunVerdict.GREEN_SHA, MainRunVerdict.NEW_SHA
+    NEW_LOG = MainRunVerdict.NEW_LOG
+    PAGES_IGNORED = {"name": "pages", "reason": "the pages site is written by its own workflow, not judged here"}
+
+    def set_config(self, ignore=None, raw=None):
+        """Put the merge config on origin main, pushed by `origin` as the other cases do: CONFIG with merge.ignoreChecks set to `ignore`, or `raw` as the file's text."""
+        cfg = dict(CONFIG, merge=dict(CONFIG["merge"], ignoreChecks=ignore or []))
+        text = raw if raw is not None else json.dumps(cfg)
+        sh(self.other, "git", "checkout", "-q", "main"); put(os.path.join(self.other, ".github/stamp.json"), text)
+        sh(self.other, "git", "commit", "-qam", "cfg"); sh(self.other, "git", "push", "-q", "origin", "main")
+        sh(self.co, "git", "pull", "-q", "--ff-only")
+
+    def caller_verdict(self, runs, jobs, **reads):
+        """-> (exit code, output, outcome word) of `merge --main-run <NEW_SHA>` run with no host, so the CLI builds its own. Asserts the CLI built one merge.Host."""
+        jobs = {run: [{"id": 70000 + run * 10 + i, **row} for i, row in enumerate(rows)] for run, rows in jobs.items()}  # every job row has an id, as GitHub gives it
+        built = []
+
+        def caller_host(**kw):
+            built.append(kw)
+            return MainRunsHost(self.co, self.other, runs, jobs, **reads)
+        self.host = None  # run_once takes its host from self.host when none is given
+        out, err = io.StringIO(), io.StringIO()
+        with unittest.mock.patch.object(merge, "Host", caller_host):
+            try:
+                rc, _ = self.run_merge_once("--main-run", self.NEW_SHA, stdout=out, stderr=err)
+            except SystemExit as e:
+                rc = e.code
+        text = out.getvalue() + err.getvalue()
+        self.assertEqual(len(built), 1, f"the CLI built {len(built)} merge.Host for its verdict, not one:\n{text}")
+        prefix = f"main run {self.NEW_SHA[:9]}: "
+        lines = [line for line in text.splitlines() if line.startswith(prefix)]
+        self.assertEqual(len(lines), 1, f"the output holds no one `{prefix}<outcome>.` line, so no outcome:\n{text}")
+        return rc, text, lines[0][len(prefix):].split(".", 1)[0]
+
+    def checks_red_beside_pages(self):
+        """The judged commit's checks run is red on its first attempt, its parent is green, and its pages run is green and newer."""
+        runs = [main_run(self.PAGES, "success", name="pages", path=".github/workflows/pages.yml", sha=self.NEW_SHA),
+                main_run(self.NOW, "failure", sha=self.NEW_SHA), main_run(self.PREV, "success", sha=self.GREEN_SHA)]
+        jobs = {self.PAGES: [main_job("pages", "success")],
+                self.NOW: [main_job("scope", "success"), {**main_job("checks", "failure", 20), "id": 9102}],
+                self.PREV: [main_job("scope", "success"), main_job("checks", "success", 20)]}
+        return runs, jobs
+
+    def test_a_pages_run_named_in_ignore_checks_does_not_decide_the_verdict_the_checks_run_does(self):
+        """ignoreChecks names pages. The pages run of the commit is newer and green, so without the ignore list it decides main green. With it, the
+        checks run decides: a first red whose re-run the line names."""
+        self.set_config(ignore=[self.PAGES_IGNORED])
+        runs, jobs = self.checks_red_beside_pages()
+        rc, text, word = self.caller_verdict(runs, jobs, job_logs={9102: self.NEW_LOG})
+        self.assertEqual(word, MainRunVerdict.FIRST_RED, text)
+        self.assertEqual(rc, 0, text)
+        self.assertIn(f"gh run rerun {self.NOW} --failed", text, "the verdict does not name the checks run's re-run:\n" + text)
+
+    def test_control_a_red_checks_run_with_no_run_named_in_ignore_checks_is_first_red(self):
+        """Control, passes on the code as it is: with the same ignore list and no pages run, the checks run is the one judged, first red."""
+        self.set_config(ignore=[self.PAGES_IGNORED])
+        runs, jobs = self.checks_red_beside_pages()
+        runs, jobs = runs[1:], {run: rows for run, rows in jobs.items() if run != self.PAGES}
+        rc, text, word = self.caller_verdict(runs, jobs, job_logs={9102: self.NEW_LOG})
+        self.assertEqual(word, MainRunVerdict.FIRST_RED, text)
+        self.assertEqual(rc, 0, text)
+
+    def test_an_unreadable_merge_config_on_main_is_unknown_and_never_green(self):
+        """The config on origin main is not JSON, so the ignore list cannot be read. The verdict is unknown (exit 1), never the pages run's green."""
+        self.set_config(raw="{ this is not json")
+        runs, jobs = self.checks_red_beside_pages()
+        rc, text, word = self.caller_verdict(runs, jobs, job_logs={9102: self.NEW_LOG})
+        self.assertEqual(word, MainRunVerdict.UNKNOWN, text)
+        self.assertEqual(rc, 1, text)
 
 
 class ProtectionHost(merge.Host):
@@ -30780,6 +30868,30 @@ class ProseJudgeFixture(Env):
             sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "feat: move the prose file" if renames and not later else "feat: add lines to the prose")
             sh(o, "git", "push", "-q", "origin", "feat")
 
+    def skip_unless_symlinks(self, target):
+        """Skip the case when this host cannot make a symlink to `target` (a Windows host with no symlink right). setup_range makes one."""
+        try:
+            os.symlink(target, os.path.join(self.t, "probe-link"))
+        except (OSError, NotImplementedError) as e:
+            self.skipTest("this host cannot make a symlink: %s" % e)
+
+    def plain_link_clone(self, files, links):
+        """A clone under this case's folder whose checkout holds each `links` path ({path: target}) as a plain file of its target text, as Git for
+        Windows with core.symlinks off writes a link. The index still holds each one as a symlink (mode 120000). `files` ({path: text}) are regular
+        files committed beside them. -> the clone's path. A caller that makes a link skips first on a host that cannot make one."""
+        src, dst = os.path.join(self.t, "linked-src"), os.path.join(self.t, "linked-clone")
+        os.makedirs(src, exist_ok=True)
+        sh(src, "git", "init", "-q")
+        for path, text in files.items():
+            put(os.path.join(src, path), text)
+        for path, target in links.items():
+            os.makedirs(os.path.dirname(os.path.join(src, path)), exist_ok=True)
+            os.symlink(target, os.path.join(src, path))
+        sh(src, "git", "add", "-A")
+        sh(src, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "linked files")
+        sh(self.t, "git", "clone", "-q", "-c", "core.symlinks=false", src, dst)
+        return dst
+
     def run_capped(self, cap=PROSE_CAP):
         """The merge with the cap at `cap`, or at the default PROSE_JUDGE_MAX_CALLS when `cap` is None. -> (rc, out)."""
         if cap is None:
@@ -31521,10 +31633,7 @@ class ProseJudge(ProseJudgeFixture):
         marker = "OUTSIDE-MARKER-4c1e"
         outside = os.path.join(self.t, "outside.txt")
         put(outside, "".join("%s line %d\n" % (marker, n) for n in range(1, 8)))  # long enough that the cited line 4 exists
-        try:
-            os.symlink(outside, os.path.join(self.t, "probe-link"))
-        except (OSError, NotImplementedError) as e:
-            self.skipTest("this host cannot make a symlink: %s" % e)
+        self.skip_unless_symlinks(outside)
         self.setup_range({PROSE: CITE_DOC}, {}, links={BACKING: outside})
         stub, rc, out = self.judge(verdict_for(3, "unbacked", "no cited file backs the line"))
         self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the line cites the changed %s" % (len(stub.prompts), BACKING))
@@ -31532,6 +31641,20 @@ class ProseJudge(ProseJudgeFixture):
         self.assertNotIn(marker, stub.prompts[0], "the prompt carries text read through the symlink %s to a file outside the repo" % BACKING)
         self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file %s cannot be read" % (PROSE, BACKING)],
                          "the unbacked line over the symlinked %s does not read unknown with the reason the tool recorded\n%s" % (BACKING, out))
+
+    def test_a_symlink_checked_out_as_a_plain_file_reads_unknown(self):
+        # Windows with core.symlinks off: git writes a tracked symlink (index mode 120000) as a plain file that holds the target path. The disk
+        # alone reads that as a file, so read_backing asks the index too: the cited line reads unknown, and the target path is never judged as text.
+        outside = os.path.join(self.t, "outside.txt")
+        self.skip_unless_symlinks(outside)
+        self.setup_range({PROSE: CITE_DOC}, {}, links={BACKING: outside})
+        self.assertTrue(sh(self.other, "git", "ls-files", "-s", "--", BACKING).startswith("120000 "),
+                        "the fixture did not commit %s as a symlink (index mode 120000)" % BACKING)
+        sh(self.co, "git", "config", "core.symlinks", "false")  # the merge's worktree is checked out from this clone, so its checkout writes the link as a plain file
+        stub, rc, out = self.judge(verdict_for(3, "unbacked", "no cited file backs the line"))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the line cites the changed %s" % (len(stub.prompts), BACKING))
+        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file %s cannot be read" % (PROSE, BACKING)],
+                         "the line that cites a tracked symlink checked out as a plain file is judged, not read unknown\n" + out)
 
     def test_a_cite_to_a_file_this_change_deletes_stays_unbacked(self):
         # The change deletes docs/decisions/first.md, which main keeps, and this line cites it: a dead cite, not a source the prompt left out. Its
@@ -32068,6 +32191,82 @@ class ProseJudge(ProseJudgeFixture):
         where = where_else_calls(stub)
         self.assertEqual(len(where), 1, "where-else calls: %d, want 1: the code counts the moved record's lines as changed\n%s" % (len(where), out))
         self.assertIn("renamed-first.md", where[0], "the where-else prompt does not carry the moved record")
+
+    def test_a_backing_cited_in_the_wrong_case_reads_unknown(self):
+        # Windows with core.symlinks off on a case-folding disk: BACKING is a tracked symlink, checked out as a plain file of its target text. A cite
+        # in the wrong case names that plain file. The index matches the name case-insensitively and finds the link, so the cite reads unknown
+        # rather than as the target text, which is a path outside the repo.
+        marker = "OUTSIDE-LINK-6e0b.py"
+        self.skip_unless_symlinks(marker)
+        wrong = "src/widget.PY"
+        wt = self.plain_link_clone({}, {BACKING: marker})
+        if not os.path.lexists(os.path.join(wt, wrong)):  # a case-sensitive disk: the wrong-case name is made, as a case-folding disk already holds it
+            put(os.path.join(wt, wrong), marker)
+        self.assertTrue(os.path.isfile(os.path.join(wt, wrong)), "scope: the disk does not hold the wrong-case name %s" % wrong)
+        self.assertTrue(sh(wt, "git", "ls-files", "-s", "--", BACKING).startswith("120000 "), "scope: the index does not hold %s as a symlink" % BACKING)
+        self.assertIsNone(merge.read_backing(wt, wrong), "read_backing read the wrong-case cite %s as the link's target text" % wrong)
+
+    def test_a_backing_cited_in_the_wrong_case_as_a_regular_file_is_read(self):
+        # The same wrong-case cite to a tracked regular file names the same file on a case-folding disk, so its text is read.
+        wrong = "src/widget.PY"
+        wt = self.plain_link_clone({BACKING: BACKING_TEXT}, {})
+        if not os.path.lexists(os.path.join(wt, wrong)):  # a case-sensitive disk: the wrong-case name is made, as a case-folding disk already holds it
+            put(os.path.join(wt, wrong), BACKING_TEXT)
+        self.assertTrue(os.path.isfile(os.path.join(wt, wrong)), "scope: the disk does not hold the wrong-case name %s" % wrong)
+        self.assertTrue(sh(wt, "git", "ls-files", "-s", "--", BACKING).startswith("100644 "), "scope: the index does not hold %s as a regular file" % BACKING)
+        self.assertEqual(merge.read_backing(wt, wrong), BACKING_TEXT, "read_backing did not read the wrong-case cite %s to the regular file %s" % (wrong, BACKING))
+
+    def test_a_failed_index_lookup_of_a_cited_file_reads_unknown(self):
+        # git cannot list the index entry of the cited file. The file is then not read from the disk: its cited line reads unknown, with the cause
+        # the tool records. The fault covers only the lookups of the cited path, so the prose listing still runs.
+        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
+        real, reached = merge.git, []
+
+        def failing_lookup(cwd, *args, **kwargs):
+            if "ls-files" in args and any(BACKING in a for a in args):
+                reached.append(args)
+                return 1, "git ls-files failed (simulated)"
+            return real(cwd, *args, **kwargs)
+        stub = JudgeStub(verdict_for(3, "unbacked", "no cited file backs the line"))
+        with unittest.mock.patch.object(merge, "git", failing_lookup), unittest.mock.patch.object(decision_watch, "invoke_model", stub):
+            rc, out = self.run_capped()
+        self.assertTrue(reached, "the index lookup of %s never ran: the case did not reach its seam" % BACKING)
+        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file %s cannot be read" % (PROSE, BACKING)],
+                         "the line that cites %s is judged from the disk when git cannot list its index entry\n%s" % (BACKING, out))
+
+    def test_a_governed_link_checked_out_as_a_plain_file_stays_out_of_the_judged_text(self):
+        # AGENTS.md is a committed link, and Windows with core.symlinks off checks it out as a plain file of its target text. The prose listing
+        # must not read that text as prose: it adds no judged line, so its text never reaches the model.
+        marker = "OUTSIDE-LINK-6e0b.md"
+        self.skip_unless_symlinks(marker)
+        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT}, links={"AGENTS.md": marker})
+        sh(self.co, "git", "config", "core.symlinks", "false")  # the merge's worktree is checked out from this clone, so its checkout writes the link as a plain file
+        stub, rc, out = self.judge(verdict_for(3, "holds"))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the line that cites %s is the only judged line\n%s" % (len(stub.prompts), BACKING, out))
+        self.assertIn(PROSE, stub.prompts[0], "scope: the one call does not name %s" % PROSE)
+        self.assertNotIn(marker, "".join(stub.prompts), "the link text of AGENTS.md reached the model prompt\n" + out)
+
+    def test_where_else_read_gives_no_text_for_a_link_checked_out_as_a_plain_file(self):
+        # The where-else judge reads a rule file's text through where_else_read. A link checked out as a plain file holds its target text on disk,
+        # and that text is not the rule file's text.
+        marker = "OUTSIDE-LINK-6e0b.md"
+        self.skip_unless_symlinks(marker)
+        wt = self.plain_link_clone({}, {RULING_PATH: marker})
+        self.assertEqual(sh(wt, "git", "ls-files", "-s", "--", RULING_PATH).split()[0], "120000", "scope: the index does not hold %s as a symlink" % RULING_PATH)
+        self.assertTrue(os.path.isfile(os.path.join(wt, RULING_PATH)), "scope: the disk does not hold %s as a plain file" % RULING_PATH)
+        self.assertIsNone(merge.where_else_read(wt, RULING_PATH), "where_else_read gave the link's target text as the text of %s" % RULING_PATH)
+
+    def test_where_else_evidence_skips_a_section_link_checked_out_as_a_plain_file(self):
+        # The where-else prompt names each guard section file by its first line. A section that is a link on a core.symlinks-off checkout holds its
+        # target text on disk, and that text is not a section's first line.
+        marker = "OUTSIDE-LINK-6e0b.py"
+        plain = os.path.dirname(SECTION_PATH) + "/s00443-plain.py"
+        self.skip_unless_symlinks(marker)
+        wt = self.plain_link_clone({plain: "# section 443\n"}, {SECTION_PATH: marker})
+        self.assertEqual(sh(wt, "git", "ls-files", "-s", "--", SECTION_PATH).split()[0], "120000", "scope: the index does not hold %s as a symlink" % SECTION_PATH)
+        rows = merge.where_else_evidence(wt)
+        self.assertIn("%s: # section 443" % plain, rows, "scope: where_else_evidence does not list the regular section file %s: %r" % (plain, rows))
+        self.assertEqual([row for row in rows if SECTION_PATH in row], [], "where_else_evidence listed the link %s with its target text: %r" % (SECTION_PATH, rows))
 
 
 # A reply may repeat a line's verdict. Entries that agree count the line once; entries that conflict read the line as no readable verdict.

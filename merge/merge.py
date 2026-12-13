@@ -163,8 +163,8 @@
                           (main_run_verdict). Outcomes: green; no verdict (a run that ran no suite); superseded (a push run cancelled before any job started, which a newer push run replaced, when that newest run is green: exit 0; any other state of the newest run is the line's outcome); carried (red with nothing new, or a red job skipped, marked `not re-run`);
                           first red (a new red check or test on a first attempt, or a red job that names no test: prints `gh run rerun <id> --failed`, blames nothing); new break
                           (the new name red again on the re-run: names this run's commit and pull request); cleared or did not clear (the run is a revert of a red main);
-                          unknown (a failed read, a run still going, no earlier run: exit 1). Stands alone; takes no lock and no merge role, merges and writes nothing.
-                          Cost: one runs read (one page of 50) and one jobs read for the run, one more for the run before and for each run stepped over; one log read per failed
+                          unknown (a failed read, a run still going, no earlier run, or a merge config on main that cannot be read: exit 1). A run of a workflow that merge.ignoreChecks names is not judged (main_run_judged). Stands alone; takes no lock and no merge role, merges and writes nothing.
+                          Cost: one fetch of main for the merge config, one runs read (one page of 100) and one jobs read for the run, one more for the run before and for each run stepped over; one log read per failed
                           job of a red run, and of the run before when it was red and the run is no revert; no file, process or timer.
   merge --touches [--run RUN_ID|URL] [--case TEXT ...] [--file PATH ...]
                           one line per open PR that touches a named file (a changed file of that path) or holds a named case in a `+` line of its
@@ -414,7 +414,7 @@ RERUN_REMEDY = "gh run rerun"  # base_state names it for a cancelled run on the 
 RERUN_FAILED_ONLY = "--failed"  # the flag after `{RERUN_REMEDY} <id>` that re-runs a run's failed and cancelled jobs and keeps its passed ones (owner, 16:11 CST Dec 1, 2026, ruling 27c, beside Sim Manager's 15:21 CST Nov 25, 2026 lean "lean --failed", which the owner took as his yes at 16:11): a cancelled run gets it only beside a red run in the same verdict, a first red run always; the one home of the form
 RERUN_IN_FLIGHT = "is a re-run still going"  # base_state words an unknown re-run with it; red_base reads it back to give the re-run its own headline
 BREAKING_MERGE = "breaking merge:"  # base_state words the first red run with a green parent, once its re-run is red again, with it
-MAIN_RUNS_READ = 50  # the runs of the base one read holds: base_state and main_run_verdict read one page, never every page
+MAIN_RUNS_READ = 100  # the runs of the base one read holds: base_state and main_run_verdict read one page, never every page. 100 is the most a page gives, and what the CI alarm reads. The pages run adds a run to each push to main: at two runs a push 50 held 25 pushes, at three 100 hold 33, so no red leaves the window sooner than it did
 MAIN_RUN_BASE = "main"  # the branch `merge --main-run` judges
 RUN_OUTCOMES = RUN_GREEN, RUN_NO_VERDICT, RUN_CARRIED, RUN_FIRST_RED, RUN_NEW_BREAK, RUN_UNKNOWN, RUN_CLEARED, RUN_DID_NOT_CLEAR, RUN_SUPERSEDED = (
     "green", "no verdict", "carried", "first red", "new break", "unknown", "cleared", "did not clear", "superseded")  # the outcome words of a main run's verdict line; one spelling each
@@ -3389,6 +3389,16 @@ def workflow_name(filename, text):
             jobs.add(m.group(1).strip("'\""))
     return name or f".github/workflows/{filename}", jobs
 
+def ignore_clashes(cwd, ignore):
+    """-> {name: [workflow files]} for each name of `ignore` ({name: reason}) that more than one workflow file of the checkout takes as its run name (workflow_name).
+    Every reader leaves a run out by its name, so a second workflow with an ignored name would have its failed runs read green. lint/check_stable_readers.py refuses a tree with one."""
+    flow = workflow_dir(cwd)
+    claims = {}
+    for p in sorted(flow.glob("*.y*ml")) if flow else ():
+        run_name, _jobs = workflow_name(p.name, p.read_text(encoding="utf-8"))
+        claims.setdefault(run_name, []).append(p.name)
+    return {name: files for name, files in sorted(claims.items()) if name in ignore and len(files) > 1}
+
 class JobCaps(dict):
     """{job id or job name: timeout-minutes}, read by `get`. A job named with an expression (a matrix job's `run (${{ matrix.os }})`) is keyed by that
     text, and its check runs are named by the expanded text (`run (windows-latest)`), so `get` also matches a name against each such key, the
@@ -5221,14 +5231,14 @@ def prose_judge_lines(wt, sha, base_ref, changed):
     """{path: {line: (text, [cite])}}: the governed prose lines the model judges, from the tree at `wt` (the head). A line that cites
     a changed file (stale_cites.backed_lines, the one selector), and each non-heading line the range adds to a governed file."""
     import stale_cites
-    c, listed = git(wt, "ls-files", "-z", "--", "*.md")
-    if c:
-        raise Stop(f"git ls-files failed, so no prose line was judged (decision claims-carry-backing, part (iv)): {listed}")
+    rows, why = index_rows(wt, ["*.md"])
+    if rows is None:
+        raise Stop(f"git ls-files failed, so no prose line was judged (decision claims-carry-backing, part (iv)): {why}")
     excludes = stale_cites.exclude_patterns(wt)
     texts = {}
-    for path in sorted(p for p in listed.split("\0") if p and stale_cites.governed(p, excludes)):
+    for path in sorted({p for _, p in rows if stale_cites.governed(p, excludes)}):
         full = os.path.join(wt, path)
-        if os.path.islink(full):
+        if unreadable_as_file(wt, path, rows):
             continue
         try:
             with open(full, encoding="utf-8", errors="replace") as f:
@@ -5261,11 +5271,34 @@ C0_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f]")  # C0 control characters but ta
 def plain_text(text):
     return C0_CONTROL.sub("", str(text))
 
+def index_rows(wt, specs):
+    """-> ([(mode, path)], "") for each index entry of the pathspecs `specs` at `wt` (one `git ls-files -s -z` start), or (None, git's output) when git fails."""
+    c, out = git(wt, "ls-files", "-s", "-z", "--", *specs)
+    if c:
+        return None, out
+    return [(head.split(" ", 1)[0], path) for head, _, path in (row.partition("\t") for row in out.split("\0") if row)], ""
+
+def unreadable_as_file(wt, path, rows=None):
+    """True when the text at `path` in the tree at `wt` must not be read as a file's text: it is a symlink on disk, or git's index records it as one
+    (mode 120000: a checkout that cannot make symlinks, as Git for Windows with core.symlinks off, writes the link as a plain file of target text), or the
+    index cannot say (git failed, or holds no entry for a file the disk has). The index is matched case-insensitively, so a wrong-case cite of a tracked
+    symlink matches its 120000 entry and reads unknown, and a wrong-case cite of a regular file reads the file. `rows` is a listing from index_rows
+    (its first part) that covers `path`; with none, it costs one `git ls-files` start for this path."""
+    if os.path.islink(os.path.join(wt, path)):
+        return True
+    if rows is None:
+        rows, _ = index_rows(wt, [":(literal,icase)" + path])
+    if rows is None:
+        return True
+    modes = [mode for mode, name in rows if name.casefold() == path.casefold()]
+    return "120000" in modes or (not modes and os.path.lexists(os.path.join(wt, path)))
+
 def read_backing(wt, backing):
-    """The text of backing file `backing` inside the tree at `wt`, or None when it is a symlink, resolves outside the tree, or cannot be read."""
+    """The text of backing file `backing` inside the tree at `wt`, or None when it is a symlink (unreadable_as_file), resolves outside the tree, or cannot be read.
+    Cost: one `git ls-files` start per call; prose_judge_body keeps each file's text once per build, so a build starts one per distinct file read."""
     full = os.path.join(wt, backing)
     root = os.path.realpath(wt)
-    if os.path.islink(full) or os.path.commonpath([root, os.path.realpath(full)]) != root:
+    if os.path.commonpath([root, os.path.realpath(full)]) != root or unreadable_as_file(wt, backing):
         return None
     try:
         with open(full, encoding="utf-8", errors="replace") as f:
@@ -5604,9 +5637,9 @@ def where_else_base_text(wt, base_ref, path):
     return text if c == 0 else ""
 
 def where_else_read(wt, path):
-    """The text of `path` in the tree at `wt`, or None when it is a symlink or not a file there (a delete)."""
+    """The text of `path` in the tree at `wt`, or None when it is a symlink (unreadable_as_file) or not a file there (a delete)."""
     full = os.path.join(wt, path)
-    if os.path.islink(full) or not os.path.isfile(full):
+    if not os.path.isfile(full) or unreadable_as_file(wt, path):
         return None
     with open(full, encoding="utf-8", errors="replace") as f:
         return f.read().replace("\r\n", "\n")
@@ -5679,9 +5712,10 @@ def where_else_evidence(wt):
     rel = rule_audit.section_dir()
     folder = os.path.join(wt, *rel.split("/")) if rel else ""
     rows = []
+    listing = index_rows(wt, [":(literal)" + rel])[0] if rel else []
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         full = os.path.join(folder, name)
-        if name.endswith(".py") and not os.path.islink(full):
+        if name.endswith(".py") and not unreadable_as_file(wt, f"{rel}/{name}", listing):
             with open(full, encoding="utf-8", errors="replace") as f:
                 rows.append(f"{rel}/{name}: {f.readline().strip()}")
     return rows
@@ -6023,6 +6057,31 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None):
                     + (f"pull request #{number}" if number else "no pull request number in its message") + replaced_note(replaced))
     except (Stop, subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError, AttributeError, ImportError) as e:
         return unknown(e)
+
+def main_run_ignored(sha, cwd):
+    """-> ({name: reason}, None) of merge.ignoreChecks read from the merge config on origin's MAIN_RUN_BASE, or (None, the unknown line) when it cannot be read: no run can then be left out
+    of the verdict, so a run of an ignored workflow (the pages run) could stand in for the checks run. The one read of that list for `merge --main-run` and the merge watch
+    (hooks/ci_wake.py), which reads it once and hands it to main_run_judged and to its own wait. Cost: one fetch of the base and one read of the merge config."""
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):  # load_config says its defaults; only merge.ignoreChecks is read here
+            return ignore_checks(load_config(cwd or ".", MAIN_RUN_BASE, DEFAULT_CONFIG, " " + UNKNOWN_CITE)), None
+    except (Stop, subprocess.TimeoutExpired, OSError) as e:
+        why = " ".join(str(e).split())
+        return None, f"main run {sha[:9]}: {RUN_UNKNOWN}. The merge config could not be read, so no run can be left out of the verdict: {why}" + ("" if UNKNOWN_CITE in why else " " + UNKNOWN_CITE)
+
+def main_run_judged(sha, cwd, host=None, ignore=None):
+    """-> (outcome, line) of main_run_verdict for commit `sha` on a Host that carries the repo's merge.ignoreChecks. The one home of that Host for `merge --main-run` and the merge
+    watch (hooks/ci_wake.py): a Host built bare ignores no run, so a green run of a workflow that ignoreChecks names (the pages run) would stand in for the checks run.
+    `ignore` is the list a caller has read already (main_run_ignored); none reads it here. A merge config that cannot be read gives an unknown line, never a verdict. `host` is a test host
+    that brings its own list. Cost: one fetch of the base and one read of the merge config when `ignore` is none, else none."""
+    if host is None:
+        host = Host(cwd=cwd)
+        if ignore is None:
+            ignore, line = main_run_ignored(sha, cwd)
+            if ignore is None:
+                return RUN_UNKNOWN, line
+        host.ignore = ignore
+    return main_run_verdict(host, sha)
 
 def red_beside(root, host, base, verdict):
     """True when a red base reads unknown for the merge: a merged revert would lift the red but for a cancelled or running run beside it, and unknown never reads clear.
@@ -10200,7 +10259,7 @@ def main(argv, host=None, lock=None, hosts=None):
             raise Stop(f"-C names no folder: {a.repo_dir} " + REPO_CITE)
         refuse_closing_reason(a.undo_check_unknown_ok, a.base_red_ok)  # first: before the role check, any lock, host read or write
         if a.main_run:  # before the role check and any lock: it reads, merges and writes nothing
-            outcome, text = main_run_verdict(host or Host(cwd=a.repo_dir), a.main_run)
+            outcome, text = main_run_judged(a.main_run, a.repo_dir, host)
             say(text)
             return 1 if outcome == RUN_UNKNOWN else 0
         if a.touches:  # before the role check and any lock: it reads, merges and posts nothing
