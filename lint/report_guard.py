@@ -36,8 +36,8 @@ an id with no short gloss (a record id, `#N` or a session ref; `speak-cite-id-pl
 (`output-bring-decisions-as-question`), or when a builder, reviewer,
 test-author or record-writer spawned since the last human message goes unnamed in Done, or a
 named "role model" pair matches no spawn of that role (`reports-done-names-models`), or when
-a turn that spawned a builder reports with no `Unstarted:` line, or any turn's `Unstarted:` line parks an
-item behind another lane's merge with no checkable reason (`reports-name-unstarted-items`).
+a turn that spawned a builder reports with no `Unstarted:` line, or any turn's `Unstarted:` line parks an item
+behind another lane's merge with no checkable reason, or waits on the owner with no ask shown (`reports-name-unstarted-items`).
 When the report is there, no refusal holds correction text; the step lives in decision guard-remedy-not-to-owner.
 
 On any turn whose reply holds an Input Needed item that asks the owner a question (a pick with
@@ -440,7 +440,8 @@ UNSTARTED_FILE_REASON = owner_line(
 
 UNSTARTED_OWNER_REASON = owner_line(
     "Unstarted guard", "an Unstarted item waits on the owner, and this report does not show that he was asked. Start "
-    "the work now, or ask him in Input Needed (or name the page item, fb id or time where you asked him)")
+    "the work now, or ask him in Input Needed (or name the page item, fb id or time where you asked him). If he gave "
+    "the hold, write his word with its time, such as \"owner, 14:28 CST\"")
 
 
 # is_last_human and tool_uses live in lint/_transcript.py, imported above.
@@ -1245,8 +1246,8 @@ def done_models_problem(text, spawned, every=None, window=None):
 
 
 # reports-name-unstarted-items: a builder spawn marks an orchestrator's turn. Its report holds an
-# `Unstarted:` line, which is judged in every turn that has one, builder or not. The line is owed only after a
-# builder. It sits inline after Next, after a `;` or `.`, on its own line, or as an indented sub-bullet,
+# `Unstarted:` line, which is judged in every turn but owed only after a builder. It sits inline after Next,
+# after a `;` or `.`, on its own line, or as an indented sub-bullet,
 # in any case. It lists the ready items or says none. A bold `**Unstarted:**` is an unknown label, which the
 # shape check refuses.
 UNSTARTED_RE = re.compile(
@@ -1262,7 +1263,7 @@ UNSTARTED_RE = re.compile(
 # standalone word: "merge" inside merge-tool-refactor or bin/merge names a lane or a file.
 _PR_REF_RE = re.compile(r"\b(?:PRs?|pull\s+requests?)\s*#?\s*(\d+)\b|#(\d+)\b", re.I)
 _MERGE_WORD_RE = re.compile(
-    r"(?<![\w/.-])(?<!\bevery\s)(?<!\beach\s)(?<!\bany\s)(?<!\ball\s)(?:merges?|merged|merging|land(?:s|ed|ing)?)(?![\w/-]|\.\w)"
+    r"(?<![\w/.-])(?:merges?|merged|merging|land(?:s|ed|ing)?)(?![\w/-]|\.\w)"
     r"(?!\s+(?:tool|rules?|queue|button|checks?|policy|process|conflicts?|commits?|bot|gate|script|command"
     r"|flow|logic|strategy|order|window|guard|record|step|page|zone|pad)\b)", re.I)
 # An item waits only when it says so: a waiting word, or "dependent on" or "starts at", before a PR, merge or
@@ -1270,43 +1271,12 @@ _MERGE_WORD_RE = re.compile(
 # has no waiting word before it, so it is no wait. A waiting word inside a name (after-merge, wait-for-x) is no
 # waiting word.
 _UNSTARTED_WAIT_WORD_RE = re.compile(
-    r"(?<![\w/.-])(?:(?:not|never|cannot|can['’]?t|won['’]?t)\s+(?:[\w'’]+\s+){0,2}before|wait\w*|await\w*|needs?"
-    r"|blocked|blocks?|until|till|after|once|when|behind|first|follows?"
+    r"(?<![\w/.-])(?:wait\w*|await\w*|needs?|blocked|blocks?|until|till|after|once|when|behind|before|first|follows?"
     r"|pending|depends?|dependent|hold(?:s|ing)?|held|gated|stuck|stacked on|based on|starts?\s+(?:at|on|with))"
     r"(?![\w/-])", re.I)
-# "before" is a waiting word only after a negation ("not before PR #N merges"): it orders the item ahead of the PR, as
-# in "red since before #809" or "must exist before merge". A bare "wait" is a noun when it follows a determiner or a
-# hyphenated word and no preposition follows it ("the flaky-test wait works"); "waits" and "waiting" are verbs.
-_NOUN_WAIT_BEFORE = frozenset(("the", "a", "an", "its", "their", "this", "that", "no", "any", "every", "each", "one",
-                              "same", "long", "short", "whole"))
-_WAIT_PREPOSITIONS = frozenset(("on", "for", "until", "till", "behind", "after", "once", "to", "in", "at", "while"))
-
-
-def _is_noun_wait(text, found):
-    if found.group(0).lower() != "wait":
-        return False
-    prev = re.search(r"([\w'’-]+)\s+$", text[:found.start()])
-    nxt = re.match(r"\s+([\w'’-]+)", text[found.end():])
-    return bool(prev and ("-" in prev.group(1) or prev.group(1).lower() in _NOUN_WAIT_BEFORE)
-                and not (nxt and nxt.group(1).lower() in _WAIT_PREPOSITIONS))
-
-
-def _first_wait(text, waits=_UNSTARTED_WAIT_WORD_RE):
-    """The first waiting word in text that is a wait, or None."""
-    for found in waits.finditer(text):
-        if not _is_noun_wait(text, found):
-            return found
-    return None
-
-
 # "none" or "nothing", bare, in bold or in parentheses, says no item waits.
 _UNSTARTED_NONE_RE = re.compile(r"[\s*(]*(?:none|nothing)\b", re.I)
-# A `none` item that goes on is judged on the rest, by the words that say a named item is waiting now. "after", "once"
-# and "until" are left out: "none, all started after #12 merged" says what happened.
-_NONE_WAIT_WORD_RE = re.compile(
-    r"(?<![\w/.-])(?:wait\w*|await\w*|needs?|blocked|blocks?|pending|depends?|dependent|hold(?:s|ing)?|held)(?![\w/-])",
-    re.I)
-_UNSTARTED_STOP_RE = re.compile(r"\s*(?:[-*+]\s+)?(?:\*\*(?:Done|Deviations|Input Needed|Next)\b|$)")
+_UNSTARTED_STOP_RE = re.compile(r"\s*(?:\*\*(?:Done|Deviations|Input Needed|Next)\b|$)")
 _BULLET_RE = re.compile(r"([ \t]*)[-*+]\s")
 # A shared file is `name.ext`, a build file with no extension, a dotfile, or a path with a slash. "e.g." and
 # "i.e." are not files, and neither are slash pairs such as "and/or" or a number pair such as "3679/3680".
@@ -1321,12 +1291,12 @@ _NOT_A_FILE = frozenset(("e.g", "i.e", "and/or", "either/or", "n/a", "w/o", "yes
 
 def _unstarted_item(block, found):
     """The Unstarted item's text: the rest of its line, then the wrapped or sub-bullet lines under it, up to
-    a blank line, a label, or a sibling bullet at its own indent or less. A bare `Unstarted:` line, bullet or
-    not, owns the bullets under it, at any indent."""
+    a blank line, a label, or a sibling bullet at its own indent or less. A bare `Unstarted:` line that is not
+    itself a bullet owns the bullets under it, at any indent."""
     lines = block[found.end():].split("\n")
     line = block[block.rfind("\n", 0, found.end()) + 1:].split("\n", 1)[0]
     base = len(line) - len(line.lstrip())
-    if not lines[0].strip():
+    if not lines[0].strip() and not _BULLET_RE.match(line):
         base = -1
     item = [lines[0]]
     for line in lines[1:]:
@@ -1348,16 +1318,14 @@ def _names_a_file(item):
     return False
 
 
-# A code need names what it builds on in backticks: a symbol (a name, with dots or call parens) or the path of a command
-# (`bin/hook-cap-test`), never of a source file. It follows `code`, with an optional colon or opening paren, or the noun
-# that names what it is (`helper`, `function`), as in "needs PR #N's helper `x`".
-_CODE_NAME = r"([A-Za-z_][\w.]*(?:\(\))?|[\w.-]+(?:/[\w.-]+)+)"
+# A code need names the symbol it builds on in backticks: a name, with dots or call parens, never a path. The
+# symbol follows `code:` or the noun that names what it is (`helper`, `function`), as in "needs PR #N's helper `x`".
 _CODE_NEED_RE = re.compile(
-    r"\bneeds?\b[^`;]*?\b(?:code|(?:helpers?|functions?|methods?|class(?:es)?|symbols?|constants?|modules?"
-    r"|types?|apis?))\s*:?\s*\(?\s*`" + _CODE_NAME + "`", re.I)
-# The name may come first: "needs `x` from PR #N".
+    r"\bneeds?\b[^`;]*?\b(?:code\s*:|(?:helpers?|functions?|methods?|class(?:es)?|symbols?|constants?|modules?"
+    r"|types?|apis?)\s*:?)\s*`([A-Za-z_][\w.]*)(?:\(\))?`", re.I)
+# The symbol may come first: "needs `x` from PR #N".
 _CODE_NEED_FROM_RE = re.compile(
-    r"\bneeds?\b[^`;]*?`" + _CODE_NAME + r"`\s+(?:from|in|of|out\s+of)\s+(?:PRs?|pull\s+requests?)\s*#?\s*\d+", re.I)
+    r"\bneeds?\b[^`;]*?`([A-Za-z_][\w.]*)(?:\(\))?`\s+(?:from|in|of|out\s+of)\s+(?:PRs?|pull\s+requests?)\s*#?\s*\d+", re.I)
 # A measured conflict says where it was measured, then the file it names.
 _MEASURED_CONFLICT_RE = re.compile(
     r"\b(?:measured\s+(?:a\s+)?conflicts?|conflicts?\s+measured|merge-tree\s+shows\s+a\s+conflict)\s+in\b(.*)",
@@ -1377,10 +1345,7 @@ _NOT_A_SYMBOL = frozenset((
 
 
 def _is_symbol(name):
-    name = name.lower().removesuffix("()")
-    if "/" in name:  # a command named by its path (`bin/hook-cap-test`) is a symbol; a source file (`lint/x.py`) is not
-        name = name.rsplit("/", 1)[1]
-        return "." not in name or name.rsplit(".", 1)[1] not in _FILE_SUFFIXES
+    name = name.lower()
     if name in _NOT_A_SYMBOL or len(name) < 2:
         return False
     return not ("." in name and name.rsplit(".", 1)[1] in _FILE_SUFFIXES)
@@ -1418,7 +1383,7 @@ _PR_MERGED_AT_RE = re.compile(
 # A wait on the owner's answer, ruling or decision is no wait on a PR or merge that the answer is about.
 _PERSON_WAIT_RE = re.compile(
     r"\b(?:owner|answers?|rulings?|decisions?|repl(?:y|ies)|verdicts?|approvals?|sign-?offs?|go-ahead|grants?"
-    r"|picks?|choices?|yes)\b|\byour\s+words?\b", re.I)
+    r"|picks?|choices?|yes)\b", re.I)
 _JOINS_RE = re.compile(r"\b(?:and|or|then|plus)\b|[&+]", re.I)
 _ABOUT_RE = re.compile(r"\b(?:on|about|regarding|over|whether|if|re|of|for)\b", re.I)
 
@@ -1450,35 +1415,14 @@ def _orders_the_item(rest):
     return bool(order and not _PR_OWN_WAIT_RE.search(order.group(0)))
 
 
-# A merge or landing of the lane's own earlier part ("until the main part lands", "after this part lands") is no other
-# lane's merge. A numbered part, a slice or a PR is another lane's and is not covered.
-_OWN_PART_RE = re.compile(r"\b(?:this|the\s+(?:main|first|earlier|previous|prior)|an?\s+earlier)\s+part\b", re.I)
-# A merge with no PR and no lane named before it is the lane's own, or too unclear to judge: "after merge", "once it
-# is merged", "until the merge". Any other word before the merge word ("the stamp merge", "those merges") names one.
-_OWN_MERGE_WORDS = frozenset((
-    "the", "it", "its", "it's", "it’s", "this", "my", "our", "own", "i", "we", "to", "be", "been", "is", "are", "was",
-    "gets", "get", "has", "have", "just", "already"))
-
-
-def _own_merge(between):
-    return all(w.lower() in _OWN_MERGE_WORDS for w in re.findall(r"[\w'’-]+", between))
-
-
-def _outside_paren(between):
-    """True when the text between a waiting word and a PR closes a parenthesis that the waiting word sits in, so the
-    wait does not reach the PR: "#N (Undo after stop saving) and #M" waits on no #M."""
-    return between.count(")") > between.count("(")
-
-
-def _wait_targets(unit, waits=_UNSTARTED_WAIT_WORD_RE):
+def _wait_targets(unit):
     """What the unit waits on: each PR number the item says it waits on, None for a PR with no number and for a
     merge or landing it waits on with no PR reference. A wait is a waiting word before the PR or merge, or the PR as
     the subject of a clause that puts it ahead of the item ("must merge first", "blocks it"). Backticked text is
-    masked, so a symbol is no clause. A clause ends at a comma, a semicolon, a line end or a sentence end, so a PR in
-    the next sentence is no part of a wait."""
+    masked, so a symbol is no clause."""
     masked = re.sub(r"`[^`\n]*`", lambda m: "x" * len(m.group(0)), unit)
     targets = []
-    for clause in re.split(r"[;,\n]|\.(?=\s)", masked):
+    for clause in re.split(r"[;,\n]", masked):
         ordered = False
         for ref in _PR_REF_NAMED_RE.finditer(clause):
             if _orders_the_item(clause[ref.end():]):
@@ -1486,7 +1430,7 @@ def _wait_targets(unit, waits=_UNSTARTED_WAIT_WORD_RE):
                 ordered = True
         if not ordered and _MERGE_FIRST_RE.search(clause):
             targets.append(None)
-        wait = _first_wait(clause, waits)
+        wait = _UNSTARTED_WAIT_WORD_RE.search(clause)
         if not wait or any(not clause[r.end():wait.start()].strip() for r in _PR_REF_NAMED_RE.finditer(clause)
                            if r.end() <= wait.start()):
             continue  # no waiting word, or the PR itself is what waits ("PR #N awaits review before it merges")
@@ -1494,14 +1438,10 @@ def _wait_targets(unit, waits=_UNSTARTED_WAIT_WORD_RE):
         refs = list(_PR_REF_NAMED_RE.finditer(tail))
         if refs:
             for ref in refs:
-                if not (_answer_about_a_pr(tail[:ref.start()]) or _PR_MERGED_AT_RE.match(tail[ref.end():])
-                        or _outside_paren(tail[:ref.start()])):
+                if not (_answer_about_a_pr(tail[:ref.start()]) or _PR_MERGED_AT_RE.match(tail[ref.end():])):
                     targets.append(ref.group("a") or ref.group("b"))
-        else:
-            merge = _MERGE_WORD_RE.search(tail)
-            if (merge and not _waits_on_a_person(tail[:merge.start()]) and not _OWN_PART_RE.search(tail[:merge.start()])
-                    and not _outside_paren(tail[:merge.start()]) and not _own_merge(tail[:merge.start()])):
-                targets.append(None)
+        elif _MERGE_WORD_RE.search(tail) and not _waits_on_a_person(tail[:_MERGE_WORD_RE.search(tail).start()]):
+            targets.append(None)
     return targets
 
 
@@ -1530,7 +1470,7 @@ _NAME_WORDS = 3
 
 def _starts_item(clause):
     clause = clause[_LEAD_RE.match(clause).end():]
-    wait = _first_wait(clause)
+    wait = _UNSTARTED_WAIT_WORD_RE.search(clause)
     if not wait:
         return False
     name = re.findall(r"[\w#./-]+", clause[:wait.start()])
@@ -1588,14 +1528,14 @@ _GIVEN_BY_RE = re.compile(r"\b(?:by|under|per|since|because(?:\s+of)?)\b", re.I)
 _GIVEN_VERB_RE = re.compile(
     r"\s+(?:said|asked|typed|told|wrote|ruled|granted|named|mentioned|chose|picked|gave|stated|paused|froze|ordered"
     r"|approved|decided|answered)\b", re.I)
-_STAMP_AFTER_RE = re.compile(r"(?:['’]s)?\s*,?\s*\d{1,2}:\d{2}\b")
+_TIME_AFTER_RE = re.compile(r"(?:['’]s)?\s*,?\s*\d{1,2}:\d{2}\b")
 _OTHER_ACTS_RE = re.compile(r"\s*(?:for|on|until|till)\s+(.+?)\s+to\s+[a-z]+\b", re.I)
 
 
 def _owner_ref_given(tail, found, noun=False):
     """True when the owner reference in tail, found by a regex, is something he already gave, not a wait for it."""
     after = tail[found.end():]
-    if _STAMP_AFTER_RE.match(after):
+    if _TIME_AFTER_RE.match(after):
         return True
     if noun:  # "held by the ruling", "since the ruling"
         return bool(_GIVEN_BY_RE.search(tail[:found.start()]) and _GIVEN_BY_NOUN_RE.match(found.group(0)))
@@ -1616,23 +1556,41 @@ def _owner_only_receives(tail, found):
                 and not _JOINS_RE.search(before[other.end():]))  # "for the batch to finish and your pick" waits on him too
 
 
-def _waits_on_the_owner(unit, waits=_UNSTARTED_WAIT_WORD_RE):
+# A negated wait is no wait: "no lane waits on him", "does not need your pick", "needs no answer from you". The
+# negator stands up to two words before the waiting word, or between the waiting word and the owner reference.
+_NEGATOR = r"(?:no|nothing|nobody|never|not|cannot|\w+n['’]t)"
+_NEGATED_BEFORE_RE = re.compile(r"(?<![\w-])" + _NEGATOR + r"\s+(?:[\w'’-]+\s+){0,2}$", re.I)
+_NEGATED_BETWEEN_RE = re.compile(r"(?<![\w-])(?:no|nothing|nobody|none)(?![\w-])", re.I)
+
+
+_VERB_WAIT_RE = re.compile(r"(?:wait|await|needs?|depend|block|hold|held|pending)", re.I)
+
+
+def _negated(clause, wait, between):
+    """Only a verb-type waiting word is negated: "can't start until you pick" negates "start", so its "until" waits."""
+    if not _VERB_WAIT_RE.match(wait.group(0)):
+        return False
+    return bool(_NEGATED_BEFORE_RE.search(clause[:wait.start()]) or _NEGATED_BETWEEN_RE.search(between))
+
+
+def _waits_on_the_owner(unit):
     """True when a clause of the unit has a waiting word and then the owner, "you" or a noun that is his to give,
-    and the words are a wait for his answer, not words he already gave."""
+    and the words are a wait for his answer, not words he already gave and not a negated wait."""
     masked = re.sub(r"`[^`\n]*`", lambda m: "x" * len(m.group(0)), unit)
     for clause in re.split(r"[;\n]|\.(?=\s)", masked):
-        for wait in waits.finditer(clause):
-            if _is_noun_wait(clause, wait):
-                continue
+        for wait in _UNSTARTED_WAIT_WORD_RE.finditer(clause):
             tail = clause[wait.end():]
-            for found in _OWNER_NAME_RE.finditer(tail):
-                if not _owner_ref_given(tail, found) and not _owner_only_receives(tail, found):
+            names = list(_OWNER_NAME_RE.finditer(tail))
+            if any(_owner_ref_given(tail, found) for found in names):
+                continue  # "waits on your word (owner, 14:28 CST)": he gave it
+            for found in names:
+                if not _owner_only_receives(tail, found) and not _negated(clause, wait, tail[:found.start()]):
                     return True
             for found in _OWNER_NOUN_RE.finditer(tail):
                 before = tail[:found.start()]
                 lead = _NOUN_LEAD_RE.search(before) or (
                     found.group(0).lower() in ("pick", "choice") and _NOUN_LEAD_GAP_RE.search(before))
-                if lead and not _owner_ref_given(tail, found, noun=True):
+                if lead and not _owner_ref_given(tail, found, noun=True) and not _negated(clause, wait, before):
                     return True
     return False
 
@@ -1647,7 +1605,7 @@ _ASKED_ON_LINE_RE = re.compile(
     r"|\b" + _ASK_WORD + r"\b[^;.\n]{0,40}?\b" + _ASK_WHEN + r"|\b" + _ASK_WHEN + r"\b[^;.\n]{0,30}?\b" + _ASK_WORD + r"\b"
     r"|\b" + _ASK_WORD + r"\s+(?:\w+\s+){0,2}?(?:to|with|through|via)\s+(?:the\s+)?(?:triage|coordinator|orchestrator|parent|page)\b",
     re.I)
-_NO_ASK_RE = re.compile(r"[\s>*_(\-]*(?:none|nothing|nil|n/a|no\s+(?:input|questions?|asks?)|not\s+needed)\b", re.I)
+_NO_ASK_RE = re.compile(r"[\s>*_(\-]*(?:none|nothing|nil|n/a|no\s+(?:input|questions?|asks?|decisions?|blockers?|picks?|rulings?)|not\s+needed)\b", re.I)
 # A lane's Input Needed may start "None" and still hold the ask: an open question, a question mark, a "Say ..." line, a
 # need for a ruling or pick, or the ask sent up to its coordinator, triage or the page.
 _ASK_PRESENT_RE = re.compile(
@@ -1675,23 +1633,21 @@ ITEM_NAME_MAX = 140  # characters of the refused item that a refusal quotes
 
 
 def unstarted_problem(text, spawned, earlier=()):
-    """The refusal reason when a builder ran this turn and Next's `Unstarted:` line is missing, or when an item
-    in the line, in any turn, waits on another lane's merge, PR or landing with no code need (a symbol or a path)
-    and no measured conflict (a file), or waits on the owner with no ask shown. Each item is judged alone. A `none`
-    item that goes on is judged on what follows `none`. `earlier` holds the replies this one corrects, whose Input
-    Needed counts as shown. '' when the line is fine."""
+    """The refusal reason when a builder ran this turn and Next's `Unstarted:` line is missing, or an item
+    waits on another lane's merge, PR or landing with no code need (a symbol) and no measured conflict (a
+    file), or waits on the owner with no ask shown. The line is judged in every turn. Each item is judged alone. `earlier` holds
+    the replies this one corrects, whose Input Needed counts as shown. '' when the line is fine."""
     block = block_text(text, keep_indent=True)
     found = UNSTARTED_RE.search(block)
     if not found:
         return UNSTARTED_REASON if "builder" in spawned else ""
     for unit in _unstarted_units(_unstarted_item(block, found)):
-        none = _UNSTARTED_NONE_RE.match(unit)
-        waits = _NONE_WAIT_WORD_RE if none else _UNSTARTED_WAIT_WORD_RE
-        unit = unit[none.end():] if none else unit
-        targets = _wait_targets(unit, waits)
+        if _UNSTARTED_NONE_RE.match(unit):
+            continue
+        targets = _wait_targets(unit)
         if targets and not _checkable_wait(unit, targets):
             return UNSTARTED_FILE_REASON
-        if _waits_on_the_owner(unit, waits) and not _owner_was_asked(unit, text, earlier):
+        if _waits_on_the_owner(unit) and not _owner_was_asked(unit, text, earlier):
             return UNSTARTED_OWNER_REASON + ' The item: "%s"' % " ".join(unit.split())[:ITEM_NAME_MAX]
     return ""
 
@@ -1711,7 +1667,7 @@ KEEP_GOING_PROMISE, KEEP_GOING_WAIT = "promise", "wait"
 
 def _names_an_allowed_wait(line):
     """True when the line has a waiting word followed by the owner's answer or by a PR or merge it waits on."""
-    wait = _first_wait(line)
+    wait = _UNSTARTED_WAIT_WORD_RE.search(line)
     if not wait:
         return False
     return bool(_PERSON_WAIT_RE.search(line[wait.end():]) or _wait_targets(line))
