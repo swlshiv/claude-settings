@@ -630,6 +630,9 @@ RECORD_REL = os.path.join("docs", "decisions", "agent-model-cap.md")
 RECORD_HEAD = "| Point | Model | Effort |\n|---|---|---|\n"
 PROSE_ROW = ("| prose judge (`hooks/prose_judge.py`, PreToolUse on Edit and Write) "
              "| sonnet, through `decision_watch.invoke_model` | high |\n")
+# The model and effort the clone's record holds in case_j_a_pointer_with_no_record_reads_the_clone_row: neither the fallback's
+# (haiku, xhigh) nor the live prose row's (haiku, xhigh), so the call can only run on what the case wrote.
+CLONE_FIXTURE_MODEL, CLONE_FIXTURE_EFFORT = "opus", "low"
 RECORDED_CHILD = r"""
 import builtins, io, json, os, sys
 sys.path.insert(0, sys.argv[1])
@@ -641,6 +644,10 @@ def tracking_open(file, *args, **kwargs):
     return real_open(file, *args, **kwargs)
 builtins.open = tracking_open
 import decision_watch
+import guard_agent_spawn
+if os.environ.get("CHILD_CLONE"):
+    # The clone that holds the code is the folder that holds this file's hooks/: point it at an empty folder.
+    guard_agent_spawn.__file__ = os.path.join(os.environ["CHILD_CLONE"], "hooks", "guard_agent_spawn.py")
 def recorded_run(prompt, model, timeout, shape, effort):
     calls.append({"model": model, "effort": effort})
     return {"ok": True}, None
@@ -652,12 +659,16 @@ sys.stdout.write("\n" + json.dumps({"code": code, "calls": calls, "opened": open
 """
 
 
-def recorded_run(payload, config_dir):
+def recorded_run(payload, config_dir, clone=None):
     """Run the hook in a new interpreter with decision_watch's `_run_model` recorded, not run. CLAUDE_CONFIG_DIR is
-    `config_dir`, so the rules pointer it holds decides which model record the judge reads. Return (exit code, the recorded
-    result or None, stderr)."""
+    `config_dir`, so the rules pointer it holds decides which model record the judge reads. With `clone`, the clone that
+    holds the code is that folder, which holds no record; without it, the clone is this repository. Return (exit code, the
+    recorded result or None, stderr)."""
     raw = payload if isinstance(payload, str) else json.dumps(payload)
     env = dict(os.environ, CHILD_PAYLOAD=raw, CLAUDE_CONFIG_DIR=config_dir)
+    env.pop("CHILD_CLONE", None)
+    if clone is not None:
+        env["CHILD_CLONE"] = clone
     proc = subprocess.run([sys.executable, "-c", RECORDED_CHILD, HERE], env=env, capture_output=True, text=True,
                           encoding="utf-8", timeout=60)
     _, _, tail = proc.stdout.rpartition("\n")
@@ -696,8 +707,11 @@ def case_i_the_row_model_and_effort_reach_the_model_call():
 
 
 def case_j_an_unreadable_table_falls_back_and_says_so():
+    # The fallback runs only when BOTH sources are unreadable: the rules pointer holds no record, and the clone that holds
+    # the code is an empty folder (CHILD_CLONE). A readable clone is the next source, so this is the one both-unreadable case.
     from shared_names import MODEL_FAMILIES
-    _, result, err = recorded_run(decision_edit(), settings_config(None))
+    clone = tempfile.mkdtemp(dir=_test_temp.run_folder())
+    _, result, err = recorded_run(decision_edit(), settings_config(None), clone=clone)
     calls = (result or {}).get("calls") or []
     model = calls[0]["model"] if calls else None
     check("case_j_the_fallback_is_named_on_stderr", "fallback" in err.lower(),
@@ -706,6 +720,25 @@ def case_j_an_unreadable_table_falls_back_and_says_so():
     check("case_j_the_fallback_is_never_above_the_row_ceiling",
           model in MODEL_FAMILIES and MODEL_FAMILIES.index(model) <= MODEL_FAMILIES.index("haiku"),
           "the fallback model %r ranks above the prose judge row's haiku" % (model,))
+
+
+def case_j_a_pointer_with_no_record_reads_the_clone_row():
+    # The rules pointer holds no record, but the clone that holds the code does: the row's model runs, and no fallback is said.
+    # The clone's record is written here, with a model and effort that neither the fallback nor the live prose row holds, so a
+    # reader that fell back, or that read the live table, fails the call check.
+    clone = tempfile.mkdtemp(dir=_test_temp.run_folder())
+    record = os.path.join(clone, RECORD_REL)
+    os.makedirs(os.path.dirname(record))
+    with open(record, "w", encoding="utf-8") as handle:
+        handle.write(RECORD_HEAD + "| prose judge (`hooks/prose_judge.py`, PreToolUse on Edit and Write) "
+                     "| %s, through `decision_watch.invoke_model` | %s |\n" % (CLONE_FIXTURE_MODEL, CLONE_FIXTURE_EFFORT))
+    _, result, err = recorded_run(decision_edit(), settings_config(None), clone=clone)
+    calls = (result or {}).get("calls")
+    check("case_j_clone_row: no fallback line is said when the clone's record is readable", "fallback" not in err.lower(),
+          "the clone's record is readable, and stderr names the fallback: %r" % err)
+    check("case_j_clone_row: the call runs on the row's model and effort from the clone's record",
+          calls == [{"model": CLONE_FIXTURE_MODEL, "effort": CLONE_FIXTURE_EFFORT}],
+          "the model call got %r, not the clone's prose judge row %r" % (calls, (CLONE_FIXTURE_MODEL, CLONE_FIXTURE_EFFORT)))
 
 
 def case_k_a_skipped_path_reads_no_table():
@@ -730,6 +763,7 @@ def main():
                  case_g_one_kind_line_record_is_not_refused_for_a_kind_count,
                  case_i_the_row_model_and_effort_reach_the_model_call,
                  case_j_an_unreadable_table_falls_back_and_says_so,
+                 case_j_a_pointer_with_no_record_reads_the_clone_row,
                  case_k_a_skipped_path_reads_no_table):
         try:
             case()

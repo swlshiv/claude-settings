@@ -318,79 +318,94 @@ def source_files():
 
 
 def js_code_only(text):
-    """`text` with each comment, string, template literal and regex literal blanked to spaces, the quotes, the newlines and every
-    offset kept. A comment opener inside a string, a lone quote inside a comment and a multi-line template literal hide nothing and
-    open nothing (rule building-scanner-respects-strings)."""
-    out, n, i, last_char, word, last_word = list(text), len(text), 0, "", "", ""
+    """`text` with each comment, string, template literal's text and regex literal blanked to spaces, the quotes, the newlines and every
+    offset kept. The code of a template's `${}` stays as code, its `${` and `}` blanked. A comment opener inside a string, a lone quote
+    inside a comment and a multi-line template literal hide nothing and open nothing (rule building-scanner-respects-strings)."""
+    out, n = list(text), len(text)
 
     def blank(start, end):
         for k in range(start, min(end, n)):
             if out[k] != "\n":
                 out[k] = " "
 
-    while i < n:
-        c = text[i]
-        if c.isalnum() or c in "_$":
-            word += c
+    def template(i):
+        """The index just past the backtick that closes the template whose opening backtick is just before i."""
+        while i < n:
+            if text[i] == "\\":
+                blank(i, i + 2)
+                i += 2
+            elif text[i] == "`":
+                return i + 1
+            elif text[i:i + 2] == "${":
+                blank(i, i + 2)
+                i = code(i + 2, True)
+            else:
+                blank(i, i + 1)
+                i += 1
+        return n
+
+    def code(i, in_expr):
+        """Scan code from i. With in_expr, stop just past the `}` that closes the `${` it was opened by."""
+        last_char, word, last_word, depth = "", "", "", 0
+        while i < n:
+            c = text[i]
+            if c.isalnum() or c in "_$":
+                word += c
+                i += 1
+                continue
+            if word:
+                last_word, last_char, word = word, word[-1], ""
+            if c == "/" and text[i + 1:i + 2] == "/":
+                end = text.find("\n", i)
+                end = n if end < 0 else end
+                blank(i, end)
+                i = end
+                continue
+            if c == "/" and text[i + 1:i + 2] == "*":
+                end = text.find("*/", i + 2)
+                end = n if end < 0 else end + 2
+                blank(i, end)
+                i = end
+                continue
+            if c in "'\"":
+                j = i + 1
+                while j < n and text[j] != c and text[j] != "\n":
+                    j += 2 if text[j] == "\\" else 1
+                blank(i + 1, j)
+                i, last_char, last_word = min(j + 1, n), c, ""
+                continue
+            if c == "`":
+                i, last_char, last_word = template(i + 1), c, ""
+                continue
+            if c == "/" and (last_char == "" or last_char in "(,=:[!&|?{};" or last_word in JS_REGEX_AFTER and last_char.isalnum()):
+                j, in_class = i + 1, False
+                while j < n and text[j] != "\n":
+                    if text[j] == "\\":
+                        j += 2
+                        continue
+                    if text[j] == "[":
+                        in_class = True
+                    elif text[j] == "]":
+                        in_class = False
+                    elif text[j] == "/" and not in_class:
+                        break
+                    j += 1
+                blank(i, j + 1)
+                i, last_char, last_word = min(j + 1, n), "/", ""
+                continue
+            if in_expr and c == "{":
+                depth += 1
+            elif in_expr and c == "}":
+                if depth == 0:
+                    blank(i, i + 1)
+                    return i + 1
+                depth -= 1
+            if not c.isspace():
+                last_char = c
             i += 1
-            continue
-        if word:
-            last_word, word = word, ""
-        if c == "/" and text[i + 1:i + 2] == "/":
-            end = text.find("\n", i)
-            end = n if end < 0 else end
-            blank(i, end)
-            i = end
-            continue
-        if c == "/" and text[i + 1:i + 2] == "*":
-            end = text.find("*/", i + 2)
-            end = n if end < 0 else end + 2
-            blank(i, end)
-            i = end
-            continue
-        if c in "'\"":
-            j = i + 1
-            while j < n and text[j] != c and text[j] != "\n":
-                j += 2 if text[j] == "\\" else 1
-            blank(i + 1, j)
-            i, last_char, last_word = min(j + 1, n), c, ""
-            continue
-        if c == "`":
-            j, depth = i + 1, 0
-            while j < n:
-                if text[j] == "\\":
-                    j += 2
-                    continue
-                if text[j:j + 2] == "${":
-                    depth, j = depth + 1, j + 2
-                    continue
-                if text[j] == "}" and depth:
-                    depth -= 1
-                elif text[j] == "`" and not depth:
-                    break
-                j += 1
-            blank(i + 1, j)
-            i, last_char, last_word = min(j + 1, n), c, ""
-            continue
-        if c == "/" and (last_char == "" or last_char in "(,=:[!&|?{};" or last_word in JS_REGEX_AFTER and last_char.isalnum()):
-            j, in_class = i + 1, False
-            while j < n and text[j] != "\n":
-                if text[j] == "\\":
-                    j += 2
-                    continue
-                if text[j] == "[":
-                    in_class = True
-                elif text[j] == "]":
-                    in_class = False
-                elif text[j] == "/" and not in_class:
-                    break
-                j += 1
-            blank(i, j + 1)
-            i, last_char, last_word = min(j + 1, n), "/", ""
-            continue
-        if not c.isspace():
-            last_char = c
-        i += 1
+        return n
+
+    code(0, False)
     return "".join(out)
 
 
@@ -480,13 +495,29 @@ def constants_of(tree):
     return found
 
 
+def callee_name(node):
+    return node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else ""
+
+
+def model_aliases(tree):
+    """The names that stand for invoke_model in one source: `from x import invoke_model as home` and `home = x.invoke_model`."""
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            found.update(a.asname for a in node.names if a.name == "invoke_model" and a.asname)
+        elif isinstance(node, ast.Assign) and callee_name(node.value) in found | {"invoke_model"}:
+            found.update(t.id for t in node.targets if isinstance(t, ast.Name))
+    return found
+
+
 class CallScan(ast.NodeVisitor):
     """The invoke_model calls, the invoke_model definitions and the `--model` argument lists of one Python source, as (line, kind, text)
     findings, kind "red" or "unknown"."""
 
-    def __init__(self, rel, rows, by_file, modules, own):
+    def __init__(self, rel, rows, by_file, modules, own, aliases=frozenset()):
         self.rel, self.rows, self.by_file, self.modules, self.own = rel, rows, by_file, modules, own
-        self.found, self.params = [], []
+        self.aliases = aliases | {"invoke_model"}
+        self.found, self.params, self.scopes = [], [], []
 
     def add(self, node, kind, text):
         self.found.append((node.lineno, kind, text))
@@ -521,23 +552,38 @@ class CallScan(ast.NodeVisitor):
                 if arg.arg in ("model", "effort") and isinstance(default, ast.Constant) and isinstance(default.value, str):
                     self.add(node, "red", "def invoke_model types a default %s %r. The table holds it." % (arg.arg, default.value))
         self.params.append(names)
+        self.scopes.append(node)
         self.generic_visit(node)
+        self.scopes.pop()
         self.params.pop()
 
     visit_AsyncFunctionDef = visit_FunctionDef
 
     def visit_Call(self, node):
-        func = node.func
-        name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
-        if name == "invoke_model":
-            self.check_call(node)
+        """A call of invoke_model, or of anything that is handed it (a pool's submit): the carrying call's keywords are the model call's."""
+        if callee_name(node.func) in self.aliases:
+            self.check_call(node, 0)
+        else:
+            for index, arg in enumerate(node.args):
+                if callee_name(arg) in self.aliases:
+                    self.check_call(node, index + 1)
+                    break
         self.generic_visit(node)
 
-    def check_call(self, node):
-        keywords = {kw.arg: kw.value for kw in node.keywords}
-        if None in keywords or any(isinstance(arg, ast.Starred) for arg in node.args):
-            self.add(node, "unknown", "invoke_model call passes *args or **kwargs, so its row and model cannot be read")
-            return
+    def own_spread(self, node):
+        """(opaque, forwards): whether the call spreads an *args or **kwargs that is not its own function's, and whether it spreads its
+        function's own (a wrapper hands its caller's arguments on; its callers are judged)."""
+        own = self.scopes[-1].args if self.scopes else None
+        mine = (own.vararg.arg if own and own.vararg else None, own.kwarg.arg if own and own.kwarg else None)
+        spread = [(a.value, mine[0]) for a in node.args if isinstance(a, ast.Starred)]
+        spread += [(kw.value, mine[1]) for kw in node.keywords if kw.arg is None]
+        opaque = any(not (isinstance(value, ast.Name) and value.id == name) for value, name in spread)
+        return opaque, bool(spread) and not opaque
+
+    def check_call(self, node, skip):
+        args = node.args[skip:]
+        keywords = {kw.arg: kw.value for kw in node.keywords if kw.arg}
+        opaque, forwards = self.own_spread(node)
         red = []
         for field in ("model", "effort"):
             if field in keywords:
@@ -546,13 +592,16 @@ class CallScan(ast.NodeVisitor):
                     self.add(node, "unknown", "invoke_model call's %s is no literal, so it cannot be read" % field)
                 else:
                     red.append("types its %s%s. The row holds it" % (field, " " + repr(value) if kind == "literal" else ""))
-        for extra in node.args[1:]:
-            kind, value = self.resolve(extra)
+        for extra in args[1:]:
+            kind, value = self.resolve(extra) if not isinstance(extra, ast.Starred) else ("unknown", None)
             if kind != "unknown":
                 red.append("types an argument %r after the prompt. The row holds the model and effort" % (value,))
+        if opaque:
+            self.add(node, "unknown", "invoke_model call passes *args or **kwargs, so its row and model cannot be read")
         key = keywords.get("row")
         if key is None:
-            red.append("names no row (row='<its key>')")
+            if not (opaque or forwards):
+                red.append("names no row (row='<its key>')")
         elif isinstance(key, ast.Constant) and isinstance(key.value, str):
             if key.value.lower() not in self.rows:
                 red.append("names row %r, which the model table does not hold" % key.value)
@@ -579,10 +628,17 @@ class CallScan(ast.NodeVisitor):
                 self.add(node, "unknown", "`%s` argument's model is no literal, so it cannot be read" % MODEL_ARGV_FLAG)
                 continue
             rows = self.by_file.get(self.rel)
+            named = self.named_rows()
+            rows = [self.rows[key][0].lower() for key in named] if named and rows else rows  # a call that names its row meets that row only
             if not rows:
                 self.add(node, "red", "`%s %s` is a model call, and no row of the model table names this file." % (MODEL_ARGV_FLAG, value))
             elif str(value).lower() not in rows:
                 self.add(node, "red", "`%s %s` differs from its row, which says %s." % (MODEL_ARGV_FLAG, value, " or ".join(rows)))
+
+    def named_rows(self):
+        """The row keys that a string literal of the function around the call spells; none outside a function."""
+        return sorted({n.value.lower() for n in ast.walk(self.scopes[-1]) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                       and n.value.lower() in self.rows}) if self.scopes else []
 
 
 # THE NAMED EXCEPTIONS (decision agent-model-cap, owner 15:39 CST Dec 12, 2026). A model or effort that code must hold because no pointer
@@ -1118,7 +1174,7 @@ def judge_call_problems():
         parsed.append((rel, tree))
         modules.setdefault(os.path.splitext(os.path.basename(rel))[0], constants_of(tree))
     for rel, tree in parsed:
-        scan = CallScan(rel, rows, by_file, modules, constants_of(tree))
+        scan = CallScan(rel, rows, by_file, modules, constants_of(tree), model_aliases(tree))
         scan.visit(tree)
         for line, kind, text in sorted(scan.found):
             (red if kind == "red" else unknown).append("%s:%d: %s%s" % (rel, line, "unknown: " if kind == "unknown" else "", text))

@@ -1313,6 +1313,50 @@ class JudgeCalls(unittest.TestCase):
         self.assertTrue(names_line(out, "hooks/judge.py", line_of(red, "invoke_model(")), "the red call is not named: %r" % out)
         self.assertTrue(names_line(out, "hooks/other.py", line_of(unknown, "invoke_model(")), "the unknown call is not named: %r" % out)
 
+    def test_typed_model_on_a_call_through_an_import_alias_is_red(self):
+        # `home` is invoke_model under another name. Its *args is the wrapper's own, so the typed model is the one finding.
+        text = ("from decision_watch import invoke_model as home\n\n\ndef invoke_model(*args, **kwargs):\n"
+                "    return home(*args, model='x')\n")
+        code, out = run_root(self.root(text))
+        self.assert_red_at(code, out, "hooks/judge.py", text, "home(")
+
+    def test_pool_submit_that_types_a_model_is_red(self):
+        # A reference handed to another call is a model call: the carrying call's keywords are the model call's.
+        text = ("import decision_watch\n\n\ndef judge(pool, prompt):\n"
+                "    return pool.submit(decision_watch.invoke_model, prompt, model='haiku', row='prose judge')\n")
+        code, out = run_root(self.root(text))
+        self.assert_red_at(code, out, "hooks/judge.py", text, "submit(")
+
+    def test_pool_submit_that_names_its_row_and_no_model_is_clean(self):
+        # A control: the same submit with the row and no model passes.
+        code, out = run_root(self.root("import decision_watch\n\n\ndef judge(pool, prompt):\n"
+                                       "    return pool.submit(decision_watch.invoke_model, prompt, row='prose judge')\n"))
+        self.assertEqual((code, out), (0, ""), "a pool submit that names its row fails the check: %r" % out)
+
+    def test_argv_model_meets_only_the_row_its_function_names(self):
+        # Two rows name one file with two models. The function spells `alpha judge`, so its `sonnet` differs from that row's haiku.
+        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku"), judge_row("beta judge", "hooks/judge.py", model="sonnet"))
+        text = ("def alpha(prompt):\n    return ['claude', '-p', '--model', 'sonnet', '--name', 'alpha judge']\n\n\n"
+                "def beta(prompt):\n    return ['claude', '-p', '--model', 'sonnet', '--name', 'beta judge']\n")
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
+        self.assertEqual(code, 1, "an argv model that differs from the row its function names passes: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "'--model'")), "the argv model is not named: %r" % out)
+
+    def test_argv_model_that_its_function_names_row_states_passes(self):
+        # A control: the function that spells `alpha judge` carries that row's model.
+        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku"), judge_row("beta judge", "hooks/judge.py", model="sonnet"))
+        text = "def alpha(prompt):\n    return ['claude', '-p', '--model', 'haiku', '--name', 'alpha judge']\n"
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
+        self.assertEqual((code, out), (0, ""), "an argv model that matches the row its function names fails: %r" % out)
+
+    def test_spread_that_is_not_the_wrappers_own_is_unknown(self):
+        # A spread of a value the function does not own cannot be read, so the call is unknown, never a pass.
+        text = ("import decision_watch\n\n\ndef judge(prompt, rows):\n"
+                "    return decision_watch.invoke_model(*rows, row='prose judge')\n")
+        code, out = run_root(self.root(text))
+        self.assertEqual(code, 2, "a spread that is not the wrapper's own is not unknown: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "invoke_model(")), "the unknown call is not named: %r" % out)
+
     def test_model_word_in_a_comment_docstring_test_file_or_testing_folder_is_no_call(self):
         # A control: text that looks like a call is no call. Only the ast call counts, and test files are not scanned.
         text = ('"""Docstring: decision_watch.invoke_model(prompt, model="haiku")."""\n'
@@ -1372,10 +1416,13 @@ class ModCopies(unittest.TestCase):
         self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
 
     def test_comment_opener_inside_a_string_does_not_hide_the_mod_call(self):
-        text = self.mod("'sonnet'", lines=('  const url = "http://example.test";',))
-        code, out = self.run_mod(text)
-        self.assertEqual(code, 1, "a `//` inside a string hides the mod call: %r" % out)
-        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+        # `//` and `/*` inside a string are text: an opener there must open no comment that hides the call after it.
+        for line, opener in (('  const url = "http://example.test";', "//"), ('  const glob = "src/*.js";', "/*")):
+            with self.subTest(opener=opener):
+                text = self.mod("'sonnet'", lines=(line,))
+                code, out = self.run_mod(text)
+                self.assertEqual(code, 1, "a `%s` inside a string hides the mod call: %r" % (opener, out))
+                self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
 
     def test_lone_quote_in_a_comment_does_not_hide_the_mod_call(self):
         text = self.mod("'sonnet'", lines=("  // don't send this text",))
@@ -1383,11 +1430,38 @@ class ModCopies(unittest.TestCase):
         self.assertEqual(code, 1, "a lone quote in a comment hides the mod call: %r" % out)
         self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
 
+    def test_lone_quote_in_template_text_does_not_hide_the_mod_call(self):
+        # The apostrophe is text of a template literal, so it opens no string: the call after it on the same line is read.
+        text = ("export default function register($) {\n"
+                "  const doc = `don't`; const r = $.model.complete({ model: 'sonnet', prompt: 'p', maxTokens: 20 });\n"
+                "  return r;\n}\n")
+        code, out = self.run_mod(text)
+        self.assertEqual(code, 1, "a lone quote in a template's text hides the mod call on its line: %r" % out)
+        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+
     def test_model_call_text_in_a_multi_line_template_literal_is_no_call(self):
         # A control: the call's text inside a template literal is data, not a call.
         text = ("export default function register($) {\n  const doc = `\n  $.model.complete({ model: 'sonnet' })\n`;\n"
                 "  return doc;\n}\n")
         self.assertEqual(self.run_mod(text, rows=()), (0, ""))
+
+    def test_slash_after_a_name_divides_and_the_call_on_its_line_is_read(self):
+        # `n / 2` is a division, not a regex: the call that follows it on the same line is read and compared with its row.
+        text = ("export default function register($) {\n"
+                "  const ratio = n / 2; const r = $.model.complete({ model: 'sonnet', prompt: 'p', maxTokens: 20 });\n"
+                "  return r;\n}\n")
+        code, out = self.run_mod(text)
+        self.assertEqual(code, 1, "a division after a name hides the mod call on its line: %r" % out)
+        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+
+    def test_call_inside_a_template_substitution_is_read(self):
+        # The code of a template's ${} is code, so a call in it is read and compared with its row.
+        text = ("export default function register($) {\n"
+                "  const doc = `ask ${ $.model.complete({ model: 'sonnet', prompt: 'p', maxTokens: 20 }) } now`;\n"
+                "  return doc;\n}\n")
+        code, out = self.run_mod(text)
+        self.assertEqual(code, 1, "a call in a template's ${} is not read: %r" % out)
+        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
 
     def test_mod_model_from_a_variable_is_unknown(self):
         text = self.mod("out.model")
@@ -1419,6 +1493,74 @@ class JudgeRowFiles(unittest.TestCase):
         code, out = run_root(root)
         self.assertEqual(code, 1, "a judge row whose file is gone passes: %r" % out)
         self.assertTrue(names(out, "agent-model-cap.md", "hooks/gone_judge.py"), "the gone row is not named: %r" % out)
+
+
+class NamedExceptions(unittest.TestCase):
+    """exception_problems: each entry of NO_POINTER_EXCEPTIONS is a copy that no pointer can keep equal to its row. The check
+    fails an entry whose file, name or row is gone, and a constant whose value differs from its row, each as file:line.
+    A fixture folder holds one file. The constant sits on line 201, after 200 filler lines, so the file:line the check
+    prints is checked, not just its text. The entries and rows are passed in, so each case fixes one thing. A copy that
+    cannot be a pointer is a named exception, kept in line by this check."""
+    KEY = "judge fallback"
+    FILE = "hooks/guard_agent_spawn.py"  # the entries' own spelling: a forward slash, as the check's messages print it
+    MODEL = (FILE, "JUDGE_FALLBACK_MODEL", "no pointer can work there", KEY, "model")
+    EFFORT = (FILE, "JUDGE_FALLBACK_EFFORT", "no pointer can work there", KEY, "effort")
+    ROWS = {KEY: ("haiku", "xhigh")}
+
+    @staticmethod
+    def source(model="'haiku'", effort="'xhigh'", names=("model", "effort")):
+        lines = ["# filler %03d" % number for number in range(200)]
+        if "model" in names:
+            lines.append("JUDGE_FALLBACK_MODEL = %s" % model)
+        if "effort" in names:
+            lines.append("JUDGE_FALLBACK_EFFORT = %s" % effort)
+        return "\n".join(lines) + "\n"
+
+    def problems(self, text, entries, rows=None, rel=FILE):
+        root = tempfile.mkdtemp(dir=RUN_FOLDER)
+        if text is not None:
+            write_files(root, {rel: text})
+        with mock.patch.object(C, "ROOT", root):
+            return C.exception_problems(self.ROWS if rows is None else rows, entries)
+
+    def test_equal_model_and_effort_pass(self):
+        # A control: both constants equal their row, so no line is said.
+        self.assertEqual(self.problems(self.source(), (self.MODEL, self.EFFORT)), [])
+
+    def test_model_that_differs_from_its_row_is_red_with_file_and_line(self):
+        text = self.source(model="'sonnet'")
+        problems = self.problems(text, (self.MODEL,))
+        line = line_of(text, "JUDGE_FALLBACK_MODEL =")[0]
+        self.assertEqual(len(problems), 1, "a model that differs from its row gives %r" % problems)
+        self.assertTrue(problems[0].startswith("%s:%d: " % (self.FILE, line)),
+                        "the differing model is not named file:line %s:%d: %r" % (self.FILE, line, problems))
+
+    def test_effort_that_differs_from_its_row_is_red_with_file_and_line(self):
+        text = self.source(effort="'low'")
+        problems = self.problems(text, (self.EFFORT,))
+        line = line_of(text, "JUDGE_FALLBACK_EFFORT =")[0]
+        self.assertEqual(len(problems), 1, "an effort that differs from its row gives %r" % problems)
+        self.assertTrue(problems[0].startswith("%s:%d: " % (self.FILE, line)),
+                        "the differing effort is not named file:line %s:%d: %r" % (self.FILE, line, problems))
+
+    def test_gone_name_is_red_and_names_the_constant(self):
+        text = self.source(names=("effort",))
+        problems = self.problems(text, (self.MODEL,))
+        self.assertEqual(len(problems), 1, "a gone name gives %r" % problems)
+        self.assertTrue("JUDGE_FALLBACK_MODEL" in problems[0] and "is gone from" in problems[0] and self.FILE in problems[0],
+                        "the gone name is not said: %r" % problems)
+
+    def test_gone_file_is_red_and_names_the_file(self):
+        problems = self.problems(None, (self.MODEL,))
+        self.assertEqual(len(problems), 1, "a gone file gives %r" % problems)
+        self.assertTrue("cannot be read" in problems[0] and self.FILE in problems[0],
+                        "the gone file is not said: %r" % problems)
+
+    def test_gone_row_is_red_and_names_the_row(self):
+        problems = self.problems(self.source(), (self.MODEL,), rows={})
+        self.assertEqual(len(problems), 1, "a gone row gives %r" % problems)
+        self.assertTrue("does not hold" in problems[0] and self.KEY in problems[0],
+                        "the gone row is not said: %r" % problems)
 
 
 def overlay_without_rows(paths):
