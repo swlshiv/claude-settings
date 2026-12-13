@@ -2547,8 +2547,8 @@ class ClaudeMdFlag(Env):
         self.assert_flagged(rc, out, ".Claude/claude.md", "Output-Styles/A.md")
 
     PAGE_PATH = "skills/waiting-page/page.html"
-    # Decision page-stale-publish, owner ruling of 13:17 CST Dec 13, 2026: each repo's page writer republishes its own page. The
-    # merging session republishes only its own repo's page, and only when it is that writer. The line is pinned word for word.
+    # Decision page-stale-publish: each repo's page writer republishes its own page. The merging session republishes only its
+    # own repo's page, and only when it is that writer. The line is pinned word for word.
     PAGE_LINE = ('merge: #7 changes skills/waiting-page/page.html: each repo\'s page writer republishes its own waiting page. '
                  'If this session is that writer, republish only this repo\'s page now (skill waiting-page, "Update a repo\'s pages"), '
                  'and put "republished: <pages>" or a reason in the report.')
