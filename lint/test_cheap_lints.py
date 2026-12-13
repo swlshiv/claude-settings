@@ -430,6 +430,32 @@ class RecordsBodyRead(unittest.TestCase):
                 self.assertFalse([v for v in verdicts(lines) if v[1] == RECORDS_STEP], "the records step has a verdict line with %s, so it ran: %r" % (label, lines))
                 self.assertEqual(rc, 0, "exit %d with %s: the records step is not counted, so want 0" % (rc, label))
 
+    def test_a_git_that_cannot_start_for_the_branch_read_is_unknown_and_not_a_detached_head(self):  # red on the old code: the branch read takes the error for a detached HEAD
+        """The branch read of open_pr_body is one git start. When git cannot start, the not-run line says unknown and never a detached HEAD, and
+        gh is not read. The stand-in makes that one start raise (every other call is the tool's own), then runs bin/cheap-lints as CPU_DISK_STAND_IN does."""
+        stand_in = (
+            "import sys\n"
+            "sys.path.insert(0, %r)\n"
+            "import _nowindow\n"
+            "_real_run = _nowindow.run\n"
+            "def _run(argv, *a, **kw):\n"
+            "    if list(argv)[:3] == ['git', 'branch', '--show-current']:\n"
+            "        raise FileNotFoundError(2, 'git cannot be started')\n"
+            "    return _real_run(argv, *a, **kw)\n"
+            "_nowindow.run = _run\n"
+            "exec(compile(%r, 'cpu_disk_stand_in', 'exec'))\n"
+        ) % (os.path.join(ROOT, "hooks"), CPU_DISK_STAND_IN)
+        case = new_case()
+        repo = make_fixture(case, config_text(["Pass one", RECORDS_STEP]))
+        done = subprocess.run([sys.executable, "-c", stand_in, CHEAP], cwd=repo, env=git_env(case, ("pr", PR_BODY_TEXT)), stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, encoding="utf-8", timeout=120)
+        lines = done.stdout.splitlines()
+        not_run = [line for line in lines if RECORDS_STEP in line and "not run" in line]
+        self.assertTrue(not_run, "no not-run line for the records step when git cannot start: %r" % lines)
+        self.assertNotIn("detached HEAD", not_run[0], "a git that cannot start reads as a detached HEAD: %r" % not_run[0])
+        self.assertIn("(unknown: ", not_run[0], "the not-run line for a git that cannot start does not say unknown: %r" % not_run[0])
+        self.assertEqual(gh_calls(case), [], "gh was read after git could not start the branch read: %r" % gh_calls(case))
+
 
 DIFF_READY = ["Pass one", "Pass two", "Fail one", "other:Other pass"]  # merge.readyChecks of the diff cases; Fail one is the row --diff must skip
 DIFF_ROWS = ["Pass two", "other:Other pass"]  # merge.readyDiffChecks of the same cases: passing rows, a subset of DIFF_READY
