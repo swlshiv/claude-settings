@@ -1690,12 +1690,16 @@ class ModelNameRed(unittest.TestCase):
 
     def test_quoted_model_in_yaml_is_red_at_its_line(self):
         # A `#` inside a quoted string, and `a#b`, open no comment, so the model name after either is a value and is red at its
-        # line. Each row runs at the short and the full-size state.
-        rows = ('model: "sonnet"', 'note: "a # b", model: "sonnet"', 'note: a#b, model: "sonnet"')
+        # line. A typed name with no quote (`model: opus`) is a value too, and so is the word after `--model` in a shell file, and
+        # a `#` inside a quoted string does not hide it. Each row runs at the short and the full-size state.
+        rows = ('model: "sonnet"', 'note: "a # b", model: "sonnet"', 'note: a#b, model: "sonnet"', "model: opus")
         for size, filler in SIZES:
             for row in rows:
                 with self.subTest(size=size, row=row):
                     self.red_at(".github/workflows/probe.yml", py_sized("name: probe\n%s\n" % row, filler), row, entries=())
+            for body in ('claude -p --model haiku "$PROMPT"', 'note="a # --model haiku"'):
+                with self.subTest(size=size, row=body):
+                    self.red_at("scripts/probe.sh", py_sized(body + "\n", filler), body, entries=())
 
     def test_settings_key_outside_the_table_is_red(self):
         code, out = run_names(names_root({"settings.json": '{"env": {"NEW_JUDGE_MODEL": "haiku"}}\n'}), entries=())
