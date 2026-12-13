@@ -449,8 +449,8 @@ AH_ENDED_REPLY = ("MISSING\n- `#40001` open PR with no line in the handoff\n- `%
 @ah_timed
 def _ah_stop_requires_ended_agent_token():
     """RED: a MISSING token that names a background agent which has ended is still required at Stop, listed as MISSING and
-    not as a running agent. The reply's `#40001` token blocks too (the control). Red on the head code, which drops an ended
-    agent's token from the MISSING list."""
+    not as a running agent. The reply's `#40001` token blocks too (the control). A guard that drops an ended agent's
+    token from the MISSING list fails this case."""
     # scan_jobs counts a background agent only with status async_launched, so the agent's launch carries it.
     launch = ah_line("user", [{"type": "tool_result", "tool_use_id": "w1", "content": "Async agent launched. agentId: " + AH_ENDED_AGENT}],
                      AH_RUNNING, toolUseResult={"isAsync": True, "status": "async_launched", "agentId": AH_ENDED_AGENT})
