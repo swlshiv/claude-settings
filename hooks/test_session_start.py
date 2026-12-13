@@ -598,14 +598,14 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertNotIn("cs-build:batch-runner", take[0], "the hat-lease sentence names a tag as the proof: %r" % take[0])
 
     # Session tags are retired. The tier line tells no session to set one.
-    def test_the_tier_line_tells_no_session_to_set_a_tag(self):
+    def test_the_session_role_line_tells_no_session_to_set_a_tag(self):
         line = hook_role_line()
         self.assertNotIn("set_session_tags", line, "the tier line tells a session to set a session tag")
         self.assertNotIn("tags itself", line, "the tier line tells a session to tag itself")
 
     # A lane is named by its parent_session_id or its title, never by a tag. Every sentence
     # that names a lane session passes names_a_lane, which reads neither a tag nor the words of an old form.
-    def test_every_lane_session_sentence_names_a_parent_or_a_title_and_no_tag(self):
+    def test_every_lane_sentence_names_a_parent_or_a_title_and_no_tag(self):
         told = [s for s in sentences(hook_role_line()) if "lane session" in s]
         self.assertTrue(told, "scope: no sentence of the tier line names a lane session")
         for sentence in told:
