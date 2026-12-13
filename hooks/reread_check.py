@@ -418,7 +418,8 @@ def audit_silent(payload, spawned, agent):
 
 def audit_held(payload):
     """(state, handoff path, audit agent id) for the main session's call while its audit flag reads `sent` or `paused`.
-    A paused flag reads no transcript. A sent one reads it once (audit_state) and acts on the outcome:
+    A paused flag reads no transcript. A sent one that is gone at the read-write open (a parallel check cleared it) gives
+    ("", "", None) and writes nothing. Else it reads the transcript once (audit_state) and acts on the outcome:
       reported or gone (a reply, the agent's `completed` notice, or no spawn after the last compact_boundary):
         audit_clear, and ("", "", None);
       denied (the spawn's own result is an error): the flag is written back as owed, and ("owed", path, None);
@@ -440,8 +441,11 @@ def audit_held(payload):
             return ("paused", ph.handoff_path(sid), None)
         if state != AUDIT_SENT:
             return none
-        with open(ph.audit_flag_path(sid), "r+b"):
-            pass   # raises on a flag that refuses a write: audit_pause could not record a pause there, so fail closed
+        try:
+            with open(ph.audit_flag_path(sid), "r+b"):
+                pass   # raises on a flag that refuses a write: audit_pause could not record a pause there, so fail closed
+        except FileNotFoundError:
+            return none   # a parallel check cleared the flag, so there is no hold: a pause write would recreate it
         path = payload.get("transcript_path")
         outcome, spawned, agent = audit_state(path) if isinstance(path, str) and path else ("unreadable", None, None)
         if outcome == "denied":
