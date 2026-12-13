@@ -818,10 +818,10 @@ def _heavy_suites():
 
 
 RUNNER_MODULES = {"unittest.py": "unittest", "pytest.py": "pytest"}   # what `_script_operand` reads `-m unittest` and `-m pytest` as
-# Each test runner's flags that take their value as the next word, so the value is no test file. `-s` and `-c` take none in either runner (pytest `-s` is no
-# capture; unittest `-c` is --catch), and unittest's `-s` only follows `discover`, a form `_suite_runs` does not read. A flag left out only leaves its value
-# read as one more operand, which names no listed file.
-PYTEST_VALUE_FLAGS = ("-k", "-m", "-p", "-o", "-n", "--deselect", "--ignore", "--rootdir", "--maxfail", "--junitxml", "--durations")
+# Each test runner's flags that take their value as the next word, so the value is no test file. `-s` takes none in either runner (pytest `-s` is no capture;
+# unittest's only follows `discover`, a form `_suite_runs` does not read), and unittest `-c` is --catch. pytest `-c FILE` takes a config file. A flag left
+# out only leaves its value read as one more operand, which names no listed file.
+PYTEST_VALUE_FLAGS = ("-k", "-m", "-p", "-c", "-o", "-n", "--deselect", "--ignore", "--rootdir", "--maxfail", "--junitxml", "--durations")
 UNITTEST_VALUE_FLAGS = ("-k", "-p", "-t", "--durations")
 TEST_RUNNER_VALUE_FLAGS = {"pytest": PYTEST_VALUE_FLAGS, "unittest": UNITTEST_VALUE_FLAGS}
 RUNNER_NO_CASE_FLAGS = ("--collect-only", "--co", "-h", "--help")   # a run of the runner that runs no case
