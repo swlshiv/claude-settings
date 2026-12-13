@@ -127,6 +127,9 @@ ROLE_FIRST_WORD = re.compile(r"\W*([A-Za-z]+)")
 ROLE_PARENTHETICAL = re.compile(r"\([^)]*\)")
 ROLE_DEFAULT = "general-purpose"
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")  # the words an effort cell or an `effort:` key can hold
+# The cells that say a row sets no effort (`model default: the call passes no effort`, `none set: ...`, `session default: ...`, `n/a`).
+# An effort cell that starts with neither a level nor one of these is a typo, and lint/check_agent_models.py (judge_row_problems) says so.
+NO_EFFORT_CELL = re.compile(r"\W*(?:model default|session default|none set|default|n/a)\b", re.IGNORECASE)
 # A reviewer brief whose round has a round row above the reviewer's row (a `Round N of 3` marker, a guard marker line, a
 # fix verifier brief) may run on that row's model: role_round_table reads the rows, and ROLE_ROUND_FALLBACK stands in for any row the
 # record does not hold. A reviewer whose brief's first non-blank line starts with FIX_CHECK_MARKER (a fix verifier) runs its fix verifier row.

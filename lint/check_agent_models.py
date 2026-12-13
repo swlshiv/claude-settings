@@ -513,6 +513,25 @@ def effort_problem(typed, rows):
     return "its row says %s" % " or ".join(efforts)
 
 
+def untyped_effort_problem(rows):
+    """What the rows say that a call which passes no effort differs from ("its row says xhigh"), or "" when a row sets none. `rows` is
+    [(model, effort)], the rows a call is held to."""
+    if not rows or any(effort is None for _model, effort in rows):
+        return ""
+    return "its row says %s" % " or ".join(sorted({effort for _model, effort in rows}))
+
+
+def effort_cell_problem(cell):
+    """Why a judge row's Effort cell is neither an effort level nor a no-effort cell (`model default: ...`, `none set: ...`), or "". The guard
+    reads a cell with no level as "no effort", so a typo (`xhgih`) would change the call in silence."""
+    text = cell.replace("`", "")
+    word = _spawn.ROLE_FIRST_WORD.match(text)
+    if (word and word.group(1).lower() in _spawn.EFFORT_LEVELS) or _spawn.NO_EFFORT_CELL.match(text):
+        return ""
+    return "its effort cell %r starts with neither an effort level (%s) nor a no-effort cell (`model default`, `session default`, `none set`, `n/a`)" % (
+        cell, ", ".join(_spawn.EFFORT_LEVELS))
+
+
 def judge_call_rows():
     """({key: (model, effort)}, {file path: [(model, effort) of the rows that name it, lower case]}, [problems]) of the model record, or (None, {}, []) when
     it cannot be read (role_list_problems says so). A row names a file in a backticked path of its first cell. A row that is a call's row
@@ -524,12 +543,17 @@ def judge_call_rows():
     record = os.path.join(ROOT, LANE_RECORD)
     for key, model, effort, row in cells:
         rows.setdefault(key, (model, effort))
+        named_file = False
         for token in PATH_TOKEN.findall(row[0]):
             if "/" not in token and not FILE_SUFFIX.search(token):
                 continue
+            named_file = True
             by_file.setdefault(token, []).append((model.lower(), effort))
             if any(word in row[1] for word in JUDGE_CALL_WORDS) and not os.path.exists(os.path.join(ROOT, token)):
                 problems.append("%s: judge row %r names %s, which does not exist." % (record, key, token))
+        cell_problem = effort_cell_problem(row[2]) if named_file else ""
+        if cell_problem:
+            problems.append("%s: judge row %r: %s." % (record, key, cell_problem))
     return rows, by_file, problems
 
 
@@ -716,7 +740,10 @@ class CallScan(ast.NodeVisitor):
             if not (isinstance(element, ast.Constant) and isinstance(element.value, str)):
                 continue
             if element.value == flag and index + 1 < len(node.elts):
-                found.append(node.elts[index + 1])
+                after = node.elts[index + 1]
+                if isinstance(after, ast.Constant) and isinstance(after.value, str) and after.value.startswith("--"):
+                    continue  # a list of flag names (`("--model", "--effort")`), no command line: the next word is another flag, no value
+                found.append(after)
             elif element.value.startswith(flag + "="):
                 found.append(ast.copy_location(ast.Constant(value=element.value[len(flag) + 1:]), element))
         return found
@@ -744,6 +771,10 @@ class CallScan(ast.NodeVisitor):
                 self.add(node, "red", "`%s %s` is a model call, and no row of the model table names this file." % (MODEL_ARGV_FLAG, value))
             elif str(value).lower() not in {model for model, _ in rows}:
                 self.add(node, "red", "`%s %s` differs from its row, which says %s." % (MODEL_ARGV_FLAG, value, " or ".join(sorted({model for model, _ in rows}))))
+        if models and not efforts and rows and not any(self.handed_on(nxt) for nxt in models):
+            problem = untyped_effort_problem([row for row in rows if row[0] in typed] or rows)  # a command line with a model and no effort flag
+            if problem:
+                self.add(node, "red", "`%s` is typed and `%s` is not, and %s." % (MODEL_ARGV_FLAG, EFFORT_ARGV_FLAG, problem))
         for nxt in efforts:
             if self.handed_on(nxt):
                 continue  # the one model caller passes the effort it was handed; its callers are judged
@@ -842,11 +873,16 @@ def judge_call_problems():
                     unknown.append("%s: unknown: this mod call's effort is no string literal, so it cannot be compared with its row." % where)
                 elif effort is not UNTYPED and not named and model is None:
                     red.append("%s: this mod call types effort %r, and no row of the model table names this file." % (where, effort))
-                elif effort is not UNTYPED and named:
+                elif named:
                     held = [row for row in named if model is None or row[0] == str(model).lower()] or named
-                    problem = effort_problem(effort, held)
-                    if problem:
-                        red.append("%s: this mod call types effort %r, and %s." % (where, effort, problem))
+                    if effort is UNTYPED:
+                        problem = untyped_effort_problem(held)
+                        if problem:
+                            red.append("%s: this mod call passes no effort, and %s." % (where, problem))
+                    else:
+                        problem = effort_problem(effort, held)
+                        if problem:
+                            red.append("%s: this mod call types effort %r, and %s." % (where, effort, problem))
             continue
         try:
             tree = ast.parse(text)
