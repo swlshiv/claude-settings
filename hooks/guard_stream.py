@@ -1097,10 +1097,11 @@ LONG_SUITE_DRAFT = ("The draft pull request's run runs the whole file for a chan
                     "A lane with no draft pull request open opens its own first.")
 LONG_SUITE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
                     "only the merge queue's full run does, so the cases you run by name are your proof until then.")
-# The red run of a file that takes no case name is its draft run on the old product code, so a test-author pushes the test-only commit first. The trailer
+# The red run of a file that takes no case name and no narrowing flag is its draft run on the old product code, so a test-author pushes the test-only commit first. The trailer
 # forms are read by lint/check_red_run.py (`ci_pending_gaps`); the owner ruled long runs go to CI (decision lanes-run-no-full-ci-job, 17:38 CST Dec 12 2026).
 LONG_SUITE_WHOLE_DRAFT = (LONG_SUITE_DRAFT + " Its red run is that draft run on the old product code: a test-author pushes the test-only commit first, with "
-                          "`Red-run: ci-pending: <file>`, reads the run, then pushes an empty commit with `Red-run: ci <run id> -> <N> failed on <the test commit's sha>`.")
+                          "`Red-run: ci-pending: <file>`, waits for that run to end (the next push cancels it), reads it, then pushes an empty commit with "
+                          "`Red-run: ci <run id> -> <N> failed on <the test commit's sha>`.")
 LONG_SUITE_WHOLE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
                           "only the merge queue's full run does, so no run before the merge reds it. Report the need to the spawner.")
 
@@ -1120,7 +1121,7 @@ def agent_full_lint_reason(matched: str) -> str:
         else:
             flags = LONG_SUITE_FLAGS % " or ".join("`%s`" % flag for flag in row.get("flags", []) + row.get("value_flags", [])) if row.get("flags") or row.get("value_flags") else ""
             text = LONG_SUITE_WHOLE_REASON % (matched, row["s"], row["measured"], flags,
-                                              LONG_SUITE_WHOLE_DRAFT if row.get("draft") else LONG_SUITE_WHOLE_QUEUE)
+                                              (LONG_SUITE_WHOLE_DRAFT if not flags else LONG_SUITE_DRAFT) if row.get("draft") else LONG_SUITE_WHOLE_QUEUE)
     else:
         text = SUITE_LINT_REASON % SUITE_NARROWINGS[2 if matched.endswith(".sh") else 1]
     return text + " " + loaded[3] if loaded is not None and loaded[3] else text
