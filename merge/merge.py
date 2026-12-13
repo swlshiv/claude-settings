@@ -6825,11 +6825,10 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
         word = {"fail": "failed", "wait": "not finished"}.get(draft, "unknown")
         remedy = {"fail": "Fix the failed job and push, then run again.", "wait": "Wait for the run to finish, then run again."}.get(
             draft, "If no `touched` job has run on this head, push a commit, or convert the pull request to a draft again, to start the draft run; then run again.")
-        refusal = "\n".join([f"the draft run of lane-touched-tests on {judged[:9]} is {word}, not a pass, so #{n} stays a draft and nothing was pushed {DRAFT_CITE}:",
-                             *draft_lines, remedy])
-        if draft == "wait" and checks:  # the run takes long: the ready checks cost little, and a failure of theirs is worth showing now
-            refusal = "\n".join([*ready_checks_while_waiting(root, checks, n, info, base, base == cfg["defaultBranch"]), refusal])
-        raise Stop(refusal)
+        # The run takes long: the ready checks cost little, and a failure of theirs is worth showing now, before the refusal.
+        shown = ready_checks_while_waiting(root, checks, n, info, base, base == cfg["defaultBranch"]) if draft == "wait" and checks else []
+        raise Stop("\n".join([*shown, f"the draft run of lane-touched-tests on {judged[:9]} is {word}, not a pass, so #{n} stays a draft and nothing was pushed {DRAFT_CITE}:",
+                              *draft_lines, remedy]))
     if judged != head:
         say(f"merge: the green draft run of {judged[:9]} stands under the tool's own page commits up to {head[:9]}.")
     if not checks:
