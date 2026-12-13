@@ -60,7 +60,7 @@ Known limits:
 - A mistyped step slug reads "skipped" and exits 0 (Part 2).
 - A step with no topic field prints a topic placeholder that the coordinator fills.
 - The spawn guard (the guard that checks agent spawns) reads a marker on any line of a brief, outside fenced text, not only the first. So the block's own listing can lift a spawn refusal.
-- The spawn judge (`hooks/call_judge.py`) applies the brief-contents check to builder, reviewer and test-author briefs only. Record-writer, designer, design reviewer, refuter, Plan and Explore briefs have no brief-contents check. Explore gets only its model check (decision `agent-model-cap`).
+- The spawn judge (`hooks/call_judge.py`) no longer applies a brief-contents check to any brief (owner, 23:58 CST Dec 12, 2026: about 2 catches in 3,104 builder, reviewer and test-author spawns; decision `haiku-prompt-hooks`). It reads only an Explore spawn on haiku or no model, for its model check (decision `agent-model-cap`), and a brief that names the page, for the page-item rule (decision `haiku-prompt-hooks`).
 - Builder commits for part 1 and for PR 3262 edited the CI workflow wiring (test config).
 
 Incidents:
