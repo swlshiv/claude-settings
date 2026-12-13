@@ -554,17 +554,14 @@ def case_scan_passes_a_fallback_copy_whose_default_sits_in_a_helper():
     return lines == [], "lines flagged %s, want none" % (lines,)
 
 
-def case_guard_lane_tag_is_the_shared_object():
-    """hooks/guard_load_brake.py holds LANE_TAG as shared_names.LANE_TAG, the one object. The lane-session brake reads
-    it there. A literal copy of the same string reads equal to it, so the case asks for identity."""
-    shared = _shared()
+def case_guard_load_brake_reads_no_lane_tag():
+    """Tags are retired (owner, 16:04 CST Dec 12). The lane-session brake reads a lane from its record's parent and
+    title, so hooks/guard_load_brake.py binds no LANE_TAG. A bound tag would be a second home for a value no check reads."""
     brake = importlib.import_module("guard_load_brake")
     got = getattr(brake, "LANE_TAG", None)
-    if got is None:
-        return False, "guard_load_brake binds no LANE_TAG"
-    if got is not shared.LANE_TAG:
-        return False, "guard_load_brake.LANE_TAG=%r is a second home, not shared_names.LANE_TAG" % (got,)
-    return True, "guard_load_brake.LANE_TAG is shared_names.LANE_TAG"
+    if got is not None:
+        return False, "guard_load_brake still binds LANE_TAG=%r, which no check reads" % (got,)
+    return True, "guard_load_brake binds no LANE_TAG"
 
 
 def case_report_guard_lane_tag_is_the_shared_object():
@@ -577,19 +574,15 @@ def case_report_guard_lane_tag_is_the_shared_object():
         got, got is shared.LANE_TAG)
 
 
-def case_guard_merge_binds_tag_prefixes_to_shared_names():
-    """hooks/guard_merge.py binds ROLE_TAG_PREFIX and TOPIC_TAG_PREFIX to the shared_names tags, by an imported name,
-    not to a copied literal. TOPIC_TAG_PREFIX already reads TOPIC_TAG, so it is the green control beside ROLE_TAG_PREFIX."""
-    imported, bindings = _guard_merge_parse()
+def case_guard_merge_binds_no_tag_prefix():
+    """Tags are retired (owner, 16:04 CST Dec 12). hooks/guard_merge.py binds neither ROLE_TAG_PREFIX nor TOPIC_TAG_PREFIX:
+    no check reads a tag prefix, so a bound prefix, copied or imported, would be a second home for a value nothing reads."""
+    _imported, bindings = _guard_merge_parse()
     bound = dict(bindings)
-    problems = []
-    for name, tag in (("ROLE_TAG_PREFIX", "BUILD_TAG"), ("TOPIC_TAG_PREFIX", "TOPIC_TAG")):
-        value = bound.get(name)
-        if value is None:
-            problems.append("%s is not bound at module level" % name)
-        elif not (isinstance(value, ast.Name) and value.id == tag and tag in imported):
-            problems.append("%s is not %s from shared_names (line %d)" % (name, tag, value.lineno))
-    return not problems, "; ".join(problems) or "both prefixes read the shared tags"
+    kept = [name for name in ("ROLE_TAG_PREFIX", "TOPIC_TAG_PREFIX") if name in bound]
+    if kept:
+        return False, "tag prefixes still bound at module level: " + ", ".join(kept)
+    return True, "guard_merge binds no tag prefix"
 
 
 # The items roles-brief-contents asks every brief to carry, in the rule's order: the task, the files, the governing
@@ -672,11 +665,12 @@ CASES = [
     ("(k) shared_names holds lane_head_refs: the bare step slug and lane/<slug>", case_lane_head_refs_pinned),
     ("(k2) build.py and the archive guard import lane_head_refs, with no copy of it or the lane/ prefix",
      case_one_home_for_lane_heads),
-    ("(l) guard_load_brake.py holds LANE_TAG as shared_names' own object", case_guard_lane_tag_is_the_shared_object),
+    ("(l) guard_load_brake.py binds no LANE_TAG: tags are retired, so the brake reads no tag",
+     case_guard_load_brake_reads_no_lane_tag),
     ("(l2) lint/report_guard.py holds LANE_TAG as shared_names' own object",
      case_report_guard_lane_tag_is_the_shared_object),
-    ("(l3) guard_merge binds ROLE_TAG_PREFIX and TOPIC_TAG_PREFIX to shared_names' tags, not literals",
-     case_guard_merge_binds_tag_prefixes_to_shared_names),
+    ("(l3) guard_merge binds no ROLE_TAG_PREFIX or TOPIC_TAG_PREFIX: tags are retired",
+     case_guard_merge_binds_no_tag_prefix),
     ("(m) every config dir copy in the four hook modules sits only in an ImportError fallback of shared_names",
      case_config_dir_copies_sit_only_in_the_import_fallback),
     ("(n) sim_boot_record exits 0 with shared_names.py absent", case_sim_boot_record_exits_zero_without_shared_names),
