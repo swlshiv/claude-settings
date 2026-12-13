@@ -46,7 +46,7 @@ NOT_FF = "[rejected]"  # local fast-forward refusal; a hook or ACL refusal says 
 WINDOWS = sys.platform == "win32"  # read at call time, so a case can drive the Windows branch on any runner
 WAIT_INTERVAL, WAIT_MAX_SECONDS = 30, 6600  # `mail wait`: poll gap, and a run that ends before the 2 h background cap
 BODY_LIMIT = 160  # characters of a message's first body line that the wake line shows
-WAKE_MAX_NAMED = 5  # new messages one poll names in full; a cut list ends in one "showing K of N" line
+WAKE_MAX_NAMED = 5  # time-pinned-ok: only how many new messages one poll names in full, then one "showing K of N" line
 BASELINE_RETRY_SECONDS = 300  # how long a failed start read is retried before `mail wait` gives up with exit 2
 
 

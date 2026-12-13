@@ -21,7 +21,6 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)  # a runner other than `python hook_text.py` still finds limits beside this file
 import limits  # noqa: E402  the one reader of the fixed limits
-import cut_list  # noqa: E402  the one home of a cut list's total line
 
 JOIN = "\n"
 
@@ -40,7 +39,10 @@ def _join(parts):
 
 
 def _total(kept, count, pointer):
-    """The line that ends a cut list: its total from cut_list, then the pointer to the full list."""
+    """The line that ends a cut list: its total from cut_list, then the pointer to the full list. cut_list loads here,
+    not at import: the prompt path imports this file on every prompt and cuts a list on few (hooks/test_shared_names.py
+    case h pins that no guard-family module loads there). fit() calls this inside its try, so a failed import prints uncut."""
+    import cut_list
     return cut_list.total_line(kept, count) + (": " + pointer if pointer else "")
 
 
