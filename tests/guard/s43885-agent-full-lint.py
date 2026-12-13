@@ -249,7 +249,7 @@ for _label, _tool, _command in AL_SUITE_ALLOWED:
 # row says draft is proved by the draft pull request's run, so its remedy names the draft run and the `<Class>` form. A file
 # that the draft run skips, such as skills/waiting-page/test_export_page.py, is proved by the merge queue alone, so its remedy
 # names the merge queue. Each pins its side with `lacks`, since both remedies carry the word draft.
-LONG_DRAFT_CARRIES = ("draft", "<Class>")
+LONG_DRAFT_CARRIES = ("draft", "<Class>", "A lane with no draft pull request open opens its own first")
 for _label, _command, _carries, _lacks in (
         ("lint/test_ci_job.py by python3", "python3 lint/test_ci_job.py", LONG_DRAFT_CARRIES, ("merge queue",)),
         ("lint/test_ci_job.py after a cd into its folder", "cd lint && python3 test_ci_job.py", LONG_DRAFT_CARRIES, ("merge queue",)),
@@ -460,9 +460,46 @@ def al_long_draft_flags_check():
     return True, "the draft flag of each of the %d rows equals the selector's answer" % len(rows)
 
 
+def al_long_bad_row_check():
+    """One row whose `s` is text is skipped alone: the HEAVY refusal stands, the row beside it is still refused, and that refusal's
+    reason carries the table's unread line (the words `_long_suites` emits when it reads a table in part)."""
+    import guard_merge
+    import guard_stream
+    root = os.path.join(ROOT, "al-long-bad-row")
+    os.makedirs(os.path.join(root, ".github", "scripts"), exist_ok=True)
+    shutil.copy(AL_SELECTOR, os.path.join(root, ".github", "scripts", "touched-tests.py"))
+    table = {"measured": "2026-12-12", "files": {
+        "lint/test_ci_job.py": {"s": "267", "leg": "linux", "n": 9, "src": "draft+queue", "draft": True},
+        "skills/waiting-page/test_export_page.py": {"s": 142, "leg": "linux", "n": 3, "src": "queue", "draft": False},
+    }}
+    with open(os.path.join(root, ".github", "scripts", "suite-seconds.json"), "w", encoding="utf-8") as handle:
+        json.dump(table, handle)
+    saved_roots = guard_merge.settings_roots
+    saved_heavy = list(guard_stream._HEAVY_SUITES)
+    try:
+        guard_merge.settings_roots = lambda: [root]
+        del guard_stream._HEAVY_SUITES[:]
+        heavy = guard_stream.agent_full_lint_hit("python3 hooks/test_guard.py", "")
+        if heavy != "hooks/test_guard.py":
+            return False, "with one row whose s is text, the HEAVY run of hooks/test_guard.py is not refused (got %r)" % heavy
+        skipped = guard_stream.agent_full_lint_hit("python3 lint/test_ci_job.py", "")
+        if skipped:
+            return False, "with one row whose s is text, that row still refuses lint/test_ci_job.py (by %r)" % skipped
+        beside = guard_stream.agent_full_lint_hit("python3 skills/waiting-page/test_export_page.py", "")
+        if beside != "skills/waiting-page/test_export_page.py":
+            return False, "with one row whose s is text, the row beside it is not refused (got %r)" % beside
+        if "could not be read in full" not in guard_stream.agent_full_lint_reason(beside):
+            return False, "the refusal beside a row whose s is text has no could-not-be-read line"
+    finally:
+        guard_merge.settings_roots = saved_roots
+        guard_stream._HEAVY_SUITES[:] = saved_heavy
+    return True, "a row whose s is text is skipped alone: the HEAVY refusal and the row beside it stand, and that refusal names the unread table"
+
+
 AL_LONG_CHECKS = (
     ("agent-full-lint: the family's text names a LONG suite beside its four HEAVY suites", al_long_family_text_check),
     ("agent-full-lint: an unreadable suite-seconds table adds no refusal and keeps the HEAVY refusals", al_long_unreadable_check),
+    ("agent-full-lint: one suite-seconds row whose s is text is skipped alone, and the row beside it is still refused", al_long_bad_row_check),
     ("agent-full-lint: no HEAVY member is listed in suite-seconds.json", al_long_no_heavy_check),
     ("agent-full-lint: each suite-seconds row's draft flag equals the selector's own answer", al_long_draft_flags_check),
 )
