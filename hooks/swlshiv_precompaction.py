@@ -1571,7 +1571,6 @@ def _unflagged_missing(session_id, state):
 # one read of the handoff. A folder in no checkout starts no process. No file is written.
 OWNER_HEADING = "Waiting on the owner in this session"
 COORDINATOR_HAT = "coordinator"  # the hat of hooks/lease.py whose lease makes a session a coordinator
-COORDINATOR_TAKE = "take coordinator"  # the text of the coordinator's start step (skill project-ops)
 OWNER_NAMED_MAX = 5  # the newest unanswered refusals the section must name
 OWNER_LABEL_CHARS = 60  # a longer label keeps its head and tail
 _OWNER_HEAD = re.compile(r"^##[ \t]+%s[ \t]*$" % re.escape(OWNER_HEADING), re.I | re.M)
@@ -1607,13 +1606,6 @@ def _call_name(name, inp):
             return (name, value.strip()), ident, "%s `%s`" % (name, _short(ident))
     rest = {k: v for k, v in inp.items() if k != "description"}
     return (name, json.dumps(rest, sort_keys=True, default=str)), name, name
-
-
-def _transcript_has_take(transcript_path):
-    """Whether any line of the transcript holds the take step's text, in any case. A raw read, no parse. It only
-    gates the lease read; the lease is the proof."""
-    with open(transcript_path, "r", encoding="utf-8") as f:
-        return any(COORDINATOR_TAKE in line.casefold() for line in f)
 
 
 def _holds_coordinator_lease(cwd, own_id):
@@ -1711,7 +1703,8 @@ def owner_waits_gap(payload):
         # A cloud session holds a lease as session_<x>, not as the Stop payload's UUID (lease.holder_id).
         own_id = override.remote_session_id() or session_id
         transcript = payload.get("transcript_path", "")
-        if not _transcript_has_take(transcript) or not _holds_coordinator_lease(payload.get("cwd") or os.getcwd(), own_id):
+        from shared_names import transcript_holds_take
+        if not transcript_holds_take(transcript, COORDINATOR_HAT) or not _holds_coordinator_lease(payload.get("cwd") or os.getcwd(), own_id):
             return ""
         refused = owner_waits_scan(transcript)
         with open(path, "r", encoding="utf-8") as f:

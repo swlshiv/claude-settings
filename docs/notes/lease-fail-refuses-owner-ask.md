@@ -1,0 +1,1 @@
+- lease-fail-refuses-owner-ask: a failed lease read counts as not held (`_lease_proves`, hooks/guard_merge.py). So a consultant or page writer whose record has a parent id or a lane title has its owner question refused by the report guard. Decision: questions-go-to-owner (questions go to the owner). Seen: 2026-12-13 x1

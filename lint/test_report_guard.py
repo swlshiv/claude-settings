@@ -239,15 +239,32 @@ NO_PROCESS_CODE = (
     "sys.argv = sys.argv[1:2]\n"
     "runpy.run_path(sys.argv[0], run_name='__main__')\n"
 )
+# The same run with each process start the hook makes appended to the file argv[2], one JSON argv a line (a
+# subprocess.Popen audit event). The cost cases count the starts that name a lease ref (run_guard's audit_log).
+ARGV_AUDIT_CODE = (
+    "import json, runpy, sys\n"
+    "log = sys.argv[2]\n"
+    "def _log_start(event, args):\n"
+    "    if event == 'subprocess.Popen':\n"
+    "        argv = args[1] if len(args) > 1 else ''\n"
+    "        argv = [str(a) for a in argv] if isinstance(argv, (list, tuple)) else [str(argv)]\n"
+    "        with open(log, 'a', encoding='utf-8') as f:\n"
+    "            f.write(json.dumps(argv) + '\\n')\n"
+    "sys.addaudithook(_log_start)\n"
+    "sys.argv = sys.argv[1:2]\n"
+    "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+)
 
 
-def run_guard(guard, hook, raw_stdin=None, env=None, block=(), refuse_process=False):
+def run_guard(guard, hook, raw_stdin=None, env=None, block=(), refuse_process=False, audit_log=None):
     stdin_text = raw_stdin if raw_stdin is not None else json.dumps(hook)
     argv = [sys.executable, guard]
     if block:
         argv = [sys.executable, "-c", BLOCK_IMPORTS_CODE, guard, json.dumps(list(block))]
     if refuse_process:
         argv = [sys.executable, "-c", NO_PROCESS_CODE, guard]
+    if audit_log:
+        argv = [sys.executable, "-c", ARGV_AUDIT_CODE, guard, audit_log]
     run = subprocess.run(
         argv,
         input=stdin_text,
@@ -4353,9 +4370,15 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         is the lease holder, never a session tag. page False: the clone names no waiting page."""
         return lease_clone(self.run_dir, "consultant", holder=self.LANE_ID, page=page)
 
-    def stop(self, records, env_id=None, repo=None, stop_active=False, session_id=None):
+    def take_consultant(self, command="~/.claude/bin/lease take consultant"):
+        """The Bash call a consultant's start step makes. The Stop reads the consultant lease only for a transcript
+        that holds this text, so a consultant's transcript holds it."""
+        return self.call("Bash", {"command": command}, result="taken")
+
+    def stop(self, records, env_id=None, repo=None, stop_active=False, session_id=None, audit_log=None):
         """Run the Stop hook on `records`. env_id is this session's remote id (a lane sets it); None is owner-facing.
-        session_id, when given, is the hook's own session id: an override file is named by it."""
+        session_id, when given, is the hook's own session id: an override file is named by it. audit_log, when given,
+        is the file that logs each process start the hook makes (run_guard)."""
         path = write_transcript(records, self.run_dir)
         hook = {"hook_event_name": "Stop", "transcript_path": path, "stop_hook_active": stop_active,
                 "cwd": repo or self.repo}
@@ -4365,13 +4388,29 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
         if env_id:
             env["CLAUDE_CODE_REMOTE_SESSION_ID"] = env_id
-        run = run_guard(REPORT_GUARD, hook, env=env)
+        run = run_guard(REPORT_GUARD, hook, env=env, audit_log=audit_log)
         self.assertEqual(run.returncode, 0, run.stderr)
         return json.loads(run.stdout) if run.stdout.strip() else None
 
     def lane(self, *records, repo=None):
         """Stop on a lane: its own record first, then `records`. A lane's input is peer messages."""
         return self.stop([*self.lane_record(), *records], env_id=self.LANE_ENV, repo=repo)
+
+    def lane_turn(self, take=None):
+        """A lane's Stop as a turn: its own record, a take step when `take` names its command (a consultant's
+        transcript holds one), a peer's question, the lane's send to its parent, and a reply that asks a pick."""
+        step = self.take_consultant(take) if take else []
+        return [*self.lane_record(), *step, peer_msg("pick?"), *self.send(session_id="@parent"),
+                assistant_text(self.reply(self.PICK))]
+
+    def lease_starts(self, log):
+        """The git starts the audit log holds that name the consultant lease ref, as argv lists."""
+        if not os.path.exists(log):
+            return []
+        with open(log, encoding="utf-8") as f:
+            argvs = [json.loads(line) for line in f if line.strip()]
+        ref = lease.ref_of("consultant")
+        return [argv for argv in argvs if any(ref in arg for arg in argv)]
 
     def assert_blocked(self, out, *phrases):
         self.assertIsNotNone(out, "the question passed; expected a block")
@@ -4930,7 +4969,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         # Catches: a consultant that holds its consultant lease, and names a parent id and a lane title, read as a lane,
         # so its question to the owner is refused for not going to a parent. The lease is the proof (decision lease).
         # Two repos: the box half needs a clone that names no waiting page, since a clone that names one refuses a box.
-        record = self.lane_record(parent=self.PARENT, title=self.LANE_TITLE)
+        record = self.lane_record(parent=self.PARENT, title=self.LANE_TITLE) + self.take_consultant()
         out = self.stop([*record, human("decide"), *self.box(), assistant_text(self.reply(self.PICK))],
                         env_id=self.LANE_ENV, repo=self.consultant_repo(page=False))
         self.assertIsNone(out, "a consultant lease holder's question box was refused: %r" % (out,))
@@ -4947,6 +4986,30 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
             with self.subTest(mark=label):
                 out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PROMISE))], env_id=self.LANE_ENV)
                 self.assert_blocked(out, "Lane pick guard", "its parent")
+
+    def test_ln_cost_lane_turn_without_the_take_step_starts_no_lease_read(self):
+        # Catches: a lane's Stop reading the consultant lease for a transcript that never holds the take step, a git start
+        # on every lane Stop. The run with the take step is the control: the audit sees the lease read when the text is there.
+        clone = lease_clone(self.run_dir, "consultant", holder="session_other1")
+        log = os.path.join(self.run_dir, "with-take.log")
+        self.stop(self.lane_turn(take="~/.claude/bin/lease take consultant"), env_id=self.LANE_ENV, repo=clone, audit_log=log)
+        self.assertGreaterEqual(len(self.lease_starts(log)), 1,
+                                "the audit saw no consultant lease read for a transcript with the take step")
+        log = os.path.join(self.run_dir, "no-take.log")
+        self.stop(self.lane_turn(), env_id=self.LANE_ENV, repo=clone, audit_log=log)
+        self.assertEqual(self.lease_starts(log), [], "a lane's Stop with no take step started a consultant lease read")
+
+    def test_ln_cost_lane_stop_reads_the_consultant_lease_once(self):
+        # Catches: one Stop reading the consultant lease once per call site (the question check, then each ack read), a git
+        # start each. The take step counts in any case, and the read is one ls-remote per Stop (decision lease).
+        clone = lease_clone(self.run_dir, "consultant", holder="session_other1")
+        for label, command in (("lower case", "~/.claude/bin/lease take consultant"),
+                               ("upper case", "~/.claude/bin/lease TAKE CONSULTANT")):
+            with self.subTest(text=label):
+                log = os.path.join(self.run_dir, "once-%s.log" % label.replace(" ", "-"))
+                self.stop(self.lane_turn(take=command), env_id=self.LANE_ENV, repo=clone, audit_log=log)
+                reads = [argv for argv in self.lease_starts(log) if "ls-remote" in argv]
+                self.assertEqual(len(reads), 1, "the Stop read the consultant lease %d times, expected once" % len(reads))
 
     def test_ln_red_box_or_items_write_blocks(self):
         # Catches: a lane's box or items write read as its send. Neither passes a lane.
