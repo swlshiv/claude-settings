@@ -472,6 +472,8 @@ def judge(root, lists, candidates, in_range, comments_of, unchanged=(), fresh=No
 
     def is_home(lst, other, mutual):
         if is_test(other.path) and not is_test(lst.path):
+            if not guard_paths.is_test_rel(other.path):
+                return False  # a `_test_*` helper is a fixture, which is no home of a product list
             # A test list holds a product list. In a range, the test is the home only of a new product list, and only when the
             # range leaves its file alone, so a test that pins an older product list is the copy, never the product list. On
             # the whole tree (`fresh` is None) no list is new, so a test is the home only of a product list it holds and
