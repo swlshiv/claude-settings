@@ -1,14 +1,14 @@
 {
- "id": "ruling-scope",
- "title": "G7: rulings carry a scope (for example visibility: private) so call_judge item 8 applies a ruling only where the scope matches",
- "status": "todo",
- "repo": "shivinate7/claude-settings",
- "phase": "now",
- "lane": "",
- "owner": "consultant",
- "blockedBy": [],
- "why": "Consultant 15:22 CST Nov 18 (his sort of the owner's 11-item review, owner 14:54 CST; the feedback came from a local tile-windows coordinator session; all 11 open on main per the consultant's Explore read, not read by triage).",
- "source": "consultant relay 15:22 CST Nov 18",
- "note": "Incident: private-repos-no-ci misfired. Fold into step ruled-store-one-home if that fits: step file exists. Full text pending from the consultant. Prior-work search first.",
- "updatedAt": "2026-12-06T14:48:29-06:00"
+  "id": "ruling-scope",
+  "title": "G7: rulings carry a scope (for example visibility: private) so call_judge item 8 applies a ruling only where the scope matches",
+  "status": "done",
+  "repo": "shivinate7/claude-settings",
+  "phase": "now",
+  "lane": "",
+  "owner": "consultant",
+  "blockedBy": [],
+  "why": "Consultant 15:22 CST Nov 18 (his sort of the owner's 11-item review, owner 14:54 CST; the feedback came from a local tile-windows coordinator session; all 11 open on main per the consultant's Explore read, not read by triage).",
+  "source": "consultant relay 15:22 CST Nov 18",
+  "note": "Incident: private-repos-no-ci misfired. Fold into step ruled-store-one-home if that fits: step file exists. Full text pending from the consultant. Prior-work search first. Dec 13 (triage, from merged pull requests): built by pull request 3671, merged Nov 18: a ruling's scope.visibility is read; no reader uses scope.repos yet.",
+  "updatedAt": "2026-12-13T14:43:25-06:00"
 }
