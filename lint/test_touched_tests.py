@@ -555,6 +555,28 @@ class Selector(SelectorBase):
                                      f"a {'delete' if delete else 'change'} of {module} lists {suite} on Linux, though only the GUARD_TRIGGERS "
                                      f"paths do: {outputs.get('matrix')}")
 
+    def test_a_guard_module_change_lists_the_never_raise_suite_on_linux_only(self):
+        """A change to a guard module (GUARD_TRIGGERS, or hooks/guard*.py) lists hooks/test_checks_never_raise.py on the Linux leg,
+        which fuzzes every guard check. A change to another hook does not list it there. Windows and macOS do not list it for a guard
+        change either."""
+        never_raise = "hooks/test_checks_never_raise.py"
+        # The suite imports guard_core, so a change to that module reaches it. hooks/guard_stream.py is no import of it, so the rule
+        # must name it by the hooks/guard*.py pattern, not by an import.
+        text = "import guard_core  # noqa: E402\n\n\ndef test_checks_never_raise():\n    assert guard_core\n"
+        for module in ("hooks/guard_core.py", "hooks/guard_stream.py"):
+            with self.subTest(module=module):
+                base = with_checks({never_raise: text, module: "old\n"}, linux_checks([never_raise]))
+                windows, macos, linux, stdout = self.placed(base, {module: "new\n"})
+                self.assertIn(f"touched {module}", stdout, f"the selector did not read the change to {module}, so this case probes nothing")
+                self.assertIn(never_raise, linux, f"a change to {module} does not list {never_raise} on the Linux leg: {linux}")
+                self.assertNotIn(never_raise, windows, f"a change to {module} lists {never_raise} on Windows: {windows}")
+                self.assertNotIn(never_raise, macos, f"a change to {module} lists {never_raise} on macOS: {macos}")
+        with self.subTest(module="hooks/ci_wake.py"):  # control: green on the old code, since no guard module changes
+            base = with_checks({never_raise: text, "hooks/ci_wake.py": "old\n"}, linux_checks([never_raise]))
+            _, _, linux, stdout = self.placed(base, {"hooks/ci_wake.py": "new\n"})
+            self.assertIn("touched hooks/ci_wake.py", stdout, "the selector did not read the change to hooks/ci_wake.py, so this case probes nothing")
+            self.assertNotIn(never_raise, linux, f"a change to another hook lists {never_raise} on the Linux leg: {linux}")
+
     def test_needs_setup_suite_touched_is_not_listed_and_is_named(self):
         page = "skills/alpha/tests/page.test.mjs"
         files, stdout = self.listed({page: "old\n"}, {page: "new\n"})
