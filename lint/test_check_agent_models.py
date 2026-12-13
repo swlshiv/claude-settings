@@ -1775,13 +1775,21 @@ class ModelNameRed(unittest.TestCase):
         self.assertTrue(names(out, "settings.json", "newJudgeModel"), "the settings key is not named: %r" % out)
 
     def test_listed_top_level_settings_key_with_another_value_is_red(self):
-        # fallbackModel is listed by its row (sonnet). A copy that says haiku differs from its row, so it is red.
-        entries = (("settings.json", "fallbackModel", "the app reads the key before any code runs", "fallbackmodel", "call scan"),)
-        code, out = run_names(names_root({"settings.json": '{"fallbackModel": "haiku"}\n'},
-                                         rows=("| `fallbackModel` | sonnet | n/a |",)), entries=entries)
-        self.assertEqual(code, 1, "a listed top-level settings key with another value passes: %r" % out)
-        self.assertTrue(names(out, "settings.json", "fallbackModel", "haiku", "sonnet"),
-                        "the listed key is not named with its value and its row: %r" % out)
+        # Each listed key is compared with its row, and a copy that differs is red with its value and its row. Two kinds of entry:
+        # an own-name entry (the key is its own row: fallbackModel), and an upper-case env key whose row is another key
+        # (CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL reads CLAUDE_CODE_SUBAGENT_MODEL's row). The own-name marker is spelled here as a
+        # literal: the check's constant is new, and a read of it fails the case as a crash on the old code that lacks it.
+        own_name = "its own name"
+        cases = (("fallbackModel", own_name, '{"fallbackModel": "haiku"}\n', "| `fallbackModel` | sonnet | n/a |"),
+                 ("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL",
+                  '{"env": {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "haiku"}}\n', "| `CLAUDE_CODE_SUBAGENT_MODEL` | sonnet | n/a |"))
+        for name, key, text, row in cases:
+            with self.subTest(name=name):
+                entries = (("settings.json", name, "the app reads the key before any code runs", key, "call scan"),)
+                code, out = run_names(names_root({"settings.json": text}, rows=(row,)), entries=entries)
+                self.assertEqual(code, 1, "a listed settings key with another value passes: %r" % out)
+                self.assertTrue(names(out, "settings.json", name, "haiku", "sonnet"),
+                                "the listed key is not named with its value and its row: %r" % out)
 
     def test_stale_word_entry_is_red(self):
         code, out = run_names(names_root({"hooks/ok_probe.py": "NAME = 'haiku'\n"}),
