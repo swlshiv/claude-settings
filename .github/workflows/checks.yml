@@ -449,6 +449,17 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_comment_narration.py --base "origin/$BASE_REF"
 
+      - name: Copied lists fixture suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 lint/test_check_copied_lists.py
+
+      # Pull requests only, as the comment narration check: the range is base..HEAD. It reads the lists of .py, .json and workflow files, all non-.md paths, so it shares that scope flag.
+      - name: Copied lists check
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_comment_narration == 'true' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 lint/check_copied_lists.py --base "origin/$BASE_REF"
+
       - name: List lines fixture suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_check_list_lines.py
