@@ -44,22 +44,22 @@ def archive_case_name(name, tool):
     return name if tool == ARCHIVE_TOOL else name + " (desktop archive tool)"
 
 
-def archive_refuse(name, transcript, env_path, carries=(), lacks=(), agent_id=None, target=ROLE_OTHER):
-    """An archive of the target the guard refuses, on each archive tool (ARCHIVE_TOOLS): the same reason on both. The
+def archive_refuse(name, transcript, env_path, carries=(), lacks=(), agent_id=None, target=ROLE_OTHER, tools=ARCHIVE_TOOLS):
+    """An archive of the target the guard refuses, on each of `tools` (ARCHIVE_TOOLS by default): the same reason on both. The
     reason names its rule, never the tool. `lacks` adds fragments the reason must not hold, so a case can tell one refusal
     reason from another. `agent_id`, when given, makes the call an agent's, as the harness sends it. `target` is the
-    session the archive names."""
+    session the archive names. `tools` narrows the case to one tool, for a record only that tool's shape reads."""
     more = (lacks,) if isinstance(lacks, str) else tuple(lacks)
-    for tool in ARCHIVE_TOOLS:
+    for tool in tools:
         add("lane-closes-after-records: " + archive_case_name(name, tool), "deny", rule=ARCHIVE_RULE, tool=tool, cwd=NOGIT,
             lacks=ARCHIVE_NAMED + more, carries=carries, transcript=transcript, env=ROLE_ENV, env_path=env_path,
             session_id=target, agent_id=agent_id)
 
 
-def archive_allow(name, transcript, env_path, agent_id=None, target=ROLE_OTHER):
-    """An archive of the target the guard lets through silently, on each archive tool. `agent_id` and `target` as in
+def archive_allow(name, transcript, env_path, agent_id=None, target=ROLE_OTHER, tools=ARCHIVE_TOOLS):
+    """An archive of the target the guard lets through silently, on each of `tools`. `agent_id`, `target` and `tools` as in
     archive_refuse."""
-    for tool in ARCHIVE_TOOLS:
+    for tool in tools:
         add("lane-closes-after-records: " + archive_case_name(name, tool), "allow", tool=tool, cwd=NOGIT, silent=True,
             transcript=transcript, env=ROLE_ENV, env_path=env_path, session_id=target, agent_id=agent_id)
 
@@ -208,6 +208,29 @@ def arch_same_message_transcript(one_line):
     return lines
 
 
+# A desktop-shaped record: the desktop app's get_session result, as bare JSON with no ccr block and no tags. A lane is a
+# session with a parentSessionId, and its pull request is read from prState and prNumber. The ids have the desktop's
+# local_<uuid> form (own_session._LOCAL_ID).
+DESK_GET_SESSION = "mcp__ccd_session_mgmt__get_session"
+DESK_TOOLS = (DESKTOP_ARCHIVE_TOOL,)  # a desktop-shaped record is read on the desktop archive tool only
+DESK_LANE = "local_5a1e0d10-0000-4000-8000-00000000d501"  # the lane the archive names
+DESK_OTHER = "local_5a1e0d10-0000-4000-8000-00000000d502"  # another desktop session
+DESK_PARENT = "local_5a1e0d10-0000-4000-8000-00000000d503"  # the lane's parent session
+ARCHIVE_TAGS_PIN = ("no cs-step tag or no cs-repo tag",)  # the tags reason: a desktop record has no tags, so it never names one
+
+
+def desk_record(session, parent=None, branch=None, pr_number=None, pr_state=None):
+    """The get_session result of a desktop session: the keys the desktop tool returns, as bare JSON."""
+    return json.dumps({"sessionId": session, "title": "a desktop lane session", "branch": branch, "prNumber": pr_number,
+                       "prState": pr_state, "parentSessionId": parent, "isArchived": False, "isRunning": False,
+                       "worktreePath": "/work/desktop-lane", "isRemote": False, "state": "idle", "group": None})
+
+
+def desk_call(tool_id, body, target=DESK_LANE):
+    """One paired desktop get_session call for `target`, whose result text is `body` as it stands."""
+    return [role_use(tool_id, DESK_GET_SESSION, {"session_id": target}), role_result(tool_id, body)]
+
+
 ARCH_STEER_FIXTURES = {
     "archive-batch-lines": arch_batch_transcript(3, False),
     "archive-batch-one-line": arch_batch_transcript(3, True),
@@ -221,6 +244,13 @@ ARCH_STEER_FIXTURES = {
     "archive-batch-wrapped-same-message-one-line": arch_same_message_transcript(True),
     # A lane whose record names a step and no repo: the tags reason, and the steer it carries.
     "archive-tags-no-repo": role_call("r0", RUNNER_TAGS) + role_target_call("t1", ["cs-build:lane", "cs-step:" + ARCHIVE_SLUG]),
+    # Desktop-shaped records: a lane with its pull request OPEN, with a branch and no pull request, and MERGED and CLOSED;
+    # and a session with no parentSessionId, which is not a lane.
+    "desk-lane-open": desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=ARCH_BRANCH, pr_number=4681, pr_state="OPEN")),
+    "desk-lane-no-pr": desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=ARCH_BRANCH)),
+    "desk-lane-merged": desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=ARCH_BRANCH, pr_number=4681, pr_state="MERGED")),
+    "desk-lane-closed": desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=ARCH_BRANCH, pr_number=4681, pr_state="CLOSED")),
+    "desk-not-lane": desk_call("d1", desk_record(DESK_LANE, branch=ARCH_BRANCH, pr_number=4681, pr_state="OPEN")),
 }
 
 
@@ -522,6 +552,23 @@ ARCHIVE_NOPR_REMEDY = ("another name", "the stranded branch's own name")
 ARCHIVE_NOPR_PIN = ("has no pull request",) + ARCHIVE_NOPR_REMEDY
 ARCHIVE_NO_BRANCH = (ARCH_BRANCH, ARCH_BRANCH_OTHER, "could not be read")  # a no-pull-request refusal names neither branch
 ARCHIVE_READ_LACKS = (ARCHIVE_NOPR_PIN[0], ARCH_BRANCH)  # a read-failure refusal is not the no-pull-request one
+# The desktop-shaped record decides a lane's refusals and allows, where the remote record's tags and gh decide them. The gh
+# here has no open pull request, so an open-PR refusal can only come from the record's prState. Each case runs on the
+# desktop tool only.
+archive_refuse("a desktop-shaped record of a lane whose pull request is OPEN is refused for that pull request",
+               archive_steer_path("desk-lane-open"), fake_gh_path(ARCHCLOSED), carries=ARCHIVE_OPEN_PIN,
+               lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_TAGS_PIN, target=DESK_LANE, tools=DESK_TOOLS)
+archive_refuse("a desktop-shaped record of a lane with a branch and no pull request is refused for that missing pull request",
+               archive_steer_path("desk-lane-no-pr"), fake_gh_path(ARCHCLOSED), carries=ARCHIVE_NOPR_PIN,
+               lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_OPEN_PIN + ARCHIVE_TAGS_PIN + ARCHIVE_NO_BRANCH, target=DESK_LANE,
+               tools=DESK_TOOLS)
+archive_allow("a desktop-shaped record of a lane whose pull request was MERGED is allowed",
+              archive_steer_path("desk-lane-merged"), fake_gh_path(ARCHCLOSED), target=DESK_LANE, tools=DESK_TOOLS)
+archive_allow("a desktop-shaped record of a lane whose pull request was CLOSED is allowed",
+              archive_steer_path("desk-lane-closed"), fake_gh_path(ARCHCLOSED), target=DESK_LANE, tools=DESK_TOOLS)
+# No parentSessionId: the session is not a lane, so its open pull request does not decide the archive.
+archive_allow("a desktop-shaped record of a session with no parentSessionId, not a lane, is allowed though its pull request is OPEN",
+              archive_steer_path("desk-not-lane"), fake_gh_path(ARCHCLOSED), target=DESK_LANE, tools=DESK_TOOLS)
 archive_refuse("an incident lane: its branch is ahead of main in q_max, on no pull request, and claude-settings has no such branch: refused",
                role_path("archive-inc"), fake_gh_path(ARCHINC_NOPR), carries=ARCHIVE_NOPR_PIN, lacks=ARCHIVE_NO_BRANCH)
 # The numbered copy and the branch tip are two parts of the remedy. This case pins each on its own, so a refusal that
