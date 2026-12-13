@@ -32006,6 +32006,24 @@ class ProseJudge(ProseJudgeFixture):
         self.assertEqual(sh(wt, "git", "ls-files", "--", BACKING), BACKING, "scope: the index does not hold %s under its own case" % BACKING)
         self.assertIsNone(merge.read_backing(wt, wrong), "read_backing read the wrong-case cite %s as the text of %s" % (wrong, BACKING))
 
+    def test_a_failed_index_lookup_of_a_cited_file_reads_unknown(self):
+        # git cannot list the index entry of the cited file. The file is then not read from the disk: its cited line reads unknown, with the cause
+        # the tool records. The fault covers only the lookups of the cited path, so the prose listing still runs.
+        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
+        real, reached = merge.git, []
+
+        def failing_lookup(cwd, *args, **kwargs):
+            if "ls-files" in args and any(BACKING in a for a in args):
+                reached.append(args)
+                return 1, "git ls-files failed (simulated)"
+            return real(cwd, *args, **kwargs)
+        stub = JudgeStub(verdict_for(3, "unbacked", "no cited file backs the line"))
+        with unittest.mock.patch.object(merge, "git", failing_lookup), unittest.mock.patch.object(decision_watch, "invoke_model", stub):
+            rc, out = self.run_capped()
+        self.assertTrue(reached, "the index lookup of %s never ran: the case did not reach its seam" % BACKING)
+        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file %s cannot be read" % (PROSE, BACKING)],
+                         "the line that cites %s is judged from the disk when git cannot list its index entry\n%s" % (BACKING, out))
+
 
 # A reply may repeat a line's verdict. Entries that agree count the line once; entries that conflict read the line as no readable verdict.
 STALE_ENTRY = ("stale", "the cited file says otherwise")
