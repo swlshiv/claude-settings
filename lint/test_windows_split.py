@@ -400,7 +400,7 @@ OLD_MAC_JOBS = {
     )),
     "checks-macos": (CHECKS_JOB_IF, (
         ("Guard fixture suite (macOS slice)", MAC_CODE, "bin/verdict python3 hooks/test_guard.py", HANG_SLICE_ENV),
-        ("Load reader against the OS tools", MAC_CODE, "python3 hooks/test_guard_load_os.py", {}),
+        ("Load reader against the OS tools suite", MAC_CODE, "python3 hooks/test_guard_load_os.py", {}),
         ("rm shim fixture suite", MAC_CODE, "python3 lint/test_rm_shim.py", {}),
         ("Hook platform exit fixture suite", MAC_CODE, "python3 lint/test_hook_platform_exit.py", {}),
         ("Janitor sweep fixture suite", MAC_CODE, "python3 janitor/test_sweep.py", {}),

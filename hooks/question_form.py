@@ -144,7 +144,9 @@ FORM_REASON = ("A question to the owner states the form, in this order: a line \
                "his word>\" where stake is one of %s, and one to three lines \"Based on (<kind>): <one "
                "premise>\" where kind is one of %s. A \"Based on (read)\" line names the file and line it read as "
                "path:line, such as docs/plan.md:12; a summary you did not read is kind notes (decision "
-               "premise-format). Each option states its gain and its loss."
+               "premise-format). Each option states its gain and its loss. Each line above, and each option's "
+               "how, gain and lose, is one plain sentence; evidence goes on its own plain lines after the form "
+               "lines, which the page shows behind Details."
                % (", ".join(OWNER_STAKES), ", ".join(PREMISE_KINDS)))
 PAGE_FORM_REASON = FORM_REASON + (" On the page the lines go in `context`, and each option has a "
                                   "non-empty `gain` and `lose`. An open decision also names the option you "
@@ -154,7 +156,9 @@ PAGE_FORM_REASON = FORM_REASON + (" On the page the lines go in `context`, and e
                                   "is stopped until his answer>; <who acts next>\" (\"nothing stopped\" when "
                                   "nothing is).")
 CHAT_FORM_REASON = FORM_REASON + (" In the question box the lines go in the question text, and each "
-                                  "option's description holds \"Gain: <text>\" and \"Lose: <text>\".")
+                                  "option's description holds \"Gain: <text>\" and \"Lose: <text>\". The box has no "
+                                  "Details: a line with no form label is refused, so put evidence on the page item "
+                                  "and name it on a \"Page item:\" line.")
 STAKE_REASON = ("A decision is the owner's only when he can judge it. Write the Problem line as "
                 "\"Problem (<stake>): <the problem, and why it needs his word>\", where stake is one of %s. "
                 "If no stake fits, do not ask: take your own pick and say it in the reply. "
@@ -1101,13 +1105,139 @@ def task_str_replace_hit(entry):
     return (WHY_RULE, cause) if cause else PASS
 
 
+# ------------------------------------------------------------------ each form line is one plain sentence
+#
+# Owner pick on waiting-page item 1122, option c (20:55 CST Dec 11, 2026; decision question-form): each form line and each
+# option's how, gain and lose is one plain sentence, and evidence goes on its own plain lines, which the page folds behind
+# Details. "One" is the owner's own count; no word or character limit exists. A `set` of an item added before the
+# cutoff is not judged, so `export_page.py --rebuild` of old items passes.
+SENTENCE_FROM = "2026-12-11T20:55:00-06:00"
+# The labelled lines: the sentence check judges each, and a chat question line carries one of these labels. Meanwhile and
+# Page item lines are never required, only held to one sentence.
+_LABEL = (r"^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?(Goal|Problem|Based on|Departs from|Waiting on|Meanwhile|Page item)"
+          r"(?:\*\*)?[ \t]*(?:\([^()\n]*\))?(?:\*\*)?[ \t]*:")
+LABELLED_LINE = re.compile(_LABEL, re.I)
+JUDGED_LINE = re.compile(_LABEL + r"(?:\*\*)?[ \t]*(\S[^\n]*)", re.I | re.M)
+# Text a sentence break must not be read in. Only a "." "!" or "?" followed by white space splits (SENTENCE_SPLIT), so a
+# path, a URL or a dotted number, which hold no white space, never split and need no mask.
+_QUOTED = re.compile(r'"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’')
+_ELLIPSIS = re.compile(r"\.{2,}")
+# etc., Inc., Co. and U.S. can end a sentence, so each hides a break only before a lower-case word, a digit or "(,;". The
+# (?-i:) keeps that test case-sensitive inside the case-blind pattern.
+_ABBREVIATION = re.compile(r"\b(?:e\.g|i\.e|vs|cf|a\.m|p\.m|Mr|Mrs|Ms|Dr|St|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.|"
+                           r"\b(?:etc|Inc|Co|U\.S)\.(?=\s+(?-i:[a-z0-9(,;]))|\b(?:No|v)\.(?=\s*\d)", re.I)
+
+
+def _masked(text) -> str:
+    """`text` with the spans a sentence break must not be read in turned to same-length filler: code spans, paired
+    quotes, ellipses, abbreviations, and the widening mark sentence (dropped with its full stop)."""
+    text = re.sub(r"\s*(?:%s)[.!?]*" % WIDENS_MARK.pattern, "", text, flags=re.I)
+    for start, body, fenced in reversed(_code_spans(text)):
+        run = len(re.match(r"`+", text[start:]).group(0))
+        end = (text.find("\n", start + run) + 1 if fenced else start + run) + len(body) + run
+        text = text[:start] + "_" * (end - start) + text[end:]
+    for rx in (_QUOTED, _ELLIPSIS, _ABBREVIATION):
+        text = rx.sub(lambda m: m.group(0).replace(".", "_"), text)
+    return text
+
+
+def _sentences(text) -> int:
+    """The number of sentences in `text`: the parts SENTENCE_SPLIT gives over the text with its masked spans."""
+    return len([p for p in SENTENCE_SPLIT.split(_masked(str(text)).strip()) if p.strip()])
+
+
+def one_sentence(text) -> bool:
+    return _sentences(text) <= 1
+
+
+def _sentence_miss(what, text) -> str:
+    return "" if one_sentence(text) else "%s has more than one sentence: cut it to one plain sentence" % what
+
+
+def _line_sentence_miss(context, skip=()) -> str:
+    """The miss for the first labelled form line of `context` that holds more than one sentence, else "". A line in
+    `skip` is unchanged text an edit carries over, and is not judged."""
+    for m in JUDGED_LINE.finditer(context):
+        if m.group(0).strip() in skip:
+            continue
+        miss = _sentence_miss("%s line" % m.group(1).split("(")[0].strip(), m.group(2))
+        if miss:
+            return miss
+    return ""
+
+
+def _effects_sentence_miss(parts) -> str:
+    """The miss for the first (what, text) of `parts` that holds more than one sentence, else "". Callers pass each
+    option's how, gain and lose, named by option."""
+    for what, text in parts:
+        if isinstance(text, str):
+            miss = _sentence_miss(what, text)
+            if miss:
+                return miss
+    return ""
+
+
+def _page_sentence_miss(op, data) -> str:
+    """The sentence miss for a page decision write: its form lines, each option's how, gain and lose, and `why`. A
+    `set` added before SENTENCE_FROM is not judged. An update is judged for the fields it carries."""
+    if op == "set" and data.get("added") not in (None, "") and not _added_after_cutoff(data["added"], SENTENCE_FROM):
+        return ""
+    if op == "set" or "context" in data:
+        miss = _line_sentence_miss(str(data.get("context") or ""))
+        if miss:
+            return miss
+    options = data.get("options")
+    if (op == "set" or "options" in data) and isinstance(options, list):
+        miss = _effects_sentence_miss([("option %d's %s" % (i, f), o.get(f))
+                                       for i, o in enumerate(options, 1) if isinstance(o, dict)
+                                       for f in ("how", "gain", "lose")])
+        if miss:
+            return miss
+    if (op == "set" or "why" in data) and isinstance(data.get("why"), str):
+        return _sentence_miss("why", data["why"])
+    return ""
+
+
+def _told_by_another_check(line) -> bool:
+    """A box line with no form label that another check tells the box to carry: the past-ruling check's `Unvetted:` line,
+    and a `Sheet check:` line, which the search-claim check reads. Each is read by its reader's own pattern."""
+    if UNVETTED_LINE.match(line):
+        return True
+    search_claims = _claims()
+    return bool(search_claims and search_claims.SHEET_LINE_RE.match(line))
+
+
+def _chat_sentence_miss(text, options) -> str:
+    """The sentence miss for a chat question: its labelled lines, then each option's description split into how, gain
+    and lose. The box has no Details, so a non-blank line with no form label is a miss too, unless another check tells
+    the box to carry it (_told_by_another_check)."""
+    miss = _line_sentence_miss(text)
+    if miss:
+        return miss
+    parts = []
+    for i, o in enumerate(options, 1):
+        # a url in the description is a link label (see _chat_question_hit), not prose
+        desc = CHAT_URL.sub("", _option_text(o, "description"))
+        effects = list(EFFECT_TEXT.finditer(desc))
+        parts.append(("option %d's how" % i, desc[:effects[0].start()] if effects else desc))
+        parts.extend(("option %d's %s" % (i, e.group(0)[:4].lower()), e.group(0).split(":", 1)[1]) for e in effects)
+    miss = _effects_sentence_miss(parts)
+    if miss:
+        return miss
+    for line in text.split("\n"):
+        if line.strip() and not LABELLED_LINE.match(line) and not _told_by_another_check(line):
+            return "a line with no form label (the box has no Details): %s" % line.strip()[:60]
+    return ""
+
+
 # ------------------------------------------------------------------ a page decision states the form
 
 
 def decision_form_hit(op: str, data):
     """(rule, matched) when this write of a waiting-page decision breaks the form. A closed item and a
     record that is not a decision pass. An update is judged for the fields it carries, and only with kind
-    decision: the guard cannot see the stored kind."""
+    decision: the guard cannot see the stored kind. A kindless update that skips the form still holds its `why`
+    and each option's how, gain and lose to one sentence."""
     if not isinstance(data, dict) or data.get("status") == "closed":
         return PASS
     if op == "set":
@@ -1119,7 +1249,9 @@ def decision_form_hit(op: str, data):
         # its context carries the decision form's Goal line; a context with no Goal line is a task's, and passes.
         context = str(data.get("context") or "")
         if WHY_YOURS_LINE.search(context) or not GOAL_LINE.search(context):
-            return PASS
+            # The one-sentence rule reads `why` and the options on every update that carries them, the form or not
+            miss = _page_sentence_miss(op, {k: v for k, v in data.items() if k != "context"})
+            return (FORM_RULE, miss) if miss else PASS
     elif data.get("kind") != "decision":
         return PASS
     judged_context = op == "set" or "context" in data
@@ -1142,7 +1274,8 @@ def decision_form_hit(op: str, data):
         return FORM_RULE, miss
     if judged_context and not waiting_filled(str(data.get("context") or "")):
         return FORM_RULE, "no Waiting on line, or one with no text after the colon"
-    return PASS
+    miss = _page_sentence_miss(op, data)
+    return (FORM_RULE, miss) if miss else PASS
 
 
 def _filled(value) -> bool:
@@ -1243,6 +1376,9 @@ def form_str_replace_hit(entry):
     # The same for the Waiting on line: an edit may swap it for another with text, never drop or blank it.
     if waiting_filled(old) and not waiting_filled(new):
         return FORM_RULE, "context edit that removes the Waiting on line, or leaves it with no text"
+    miss = _line_sentence_miss(new, skip=tuple(line.strip() for line in old.split("\n")))
+    if miss:
+        return FORM_RULE, "context edit that leaves a line: " + miss
     return PASS
 
 
@@ -2154,7 +2290,10 @@ def _chat_question_hit(question, options):
     if hit[0]:
         return hit
     miss = departs_hit(text)
-    return (DEPARTS_RULE, miss) if miss else PASS
+    if miss:
+        return DEPARTS_RULE, miss
+    miss = _chat_sentence_miss(text, options)
+    return (FORM_RULE, miss) if miss else PASS
 
 
 # ------------------------------------------------------------------ a decision on another repo is checked with that repo
@@ -2303,14 +2442,14 @@ def _placement_forms(path):
     return forms
 
 
-def _added_after_cutoff(added, unreadable=False) -> bool:
-    """True when `added` is an ISO time after PLACED_FROM, and `unreadable` for a time that does not read. The
+def _added_after_cutoff(added, cutoff, unreadable=False) -> bool:
+    """True when `added` is an ISO time after `cutoff`, and `unreadable` for a time that does not read. The
     stdlib parses it here, since a judged item write must not need the skills folder."""
     try:
         at = datetime.datetime.fromisoformat(str(added).replace("Z", "+00:00")).timestamp()
     except (ValueError, OverflowError, OSError):
         return unreadable
-    return at > datetime.datetime.fromisoformat(PLACED_FROM).timestamp()
+    return at > datetime.datetime.fromisoformat(cutoff).timestamp()
 
 
 def _page_placement_forms():
@@ -2342,10 +2481,10 @@ def placed_hit(op, entry, data) -> str:
         return ""
     if data.get("status") == "closed" or data.get("arbiter") is True:
         return ""
-    if op == "set" and data.get("added") not in (None, "") and not _added_after_cutoff(data["added"]):
+    if op == "set" and data.get("added") not in (None, "") and not _added_after_cutoff(data["added"], PLACED_FROM):
         return ""
     new_item = op == "set" or (data.get("status") == "open" and "added" in data
-                               and _added_after_cutoff(data["added"], unreadable=True))
+                               and _added_after_cutoff(data["added"], PLACED_FROM, unreadable=True))
     forms = _page_placement_forms()
     if forms is None:
         return ""
