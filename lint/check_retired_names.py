@@ -33,6 +33,7 @@ import layout  # the one home of where records live (lint/layout.json)
 import ruled_store  # the one home of the ruled store's reader (lint/ruled_store.py)
 from check_glossary import NONE, OPT_OUT, cells, items  # the one home of the marker and of the table-row readers
 import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py; check_glossary puts hooks/ on the path)
+import cut_list  # the one home of a cut list's total line (hooks/cut_list.py)
 from hook_catalog import (CONCEPT_BEGIN, CONCEPT_END, CONCEPT_MEMBER, ConceptError,  # the one home of a concept page
                           is_concept_page, lines_outside_fences, recorded_commit)  # its markers, members and commit
 
@@ -381,9 +382,8 @@ def report(rows, table_hits, pattern_hits):
         places = [(rel, number) for name, rel, number in table_hits if name == old]
         files = list(dict.fromkeys(rel for rel, _ in places))
         out.append("check_retired_names: FAIL: %s -> %s in %s" % (old, new_of[old], ", ".join(files)))
-        out += ["  %s%s" % (rel, "" if number is None else ":%d" % number) for rel, number in places[:LISTED_CAP]]
-        if len(places) > LISTED_CAP:
-            out.append("  ... %d more" % (len(places) - LISTED_CAP))
+        shown = ["%s%s" % (rel, "" if number is None else ":%d" % number) for rel, number in places]
+        out += ["  " + line for line in cut_list.render(shown, LISTED_CAP)]
     for text, rel, number, why in pattern_hits:
         out.append("check_retired_names: FAIL: %s in %s%s%s" % (text, rel, "" if number is None else ":%d" % number,
                                                                  "" if why is None else " (pattern: %s)" % why))

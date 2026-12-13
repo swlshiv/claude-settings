@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""At Stop, a model (Haiku) reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking or a claim about main, and against two rules on every other Stop. It never refuses. A finding on one of the eleven older rules comes back as a note on the next turn and writes one guard.log line; a finding on one of the two newer rules writes one line per finding and prints nothing.
+"""At Stop, a model reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking or a claim about main, and against two rules on every other Stop. It never refuses. A finding on one of the eleven older rules comes back as a note on the next turn and writes one guard.log line; a finding on one of the two newer rules writes one line per finding and prints nothing.
 
 It is a command hook, not a `type: prompt` hook, because a prompt hook cannot exit on a field
 in code. This hook does: `stop_hook_active` true means this Stop is already a rewrite, so it
 exits 0 at once and never calls the model.
 
-The model call is `decision_watch.invoke_model`, the one home for it: Haiku at effort xhigh,
+The model call is `decision_watch.invoke_model`, the one home for it: the model and effort of this judge's row in the model table (decision agent-model-cap),
 `--safe-mode`, no tools, and an empty config dir and scratch cwd, so the child cannot fire this
 hook again. This file passes its own accepted answer, `{"ok": true|false}`; any other key rides along unchecked. A Stop that sends only the two newer rules accepts an answer with no `ok`, since
 it reads none; the prompt with the older rules still needs `ok`.
@@ -371,23 +371,19 @@ def count_this_stop(session_id):
     return n
 
 
-def has_input_needed(reply):
-    """True when the reply has an Input Needed label line with an item that is not empty or none.
-    A reply with no such words returns False before report_guard loads. If LABEL_ORDER cannot be
-    read, return True (judge this Stop) and print one stderr line."""
-    if "input needed" not in reply.casefold():
-        return False
-    try:
-        lint = os.path.join(HERE, "..", "lint")
-        if lint not in sys.path:
-            sys.path.append(lint)
-        from report_guard import LABEL_ORDER
-        want = next(l for l in LABEL_ORDER if "input" in l.casefold()).casefold()
-        labels = {l.casefold() for l in LABEL_ORDER}
-    except Exception as exc:
-        print("reply judge: cannot read LABEL_ORDER (%s: %s); judging this Stop" % (type(exc).__name__, exc),
-              file=sys.stderr)
-        return True
+def _label_names():
+    """(the Input Needed label, every report label), lowercased, from report_guard's LABEL_ORDER. Raises when
+    LABEL_ORDER cannot be read."""
+    lint = os.path.join(HERE, "..", "lint")
+    if lint not in sys.path:
+        sys.path.append(lint)
+    from report_guard import LABEL_ORDER
+    return next(l for l in LABEL_ORDER if "input" in l.casefold()).casefold(), {l.casefold() for l in LABEL_ORDER}
+
+
+def _item_lines(reply, want, labels):
+    """The lines of the item under the label `want`, quoted or plain: the text after the label, then each line to the
+    next report label, each with its leading quote mark and white space taken off."""
     item, inside = [], False
     for line in reply.splitlines():
         head = LEAD.sub("", line, count=1)
@@ -399,7 +395,36 @@ def has_input_needed(reply):
                 item.append(rest)
         elif inside:
             item.append(line.lstrip("> \t"))
-    return not EMPTY_ITEM.match(" ".join(item))
+    return item
+
+
+def input_needed_item(reply):
+    """The lines of the reply's Input Needed item, else None when the reply has no such label. A blockquoted report
+    block is read by report_guard.input_needed_section; a reply without one by _item_lines, quoted or plain. The one
+    reader of that item in a reply that need not be a blockquote. Raises when LABEL_ORDER cannot be read."""
+    if "input needed" not in reply.casefold():
+        return None
+    want, labels = _label_names()
+    from report_guard import input_needed_section
+    section = input_needed_section(reply)
+    if section.strip():
+        return section.splitlines()
+    return _item_lines(reply, want, labels) or None
+
+
+def has_input_needed(reply):
+    """True when the reply has an Input Needed label line with an item that is not empty or none.
+    A reply with no such words returns False before report_guard loads. If LABEL_ORDER cannot be
+    read, return True (judge this Stop) and print one stderr line."""
+    if "input needed" not in reply.casefold():
+        return False
+    try:
+        item = input_needed_item(reply)
+    except Exception as exc:
+        print("reply judge: cannot read LABEL_ORDER (%s: %s); judging this Stop" % (type(exc).__name__, exc),
+              file=sys.stderr)
+        return True
+    return not EMPTY_ITEM.match(" ".join(item or []))
 
 
 def log_finding(session_id, stop_n, rule, reason, verdict=None):
@@ -466,7 +491,7 @@ def main():
         model_timeout = limits.limit(limits.COMMAND_HOOK_ROW)
         verdict, error = decision_watch.invoke_model(
             build_prompt(reply, older), timeout=model_timeout,
-            shape=OK_SHAPE if older else OK_SHAPE_NEW_ONLY, log_as=("Stop", hook.get("session_id")))
+            shape=OK_SHAPE if older else OK_SHAPE_NEW_ONLY, row="reply judge", log_as=("Stop", hook.get("session_id")))
     except Exception as exc:
         error, verdict = "%s: %s" % (type(exc).__name__, exc), None
     if error:
