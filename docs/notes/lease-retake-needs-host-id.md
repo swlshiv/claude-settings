@@ -1,1 +1,1 @@
-- lease-retake-needs-host-id: a retake of `lease/triage` writes a `local:` line only when the taker's environment sets `CLAUDE_CODE_HOST_SESSION_ID`, so without it the pick guard's give-back remedy repeats; a page item write still passes (decision `lease`). Seen: 2026-12-13 x1
+- lease-retake-needs-host-id: a retake of `lease/triage` writes a `local:` line only when the taker's environment sets `CLAUDE_CODE_HOST_SESSION_ID`, so a local holder without it gets the pick guard's give-back remedy again; a page item write still passes (decision `lease`). Seen: 2026-12-13 x1
