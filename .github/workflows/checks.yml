@@ -252,19 +252,19 @@ jobs:
         if: ${{ !cancelled() }}
         uses: $/actions/code-check
         with:
-          base: ${{ github.event.pull_request.base.sha || github.event.before }}
+          base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
 
-      - name: Action metadata loads
+      - name: Action metadata suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 actions/test_action_metadata.py
 
-      - name: Code-check action
+      - name: Code-check action suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: |
           for spec in $(python3 actions/code-check/code_check.py --pins); do pipx install "$spec"; done
           python3 actions/code-check/test_action.py
 
-      - name: Ruling-kind records-dir input
+      - name: Ruling-kind records-dir suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 actions/test_ruling_kind_records_dir.py
 
@@ -357,8 +357,13 @@ jobs:
         run: python3 lint/check_glossary.py
 
       - name: Retired names, one word per meaning
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
+        run: python3 lint/check_retired_names.py
+
+      - name: Retired names fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_retired_names.py
+
       # No scope condition: the suite reads the skill's .md templates, and a .md-only change must run it too.
       - name: Mod version bump
         if: ${{ !cancelled() }}
@@ -449,6 +454,17 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_comment_narration.py --base "origin/$BASE_REF"
 
+      - name: Copied lists fixture suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 lint/test_check_copied_lists.py
+
+      # Pull requests only, as the comment narration check: the range is base..HEAD. It reads the lists of .py, .json and workflow files, all non-.md paths, so it shares that scope flag.
+      - name: Copied lists check
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_comment_narration == 'true' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 lint/check_copied_lists.py --base "origin/$BASE_REF"
+
       - name: List lines fixture suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_check_list_lines.py
@@ -514,6 +530,10 @@ jobs:
         run: python3 lint/test_check_python_floor.py
 
       - name: No-window spawn check
+        if: ${{ !cancelled() }}
+        run: python3 lint/check_no_window_spawn.py
+
+      - name: No-window spawn fixture suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_no_window_spawn.py
 
@@ -867,7 +887,11 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_rules == 'true') }}
         run: python3 lint/rule_audit.py
 
-      - name: all-jobs-passed needs every pull-request job
+      - name: all-jobs-passed job list check
+        if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
+        run: python3 lint/check_all_jobs_passed.py --workflow .github/workflows/checks.yml
+
+      - name: all-jobs-passed job list fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_all_jobs_passed.py
 
@@ -879,7 +903,7 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_ci_scope.py
 
-      - name: install.sh shard pins
+      - name: install.sh shard pins suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_install_src_shards.py
 
@@ -1222,7 +1246,7 @@ jobs:
         run: python3 hooks/test_refusal_note_route.py
 
       - name: Call judge fixture suite
-        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_rules == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_call_judge.py
 
       - name: Question form fixture suite
@@ -2044,7 +2068,7 @@ jobs:
         with:
           package-dir: .github/shoot
 
-      - name: Guard fixtureless family
+      - name: Guard fixtureless family suite
         if: ${{ needs.scope.outputs.checks_guard == 'true' }}
         env:
           NODE_PATH: ${{ github.workspace }}/.github/shoot/node_modules
@@ -2367,7 +2391,7 @@ jobs:
           VERDICT_FULL_LOG: "1"
         run: bin/verdict python3 hooks/test_guard.py
 
-      - name: Load reader against the OS tools
+      - name: Load reader against the OS tools suite
         if: ${{ (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') && !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python3 hooks/test_guard_load_os.py
 
@@ -2794,7 +2818,7 @@ jobs:
       # there and hit the 45 min timeout (run 37086259145). It runs in checks-mutate-guard (Linux) only.
       # Accepted risk: a Windows-only mutation regression is not caught. No mutant is marked windows-only.
 
-      - name: Load reader against the OS tools
+      - name: Load reader against the OS tools suite
         if: ${{ (needs.scope.outputs.checks_windows == 'true' || github.event_name != 'pull_request') && !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python hooks/test_guard_load_os.py
 
@@ -2806,7 +2830,7 @@ jobs:
       # F1 and G1 run session_start.sh, which runs at each Windows session startup and resume. They run with a 30 s
       # fetch bound (the CLAUDE_SETTINGS_FETCH_TIMEOUT export in hooks/test_install_src.sh). A hang fails this CI step in 3 min,
       # by name, not the job's 10.
-      - name: Session start freshness cases (caseF1, caseG1)
+      - name: Session start freshness cases (caseF1, caseG1) suite
         if: ${{ (needs.scope.outputs.checks_windows == 'true' || github.event_name != 'pull_request') && !cancelled() && needs.scope.outputs.code == 'true' }}
         shell: bash
         timeout-minutes: 3

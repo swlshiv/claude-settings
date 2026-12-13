@@ -423,8 +423,38 @@ class RecordsBodyRead(unittest.TestCase):
                 not_run = [line for line in lines if RECORDS_STEP in line and "not run" in line]
                 self.assertTrue(not_run, "no not-run line for the records step with %s: %r" % (label, lines))
                 self.assertRegex(not_run[0], r"not run .*: \S", "the not-run line for %s names no reason: %r" % (label, not_run[0]))
+                if gh[0] == "fail":  # a read that failed is unknown, never taken for an absent pull request
+                    self.assertIn("(unknown: ", not_run[0], "the not-run line for a read that fails does not say unknown: %r" % not_run[0])
+                else:
+                    self.assertNotIn("unknown", not_run[0], "the not-run line for %s says unknown, though no read failed: %r" % (label, not_run[0]))
                 self.assertFalse([v for v in verdicts(lines) if v[1] == RECORDS_STEP], "the records step has a verdict line with %s, so it ran: %r" % (label, lines))
                 self.assertEqual(rc, 0, "exit %d with %s: the records step is not counted, so want 0" % (rc, label))
+
+    def test_a_git_that_cannot_start_for_the_branch_read_is_unknown_and_not_a_detached_head(self):  # red on the old code: the branch read takes the error for a detached HEAD
+        """The branch read of open_pr_body is one git start. When git cannot start, the not-run line says unknown and never a detached HEAD, and
+        gh is not read. The stand-in makes that one start raise (every other call is the tool's own), then runs bin/cheap-lints as CPU_DISK_STAND_IN does."""
+        stand_in = (
+            "import sys\n"
+            "sys.path.insert(0, %r)\n"
+            "import _nowindow\n"
+            "_real_run = _nowindow.run\n"
+            "def _run(argv, *a, **kw):\n"
+            "    if list(argv)[:3] == ['git', 'branch', '--show-current']:\n"
+            "        raise FileNotFoundError(2, 'git cannot be started')\n"
+            "    return _real_run(argv, *a, **kw)\n"
+            "_nowindow.run = _run\n"
+            "exec(compile(%r, 'cpu_disk_stand_in', 'exec'))\n"
+        ) % (os.path.join(ROOT, "hooks"), CPU_DISK_STAND_IN)
+        case = new_case()
+        repo = make_fixture(case, config_text(["Pass one", RECORDS_STEP]))
+        done = subprocess.run([sys.executable, "-c", stand_in, CHEAP], cwd=repo, env=git_env(case, ("pr", PR_BODY_TEXT)), stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, encoding="utf-8", timeout=120)
+        lines = done.stdout.splitlines()
+        not_run = [line for line in lines if RECORDS_STEP in line and "not run" in line]
+        self.assertTrue(not_run, "no not-run line for the records step when git cannot start: %r" % lines)
+        self.assertNotIn("detached HEAD", not_run[0], "a git that cannot start reads as a detached HEAD: %r" % not_run[0])
+        self.assertIn("(unknown: ", not_run[0], "the not-run line for a git that cannot start does not say unknown: %r" % not_run[0])
+        self.assertEqual(gh_calls(case), [], "gh was read after git could not start the branch read: %r" % gh_calls(case))
 
 
 DIFF_READY = ["Pass one", "Pass two", "Fail one", "other:Other pass"]  # merge.readyChecks of the diff cases; Fail one is the row --diff must skip
@@ -453,6 +483,16 @@ class DiffFlag(unittest.TestCase):
                          "--diff main did not run exactly the readyDiffChecks rows: %r" % lines)
         self.assertEqual(rc, 0, "exit %d for --diff main with only passing rows, want 0: a row outside readyDiffChecks ran" % rc)
         self.assertIn("cheap-lints --diff: 2 of 2 checks pass against origin/main", lines, "no --diff summary line: %r" % lines)
+
+    def test_diff_whose_list_does_not_name_the_records_step_prints_no_not_run_line_and_reads_no_gh(self):  # red on the old code: --diff prints the not-run line for any list
+        case = new_case()
+        repo = make_fixture(case, config_text(["Pass one", "Pass two"], diff=["Pass two"]))
+        rc, lines = run_repo(repo, case, CHEAP, args=["--diff", "main"], gh=("pr", PR_BODY_TEXT))
+        self.assertIn(("pass", "Pass two"), verdicts(lines), "premise: the named row did not pass under --diff: %r" % lines)
+        self.assertEqual([line for line in lines if line.startswith("not run ")], [],
+                         "--diff prints a not-run line for a list that does not name the records step: %r" % lines)
+        self.assertEqual(gh_calls(case), [], "--diff read gh for a list that does not name the records step: %r" % gh_calls(case))
+        self.assertEqual(rc, 0, "exit %d for --diff with its one named row passing, want 0: %r" % (rc, lines))
 
     def test_diff_with_no_readyDiffChecks_is_unknown_and_exits_two(self):
         with self.subTest(case="no readyDiffChecks key"):

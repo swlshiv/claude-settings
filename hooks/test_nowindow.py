@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Unit suite for the no-window helper, hooks/_nowindow.py. Run: python3 hooks/test_nowindow.py -v
 
-Pins the contract that lint/test_no_window_spawn.py relies on:
+Pins the contract that lint/check_no_window_spawn.py relies on:
 - The file is hooks/_nowindow.py and loads by path. While it is missing, every test fails with
   "module missing".
 - Five drop-in wrappers: run, Popen, call, check_call, check_output. Each calls subprocess.<name> at
