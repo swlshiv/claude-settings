@@ -523,9 +523,15 @@ def opus_scope(text, context):
 # a lane to write, post or add a waiting-page item is refused with no model call, because the lane puts its question in its
 # report and the orchestrator writes the item. A brief that forbids it passes. A clause is read up to the next sentence break.
 PAGE_ITEM = re.compile(r"waiting[- ]page\s+items?|\bitems?\s+(?:on|to|onto|in|for)\s+(?:the\s+)?waiting[- ]page", re.I)
-PAGE_ITEM_VERB = re.compile(r"\b(?:write|writes|post|posts|add|adds|update|updates|create|creates|file|files|publish|set|record|records|put|puts)\b", re.I)
-# Someone else as the writer: the clause says who writes the item, and it is not the agent the brief is for.
-PAGE_ITEM_OTHER = re.compile(r"\b(?:orchestrator|coordinator|triage|owner|runner|parent|page writer|consultant|someone|somebody|they)\b", re.I)
+PAGE_ITEM_VERB = re.compile(r"\b(?:write|writes|post|posts|add|adds|update|updates|create|creates|file|files|publish|set|put|puts)\b", re.I)
+# "record" is also a noun ("the decision record"), so it counts as a verb only as an order: at the start of a clause, or after
+# you, please, must, should, to, will, can, and or then.
+PAGE_ITEM_RECORD = re.compile(r"(?:^\s*|[,;:(]\s*|\b(?:you|please|must|should|to|will|can|and|then)\s+)record\b", re.I)
+# Someone else as the writer. The name must be the verb's subject: it ends the text ahead of the verb, with at most two words
+# after it and none of "you" or "and" (so "tell the owner what you found and write", "the owner asked you to write" and
+# "report to the orchestrator and write" still order the agent to write).
+PAGE_ITEM_OTHER = re.compile(r"\b(?:orchestrator|coordinator|triage|owner|runner|parent|page writer|consultant|someone|somebody|they)\b"
+                             r"(?:\s+(?!(?:you|and)\b)\w+){0,2}\s*$", re.I)
 PAGE_ITEM_NEGATION = re.compile(r"\b(?:never|not|no|without|don't|doesn't|cannot|can't|forbid\w*|barred?|refrain\w*)\b|n't\b", re.I)
 PAGE_ITEM_REASON = ("a spawn brief never tells a lane to write, post or add a waiting-page item: the lane puts its question in its "
                     "report, and the orchestrator writes the item (rule questions-go-to-owner). Cut that instruction from the brief")
@@ -536,7 +542,7 @@ def page_item_order(args):
     """The matched clause of a brief that tells the agent to write a waiting-page item, else "". Skips claude-code-guide, a
     resume, and a non-Explore brief under BRIEF_WORDS_MIN words, as main's prompt did. Reads each clause that names the
     item (the text from the last sentence break before it to its end): a verb ahead of the name, no negation ahead of it, and
-    no one else (PAGE_ITEM_OTHER) named as the writer in the same comma part ahead of the verb."""
+    no one else (PAGE_ITEM_OTHER) as the subject of the verb, read in the same comma part."""
     brief = args.get("prompt")
     if not isinstance(brief, str) or args.get("resume") or str(args.get("subagent_type")).strip().lower() == "claude-code-guide":
         return ""
@@ -544,7 +550,7 @@ def page_item_order(args):
         return ""
     for found in PAGE_ITEM.finditer(brief):
         head = re.split(r"[.;!?\n]", brief[:found.start()])[-1]
-        verbs = list(PAGE_ITEM_VERB.finditer(head))
+        verbs = sorted(list(PAGE_ITEM_VERB.finditer(head)) + list(PAGE_ITEM_RECORD.finditer(head)), key=lambda m: m.start())
         if verbs and not PAGE_ITEM_NEGATION.search(head) and not PAGE_ITEM_OTHER.search(re.split(r"[,:(]", head[:verbs[-1].start()])[-1]):
             return " ".join((head + found.group(0)).split())[-100:]
     return ""
