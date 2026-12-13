@@ -9,8 +9,11 @@ lists a model would miss or pay many reads for, and writes them to one file the 
   2. every line that an earlier version of the handoff held and the current one lacks. The earlier versions are the
      whole-file Write calls and the Edit and MultiEdit `old_string` fragments to the handoff path in the transcript, and
      the handoff this one was copied from (its `Inherited` line). A shell write to the handoff leaves no version here.
+An owner message is printed whole. Only a pasted block inside one is cut (_paste_cut): a run of `>` quote lines or a fenced
+block longer than PASTE_CUT characters, and the cut says so.
 Cost: one pass over the transcript, a JSON parse of the lines that can hold an owner message or a handoff write, run once
-per compaction when the brief prints. One file written, of at most about 150 KB. No timer, no process, no log.
+per compaction when the brief prints, and once at PreCompact (owner_quotes). One file written, as long as the owner's
+messages. No timer, no process, no log.
 Fail-open: build_extract never raises; a failed part says so in the file, and the brief still prints.
 """
 import difflib
@@ -19,7 +22,7 @@ import os
 import re
 from datetime import datetime, timezone
 
-OWNER_CUT = 1500      # characters of one message kept
+PASTE_CUT = 600       # characters of one pasted block kept
 LOST_CUT = 300        # characters of one lost line kept
 LOST_CAP = 500        # lost lines kept
 NEAR_BUDGET = 150000  # line pairs the reworded test may compare, or it is skipped
@@ -28,6 +31,10 @@ HANDOFF_TOOLS = ("Write", "Edit", "MultiEdit")
 INTERRUPTED = "[Request interrupted"
 INHERITED = re.compile(r"copy of the handoff of session ([A-Za-z0-9_-]+)")
 _MARK = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+QUOTE_MIN = 12        # characters of a quoted span of the handoff that may be his words
+QUOTE_MAX = 400
+QUOTES_KEPT = 60      # quoted spans stored for the rewrite check
+_QUOTED = re.compile("[\"\u201c](?=\\S)([^\"\u201c\u201d\n]{%d,%d}\\S)[\"\u201d]" % (QUOTE_MIN - 2, QUOTE_MAX - 2))
 
 
 def _lines(transcript):
@@ -182,9 +189,46 @@ def lost_lines(earlier, current):
     return result
 
 
-def _cut(text, limit):
+def _cut(text, limit=None):
     text = " <nl> ".join(ln.strip() for ln in text.strip().splitlines() if ln.strip())
-    return text if len(text) <= limit else text[:limit] + " [cut at %d characters]" % limit
+    return text if limit is None or len(text) <= limit else text[:limit] + " [cut at %d characters]" % limit
+
+
+def _paste_cut(text, n):
+    """`text` whole, except each pasted block (a run of `>` quote lines, or a fenced block) longer than PASTE_CUT characters:
+    that one is cut and says so, with the transcript line `n` that holds it whole. His own lines are never cut."""
+    out, block, fenced = [], [], False
+
+    def flush():
+        body = "\n".join(block)
+        if body:
+            out.append(body if len(body) <= PASTE_CUT else body[:PASTE_CUT] + " [pasted block cut at %d of %d characters; "
+                                                                           "the whole is at transcript line L%d]" % (PASTE_CUT, len(body), n))
+        del block[:]
+
+    for ln in text.splitlines():
+        fence = ln.lstrip().startswith("```")
+        fenced = fenced != fence
+        if fenced or fence or ln.lstrip().startswith(">"):
+            block.append(ln)
+        else:
+            flush()
+            out.append(ln)
+    flush()
+    return "\n".join(out)
+
+
+def owner_quotes(transcript, handoff_text):
+    """[(span, line)] for each double-quoted span of 3 or more words on a line of `handoff_text` that reads, folded, as a
+    run of one of the owner's messages in `transcript` (owner_messages): the lines of the handoff that quote him. The
+    rewrite check keeps each one. Raises OSError when the transcript cannot be read."""
+    import reread_check   # the one fold of quotes, dashes and white space
+    found = [(m.group(1), line) for line in handoff_text.splitlines() for m in _QUOTED.finditer(line)
+             if len(m.group(1).split()) >= 3]
+    if not found:
+        return []
+    said = reread_check.fold("\n".join(text for _n, _when, _kind, text in owner_messages(transcript)))
+    return [(span, line) for span, line in found if reread_check.fold(span) in said]
 
 
 def build_extract(session_id, transcript, handoff, handoff_path_of):
@@ -193,8 +237,8 @@ def build_extract(session_id, transcript, handoff, handoff_path_of):
             "# Transcript: %s" % transcript, "# Handoff: %s" % handoff, ""]
     try:
         msgs = owner_messages(transcript)
-        part1 = ["# Part 1. Every message the owner typed in the whole session: %d. Format: L<transcript line> <time> <kind>: <words>."
-                 % len(msgs)] + ["L%d %s %s: %s" % (n, when, kind, _cut(text, OWNER_CUT)) for n, when, kind, text in msgs]
+        part1 = ["# Part 1. Every message the owner typed in the whole session: %d. Format: L<transcript line> <time> <kind>: <words>, whole; a pasted block may be cut and says so."
+                 % len(msgs)] + ["L%d %s %s: %s" % (n, when, kind, _cut(_paste_cut(text, n))) for n, when, kind, text in msgs]
     except Exception as e:
         part1 = ["# Part 1 could not be made (%s: %s). Read the transcript for the owner's messages yourself." % (type(e).__name__, e)]
     try:

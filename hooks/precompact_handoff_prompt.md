@@ -59,11 +59,13 @@ handoff whole (step 4) from both reports. The rewrite owes no re-read: you wrote
 Dec 6, 2026). Two agents per compaction, never per Stop checkpoint.
 
 After that rewrite, the next Stop checks it. Keep each `#N`, `fb-`, `step:` and `lane:` id the old
-handoff held, each token either audit lists MISSING, and each job or agent that still runs. A token may
+handoff held, each token either audit lists MISSING, each double-quoted line of his words the old handoff held
+(whole, never cut or reworded), and each job or agent that ran when you wrote the rewrite. A token may
 go for three reasons only: an audit lists it DONE or STALE; GitHub shows its pull request merged or
 closed (the guard reads that when you write the handoff); or the owner-feedback inbox marks its `fb-`
 id closed. A token that none of these frees stays, even when the size limit is tight: summarize text
-around it. Name each step as `step:<slug>` and each lane as `lane:<slug>`, each with a description of
+around it. When one audit lists a token MISSING and the other lists it DONE, it stays unless the DONE line names the
+landing pull request, the closed item or the withdrawal. Name each step as `step:<slug>` and each lane as `lane:<slug>`, each with a description of
 4 or more words or a pointer (a file path, `#N` or `page:N`): the guard refuses a line that holds only
 the id. Each line needs words or a pointer of its own, or a lead-in line directly above it that ends with
 a colon and says what the line lists. For a long list, put the ids on one line with one shared description.

@@ -13,8 +13,8 @@ Modes:
   has the session's transcript path, its compaction boundaries and its handoff path filled in. Brief 2 names the extract
   that hooks/handoff_extract.py writes to `state/handoff/<session_id>.words`: the owner's words and the lines earlier
   handoff versions held. The session comes from stdin JSON, or from
-  `--handoff <path>`. PreCompact also stores the handoff's `#N` and `fb-` ids in the state file, the baseline
-  that reread_check --stop judges the rewritten handoff against.
+  `--handoff <path>`. PreCompact also stores the handoff's `#N` and `fb-` ids, and the double-quoted spans of it that are
+  words of the owner, in the state file: the baseline that reread_check --stop judges the rewritten handoff against.
 - --session-end: At SessionEnd with reason clear, writes a pointer file that holds the old
   session id and the project folder, so the next session can find the old handoff.
 
@@ -521,7 +521,22 @@ def _baseline_tokens(session_id, cwd=None):
         return None
 
 
-def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, foreign=None, words=None):
+def _owner_quotes(session_id, transcript):
+    """[[span, kept tokens of its line]] for the double-quoted spans of the handoff as it stands now that are verbatim
+    words of the owner (handoff_extract.owner_quotes), at most QUOTES_KEPT: the lines a rewrite may not reword (reread_check.
+    rewrite_check). One read of the transcript. [] when there are none, or when the handoff or the transcript cannot be
+    read: no quote is then judged."""
+    try:
+        import handoff_extract
+        with open(handoff_path(session_id), "r", encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        found = handoff_extract.owner_quotes(transcript, text) if transcript else []
+        return [[span, kept_tokens(line)] for span, line in found][:handoff_extract.QUOTES_KEPT]
+    except Exception:
+        return []
+
+
+def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, foreign=None, words=None, quotes=None):
     path = state_path(session_id)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     state = {
@@ -538,6 +553,8 @@ def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, f
         state["foreign"] = foreign
     if words:
         state["words"] = words
+    if quotes:
+        state["quotes"] = quotes
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(state, f)
@@ -582,7 +599,8 @@ def run_precompact(payload):
 
     try:
         base = _baseline_tokens(session_id, cwd)
-        _write_state(session_id, digest_path_, repo_top, ok, failure, *(base if base is not None else (None, None, None)))
+        _write_state(session_id, digest_path_, repo_top, ok, failure, *(base if base is not None else (None, None, None)),
+                     quotes=_owner_quotes(session_id, transcript_path))
     except Exception as e:
         sys.stderr.write("swlshiv_precompaction: could not write state: %s\n" % e)
     if failure:
@@ -843,7 +861,8 @@ def audit_brief(session_id, transcript):
         "handoff lacks.",
         "- STALE: handoff lines the transcript replaced.",
         "- DONE: handoff lines whose work landed on main, or whose question or feedback id is answered, closed or "
-        "withdrawn. A step or lane whose work is finished is DONE too.",
+        "withdrawn. A step or lane whose work is finished is DONE too. Each DONE line names the landing pull request, the "
+        "closed item or the withdrawal: a DONE line that names none frees nothing the other audit lists MISSING.",
         "",
     ])
 
@@ -884,7 +903,9 @@ def audit_words_brief(session_id, transcript, extract):
         "the transcript line as L<line>.",
         "- MISSING: asks, rulings, lost lines and promises as above.",
         "- STALE: handoff lines that a later message of his replaced.",
-        "- DONE: asks and promises that landed, were answered or were withdrawn, with the line that shows it.",
+        "- DONE: asks and promises that landed, were answered or were withdrawn, with the line that shows it. Name the "
+        "landing pull request, the closed item or the withdrawal on that line: a DONE line that names none frees nothing "
+        "the other audit lists MISSING.",
         "",
     ])
 
