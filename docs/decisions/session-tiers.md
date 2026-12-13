@@ -257,7 +257,7 @@ Owner rulings, 2026-10-28 CDT unless dated. They name the session roles and how 
 
 Mechanics that carry out the rulings above. They are not owner rulings.
 
-- **Role tags** (coordinator, 2026-10-28; cloud tags optional, owner, 2026-11-10 14:29 CST, G6). A coordinator may give a session these tags. Some guards still read them: the archive guard (`archive_hit`: `cs-build:lane`, `cs-step`, `cs-repo`), the lane ready mark (`lane_ready_hit` and `lane_mcp_ready_hit`: `cs-build:lane`, `cs-repo`, `cs-step`) and the cloud merge confirm (`_unproved_confirm`: `cs-repo`, then the leases).
+- **Role tags** (coordinator, 2026-10-28; cloud tags optional, owner, 2026-11-10 14:29 CST, G6). A coordinator may give a session these tags. Some guards still read them: the archive guard (`archive_hit`: `cs-build:lane`, `cs-step`, `cs-repo`), the lane ready mark (`lane_ready_hit`: `cs-build:lane`, `cs-repo`, `cs-step`; its MCP form `lane_mcp_ready_hit`: `cs-build:lane`, `cs-repo`) and the cloud merge confirm (`_unproved_confirm`: `cs-repo`, then the leases).
   - `cs-build:<tier>`, one of `coordinator`, `triage`, `batch-runner`, `arbiter`, `lane`. The consultant is not a tier here: the owner starts it, so no coordinator sets its tag.
   - `cs-repo:<owner>/<name>`, the repo it builds. It must be the full owner/name, never the short name. A roll-out lane also carries the starting repo's tag, beside its target's.
   - `cs-topic:<slug>` and `cs-step:<slug>`, a lane's topic and steps. Rule `lane-one-topic` reads the topic from the lane's title.
