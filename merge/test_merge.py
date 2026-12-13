@@ -9538,6 +9538,21 @@ class HeadConfigOnConfirm(Env):
         self.assertTrue(seen, "the workflow listing at the head never ran, so the stub probed nothing: " + out + err)
         self.assert_unknown_and_nothing_claimed(rc, out, err, claims_before)
 
+def stamp(ready_checks):
+    """A head's .github/stamp.json whose merge.readyChecks is `ready_checks` (any JSON value, so a case can hand in a wrong type)."""
+    return json.dumps({"merge": {"readyChecks": ready_checks}})
+
+def ready_workflow(job, *steps):
+    """One workflow file that holds `job` with a step per name in `steps`, in the layout checks.yml keeps: the job at 2 spaces, each step at 6."""
+    lines = [f"name: {job}", "on: pull_request", "jobs:", f"  {job}:", "    runs-on: ubuntu-latest", "    steps:"]
+    for s in steps:
+        lines += [f"      - name: {s}", '        run: "true"']
+    return "\n".join(lines) + "\n"
+
+def run_steps(calls):
+    """-> [(job, step)] that the ci-job calls run: each call's job (argv[2]) with each step its --step names, in argv order."""
+    return [(c[2], c[i + 1]) for c in calls for i, a in enumerate(c) if a == "--step"]
+
 class ReadyChecksRun(unittest.TestCase):
     """The draft step's ready checks run through ci-job with --pinned: a child's pin names a claude-settings commit, so the
     check runs that commit's harness, never the local copy's. The argv keeps its step names and base as before."""
@@ -9548,14 +9563,21 @@ class ReadyChecksRun(unittest.TestCase):
         cls.run_dir = _test_temp.run_folder()  # test-temp-standard: the plain repo below is made in this run's folder
         cls.addClassCleanup(shutil.rmtree, cls.run_dir, True)
 
-    def ci_job_calls(self, checks, events=None):
+    def ci_job_calls(self, checks, events=None, head=None, workflows=None):
         """Runs run_ready_checks on a plain repo, with ci-job stubbed to a pass. -> the argv of each ci-job call. `events`, when given,
-        takes "ci-job" at each ci-job call and ("wait", caller) at each CPU wait, in the order they happen."""
+        takes "ci-job" at each ci-job call and ("wait", caller) at each CPU wait, in the order they happen. `head` is the head's
+        .github/stamp.json (text, or a dict to dump), and `workflows` maps each file name under .github/workflows to its text or bytes;
+        None writes none. What run_ready_checks prints is kept in self.printed."""
         events = [] if events is None else events
         wt = tempfile.mkdtemp(dir=self.run_dir)
         sh(wt, "git", "init", "-q")
         sh(wt, "git", "checkout", "-q", "-B", "main")
-        put(os.path.join(wt, "a.txt"), "a\n"); sh(wt, "git", "add", "-A"); sh(wt, "git", "commit", "-qm", "a")
+        put(os.path.join(wt, "a.txt"), "a\n")
+        if head is not None:
+            put(os.path.join(wt, ".github", "stamp.json"), head if isinstance(head, str) else json.dumps(head))
+        for name, text in (workflows or {}).items():
+            put(os.path.join(wt, ".github", "workflows", name), text)
+        sh(wt, "git", "add", "-A"); sh(wt, "git", "commit", "-qm", "a")
         calls, real = [], merge.sh
         def stub(args, *a, **k):
             if args[1:2] == [merge.CI_JOB]:
@@ -9563,12 +9585,28 @@ class ReadyChecksRun(unittest.TestCase):
                 events.append("ci-job")
                 return 0, "\n".join("PASS " + c for c in checks)  # a step with no line reads unknown (step_verdicts)
             return real(args, *a, **k)
-        with unittest.mock.patch.object(merge, "sh", stub), cpu_wait.patched(cpu_wait.Recorder(events)):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), unittest.mock.patch.object(merge, "sh", stub), cpu_wait.patched(cpu_wait.Recorder(events)):
             try:
                 merge.run_ready_checks(wt, 7, "main", checks)
             except merge.Stop as e:  # a refusal fails the case with its text, as an assert, never as an error with a traceback
                 self.fail("run_ready_checks refused before its checks ran: %s" % e)
+        self.printed = out.getvalue()
         return calls
+
+    def test_a_retired_name_is_not_passed_as_a_step(self):
+        """A name the head's merge.readyChecks drops, when no workflow of the head holds a step of that name, is not run (ready_list_at_head)."""
+        calls = self.ci_job_calls(["check invariants", "retired step"], head=stamp(["check invariants"]),
+                                  workflows={"checks.yml": ready_workflow("checks", "check invariants")})
+        self.assertEqual(run_steps(calls), [("checks", "check invariants")], "the retired step was passed to ci-job as --step: %s" % (calls,))
+
+    def test_a_retired_name_prints_one_left_out_line(self):
+        """The retired name prints one `left out ready check NAME` line, and the kept name prints none (ready_list_at_head)."""
+        self.ci_job_calls(["check invariants", "retired step"], head=stamp(["check invariants"]),
+                          workflows={"checks.yml": ready_workflow("checks", "check invariants")})
+        left = [line for line in self.printed.splitlines() if "left out ready check" in line]
+        self.assertEqual(len(left), 1, "the left-out lines are not one for the one retired name: %r" % (left,))
+        self.assertTrue(left[0].startswith("merge: left out ready check retired step: "), "the left-out line does not name the retired step: %r" % (left[0],))
 
     def test_the_ready_checks_run_ci_job_with_pinned(self):
         calls = self.ci_job_calls(["check invariants"])
