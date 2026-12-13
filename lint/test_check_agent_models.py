@@ -1386,6 +1386,24 @@ class ModCopies(unittest.TestCase):
                 "  return doc;\n}\n")
         self.assertEqual(self.run_mod(text, rows=()), (0, ""))
 
+    def test_slash_after_a_name_divides_and_the_call_on_its_line_is_read(self):
+        # `n / 2` is a division, not a regex: the call that follows it on the same line is read and compared with its row.
+        text = ("export default function register($) {\n"
+                "  const ratio = n / 2; const r = $.model.complete({ model: 'sonnet', prompt: 'p', maxTokens: 20 });\n"
+                "  return r;\n}\n")
+        code, out = self.run_mod(text)
+        self.assertEqual(code, 1, "a division after a name hides the mod call on its line: %r" % out)
+        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+
+    def test_call_inside_a_template_substitution_is_read(self):
+        # The code of a template's ${} is code, so a call in it is read and compared with its row.
+        text = ("export default function register($) {\n"
+                "  const doc = `ask ${ $.model.complete({ model: 'sonnet', prompt: 'p', maxTokens: 20 }) } now`;\n"
+                "  return doc;\n}\n")
+        code, out = self.run_mod(text)
+        self.assertEqual(code, 1, "a call in a template's ${} is not read: %r" % out)
+        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+
     def test_mod_model_from_a_variable_is_unknown(self):
         text = self.mod("out.model")
         code, out = self.run_mod(text)
