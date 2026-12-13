@@ -490,17 +490,18 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .bar .st b { color: var(--ink); font-variant-numeric: tabular-nums; }
 #copyBox { flex: 1 1 100%; font: 13px var(--mono); background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .btn.send { min-height: 48px; padding-inline: 18px; white-space: nowrap; }
-/* The whole bottom stack, the receipts and the Send row, is held to 40% of the screen. The Send row keeps its height; the receipts give way and scroll. */
-.bar { display: flex; flex-direction: column; max-height: 40vh; max-height: 40dvh; }
+/* While the ask receipt shows, the whole bottom stack, both kinds of receipt and the Send row, is held to 40% of the screen. The Send row and the ask receipt keep their height; the send receipts give way and scroll. */
+.bar { display: flex; flex-direction: column; }
 .bar > .in { width: 100%; flex: none; }
 .bar > .askrcpt { flex: none; }
 .bar > .sent { min-height: 0; flex: 0 1 auto; }
-/* A short screen (a phone on its side) has little room, so the Send row is tighter, and two kinds of receipt stand side by side. */
-@media (max-height: 500px) { .bar > .in { padding-block: 8px; } }
+.bar:has(> #askRcpt:not([hidden])) { max-height: 40vh; max-height: 40dvh; }
+/* A short screen (a phone on its side) has little room, so the Send row is tighter, and the two kinds of receipt stand side by side. */
+@media (max-height: 500px) { .bar:has(> #askRcpt:not([hidden])) > .in { padding-block: 8px; } }
 @media (max-height: 500px) and (min-width: 600px) {
   .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
-  .bar > .in { grid-column: 1 / -1; }
-  .bar:has(> #sent:not([hidden])) > .askrcpt .in { flex: 0 1 auto; max-height: none; }
+  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden])) > .in { grid-column: 1 / -1; }
+  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden])) > .askrcpt .in { flex: 0 1 auto; max-height: none; }
 }
 /* Receipts stack above the Send row. The box is a column held to 40% of the screen: with two or more receipts the "N earlier" row is always in the flow above them, 24px high, empty when no receipt is above the list's top, and the list under it scrolls, so the row never lies over a receipt's words and its height never changes while the receipts stay two or more. One receipt has no row. */
 #sent { --earlier-h: 24px; --side-l: max(16px, env(safe-area-inset-left, 0px), calc((100% - 1160px) / 2 + 16px)); --side-r: max(16px, env(safe-area-inset-right, 0px), calc((100% - 1160px) / 2 + 16px)); display: flex; flex-direction: column; background: var(--surface); border-bottom: 1px solid var(--line); max-height: 40vh; max-height: 40dvh; }
@@ -1061,7 +1062,9 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .askrcpt .in > .sline { flex: 1 1 100%; }
 .nobr { white-space: nowrap; }
 .askrcpt { display: flex; flex-direction: column; }
-.askrcpt .in { width: 100%; min-height: 0; padding-block: 8px; max-height: 17dvh; overflow: auto; }
+.askrcpt .in { width: 100%; min-height: 0; padding-block: 8px; max-height: 35dvh; overflow: auto; }
+/* Beside send receipts it takes about half the stack's 40%. */
+.bar:has(> #sent:not([hidden])) > .askrcpt .in { max-height: 17dvh; }
 @media (max-width: 520px) { .asksheet { left: 0; right: 0; width: auto; bottom: 100%; border-radius: 16px 16px 0 0; border-bottom: 0; } }
 @media (forced-colors: active) { .fab, .asksheet { border-color: CanvasText; } }
 /* A line on a card for an ask about it. */
