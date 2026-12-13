@@ -4548,31 +4548,56 @@ test("strip polish: bar Send: a page Send after a page Send keeps each receipt a
   assert.equal(n, 2, `two page Sends left ${n} receipts in the box at 5 s, not 2: the earlier page Send's receipt was dropped before its 8 s ended`);
   await checkTwoReceipts(s);
 });
-// The same item sent twice from the bar, with a Change between: the older receipt's Undo must not take back the newer answer.
-test("strip polish: bar Send: the same item sent twice with a Change between: pressing the older receipt's Undo leaves the newer answer in place", async (t) => {
-  const a = mk("bar-a", 1);
-  const page = await open(t, { items: [a], timers: true }); if (!page) return;
-  await barSend(page, a);
-  const first = JSON.stringify((await answers(page))[a.id]);
+// Two writes of one item, the second inside the first's 8 s Undo window. Once the second is made, the older receipt must offer no Undo,
+// so no press of it can take the newer answer back. The kinds: "re-send" (a new pick over a pick), "add" (an add to a waiting question
+// after a note) and "withdraw" (the pick taken off, which withdraws the answer).
+const SAME_ITEM_ADD = "Blue would also do.";
+async function sameItemWrites(t, kind) {
+  const a = kind === "withdraw" ? DECISION : mk("bar-a", 1);
+  const page = await open(t, kind === "withdraw" ? { answers: SAVED_A, timers: true } : { items: [a], timers: true }); if (!page) return;
+  const before = JSON.stringify((await answers(page))[a.id] || null);
+  // The first write: a note (add), a pick (re-send), or a new pick over the saved one (withdraw).
+  if (kind === "add") { await addNote(page, a, "Which cable?"); await send(page); }
+  else if (kind === "re-send") await barSend(page, a);
+  else { await card(page, a).getByRole("button", { name: "Change", exact: true }).click(); await choose(page, a, "b"); await send(page); }
+  await page.waitForFunction(({ id, prior }) => JSON.stringify(window.__answers()[id] || null) !== prior, { id: a.id, prior: before });
+  const first = JSON.stringify((await answers(page))[a.id] || null);
   const t1 = await page.evaluate(() => Date.now());
   await page.clock.runFor(2000);
-  const change = card(page, a).getByRole("button", { name: "Change", exact: true });
-  await need(change, `No. ${a.n} has no Change after its bar Send`);
-  await change.click();
-  await choose(page, a, "b");
-  await send(page);
-  await page.waitForFunction(({ id, prior }) => JSON.stringify(window.__answers()[id]) !== prior, { id: a.id, prior: first });
-  // Scope first: the second Send lands inside the first receipt's 8 s window, and its pick is the newer one.
-  const newer = (await answers(page))[a.id];
+  // The second write, inside the first receipt's 8 s window.
+  if (kind === "add") {
+    const wl = page.locator(`#wl-${a.id}`); if ((await wl.count()) > 0) await wl.click();
+    await need(page.locator(`#add-${a.id}`), `No. ${a.n} has no add box after its note Send`);
+    await page.fill(`#add-${a.id}`, SAME_ITEM_ADD);
+    await send(page);
+  } else {
+    const change = card(page, a).getByRole("button", { name: "Change", exact: true });
+    await need(change, `No. ${a.n} has no Change after its first Send`);
+    await change.click();
+    await choose(page, a, "b");
+    await send(page);
+  }
+  await page.waitForFunction(({ id, prior }) => JSON.stringify(window.__answers()[id] || null) !== prior, { id: a.id, prior: first });
   const t2 = await page.evaluate(() => Date.now());
-  assert.ok(t2 - t1 < 8000, `the second Send came ${t2 - t1} ms after the first, outside the first receipt's 8 s window`);
-  assert.equal(newer.choice, "b", `the newer answer of No. ${a.n} is ${newer.choice}, not the Change's pick b`);
-  // The older receipt is first in the box. If it offers no Undo for No. 1, nothing can take back the newer answer.
-  const olderUndo = page.locator("#sent .sent-one").nth(0).getByRole("button", { name: /^Undo/ });
-  if ((await olderUndo.count()) === 0) return;
-  await olderUndo.click();
-  await page.waitForFunction(() => !state.sentPanels.some((p) => p.busy));
-  assert.deepEqual((await answers(page))[a.id], newer, `the older receipt's Undo for No. ${a.n} deleted or changed the newer answer`);
+  assert.ok(t2 - t1 < 8000, `the second write came ${t2 - t1} ms after the first, outside the first receipt's 8 s window`);
+  // Scope first: the newer write landed, so the older receipt's Undo is judged against a real newer answer.
+  const newer = (await answers(page))[a.id] || null;
+  if (kind === "withdraw") assert.equal(newer, null, `the second write did not withdraw No. ${a.n}`);
+  else if (kind === "add") assert.ok(newer && (newer.messages || []).some((m) => m.text === SAME_ITEM_ADD), `the add to No. ${a.n} did not land`);
+  else assert.equal(newer && newer.choice, "b", `the newer answer of No. ${a.n} is ${newer && newer.choice}, not the Change's pick b`);
+  // The older receipt is first in the box. It must offer no Undo, since a press would take the newer write back.
+  const older = page.locator("#sent .sent-one").nth(0);
+  assert.equal(await older.count(), 1, `No. ${a.n} has no receipt in the box for its first write`);
+  assert.equal(await older.getByRole("button", { name: /^Undo/ }).count(), 0, `the older receipt of No. ${a.n} still offers Undo after its ${kind}, so a press could take the newer answer back`);
+}
+test("strip polish: bar Send: the same item sent twice with a Change between: pressing the older receipt's Undo leaves the newer answer in place", async (t) => {
+  await sameItemWrites(t, "re-send");
+});
+test("strip polish: bar Send: a note, then an add to that waiting question: the older receipt offers no Undo, so the add stays", async (t) => {
+  await sameItemWrites(t, "add");
+});
+test("strip polish: bar Send: a pick, then the pick taken off to withdraw: the older receipt offers no Undo, so the withdraw stays", async (t) => {
+  await sameItemWrites(t, "withdraw");
 });
 test("strip polish: bar Send: a page Send after a card's comment keeps the comment's receipt, and the earlier page receipt leaves only when its own 8 s ends", async (t) => {
   const a = mk("bar-a", 1), b = mk("bar-b", 2), c = mk("bar-c", 3);
@@ -7721,6 +7746,84 @@ test("replies strip: two closed replies fold behind one row, the open reply stay
   assert.equal(await stripRow(page, `No. ${AP_CLOSED.n}`).count(), 1, `No. ${AP_CLOSED.n} is not drawn once the fold opens`);
   assert.equal(await stripRow(page, `No. ${shutTwo.n}`).count(), 1, `No. ${shutTwo.n} is not drawn once the fold opens`);
   assert.deepEqual(await apWrites(page, "items"), [], "pressing the fold row wrote to items");
+});
+
+// The reply list shows the rows that fit about 60% of a short screen, hides the rest whole, and holds no scroll box of its own,
+// so a swipe on it moves the page. PHONE is short enough that CUT_ROWS replies run past the cut on any platform's fonts.
+const PHONE = { width: 390, height: 700 };
+const CUT_ROWS = 14;
+const CUT_REPLY = "A reply long enough to wrap on a phone, so each row takes its own height. ";
+const manyReplies = (n, over = {}) => Array.from({ length: n }, (_, i) => mk("cut-reply-" + i, 40 + i, { added: at(5), reply: "Reply " + (i + 1) + ". " + CUT_REPLY.repeat(2), replied: "2026-10-28T09:00:00Z", ...over }));
+const replyAnswers = (its) => Object.assign({}, ...its.map((it) => answerOf(it, "a")));
+// The ids of the strip's row heads that are drawn, and of all of them, shown or hidden.
+const shownRowIds = (page) => page.evaluate(() => [...document.querySelectorAll('[id^="rsb-"]')].filter((b) => b.offsetParent !== null).map((b) => b.id));
+const allRowIds = (page) => page.evaluate(() => [...document.querySelectorAll('[id^="rsb-"]')].map((b) => b.id));
+
+test("replies strip: a wheel over the reply list moves the page, and the list does not scroll inside its own box", async (t) => {
+  const its = manyReplies(CUT_ROWS);
+  const page = await open(t, { items: [TASK, ...its, ...STRIP_FILL], answers: replyAnswers(its), viewport: PHONE }); if (!page) return;
+  await stripMust(page);
+  const rows = stripOf(page).locator("li.rs-row");
+  const n = await rows.count();
+  assert.equal(n, CUT_ROWS, `the strip holds ${n} rows, not ${CUT_ROWS}`);
+  const head = rows.first().getByRole("button").first();
+  await head.scrollIntoViewIfNeeded();
+  const box = await head.boundingBox();
+  assert.ok(box, "the first reply row has no box to wheel over");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const before = await page.evaluate(() => window.scrollY);
+  await page.mouse.wheel(0, 300);
+  const moved = await page.waitForFunction((y) => window.scrollY > y, before, { timeout: 3000 }).then(() => true, () => false);
+  assert.equal(moved, true, "a wheel over the reply list did not move the page: the list holds the scroll");
+  assert.equal(await stripOf(page).locator("ul").first().evaluate((el) => el.scrollTop), 0, "the reply list scrolled inside its own box");
+});
+
+test("replies strip: a row past the cut is hidden whole, is skipped by Tab, and Show all comes after the last row shown", async (t) => {
+  const its = manyReplies(CUT_ROWS);
+  const page = await open(t, { items: [TASK, ...its], answers: replyAnswers(its), viewport: PHONE }); if (!page) return;
+  await stripMust(page);
+  const all = await allRowIds(page);
+  assert.equal(all.length, CUT_ROWS, `the strip holds ${all.length} row heads, not ${CUT_ROWS}`);
+  const shown = await shownRowIds(page);
+  assert.ok(shown.length > 0, "no reply row is drawn");
+  assert.ok(shown.length < CUT_ROWS, `all ${CUT_ROWS} rows show on a ${PHONE.height} px screen: no row is past the cut`);
+  assert.deepEqual(shown, all.slice(0, shown.length), "a row past the cut shows while a row above it is hidden");
+  // The drawn rows take about 60% of the screen, and one more row would not fit.
+  const heights = await page.evaluate((ids) => ids.map((id) => document.getElementById(id).closest("li").getBoundingClientRect().height), shown);
+  const room = 0.6 * PHONE.height, slack = 24;
+  const drawn = heights.reduce((s, h) => s + h, 0), tallest = Math.max(...heights);
+  assert.ok(drawn <= room + slack, `the drawn rows take ${Math.round(drawn)} px, more than about 60% of the screen (${room} px)`);
+  assert.ok(drawn + tallest > room - slack, `the drawn rows take ${Math.round(drawn)} px of ${room}, leaving room for another row`);
+  // Tab from the first drawn row reaches each drawn row in turn, then Show all. No hidden row takes focus.
+  await page.locator("#" + shown[0]).focus();
+  const seen = [];
+  for (let i = 0; i < CUT_ROWS + 3; i++) {
+    await page.keyboard.press("Tab");
+    const id = await page.evaluate(() => (document.activeElement ? document.activeElement.id : ""));
+    seen.push(id);
+    if (id === "rs-all") break;
+  }
+  const inStrip = seen.filter((id) => all.includes(id) || id === "rs-all");
+  assert.deepEqual(inStrip, [...shown.slice(1), "rs-all"], `Tab in the strip reaches ${inStrip.join(", ")}, not the drawn rows then Show all`);
+});
+
+test("replies strip: a sender shows once per run of rows, on the first row of each run", async (t) => {
+  const A1 = mk("run-a1", 40, { added: at(5), owner: "lane alpha", reply: "First from alpha.", replied: "2026-10-30T09:00:00Z" });
+  const A2 = mk("run-a2", 41, { added: at(5), owner: "lane alpha", reply: "Second from alpha.", replied: "2026-10-29T09:00:00Z" });
+  const B1 = mk("run-b1", 42, { added: at(5), owner: "lane beta", reply: "Only from beta.", replied: "2026-10-28T09:00:00Z" });
+  const its = [A1, A2, B1];
+  const page = await open(t, { items: [TASK, ...its], answers: replyAnswers(its) }); if (!page) return;
+  await stripMust(page);
+  const rows = stripOf(page).locator("li.rs-row");
+  const n = await rows.count();
+  assert.equal(n, 3, `the strip holds ${n} rows, not 3`);
+  // Scope first: the rows read newest first, so the runs are alpha, alpha, then beta. Each row shows its reply before its sender is checked.
+  const said = await rows.evaluateAll((els) => els.map((el) => el.textContent.replace(/\s+/g, " ")));
+  assert.match(said[0], /First from alpha/, `row one does not show the first alpha reply: "${said[0]}"`);
+  assert.match(said[1], /Second from alpha/, `row two does not show the second alpha reply: "${said[1]}"`);
+  assert.match(said[2], /Only from beta/, `row three does not show the beta reply: "${said[2]}"`);
+  const senders = await rows.evaluateAll((els) => els.map((el) => { const s = el.querySelector(".by"); return s ? s.textContent : null; }));
+  assert.deepEqual(senders, ["lane alpha: ", null, "lane beta: "], `the senders on the rows are ${JSON.stringify(senders)}, not one per run of rows`);
 });
 
 // A session shows by its name, never by its id (replies-and-settled-notes item 6). The writer, an item's owner and an ask's reader show as a name.
