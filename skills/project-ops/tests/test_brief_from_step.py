@@ -1075,8 +1075,9 @@ class RulingsAndSource(BriefCase):
         self.assertGreater(len(RELAYED), source_near, "control: the relayed source is not over the source bound")
         self.assertLessEqual(len(RELAYED_CUT), source_near, "control: the cut source is over the source bound")
         mark = tool_const(self, "CUT_MARK")
-        self.assertIn("- relayed-one: %s %s (%s, %s)" % (Q_RELAYED, mark, AT_RELAYED, RELAYED_CUT), out.splitlines(),
-                      "the relayed source is not cut at its clause end near SOURCE_NEAR, or its ruling line is not marked")
+        self.assertIn("- relayed-one: %s (%s, %s %s)" % (Q_RELAYED, AT_RELAYED, RELAYED_CUT, mark), out.splitlines(),
+                      "the relayed source is not cut at its clause end near SOURCE_NEAR, or its [cut] does not stand "
+                      "with the source")
 
     def test_pointer_prints_once_when_two_lines_are_cut(self):
         near = tool_const(self, "CUT_NEAR")
