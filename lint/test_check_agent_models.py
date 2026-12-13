@@ -1463,22 +1463,34 @@ class ModCopies(unittest.TestCase):
     MOD = "mods/plain-diff/hooks/register.mjs"
     ROW = "| plain-diff mod note (`%s`, one call per file) | haiku, set in the call | none set: the call passes no effort field |" % MOD
 
-    def mod(self, model="'haiku'", lines=()):
+    def mod(self, model="'haiku'", lines=(), call="$.model.complete", extra=""):
+        """A mod source whose one call is `call` (its spelling), with `extra` (`key: value, `) before its prompt."""
         return ("export default function register($) {\n" + "".join(line + "\n" for line in lines)
-                + "  return $.model.complete({ model: %s, prompt: 'p', maxTokens: 20 });\n}\n" % model)
+                + "  return %s({ model: %s, %sprompt: 'p', maxTokens: 20 });\n}\n" % (call, model, extra))
 
     def run_mod(self, text, rows=(ROW,)):
         return run_root(judge_root({self.MOD: text}, rows))
 
     def test_mod_copy_that_differs_from_its_row_is_red(self):
-        text = self.mod("'sonnet'")
-        code, out = self.run_mod(text)
-        self.assertEqual(code, 1, "a mod copy that differs from its row passes: %r" % out)
-        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+        # Both spellings of the call: `?.` is optional chaining on the same `model` property, so a copy typed through it is read too.
+        for call, model in (("$.model.complete", "'sonnet'"), ("$.model?.complete", "'opus'")):
+            with self.subTest(call=call):
+                text = self.mod(model, call=call)
+                code, out = self.run_mod(text)
+                self.assertEqual(code, 1, "a mod copy that differs from its row passes, spelled %s: %r" % (call, out))
+                self.assertTrue(names_line(out, self.MOD, line_of(text, call + "(")), "the mod call %s is not named: %r" % (call, out))
 
     def test_mod_copy_equal_to_its_row_passes(self):
         # A control: the copy matches the row.
         self.assertEqual(self.run_mod(self.mod("'haiku'")), (0, ""))
+
+    def test_mod_call_that_types_an_effort_where_its_row_sets_none_is_red(self):
+        # ROW's effort cell says none set, so its call passes no effort field. A call that types `effort` is red. The control
+        # beside it is test_mod_copy_equal_to_its_row_passes: the same call with no effort field passes.
+        text = self.mod("'haiku'", extra="effort: 'max', ")
+        code, out = self.run_mod(text)
+        self.assertEqual(code, 1, "a mod call that types an effort on a row that sets none passes: %r" % out)
+        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
 
     def test_mod_call_naming_no_row_is_red(self):
         text = self.mod("'haiku'")
