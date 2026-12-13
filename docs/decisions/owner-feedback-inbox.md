@@ -110,11 +110,13 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   and a home. The work can wait. The jotting cannot.
 - **Spare items.** An item appended later sits under a later heading. A burst message with no items
   takes one spare item from below it: an item whose id minute (`fb-HHMM-`) is the message's heading
-  minute. A later heading of that same minute keeps its first such item, so only its further ones are
-  spare. One item covers one message. An item above its message never counts. The guard judges a spare
-  item as the covered message's own item, so its home, send and grant checks apply. A heading that
-  loses its only item to an earlier message then has none. A message outside a burst takes no spare.
-  Cost: one pass over the items in memory.
+  minute. Its heading is of another minute, and under 12 hours after the message, because the id holds no
+  date. A later heading of the same minute keeps all its items. One item covers one message. An item
+  above its message never counts. The guard judges a spare item as the covered message's own item, so its
+  home, send and grant checks apply. A heading that loses its only item to an earlier message then has
+  none. A message outside a burst takes no spare. Cost: in memory, it copies each block's item list once
+  per Stop. For each burst message with no items, it then reads the heading of each later block, and the
+  item lines of those that qualify, until it takes one.
 - **Kinds and homes.** `ruling` (a decision on a question): a decision record or a rule. `task`: the
   repo's todo or debt store. Each of the two names its file path first. The handoff and memory hold only
   in-flight notes, so they are never the home of a ruling or a task (owner, 2026-10-26, "re-point it").
