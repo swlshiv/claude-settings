@@ -4291,6 +4291,21 @@ def cheap_check_steps(script):
     return [step_key(st, "name") for st in step_blocks(block) if re.search(r"(?m)^\s*python3 %s(\s|$)" % re.escape(script), run_body(st) or "")]
 
 
+# A script that runs in more than one step of job checks: its cheap check is the step named here, by its declared name. The other step runs
+# the script in another mode (hook_catalog.py --decisions-listed, a lane's own row, decision lanes-run-no-full-ci-job).
+CHEAP_CHECK_STEP = {"lint/hook_catalog.py": "Hook catalog check"}
+
+
+def cheap_check_step(script):
+    """The cheap check's step of job checks for `script`: the step CHEAP_CHECK_STEP names when it runs `script`, else the script's only step. None when
+    there is no such step, so the caller's assert names the steps it read."""
+    names = cheap_check_steps(script)
+    want = CHEAP_CHECK_STEP.get(script)
+    if want is None:
+        return names[0] if len(names) == 1 else None
+    return want if want in names else None
+
+
 def suite_step_names():
     """The names of the steps of checks.yml's suite jobs (workflow_steps.CHECKS_SUITE_JOBS) whose run: names a python test file: the steps
     bin/ci-job holds with the suites under --cheap-first --hold-suites. The stub is told these names, so it holds the steps ci-job would."""
@@ -5244,9 +5259,8 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         """The pre-ready run of the repo's real stamp list refuses a draft when the step that runs `script` FAILs. `fault` is a path the PR's
         head holds: the stub run of that step FAILs on it, standing for the check's own fault (each case names the case in its suite).
         Scope first: the real list must name the step, or the ready run never runs it."""
-        names = cheap_check_steps(script)
-        self.assertEqual(len(names), 1, "checks.yml job checks holds %d steps that run %s, want one: %r" % (len(names), script, names))
-        name, declared = names[0], real_ready_checks()
+        name, declared = cheap_check_step(script), real_ready_checks()
+        self.assertIsNotNone(name, "no cheap-check step of job checks runs %s: CHEAP_CHECK_STEP names %r, and its steps are %r" % (script, CHEAP_CHECK_STEP.get(script), cheap_check_steps(script)))
         self.assertIn(name, declared, "merge.readyChecks does not name %r, the step that runs %s, so the ready run never runs that check" % (name, script))
         self.on("feat", {fault: "the fault this check reports\n"})
         self.pre_ready_lane(declared=declared)
@@ -5342,9 +5356,8 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         records page on a pull-request run (lint/hook_catalog.py pull_request_run, which reads GITHUB_BASE_REF: ci-job sets it from --base). A
         stale docs/catalog.md still fails (lint/test_hook_catalog.py
         test_b10_the_catalog_page_is_red_when_stale_on_a_pull_request_or_missing_unless_listed). Wanted: the step passes here and the draft goes ready."""
-        names = cheap_check_steps("lint/hook_catalog.py")
-        self.assertEqual(len(names), 1, "checks.yml job checks holds %d steps that run the catalog check, want one: %r" % (len(names), names))
-        name, declared = names[0], real_ready_checks()
+        name, declared = cheap_check_step("lint/hook_catalog.py"), real_ready_checks()
+        self.assertIsNotNone(name, "no cheap-check step of job checks runs the catalog check: CHEAP_CHECK_STEP names %r, and its steps are %r" % (CHEAP_CHECK_STEP["lint/hook_catalog.py"], cheap_check_steps("lint/hook_catalog.py")))
         self.assertIn(name, declared, "merge.readyChecks does not name %r, so the ready run never runs the catalog check on this branch" % name)
         self.on("feat", {"docs/decisions/cheap-check-note.md": "Owner ruling, 2026-11-23. Process only.\n\nKind: process\n"})
         self.pre_ready_lane(declared=declared)
@@ -5567,10 +5580,10 @@ class PreReadyDeclared(unittest.TestCase):
         declared = self.declared()
         for script in CHEAP_CHECK_SCRIPTS:
             with self.subTest(script=script):
-                names = cheap_check_steps(script)
-                self.assertEqual(len(names), 1, "checks.yml job checks holds %d steps that run %s, want one: %r" % (len(names), script, names))
-                self.assertIn(names[0], declared, "merge.readyChecks does not name %r, the step that runs %s, so the draft's ready run never reads it" % (names[0], script))
-                self.assert_ci_job_reads(names[0])
+                name = cheap_check_step(script)
+                self.assertIsNotNone(name, "no cheap-check step of job checks runs %s: CHEAP_CHECK_STEP names %r, and its steps are %r" % (script, CHEAP_CHECK_STEP.get(script), cheap_check_steps(script)))
+                self.assertIn(name, declared, "merge.readyChecks does not name %r, the step that runs %s, so the draft's ready run never reads it" % (name, script))
+                self.assert_ci_job_reads(name)
 
 
 class PreReadyBaseRun(CiJobStub, unittest.TestCase):
