@@ -7013,6 +7013,14 @@ async function installShown(page) {
     };
   });
 }
+// The share of the Ask box in view at each of five scroll stops of the sheet's form, from the top to the bottom. installShown must have run.
+async function askBoxStops(page) {
+  return page.evaluate(() => {
+    const f = document.querySelector(".asksheet .askform"), at = [];
+    for (const k of [0, 1, 2, 3, 4]) { f.scrollTop = (f.scrollHeight * k) / 4; at.push(window.__shown("#askText")); }
+    return at;
+  });
+}
 // The Ask box stays in view while a send receipt shows: the sheet's sticky button row must not cover all of it at both scroll stops.
 const ASK_RCPT_SIZES = [[740, 340], [667, 300], [375, 500], [360, 480]];
 for (const [width, height] of ASK_RCPT_SIZES) {
@@ -7024,12 +7032,7 @@ for (const [width, height] of ASK_RCPT_SIZES) {
     await openAskSheet(page);
     await mustHave(page, ASK.box, "Ask box");
     await installShown(page);
-    // Five scroll stops, from the top to the bottom of the sheet's form.
-    const stops = await page.evaluate(() => {
-      const f = document.querySelector(".asksheet .askform"), at = [];
-      for (const k of [0, 1, 2, 3, 4]) { f.scrollTop = (f.scrollHeight * k) / 4; at.push(window.__shown("#askText")); }
-      return at;
-    });
+    const stops = await askBoxStops(page);
     assert.ok(Math.max(...stops) >= 0.25, `with a send receipt showing, no scroll stop of the sheet shows 25% of the Ask box: ${stops.map((s) => Math.round(s * 100) + "%").join(", ")} from top to bottom`);
   });
 }
@@ -7052,13 +7055,33 @@ test("ask sheet: control: at 1280 by 900 with a send receipt showing, the Ask bo
   await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
   await installShown(page);
-  const stops = await page.evaluate(() => {
-    const f = document.querySelector(".asksheet .askform"), at = [];
-    for (const k of [0, 1, 2, 3, 4]) { f.scrollTop = (f.scrollHeight * k) / 4; at.push(window.__shown("#askText")); }
-    return at;
-  });
+  const stops = await askBoxStops(page);
   assert.ok(Math.max(...stops) >= 0.25, `with a send receipt showing at 1280 by 900, no scroll stop shows 25% of the Ask box: ${stops.map((s) => Math.round(s * 100) + "%").join(", ")}`);
 });
+// After a close and reopen, with an ask receipt showing beside the send receipt, the Ask box keeps 25% in view at some scroll stop. The Send
+// closes the sheet, so the Ask box is not drawn until the reopen. The send receipt is counted, not checked for visibility: the sheet hides it.
+const ASK_REOPEN_SIZES = [[667, 300, ""], [568, 320, ""], [1280, 900, " (control)"]];
+for (const [width, height, what] of ASK_REOPEN_SIZES) {
+  test(`ask sheet: after a close and reopen with an ask receipt showing, the Ask box shows at least 25% at some scroll stop of the sheet, at ${width} by ${height}${what}`, async (t) => {
+    const a = mk("bar-a", 1);
+    const page = await open(t, { items: [a, CARD_1130], viewport: { width, height } }); if (!page) return;
+    await barSend(page, a);
+    await openAskSheet(page);
+    await mustHave(page, ASK.box, "Ask box");
+    await page.fill(ASK.box, SIDE_TEXT);
+    await page.click(ASK.send);
+    await waitAskWrites(page, 1);
+    assert.equal(await drawnCount(page.locator(ASK.box)), 0, "the Ask box is still drawn after the Send, which should close the sheet");
+    await openAskSheet(page);
+    await mustHave(page, ASK.box, "Ask box");
+    assert.equal(await drawnCount(page.locator("#askSheet")), 1, "the Ask sheet did not reopen");
+    await need(page.locator("#askRcpt:not([hidden])"), "no ask receipt is showing after the reopen, so the sheet is not tested beside one");
+    await need(page.locator("#sent .sent-one"), "no send receipt is showing after the reopen, so the sheet is not tested beside one");
+    await installShown(page);
+    const stops = await askBoxStops(page);
+    assert.ok(Math.max(...stops) >= 0.25, `after a close and reopen with an ask receipt showing, no scroll stop of the sheet shows 25% of the Ask box: ${stops.map((s) => Math.round(s * 100) + "%").join(", ")} from top to bottom`);
+  });
+}
 // With an ask receipt and a send receipt both showing, the send receipt keeps its headline, its item number and its Undo send in view at rest.
 const ASK_AND_SEND_SIZES = [[375, 667], [360, 640], [568, 320]];
 for (const [width, height] of ASK_AND_SEND_SIZES) {
