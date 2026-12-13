@@ -1169,6 +1169,7 @@ while True:
             _question_form_module,
             data_tool_judge,
             data_tool_label_hit,
+            data_tool_writer_writes,
             mockup_home_hit,
             page_design_hit,
             page_stale_hit,
@@ -2471,7 +2472,7 @@ def judge(payload) -> None:
     if tool == DATA_TOOL:
         import override  # the writer's record id (cse_<x> read as session_<x>); the payload's id is a local UUID
         (rule, matched), item_writes = data_tool_judge(tool_input, cwd, override.remote_session_id())
-        if item_writes:  # an item write of this repo's waiting page: only the page writer makes one
+        if data_tool_writer_writes(tool_input, cwd):  # an item write or delete of this repo's waiting page: only the page writer makes one
             not_writer = page_writer_hit(payload, cwd)
             if not_writer[0]:
                 refuse(tool, "deny", "page-writer-only", not_writer[0], not_writer[1])

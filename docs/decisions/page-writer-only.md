@@ -10,7 +10,7 @@ Rule `page-writer-only` refuses an item write of this repo's waiting page unless
 
 ## What it covers
 
-- `hooks/guard.py` `judge` calls `page_writer_hit` (`hooks/guard_pages.py`) only for an `ArtifactData` write that `question_form.page_item_hit` returns as an item write of this repo's waiting page.
+- `hooks/guard.py` `judge` calls `page_writer_hit` (`hooks/guard_pages.py`) only for an `ArtifactData` call that `question_form.writer_item_writes` returns for this repo's waiting page: a set, update, str_replace or delete of an item (`WRITER_OPS`), alone, in a batch, or as a claude-artifacts `db_write` or `db_delete` (`lint/_transcript.py` `as_artifact_data`).
 - It passes a session that holds `lease/triage` under its own id (`_own_role_proved`). It passes the holder's agents too, because an agent's hook payload carries its parent's session id.
 - It refuses any other session. An unreadable lease refuses, so the check fails closed. The reason names `lease take triage` and `lease show triage`, and names no forbidden target.
 - It does not cover a read, a list, a write to another collection, a write to another page, or an `Artifact` publish of the page. The publish is judged by rule `page-stale`.
