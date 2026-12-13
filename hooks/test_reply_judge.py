@@ -2939,6 +2939,21 @@ def case_main_claim_finding_logs_its_rule():
           run.code == 0 and isinstance(out, dict) and "decision" not in out
           and out.get("hookSpecificOutput", {}).get("additionalContext") == MAIN_FINDING["reason"],
           (run.code, run.out))
+    # The correction line (the reply judge decision, its Read list entry): a flagged finding on this rule, on a Stop that
+    # carried the Reads list, also asks the session to open its next reply with a visible correction line. Another
+    # rule's note gets no such line.
+    reads = read_records([read_of("hooks/reply_judge.py")])
+    run = run_hook(MAIN_CLAIM_REPLY, answer=json.dumps(MAIN_FINDING), transcript=reads,
+                   config=sample_config("main-claim-correction"), session="main-claim-correction")
+    check("main claim with reads: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    note = note_of(run)
+    check("main claim with reads: the note keeps the reason and asks for a visible correction line, not a quiet fix",
+          isinstance(note, str) and note.startswith(MAIN_FINDING["reason"]) and "correction line" in note.lower()
+          and "quietly" in note.lower(), note)
+    run = run_hook(MAIN_CLAIM_REPLY, answer=json.dumps({"ok": False, "reason": BLOCK_REASON}), transcript=reads,
+                   config=sample_config("main-claim-other-rule"), session="main-claim-other-rule")
+    check("another rule's note with reads: the reason alone, no correction line", note_of(run) == BLOCK_REASON,
+          note_of(run))
 
 
 # --------------------------------------------------------------------------- main claim, off sample
