@@ -6,6 +6,8 @@ Owner, 2026-12-06 14:51 CST, typed in the usage-brake lane: "thresholds lik 85%,
 
 ## The rule
 
+The numbers in this table are the defaults, not the live numbers. The person can save other lines (see "Saved lines" below), so this table can drift from what a session enforces. `/brake` shows the lines in force.
+
 | at | action | refuses | still passes |
 |---|---|---|---|
 | 88 | no big work | `Workflow` | the rest |
@@ -15,6 +17,14 @@ Owner, 2026-12-06 14:51 CST, typed in the usage-brake lane: "thresholds lik 85%,
 
 - Wind-down: close work lands, far work is saved, committed and marked in the handoff.
 - The level is the all-models `seven_day` reading (owner, 2026-12-06 16:31 CST: "the seven day is all we need of all models"). Per-model windows do not count. The reading comes from the session's own `session.measure` event, the account that session runs on, never from a shell login: a `claude -p` probe on 2026-12-06 read the other account (98%, while the session's account read 61%). `five_hour` is dropped: a probe on 2026-12-06 saw only `seven_day` in the `rateLimits` list.
+
+## Saved lines
+
+The four lines are the defaults. The person can save others with `/brake 88 90 92 95` (owner, three Dec 10 2026 box answers, filed as ruling `own-usage-brake-slash-command-picks`, roadmap commit f1d5edfcd6). The mod keeps them in its store under the key `brake-levels` and reads that key at each `session.measure` reading, so a save reaches every session on the machine at its next reading, and nothing is read on a tool call. The same reading is shown by `/brake` and `/board text`: percent, reset time, the level in force, the next line and the lines in force. Input that is not four ascending numbers from 1 to 100 saves nothing. A stored value that is missing, bad, out of order or unreadable gives the defaults, never no brake. The wind-down prompt marker `brake:<id>` records the line it was set under, and a crossing ends under the lower of that line and the line now, so moving the line mid-crossing sends no second prompt.
+
+Gap, accepted (ruling `own-usage-brake-slash-command-picks`, the self-edit pick): the store file is plain JSON at `~/.claude/plugins/store/session-board_<install>.json` with no guard on it. A session at 88% to 92% can still edit that file, and so move or loosen the lines. The owner chose to add no guard. The person wakes sessions by hand, and the mod never messages or wakes another session.
+
+Whether the desktop app and a terminal share one store file is unmeasured. Observed 2026-12-10: one `session-board_claude-settings-*.json` exists on this Mac, last written 2026-12-05.
 
 ## Why
 
@@ -44,6 +54,7 @@ The brake applies to subscription accounts only. Token-billed accounts have no l
 
 Built in `mods/session-board`. These are design picks, not owner rulings. Each one agrees with the ruled levels above. The type file read for the picks is `mods/types/claude-code.d.ts` of the claude-code-plugins marketplace (not tracked in this repo).
 
+- Lines: `BRAKE_LEVELS` holds the defaults. `brakeRows` in `lib.mjs` builds the rows in force from the saved lines at each reading; `/brake` is in `register.mjs`.
 - Table: one list, `BRAKE_LEVELS` in `mods/session-board/hooks/lib.mjs`. A level is a row (`at`, the refusal text, a test for the calls it stops). Each row adds to the rows under it, and the refusal text is built from the row, so it never names a stale number. A new level is a row, not a branch.
 - Read: the `session.measure` event of the session itself. Its `rateLimits` list holds windows `{ kind, percentUsed, resetsAt }`. The level is the `seven_day` window only. `five_hour`, per-model windows and `spend_limit` are ignored. An empty list, or no reading yet, means no brake: a token-billed account never brakes, and a subscription account is free until its first reading.
 - At 88%: `tool.call` returns `{ deny }` for `Workflow`.
@@ -58,7 +69,7 @@ Built in `mods/session-board`. These are design picks, not owner rulings. Each o
   - A backslash makes the next character plain, outside quotes and inside double quotes.
   `(`, `)`, `{` and `}` are not in the list.
   So at 95%, a `$(` or a backtick inside double quotes, a line break outside quotes, and a file redirect each make the command chain, so it is refused. A heredoc commit message (`git commit -m "$(cat <<'EOF' ... EOF)"`) is refused. Commit with a plain `-m` instead.
-- Where it refuses: `tool.call`, not `tool.check`, because only `tool.call` carries `agentId` (type file, `AgentLoop`). The refusal names rule `usage-brake`.
+- Where it refuses: `tool.call`, not `tool.check`, because only `tool.call` carries `agentId` (type file, `AgentLoop`). The refusal names rule `usage-brake`. It sits inside the mod's one `tool.call` hook: the host refuses a whole module that registers one event twice without a matcher, or passes `$` to an inner function. Measured 2026-12-13 00:49 to 00:51 CST, Haiku probes: the older two-hook mod did not load, and the one-hook mod loaded and refused `Read`, `Bash` and `Write` with the lines set to 1, 2, 3 and 4. The mod's test host is a fake and checks only the first of those two limits.
 - Override: `hooks/override.py` `take` is the one home. A refusal runs one python start that calls `take`, writes the `guard.log` line and prints the override offer. A timed override or a scoped one lifts; a one-act blanket override never reaches an agent's call (`_take_override`). A python that cannot start leaves the refusal standing.
 - Platform: no switch. Python finds the config folder itself when the mod has none.
 - Cost: no process start while nothing refuses and no 92% crossing happens. A refusal starts python once, and a second time with `python` when `python3` fails (unmeasured); the same start writes its `guard.log` line. Each 92% crossing starts python for the handoff paths, as `/safe-stop` does, with nothing refused (unmeasured; two starts when `python3` fails), and writes one store key (unmeasured). It deletes the key at the first reading under 92% (unmeasured). No timer. `mods/session-board/session-board.test.mjs` (the "usage brake" cases) pins the zero starts while nothing refuses, at most one start per refusal when `python3` runs, and one store write per crossing.

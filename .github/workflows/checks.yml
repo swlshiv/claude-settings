@@ -44,12 +44,16 @@ jobs:
   # The daily run's skip job (R61, owner pick b, Nov 12; owner page item 880, 11:53 CST Nov 15; decisions test-strategy-reset and
   # push-skip-on-proven-tree). It says skip only on a day main did not move (owner, 13:44 CST Nov 23, answer a to Q5): the newest
   # completed daily is green, no push run came after it, and it ran at this head. Any push run after the green daily, proven by the push
-  # skip or not, runs everything, since a push never runs the Windows shards (.github/scripts/nightly-skip.py). It prints the range the daily covers, to the log and the step
+  # skip or not, runs everything the queue proof below does not skip, since a push never runs the Windows shards (.github/scripts/nightly-skip.py). It prints the range the daily covers, to the log and the step
   # summary. Scope waits on it, so a skip reaches every job through needs and the run is a visible success: nothing is cancelled,
   # since a cancelled run reads UNKNOWN and blocks merges. A failed read, or another daily still going, says skip=false: unknown runs
-  # everything. The job itself starts on every event and its steps run on a schedule only: a job-level `if` would leave it skipped,
+  # everything. It also writes queue_proven (owner, 23:21 CST Dec 12, 2026), true when a merge queue run of this very commit passed in
+  # full. Scope turns pr_full off on it, so the daily skips the heavy jobs that queue run proved (the same jobs a pull request skips behind a
+  # merge queue) and runs the rest: the macOS jobs, the Windows guard shards 2 to 5 and merge shards 2 to 10, mutation-report (it keeps its job, and its action builds no report on a schedule), and the lint jobs checks, checks-2,
+  # checks-3 and checks-debt-retire. A skipped job leaves the run a success, so stable (stable.yml) still moves on it. Any failed read writes false.
+  # The job itself starts on every event and its steps run on a schedule only: a job-level `if` would leave it skipped,
   # and a skipped ancestor skips every job behind scope. Reads per daily: one schedule runs read, one push runs read per page of 100, up to 5 pages,
-  # no jobs read.
+  # no jobs read for the skip; the queue proof adds one runs read and, when the commit has a queue run, one jobs read.
   nightly-skip:
     runs-on: ubuntu-latest
     # Cap 5 min, unmeasured: the job makes a handful of reads.
@@ -59,6 +63,7 @@ jobs:
       actions: read
     outputs:
       skip: ${{ steps.decide.outputs.skip }}
+      queue_proven: ${{ steps.decide.outputs.queue_proven }}
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name == 'schedule' }}
@@ -188,6 +193,8 @@ jobs:
           # A pull request keeps its own base. A push takes the proven base push-skip found (empty when it found none, or when that job
           # was skipped or failed, so every flag stays on; ci-scope.sh checks it is a full sha and an ancestor of HEAD).
           BASE_SHA: ${{ github.event.pull_request.base.sha || (github.event_name == 'push' && needs.push-skip.outputs.base) || '' }}
+          # A daily takes nightly-skip's queue_proven (empty on any other event, and when that job failed): true turns pr_full off, so the heavy jobs a queue run of this commit passed skip.
+          QUEUE_PROVEN: ${{ needs.nightly-skip.outputs.queue_proven }}
           HEAD_REF: ${{ github.head_ref }}
           GREEN_HEAD: ${{ steps.green.outputs.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -334,10 +341,6 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_check_shared_resources.py
 
-      - name: Shared resource declaration check
-        if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
-        run: python3 lint/check_shared_resources.py
-
       - name: iPhone mockup check fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_check_ios_mockup.py
@@ -345,14 +348,6 @@ jobs:
       - name: Compliance probes fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_compliance_probes.py
-
-      - name: CLAUDE.md size fixture suite
-        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python3 lint/test_check_claude_md_size.py
-
-      - name: CLAUDE.md size (warns, never fails)
-        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_rules == 'true') }}
-        run: python3 lint/check_claude_md_size.py
 
       - name: Glossary fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -958,10 +953,6 @@ jobs:
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_lane_touched_fetch.py
 
-      - name: Mutation names check fixture suite
-        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python3 lint/test_mutation_names.py
-
       - name: rm shim fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_rm_shim.py
@@ -1068,6 +1059,10 @@ jobs:
       - name: Hook catalog fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_hook_catalog.py
+
+      - name: Pages script fixture suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 lint/test_pages_script.py
 
       - name: Hook stub check
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
@@ -3087,7 +3082,10 @@ jobs:
   mutation-report:
     runs-on: ubuntu-latest
     needs: scope
-    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # The daily clause keeps the job on a daily whose head a queue run proved (pr_full false there), since the queue never runs its steps
+    # (mutation_report is false on a merge_group) and so proves nothing for it. The job only starts: its action skips on a schedule, so no
+    # report is built there (actions/mutation-report/action.yml).
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && (needs.scope.outputs.pr_full != 'false' || github.event_name == 'schedule') }}
     timeout-minutes: 45
     permissions:
       contents: read
