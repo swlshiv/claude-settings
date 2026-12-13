@@ -290,6 +290,7 @@ class FieldAloneTest(ReaderCase):
 # (decision outsider-fixed-numbers). A row's kind changes only with its source.
 MAIN_KINDS = {
     "agent-hook-timeout": "outside-doc",
+    "audit-silence-seconds": "owner-ruling",
     "bash-call-seconds": "outside-doc",
     "command-hook-timeout": "outside-doc",
     "compaction-blocking-margin": "outside-code",
