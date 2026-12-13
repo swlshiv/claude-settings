@@ -307,7 +307,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        and a run-list read per matched head.
   ready-mcp-mark-guard deny. Marking a pull request ready by MCP update_pull_request with draft false, or by the
                        shell `gh pr ready` without --undo, when this session's transcript shows no `merge <pr> --ready` run that passed its ready checks on the
-                       pull request's current head, in a repo that uses the merge tool. The head is read after the agent scan; a head
+                       pull request's current head (the merge tool's own pass line in the output of any Bash or PowerShell call, a wrapper script included, counts; a line the call's own text carries does not), in a repo that uses the merge tool. The head is read after the agent scan; a head
                        that cannot be read refuses as unknown. A draft true or body-only update and a pass on the current head pass.
                        A missing or unreadable transcript is not judged here: rule records-page-ready reads that page. (ready-mcp-mark-guard)
   pr-create-session-link
