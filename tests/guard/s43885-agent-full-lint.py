@@ -293,6 +293,21 @@ for _run, _path in AL_NO_CASE_FILES:
         al_suite_add("agent-full-lint: a run of %s with %s from an agent is refused" % (_path, _word), "deny", "Bash",
                      "%s %s" % (_run, _word), False, carries=AL_NO_CASE_CARRIES, cwd=AL_TABLE_CWD)
 
+# A narrowing flag a file marked cases false names (`flags`) narrows its run, and --help on a unittest file only prints help.
+# A node whole-file run is refused, since page.test.mjs takes no case name.
+for _label, _command in (
+        ("hooks/test_checks_never_raise.py with --exit-cases", "python3 hooks/test_checks_never_raise.py --exit-cases"),
+        ("hooks/test_wrappers.py with --starts", "python3 hooks/test_wrappers.py --starts x"),
+        ("hooks/test_wrappers.py with --name", "python3 hooks/test_wrappers.py --name x"),
+        ("skills/roadmap/tests/page.test.mjs with --test-name-pattern",
+         "node --test --test-name-pattern x skills/roadmap/tests/page.test.mjs"),
+        ("lint/test_ci_job.py with --help", "python3 lint/test_ci_job.py --help"),
+):
+    al_suite_add("agent-full-lint: a run of %s from an agent is allowed" % _label, "allow", "Bash", _command, False, cwd=AL_TABLE_CWD)
+al_suite_add("agent-full-lint: a whole-file run of skills/roadmap/tests/page.test.mjs by node --test from an agent is refused", "deny",
+             "Bash", "node --test skills/roadmap/tests/page.test.mjs", False, carries=AL_NO_CASE_CARRIES + ("--test-name-pattern",),
+             cwd=AL_TABLE_CWD)
+
 # ---- F. The LONG table (.github/scripts/suite-seconds.json) against the selector (.github/scripts/touched-tests.py). Each check
 # reads the files of its own checkout (REPO) and no git read, so a copy with no .git runs it. Each one runs in-process, and
 # restores what it changes: a log check that leaves guard_stream's cached list or guard_merge's roots changed would skew

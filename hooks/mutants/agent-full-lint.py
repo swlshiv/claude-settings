@@ -17,4 +17,8 @@ ROWS = [
      'if row["s"] > LONG_SUITE_SECONDS}',
      'if row["s"] < 0}',
      "guard", "a whole-file run of lint/test_ci_job.py by python3 from an agent is refused"),
+    ("agent-full-lint: no flag is read, so --starts, --name, --exit-cases and --test-name-pattern narrow nothing and are refused",
+     'flags = (row or {}).get("flags", ())',
+     'flags = ()',
+     "guard", "a run of hooks/test_wrappers.py with --starts from an agent is allowed"),
 ]
