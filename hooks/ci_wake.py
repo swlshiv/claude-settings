@@ -786,7 +786,8 @@ def watch_merge(number, repo, cwd, deadline, lock_dir):
             return None
         repo = repo_of_url(pr.get("url")) or repo
         if queues(pr, repo, cwd):
-            # already merged: the queue, or the confirm that started this watch, merged it, so nothing is left to wait for
+            # A PR already merged at this first read means this is the after-merge confirm: a PR just enqueued cannot merge
+            # before the read, since the queue runs its group checks first. So nothing is left to wait for.
             return None if merged else watch_queue(pr, number, repo, cwd, deadline, lock_dir)
         if not merged:
             return None
