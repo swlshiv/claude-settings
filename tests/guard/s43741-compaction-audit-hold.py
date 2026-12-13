@@ -3,9 +3,12 @@ FAMILY = "compaction-audit"
 # The audit hold (decision precompact-handoff, item 16). An Audit: spawn no longer clears the audit flag at once: it marks
 # the flag `sent`, and the flag stays on disk while the audit agent runs. The next call reads the spawn's own transcript
 # record (the newest Audit: spawn after the last compact_boundary). A reply, or a terminal notice for the spawn's own
-# background agent, or an old or unreadable record, clears the flag and sets the rewrite flag. A spawn that still runs
+# background agent, or an old record, clears the flag and sets the rewrite flag. An unreadable record keeps the flag, sets
+# the rewrite flag and says so on stderr: the call passes, and the cap ends the hold once the record reads. A spawn that still runs
 # holds every call but the helper command, the disk cleanup and another Audit: spawn, and the refusal tells the session
 # to end its turn. A spawn that was denied owes the audit again.
+# A subagent's payload (agent_id) on every compaction hook path prints no rewrite order and sets no flag of the parent: the
+# subagent table case, which runs PreCompact, PostCompact, the SessionStart compact reorient and the Stop checkpoint.
 # The cases run the real guard as a subprocess (ca_call), and reread_check's --stop and its file hooks (ca_hook, ca_stop).
 # Every case runs on a synthetic clock: LOCAL_TIME_NOW, which local_time.clock() reads. Each case's first step asserts that
 # the flag holds right after the spawn (ah_spawn_held): a guard that clears the flag in the spawn's own call fails it.
@@ -27,6 +30,10 @@ AH_WORDS_INPUT = {"description": "audit words", "subagent_type": "Explore", "mod
                             + CA_TRANSCRIPT}
 AH_WORDS_REPLY = "DONE\n- `#40002` merged\n"   # the owner-words reply: lists nothing the handoff lacks
 AH_AGENT_WORDS = "b8e4d0f21c3e5f69"            # the owner-words background agent's id
+AH_BUILD_INPUT = {"description": "build", "subagent_type": "Explore", "model": "sonnet",
+                  "prompt": "Run the build and report the result.", "run_in_background": True}   # no Audit: marker
+AH_AGENT_BUILD = "c9d5e1a32d4f6a70"            # a background build agent that is no audit: a live job
+AH_SUB = "d4a1f0b2c3e5470a"                    # a subagent's agent id, as its payload carries it
 
 
 def ah_timed(check):
@@ -71,7 +78,8 @@ def ah_error(tu, text, minutes):
 def ah_launch(tu, agent, minutes):
     """The launch result of a background agent: it names the agent id and says the agent is async."""
     block = {"type": "tool_result", "tool_use_id": tu, "content": "Async agent launched. agentId: " + agent}
-    return ah_line("user", [block], minutes, toolUseResult={"isAsync": True, "agentId": agent})
+    return ah_line("user", [block], minutes,
+                   toolUseResult={"isAsync": True, "status": "async_launched", "agentId": agent})   # as the harness writes it
 
 
 def ah_notice(agent, minutes):
@@ -324,6 +332,38 @@ def _ah_stop_with_report_runs_rewrite_check():
 
 
 @ah_timed
+def _ah_stop_past_cap_audit_agents_not_demanded():
+    """RED: past the hold cap both audit agents still run, with no reply and no notice. The rewrite is judged, and Stop
+    names neither audit agent as a live job the rewrite must keep: reread_check's live jobs leave out the agents of the
+    audits (`j not in agents`). A guard that keeps them in the list demands both by id. The control is a third background
+    agent that is no audit: Stop names it, so the live-jobs path runs and the absence of the audits means something."""
+    lines = [ah_spawn("t1", AH_OLD), ah_launch("t1", AH_AGENT, AH_OLD),
+             ah_spawn("t2", AH_OLD, tool_input=AH_WORDS_INPUT), ah_launch("t2", AH_AGENT_WORDS, AH_OLD),
+             ah_spawn("t3", AH_OLD, tool_input=AH_BUILD_INPUT), ah_launch("t3", AH_AGENT_BUILD, AH_OLD)]
+    folder, cfg, where, flag, why = ah_setup("stop-past-cap", lines)
+    if why:
+        return False, why
+    with hu_config(cfg):
+        write(ph.state_path(CA_SID), json.dumps({"ok": True, "tokens": []}))
+    why = ah_spawn_held(folder, cfg, where, flag)
+    if why:
+        return False, why
+    why = ah_opened(folder, cfg, where, flag)
+    if why:
+        return False, why
+    handoff = ah_paths(cfg)["handoff"]
+    write(handoff, AH_HANDOFF)   # the session's rewrite, judged by the Stop that follows
+    os.utime(handoff, (AH_BASE.replace(tzinfo=timezone.utc).timestamp(),) * 2)   # written on the synthetic clock, after the spawns
+    blocked, reason = ah_stop_block(ah_stop(folder, cfg, where))
+    if AH_AGENT_BUILD not in reason:
+        return False, "control: Stop past the hold cap does not name the background build agent as a live job: %r" % reason[:160]
+    named = [agent for agent in (AH_AGENT, AH_AGENT_WORDS) if agent in reason]
+    if named:
+        return False, "Stop past the hold cap demands the audit agent %s as a live job: %r" % (named[0], reason[:160])
+    return True, "past the hold cap, Stop names the build agent and neither audit agent: both audits still run with no notice"
+
+
+@ah_timed
 def _ah_gone_no_report_opens():
     """RED: a background agent's own terminal notice with no reply opens the hold on the next call."""
     lines = [ah_spawn("t1", AH_RUNNING), ah_launch("t1", AH_AGENT, AH_RUNNING),
@@ -356,7 +396,8 @@ def _ah_old_spawn_opens():
 @ah_timed
 def _ah_unreadable_transcript_keeps_flag():
     """RED: a transcript that cannot be read is unknown, not a reply: the next call is let through, the audit flag stays
-    on disk, no rewrite flag is set, and the guard says on stderr that the hold is unknown."""
+    on disk, the rewrite flag is set (the Stop's baseline check runs once the transcript reads), and the guard says on
+    stderr that the hold is unknown."""
     folder, cfg, where, flag, why = ah_setup("unreadable", None)
     if why:
         return False, why
@@ -369,11 +410,11 @@ def _ah_unreadable_transcript_keeps_flag():
         return False, "the call with an unreadable transcript was not let through: %s" % why
     if not os.path.isfile(flag):
         return False, "an unreadable transcript cleared the audit flag"
-    if os.path.isfile(ah_paths(cfg)["rewrite"]):
-        return False, "an unreadable transcript set the rewrite flag"
+    if not os.path.isfile(ah_paths(cfg)["rewrite"]):
+        return False, "an unreadable transcript did not set the rewrite flag, so the Stop's baseline check never runs"
     if "cannot be read" not in (proc.stderr or ""):
         return False, "the guard does not say on stderr that the transcript cannot be read: %r" % (proc.stderr or "")[:120]
-    return True, "an unreadable transcript keeps the audit flag, sets no rewrite flag, and says so on stderr"
+    return True, "an unreadable transcript keeps the audit flag, sets the rewrite flag, and says so on stderr"
 
 
 @ah_timed
@@ -645,6 +686,80 @@ def _ah_held_refusal_says_alone():
     return True, "the held refusal says the audit-brief command runs alone, in its own call: not chained"
 
 
+# Every compaction hook path, with the script, argv and payload extras that settings.json's hook command runs it with.
+AH_SUB_PATHS = (
+    ("PreCompact", "swlshiv_precompaction.py", [], {}),
+    ("PostCompact", "reread_check.py", ["--post-compact"], {}),
+    ("SessionStart compact reorient", "swlshiv_precompaction.py", ["--reorient"], {"source": "compact"}),
+    ("Stop checkpoint", "swlshiv_precompaction.py", ["--nudge"], {"hook_event_name": "Stop"}),
+)
+
+
+def ah_hook(folder, cfg, where, script, argv, extra, agent=None):
+    """One run of a compaction hook of the copy. The payload is the parent session's, or a subagent's when `agent` names it."""
+    body = {"session_id": CA_SID, "cwd": where, "transcript_path": CA_TRANSCRIPT}
+    body.update(extra)
+    if agent:
+        body["agent_id"] = agent
+    return subprocess.run([sys.executable, os.path.join(folder, "hooks", script)] + argv, input=json.dumps(body),
+                          capture_output=True, text=True, env=ca_env(cfg), timeout=120, cwd=where)
+
+
+def ah_flag_files(cfg):
+    """The parent session's flag files, by name, as their texts (None when a file is missing): the audit, re-read,
+    rewrite and state files, and the checkpoint's nudge file."""
+    paths = dict(ah_paths(cfg), nudge=os.path.join(cfg, "state", "handoff", CA_SID + ".nudge.json"))
+    out = {}
+    for key, path in sorted(paths.items()):
+        try:
+            with open(path, encoding="utf-8") as handle:
+                out[key] = handle.read()
+        except OSError:
+            out[key] = None
+    return out
+
+
+def _ah_agent_compaction_hooks_silent():
+    """A subagent's payload through every compaction hook path (PreCompact, PostCompact, the SessionStart compact
+    reorient, the Stop checkpoint) prints no rewrite order and sets no flag for the parent. The control runs the
+    parent's own reorient first, which must print the rewrite order, so a silent subagent proves that the path ran."""
+    folder = ca_copy("intact", drop_layout=False)
+    cfg = ca_config("agent-cfg", None)
+    where = ca_where("agent")
+    flag, why = ca_owed(folder, cfg)   # the parent's PostCompact and handoff Read: its audit and re-read flags are set
+    if why:
+        return False, why
+    control = ah_hook(folder, cfg, where, "swlshiv_precompaction.py", ["--reorient"], {"source": "compact"})
+    if "rewrite" not in (control.stdout or "").lower():
+        return False, "control: the parent's own reorient prints no rewrite order: %r" % (control.stdout or "")[:120]
+    before = ah_flag_files(cfg)
+    for label, script, argv, extra in AH_SUB_PATHS:
+        proc = ah_hook(folder, cfg, where, script, argv, extra, agent=AH_SUB)
+        if "rewrite" in (proc.stdout or "").lower():
+            return False, "the %s path of a subagent prints a rewrite order for the parent: %r" % (label, proc.stdout[:160])
+        if ah_flag_files(cfg) != before:
+            return False, "the %s path of a subagent changed a flag file of the parent session" % label
+    return True, "a subagent's payload through PreCompact, PostCompact, the SessionStart compact reorient and the Stop checkpoint prints no rewrite order and sets no parent flag"
+
+
+def _ah_words_marker_copy_holds_shared_text():
+    """The owner-words brief's marker is written twice: shared_names (the one home) and the fallback copy that
+    swlshiv_precompaction keeps for an install whose sibling file lacks it. The copy must hold the shared text, or the
+    fallback writes a brief the hold does not recognise. The source is read with ast, so a comment or a string cannot
+    stand in for the assignment."""
+    with open(os.path.join(os.path.dirname(GUARD), "swlshiv_precompaction.py"), encoding="utf-8") as handle:
+        tree = ast.parse(handle.read())
+    copies = [node.value.value for node in ast.walk(tree)
+              if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+              and any(isinstance(target, ast.Name) and target.id == "AUDIT_WORDS_MARKER" for target in node.targets)]
+    if len(copies) != 1:
+        return False, "swlshiv_precompaction.py assigns AUDIT_WORDS_MARKER a text %d times, want the one fallback copy" % len(copies)
+    shared = _shared_names_under_test().AUDIT_WORDS_MARKER
+    if copies[0] != shared:
+        return False, "the fallback copy of the owner-words marker reads %r, shared_names reads %r" % (copies[0], shared)
+    return True, "the fallback copy of the owner-words marker in swlshiv_precompaction holds the shared text %r" % shared
+
+
 AH_CHECKS = (
     ("compaction-audit hold: a running Audit: spawn holds the flag, and Bash is refused until its agent ends",
      _ah_held_refuses_bash),
@@ -654,6 +769,8 @@ AH_CHECKS = (
      _ah_held_allows_read_helper_cleanup_respawn),
     ("compaction-audit hold: a parsed reply clears the hold, the flag goes and the rewrite flag is set",
      _ah_report_clears_and_sets_rewrite),
+    ("compaction-audit hold: past the hold cap, Stop names neither audit agent as a live job while both still run",
+     _ah_stop_past_cap_audit_agents_not_demanded),
     ("compaction-audit hold: Stop blocks while the audit is owed and prints nothing while its agent runs",
      _ah_stop_passes_while_held),
     ("compaction-audit hold: after the report, Stop runs the rewrite check and blocks on a MISSING token",
@@ -662,7 +779,7 @@ AH_CHECKS = (
      _ah_gone_no_report_opens),
     ("compaction-audit hold: a spawn older than the hold cap opens the hold on the next call",
      _ah_old_spawn_opens),
-    ("compaction-audit hold: an unreadable transcript keeps the audit flag, sets no rewrite flag, and says so on stderr",
+    ("compaction-audit hold: an unreadable transcript keeps the audit flag, sets the rewrite flag, and says so on stderr",
      _ah_unreadable_transcript_keeps_flag),
     ("compaction-audit hold: a denied Audit: spawn owes the audit again, and the next call names the remedy",
      _ah_denied_spawn_reowes),
@@ -686,6 +803,10 @@ AH_CHECKS = (
      _ah_partial_read_keeps_read_flag),
     ("compaction-audit hold R5: a rewrite that fails open sets no read flag",
      _ah_failopen_rewrite_sets_no_read_flag),
+    ("compaction-audit hold: the fallback copy of the owner-words marker in swlshiv_precompaction holds the shared text",
+     _ah_words_marker_copy_holds_shared_text),
+    ("compaction-audit hold: a subagent's payload through every compaction hook path prints no rewrite order and sets no parent flag",
+     _ah_agent_compaction_hooks_silent),
 )
 # Joined like section 43700's log checks: LOG_CHECKS directly, each label's family set on LOG_FAMILY.
 LOG_CHECKS = LOG_CHECKS + AH_CHECKS
