@@ -1,3 +1,4 @@
+Standing brief: arbiter for {{repo}}.
 Grant: <owner words, such as "spawn arbiter", given to the coordinator>, <time>
 Arbiter brief: {{repo}}. Question: {{question}}.
 

@@ -250,6 +250,7 @@ STANDING_HATS = ("coordinator", "triage", "consultant")  # the hats whose lease 
 HATS = (BATCH_HAT, *STANDING_HATS)  # the hats that name a session role: a take of one prints that role's text and brief paths
 # A standing session's start prompt opens with this marker and then its hat, so its create_session is no lane start.
 STANDING_BRIEF_MARKER = "Standing brief:"
+STANDING_BRIEF_HATS = (*HATS, "arbiter")  # the hats the marker may name; the arbiter takes no hat lease, so it is not in HATS
 LANE_SOURCE_HOST = "https://github.com/"
 # The header fields every agent brief carries, in the order rule roles-brief-contents names them. The `## ` headings of
 # skills/project-ops/templates/brief.md are these names, and the brief generator's output keeps them in this order.
@@ -257,11 +258,11 @@ BRIEF_FIELDS = ("Task", "Files", "Rulings", "Failure classes", "Done-check", "Re
 
 
 def opens_standing_brief(line: str) -> bool:
-    """True when `line` is STANDING_BRIEF_MARKER and then a hat (HATS, a hyphen also read as a space),
-    with the markdown lead a Lane brief line takes. A marker with no hat after it names no standing session."""
-    hats = "|".join(hat.replace("-", "[ -]") for hat in HATS)
+    """True when `line` is STANDING_BRIEF_MARKER and then a hat (STANDING_BRIEF_HATS, in any case, a hyphen also read
+    as a space), with the markdown lead a Lane brief line takes. A marker with no hat after it names no standing session."""
+    hats = "|".join(hat.replace("-", "[ -]") for hat in STANDING_BRIEF_HATS)
     return bool(re.match(BRIEF_MARKDOWN_LEAD + re.escape(STANDING_BRIEF_MARKER) + BRIEF_MARKDOWN_LEAD
-                         + "(?:" + hats + r")(?![\w-])", line))
+                         + "(?i:" + hats + r")(?![\w-])", line))
 
 
 def is_lane_create_session(tool: str, tool_input: dict[str, Any]) -> bool:

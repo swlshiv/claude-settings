@@ -470,9 +470,9 @@ Other tools, in `judge` order:
                        after it: a letter or digit, and no `<` (shared_names.grant_line_holds_words). The prompt is
                        the whole brief, the Grant line first. A lane start (shared_names.is_lane_create_session) is every
                        `create_session` call unless its prompt's first non-blank line opens with `Standing brief:`
-                       (STANDING_BRIEF_MARKER) and then a standing hat (triage, batch runner, coordinator or
-                       consultant), markdown lead allowed; a lane title or a `Lane brief:` line makes it a lane
-                       start anyway. No session tag is read. An override lifts it.
+                       (STANDING_BRIEF_MARKER) and then a standing hat in any case (triage, batch runner,
+                       coordinator, consultant or arbiter), markdown lead allowed; a lane title or a `Lane brief:`
+                       line makes it a lane start anyway. No session tag is read. An override lifts it.
                        `session_home_keep` skips this tool. (agent-model-cap)
   lane-start-settings  deny. A lane start (as for lane-effort-pin) whose input has no `model` or no `source_url` (a
                        value that is not text, or is empty or only whitespace once stripped, counts as missing), or

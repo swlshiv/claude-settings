@@ -1,3 +1,4 @@
+Standing brief: consultant for {{repo}}.
 Grant: <owner words that started the consultant>, <time>
 Consultant brief: {{topic}}. Plan file: {{plan_file}}.
 

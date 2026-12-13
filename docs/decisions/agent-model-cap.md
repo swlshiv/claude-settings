@@ -167,8 +167,9 @@ after it set none). Guard rule `lane-effort-pin` (likely risk, first landed 2026
 start unless its `effort` is `high` and its prompt's first non-blank line is a Grant line
 with owner words after it. Owner words hold a letter or digit and no `<`, so a placeholder Grant such as
 `<owner words>` is refused. A lane start is every `create_session` call, unless its prompt's first non-blank line
-opens with `Standing brief:` (`STANDING_BRIEF_MARKER` in `hooks/shared_names.py`) and then a standing hat: triage,
-batch runner, coordinator or consultant (`opens_standing_brief`; the triage and batch runner briefs open this way).
+opens with `Standing brief:` (`STANDING_BRIEF_MARKER` in `hooks/shared_names.py`) and then a standing hat, in any
+case: triage, batch runner, coordinator, consultant or arbiter (`opens_standing_brief`; each of those five brief
+templates opens this way).
 Markdown may lead the line, as on a `Lane brief:` line. A lane title or a `Lane brief:` line makes the call a lane start even with the marker. No session tag
 is read (owner ruling, 2026-12-12 16:04 CST: the tag retirement applies everywhere, cloud included). Rule
 `lane-one-topic` also reads a lane `create_session` prompt. When the prompt's `Lane brief:` line follows the Grant

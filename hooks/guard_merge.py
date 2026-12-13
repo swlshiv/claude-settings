@@ -21,7 +21,7 @@ from guard_core import (
     is_cloud, lint_dir, shell_abs, strip_heredoc_bodies, strip_redirections,
 )
 import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nested `refuse` below keeps its own name
-import lease  # hooks/lease.py: the one home of a lease and its hat names
+import lease  # hooks/lease.py: the one home of a lease
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
 from shared_names import opens_fence, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, repo_tag_names, BRIEF_MARKDOWN_LEAD, LANE_BRIEF_LINE_START, SOURCE_REPO_URL as _SOURCE_REPO, is_lane_record, lane_title_parts, record_repos  # the one home of the lane tags and head refs, shared with the roadmap build
@@ -2405,7 +2405,7 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
 
 # ---- merge --role: the role is read from this session's own get_session record
 ROLE_TIERS = ("batch-runner", "lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
-LEASE_BATCH = lease.BATCH_HAT  # the hat whose lease proves the batch merge (decision lease; hooks/lease.py, the one home of the hat names)
+LEASE_BATCH = lease.BATCH_HAT  # the hat whose lease proves the batch merge (decision lease; hooks/shared_names.py, the one home of the hat names)
 ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by the title of the own record
 STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges its own pull request
 STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standing session role (decision session-tiers; hooks/shared_names.py, the one home of the hat names)  # glossary-ok: session-tiers is the decision

@@ -1,3 +1,4 @@
+Standing brief: coordinator for {{repo}}.
 Grant: <owner words that asked for the standing build>, <time>
 Coordinator brief: {{repo}}. Standing build: {{build}}.
 
