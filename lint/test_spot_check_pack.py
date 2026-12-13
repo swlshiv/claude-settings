@@ -675,6 +675,10 @@ class PackModeTests(unittest.TestCase):
         packs, _ = load_packs(self.out)
         self.assertTrue(packs and all(p["entry"]["plants"] for p in packs), "the raw-only fixture holds no planted pair")
         for p in packs:
+            self.assertEqual(len(p["entry"]["plants"]), 1,
+                             "pack %s holds %d plants; a raw-only pack with one Python item holds one" % (
+                                 p["id"], len(p["entry"]["plants"])))
+        for p in packs:
             appear, _ = pack_shape(p["text"])
             plant_ids = set(i for x in p["entry"]["plants"] for i in x["ids"])
             real = [t for t in appear if t not in plant_ids]
@@ -752,6 +756,33 @@ class PackModeTests(unittest.TestCase):
         self.assertEqual(rc, 2, text)
         self.assertIn("an earlier run is still there", text)
         self.assertEqual([read_text(p) for p in old], before, "the rerun changed the packs of the first run")
+
+    def test_a_rerun_with_only_the_key_file_left_stops_with_exit_2(self):
+        repo, base = history(self.root)
+        rc, text = pack_cli(repo, base, self.out)
+        self.assertEqual(rc, 0, text)
+        for old in glob.glob(os.path.join(self.out, "pack-*.md")):
+            os.remove(old)
+        self.assertTrue(os.path.isfile(os.path.join(key_folder(self.out), "key.json")), "the first run wrote no key file")
+        rc, text = pack_cli(repo, base, self.out)
+        self.assertEqual(rc, 2, text)
+        self.assertIn("an earlier run is still there", text)
+
+    def test_a_since_that_is_no_ancestor_of_head_stops_with_exit_2(self):
+        repo, _ = history(self.root)
+        side = git(repo, "commit-tree", "HEAD^{tree}", "-m", "a commit off the history of head").strip()
+        rc, text = pack_cli(repo, side, self.out)
+        self.assertEqual(rc, 2, text)
+        self.assertIn("unknown:", text)
+        self.assertEqual(glob.glob(os.path.join(self.out, "pack-*.md")), [])
+
+    def test_a_since_equal_to_head_stops_with_exit_2(self):
+        repo, _ = history(self.root)
+        head = git(repo, "rev-parse", "HEAD").strip()
+        rc, text = pack_cli(repo, head, self.out)
+        self.assertEqual(rc, 2, text)
+        self.assertIn("unknown:", text)
+        self.assertEqual(glob.glob(os.path.join(self.out, "pack-*.md")), [])
 
     def test_nothing_is_written_before_a_lost_target_stops_with_exit_2(self):
         repo, base = history(self.root)
@@ -962,6 +993,34 @@ class ScoreModeTests(unittest.TestCase):
 
 
 # ---- ranking --------------------------------------------------------------------------------------------------------
+
+    def write_key_with_pack_two_empty(self):
+        self.key["packs"][self.second]["plants"] = []
+        with open(os.path.join(self.keydir, "key.json"), "w", encoding="utf-8") as fh:
+            json.dump(self.key, fh)
+
+    def test_a_pack_with_no_planted_pair_says_so_and_is_not_checked(self):
+        self.write_key_with_pack_two_empty()
+        self.answer_all(self.answers, lambda pid: True)
+        rc, text = score_cli(self.keydir, self.answers, self.last_run)
+        self.assertIn("no planted pair, so not checked", self.by_pack()[self.second]["score"], text)
+
+    def test_the_last_run_file_and_the_last_line_count_the_packs_that_held_no_plant(self):
+        self.write_key_with_pack_two_empty()
+        self.answer_all(self.answers, lambda pid: True)
+        rc, text = score_cli(self.keydir, self.answers, self.last_run)
+        self.assertEqual(read_json(self.last_run).get("notChecked"), 1, text)
+        self.assertIn("2 packs, 1 checked, 1 not checked", text.splitlines(), text)
+
+
+class PlantOrderTests(unittest.TestCase):
+    def test_a_one_plant_pack_holds_a_repeat_never_a_look_alike(self):
+        plants = [{"id": "R1", "kind": "repeat"}, {"id": "R2", "kind": "repeat"},
+                  {"id": "L1", "kind": "look-alike"}, {"id": "L2", "kind": "look-alike"}]
+        for pack_no in range(4):
+            first = spot_check_pack.plants_for(pack_no, {"repeat": 1, "look-alike": 1}, plants)[0]
+            self.assertEqual(first["kind"], "repeat", "pack %d's first plant is a look-alike, not a repeat" % pack_no)
+
 
 class RankingTests(unittest.TestCase):
     def setUp(self):
