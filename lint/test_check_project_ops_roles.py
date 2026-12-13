@@ -643,7 +643,7 @@ FORM_PHRASES = (r"record-writer", r"Audit:", r"item-search --prior-work")
 LANE_LOOK_PHRASES = (r"\blook\b[^.]*\bdesigns\b|\bdesigns\b[^.]*\blook\b",)
 STRATEGIC_PHRASES = (r"(?i)\bstrategic\b", r"(?i)\bmundane\b")
 JUDGMENT_RE = r"(?i)\bjudgment\b[^.;]*\bTriage\b|\bTriage\b[^.;]*\bjudgment\b"
-ARTIFACTDATA_SUBAGENT_PHRASES = (r"(?i)\bArtifactData\b[^.;]*\bsubagents?\b|\bsubagents?\b[^.;]*\bArtifactData\b",)
+ARTIFACTDATA_AGENT_PHRASES = (r"(?i)\bArtifactData\b[^.;]*\bagents?\b|\bagents?\b[^.;]*\bArtifactData\b",)
 MUNDANE_PHRASES = (
     r"(?i)\bexports?\b",
     r"(?i)\b(?:PRs?|pull requests?)\b[^.;]*(?<![\w-])states?\b|(?<![\w-])states?\b[^.;]*\b(?:PRs?|pull requests?)\b",
@@ -651,7 +651,7 @@ MUNDANE_PHRASES = (
     r"(?i)\bhandoffs?\b[^.;]*\b(?:upkeep|keep\w*|updat\w*)\b|\b(?:upkeep|keep\w*|updat\w*)\b[^.;]*\bhandoffs?\b",
 )
 CAN_DO_PHRASES = (
-    r"(?i)\bsubagents?\b[^.;]*\bcan\b",
+    r"(?i)\bagents?\b[^.;]*\bcan\b[^.;]*\brun\b",
     r"(?i)\brun\b[^.;]*\bexports?\b",
     r"(?i)\bcommit\b[^.;]*\bpush\b",
     r"(?i)\bread\b[^.;]*\b(?:PRs?|pull requests?)\b",
@@ -662,7 +662,10 @@ BRIEF_PHRASES = (r"(?i)\bstrategic\b", JUDGMENT_RE)
 UNFILED_PHRASES = (
     r"(?i)\bfiled\b[^.;]*\breceipts?\b|\breceipts?\b[^.;]*\bfiled\b",
     r"(?i)\bcount\w*\b[^.;]*\bfirst line\b|\bfirst line\b[^.;]*\bcount\w*\b",
-    r"(?i)\b(?:over|more than) 5\b",
+    r"(?i)\bsplits the filing across agents\b",
+    # The sentence that splits the filing names no fixed count: no digit, no spelled-out count, no time unit.
+    r"(?i)(?:^|[.;])(?![^.;]*(?:\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|minutes?|hours?|seconds?|days?)\b))"
+    r"[^.;]*\bsplits the filing\b",
     r"(?i)\bparsed\b",
 )
 ROUTING_PHRASES = (
@@ -771,23 +774,23 @@ class TriageHat(unittest.TestCase):
         assert_each(self, one_line(self.read(TRIAGE_BRIEF)), SHAPE_PHRASES, TRIAGE_BRIEF)
 
     def test_triage_bullet_splits_strategic_work_from_mundane_process_work(self):
-        # Pins the split: Triage keeps the strategic work, and the mundane process work goes to subagents.
+        # Pins the split: Triage keeps the strategic work, and the mundane process work goes to agents.
         assert_each(self, self.bullet(), STRATEGIC_PHRASES, "the Triage bullet")
 
     def test_triage_bullet_keeps_the_judgment_with_triage(self):
         # Pins that Triage keeps the judgment: what the owner meant, rulings, routing, lane messages, the question text.
         assert_each(self, self.bullet(), (JUDGMENT_RE,), "the Triage bullet")
 
-    def test_triage_bullet_sends_artifactdata_page_reads_to_subagents(self):
-        # Pins that page reads through ArtifactData go to subagents. Page writes stay with Triage until tested.
-        assert_each(self, self.bullet(), ARTIFACTDATA_SUBAGENT_PHRASES, "the Triage bullet")
+    def test_triage_bullet_sends_artifactdata_page_reads_to_agents(self):
+        # Pins that page reads through ArtifactData go to agents. Page writes stay with Triage until tested.
+        assert_each(self, self.bullet(), ARTIFACTDATA_AGENT_PHRASES, "the Triage bullet")
 
-    def test_triage_bullet_names_each_mundane_task_a_subagent_takes(self):
+    def test_triage_bullet_names_each_mundane_task_an_agent_takes(self):
         # Pins the four mundane tasks by name: the export, the PR states, the record file edits, the handoff upkeep.
         assert_each(self, self.bullet(), MUNDANE_PHRASES, "the Triage bullet")
 
-    def test_triage_bullet_says_what_a_triage_subagent_can_do(self):
-        # Pins what a triage subagent can do: run the export, commit and push, and read PRs.
+    def test_triage_bullet_says_what_a_triage_agent_can_do(self):
+        # Pins what a triage agent can do: run the export, commit and push, and read PRs.
         assert_each(self, self.bullet(), CAN_DO_PHRASES, "the Triage bullet")
 
     def test_triage_brief_carries_the_strategic_split_and_the_judgment(self):
@@ -795,7 +798,8 @@ class TriageHat(unittest.TestCase):
         assert_each(self, one_line(self.read(TRIAGE_BRIEF)), BRIEF_PHRASES, TRIAGE_BRIEF)
 
     def test_triage_bullet_counts_unfiled_answers_at_each_wake(self):
-        # Pins the unfiled count: at each wake Triage counts saved answers with no later filed receipt, in the first line.
+        # Pins the unfiled count in the first line, and the filing split across agents. The sentence that splits
+        # the filing holds no fixed count or time limit, since either would change a run.
         assert_each(self, self.bullet(), UNFILED_PHRASES, "the Triage bullet")
 
     def test_triage_brief_counts_unfiled_answers_at_each_wake(self):
@@ -803,7 +807,7 @@ class TriageHat(unittest.TestCase):
         assert_each(self, one_line(self.read(TRIAGE_BRIEF)), UNFILED_PHRASES, TRIAGE_BRIEF)
 
     def test_triage_bullet_audits_routing_after_each_filing_batch(self):
-        # Pins the routing audit: after each filing batch one subagent lists each saved answer, its owner and its transcript line.
+        # Pins the routing audit: after each filing batch one agent lists each saved answer, its owner and its transcript line.
         assert_each(self, self.bullet(), ROUTING_PHRASES, "the Triage bullet")
 
     def test_triage_brief_audits_routing_after_each_filing_batch(self):
