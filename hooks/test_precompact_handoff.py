@@ -668,6 +668,17 @@ def case_reorient_ok_names_prompt_and_digest():
         check("reorient-ok: names the digest path", c.digest_path() in out, "stdout: %r" % out)
         check("reorient-ok: names the per-session handoff path", c.handoff_path() in out,
               "stdout: %r" % out)
+
+        # A subagent's SessionStart (source compact) carries its own agent_id and the parent's session_id and
+        # transcript_path. Only agent_id tells it apart, so it gets no compaction order: no prompt, no handoff path.
+        agent = {"session_id": c.session_id, "transcript_path": tpath, "hook_event_name": "SessionStart",
+                 "source": "compact", "cwd": c.repo, "agent_id": "a7c133e7ebe87e487", "agent_type": "probe:agent"}
+        proc = c.run(["--reorient"], agent)
+        out = proc.stdout or ""
+        check("reorient-agent: an agent's SessionStart (compact) names no prompt file", c.prompt_path() not in out,
+              "stdout: %r" % out[:300])
+        check("reorient-agent: an agent's SessionStart (compact) names no per-session handoff path",
+              c.handoff_path() not in out, "stdout: %r" % out[:300])
     finally:
         c.cleanup()
 
