@@ -3476,6 +3476,19 @@ def case_tail_reader_with_a_boundary_reads_from_it_on():
           (cut, bad))
 
 
+def case_tail_reader_cut_by_the_cap_drops_the_partial_first_line():
+    lines = read_records([read_of("docs/cut-%d.md" % n) for n in range(1, 4)])
+    path = write_jsonl(os.path.join(ROOT, "tail-cut.jsonl"), lines)
+    last = len(tail_bytes_line(lines[-1]))
+    before_last = len(tail_bytes_line(lines[-2]))
+    # The window ends half-way into the record before the last one, so its first line starts inside that record.
+    records, bad, cut = _transcript.read_transcript_tail_counted(path, last + before_last // 2)
+    check("tail cut: a window that ends inside a line reports the cut", cut is True, cut)
+    check("tail cut: the partial first line is dropped, not counted as a bad line", bad == 0, bad)
+    check("tail cut: the records are the whole lines the window holds", records == lines[-1:],
+          [r.get("type") for r in records])
+
+
 CASES = (
     case_stop_hook_active_never_calls_model,
     case_reply_with_no_older_trigger_makes_one_call,
@@ -3639,6 +3652,7 @@ CASES = (
     case_read_cut_by_the_main_cap_makes_the_list_partial,
     case_tail_reader_without_a_boundary_reads_a_small_transcript_whole,
     case_tail_reader_with_a_boundary_reads_from_it_on,
+    case_tail_reader_cut_by_the_cap_drops_the_partial_first_line,
 )
 
 
