@@ -3941,8 +3941,8 @@ def case_missing_token_is_required():
     """A token the audit lists MISSING is required in the rewrite. A DONE line that names no landing does not free it; the
     same DONE line naming its landing (a merge, a pull request number) does. A multi-word token (the brief asks for 3 to 6
     words in backticks) is required as a whole phrase: a rewrite that keeps it on one line passes, one that drops it is
-    refused. A phrase that is emphasised still counts as kept. A phrase the rewrite wraps across a line does not count as
-    kept, so Stop refuses it."""
+    refused. A phrase that is emphasised or wrapped across a line still counts as kept, so Stop passes: the reread folds
+    white space before it compares."""
     c = Case("missing")
     try:
         f = rewrite_flow(c, SID, without(KEPT, PR_MISSING))
@@ -3983,7 +3983,7 @@ def case_missing_token_is_required():
          KEPT + (ASK_PHRASE,)),
         ("dropped", None, None, "a rewrite that drops the multi-word MISSING phrase is refused at Stop, naming it",
          KEPT),
-        ("wrapped", "wrap", None, "a MISSING phrase the rewrite wraps across a line is refused at Stop, naming it",
+        ("wrapped", "wrap", rewrite_passes_why, "a MISSING phrase the rewrite wraps across a line is kept: Stop passes",
          KEPT),
         ("emphasised", "emph", rewrite_passes_why, "a MISSING phrase the rewrite emphasises is held: Stop passes",
          KEPT),
