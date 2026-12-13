@@ -203,8 +203,10 @@ def _build_red_run_sent():
 
 
 lazy_fixture([RR_SENT], _build_red_run_sent)
-rr_allow("push redirect: a bare push with a merged-output redirect, 2>&1, of a topic pushed without -u, holding its own sent test commit",
-         VCS + " push 2>&1", RR_SENT)
+# The spaced `>& log` is the same redirect as `2>&1`: a bare push must not read its target as the remote name.
+for push_redirect in ("2>&1", ">& log"):
+    rr_allow("push redirect: a bare push with a merged-output redirect, %s, of a topic pushed without -u, holding its own sent test commit"
+             % push_redirect, VCS + " push " + push_redirect, RR_SENT)
 rr_allow("a lane that rebased onto main, which holds an untrailered test commit", VCS + " push", RR_REBASE)
 rr_refuse("a lane's own untrailered test commit, then a merge of main that holds another", VCS + " push",
           RR_LANEMERGE)
@@ -269,6 +271,14 @@ rr_allow("a heredoc commit message with a Red-run trailer in its body, then a pu
          HEREDOC_HEAD + RR_SUBJECT + "\n\n" + RR_NONE_LINE + HEREDOC_TAIL, RR_HEREDOC)
 rr_refuse("a heredoc commit message with no Red-run trailer in its body, then a push",
           HEREDOC_HEAD + RR_SUBJECT + HEREDOC_TAIL, RR_HEREDOC)
+# 9b. `commit -F -` reads its message from a heredoc body too. The header's `<< 'EOF'` is a redirect, so the word `EOF` is no
+# pathspec. A pathspec would narrow the commit away from the staged test lines, and the check would not run.
+F_HEREDOC_HEAD = VCS + " commit -F - << 'EOF' && " + VCS + " push\n"
+F_HEREDOC_TAIL = "\nEOF"
+rr_allow("a heredoc message read by commit -F -, with a Red-run trailer in its body, then a push",
+         F_HEREDOC_HEAD + RR_SUBJECT + "\n\n" + RR_NONE_LINE + F_HEREDOC_TAIL, RR_HEREDOC)
+rr_refuse("a heredoc message read by commit -F -, with no Red-run trailer in its body, then a push",
+          F_HEREDOC_HEAD + RR_SUBJECT + F_HEREDOC_TAIL, RR_HEREDOC)
 
 # 10. A flagged commit below the tip. The refusal must print a git command that names that commit, and the guard must
 # allow each such command, run in the fixture. The push is left out: its range is the rewritten history, which the
@@ -588,6 +598,12 @@ for spaced_form in RR_SPACED_FORMS:
               % spaced_form, RR_ADD_TEST + VCS + ' commit -m "add test" ' + spaced_form + RR_PUSH_FRESH, RR_CHAIN)
 rr_allow("add a test file, then a commit -m with a Red-run line and >> log.txt, then a push of a fresh branch",
          RR_ADD_TEST + VCS + ' commit -m "add test" -m "%s" >> log.txt' % RR_RED_LINE + RR_PUSH_FRESH, RR_CHAIN)
+# A commit in a subshell: the `)` that closes it follows the redirect, so it is read as the target's end and is no pathspec.
+# A `)` left as a word would narrow the commit to a path that is not there, and its check would not run.
+rr_refuse("add a test file, then (cd docs && commit -m with no Red-run line and 2>&1), then a push of a fresh branch",
+          RR_ADD_TEST + '(cd docs && ' + VCS + ' commit -m "add test" 2>&1)' + RR_PUSH_FRESH, RR_CHAIN)
+rr_allow("add a test file, then (cd docs && commit -m with a Red-run line and 2>&1), then a push of a fresh branch",
+         RR_ADD_TEST + '(cd docs && ' + VCS + ' commit -m "add test" -m "%s" 2>&1)' % RR_RED_LINE + RR_PUSH_FRESH, RR_CHAIN)
 
 
 LOG_CHECKS = LOG_CHECKS + ((RR_BELOW_CONTROL_LABEL, rr_below_control_case), (RR_MERGE_TIP_LABEL, rr_merge_tip_remedy_case),
