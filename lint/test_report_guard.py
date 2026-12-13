@@ -8597,6 +8597,8 @@ QUEUE_MERGED_OUTPUTS = (
     ("the merge tool's merged-as notice", "merge 12 --confirm", "merge: #12 merged as 1a2b3c4d5.", False),
     ("a merge whose --session name comes before the number", "merge --session 7 12 --confirm",
      "merge: #12 merged as 1a2b3c4d5.", False),
+    ("a merge whose --dev flag, which takes no value, comes before the number", "merge --dev 12 --confirm",
+     "merge: #12 merged as 1a2b3c4d5.", False),
     ("a read with the number after the flags", "gh pr view --json state,mergedAt 12",
      '{"mergedAt":"%s","state":"MERGED"}' % MERGED_AT, False),
     ("a read with --json state alone", "gh pr view 12 --json state", '{"state":"MERGED"}', False),
@@ -8833,7 +8835,8 @@ class QueueMergeTurnTests(unittest.TestCase):
         # pull request a landing turn too, so its one-line reply is refused for a report it never owed (one merge earns
         # one report). The first turn lands on its own output, the merged-as line or a read that reads MERGED. A later
         # turn that starts with a notice or with an owner's queued prompt lands nothing when its output shows nothing,
-        # and lands nothing when it shows the merge again.
+        # and lands nothing when it shows the merge again. The Stop hook's feedback record after a refused reply starts no
+        # turn, so the reply that answers it is still the same turn: a one-line reply is refused again, and the report passes.
         # Scope first: each first turn's own output says the queue merged pull request 12, and each later message
         # comes after that turn.
         notice = side_notice("Pull request 12 changed state.", NOTICE_AT)
@@ -8847,6 +8850,10 @@ class QueueMergeTurnTests(unittest.TestCase):
             ("the merged-as line", [("merge 12 --confirm", "merge: #12 merged as 1a2b3c4d5.")], ()),
             ("the merged-as line, then a queued notice after its result", [("merge 12 --confirm", "merge: #12 merged as 1a2b3c4d5.")],
              (queued,)),
+            ("the merged-as line, a one-line reply the Stop hook refused, its feedback record, then the one-line reply again",
+             [("merge 12 --confirm", "merge: #12 merged as 1a2b3c4d5.")],
+             (dated(assistant_text(ONE_LINE), QUEUED_AT), dated(RewriteAfterMissingReportTests.summary_record(), QUEUED_AT),
+              dated(RewriteAfterMissingReportTests.feedback_record(), QUEUED_AT))),
         )
         # A later turn is (label, the message that begins it, its calls, whether a notice begins it). Only a notice-begun
         # turn is a relay turn with the one-line rule; an owner's prompt is the owner's turn, so its three-line reply is
@@ -8863,9 +8870,15 @@ class QueueMergeTurnTests(unittest.TestCase):
         for first_label, first_calls, middle in firsts:
             first = notice_turn(notice, first_calls, REPORT_LANDED, middle)
             with self.subTest(first=first_label):
-                # Scope: a queued notice after the merge's result is in the same turn, so no reply comes before the turn's reply.
-                self.assertFalse(any(map(is_reply, first[:-1])), "scope: no reply sits before the turn's own reply")
+                # Scope: each reply before the turn's own reply is one the Stop hook refused, so a feedback record follows it. A
+                # queued notice after the merge's result is no reply, so the rows without a refusal have no reply before theirs.
+                earlier = [n for n, rec in enumerate(first[:-1]) if is_reply(rec)]
+                self.assertTrue(all(any(map(RG.is_stop_feedback, first[n + 1:-1])) for n in earlier),
+                                "scope: a reply before the turn's own reply has no Stop feedback record after it")
                 self.assert_passes(enqueued_history() + first, "%s, the first turn, full report" % first_label)
+                if earlier:  # the first one-line reply, before its feedback record, asks for the report too
+                    self.assert_asks_for_report(enqueued_history() + notice_turn(notice, first_calls, ONE_LINE),
+                                                "%s, the first one-line reply, before the feedback record" % first_label)
                 self.assert_asks_for_report(enqueued_history() + notice_turn(notice, first_calls, ONE_LINE, middle),
                                             "%s, the first turn, one line" % first_label)
             for later_label, later_start, later_calls, notice_begun in laters:
