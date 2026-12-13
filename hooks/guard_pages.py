@@ -105,7 +105,7 @@ PAGE_WRITER_SESSION_REASON = (
     "this session is not the page writer: it does not hold the triage lease (or the lease could not be read). The page "
     "writer is whoever holds `lease/triage`. Run `~/.claude/bin/lease take triage` (it needs no relaunch and no tag) "
     "when the hat is free, or send the item to its holder (`lease show triage`). "
-    "(decision session-tiers, the page writer holds the triage lease)")
+    "(decision page-writer-only, the page writer holds the triage lease)")
 
 
 def page_writer_hit(payload, cwd=""):
