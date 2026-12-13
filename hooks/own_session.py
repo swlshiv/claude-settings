@@ -99,27 +99,33 @@ def own_record_and_created(transcript, own_id):
 
 def own_session_ccr(transcript, own_id):
     """The whole `ccr` dict of the newest get_session result whose ccr.id is own_id, else None. The
-    branch and source fields of the record are read from it (lane-closes-after-records).
-
-    Never raises, because the guard's checks must not crash on any input. A transcript it cannot read
-    (no path, a missing file, a folder, bad text) is None, the same as "no record"; a caller that needs
-    the record treats None as no record. The type check comes first because open() reads an int as a file
-    descriptor and would open, then close, a descriptor the caller owns."""
-    if not isinstance(transcript, (str, os.PathLike)):
-        return None
-    try:
-        return _scan(transcript, own_id, False)[3]
-    except (OSError, TypeError, ValueError, RecursionError):
-        return None
+    branch and source fields of the record are read from it (lane-closes-after-records). Never raises
+    (_scan_or_none): a caller that needs the record treats None as no record."""
+    return _scan_or_none(transcript, own_id)[3]
 
 
 def own_record(transcript, own_id):
     """(tags, tagged_after, ccr) of the newest get_session result whose ccr.id is own_id, a record with no `tags` key
     included. tags is None for such a record. ccr is None when no record names own_id. The readers that judge a session
-    by its parent id or title use this one: the tags readers above skip a record with no tags. Raises OSError when the
-    transcript cannot be read. Cost: one transcript read; no file written, no process."""
-    tags, tagged_after, _parent, ccr = _scan(transcript, own_id, False, keyless=True)
+    by its parent id or title use this one: the tags readers above skip a record with no tags. Never raises
+    (_scan_or_none): a transcript it cannot read is (None, False, None). Cost: one transcript read; no file written, no
+    process."""
+    tags, tagged_after, _parent, ccr = _scan_or_none(transcript, own_id, keyless=True)
     return tags, tagged_after, ccr
+
+
+def _scan_or_none(transcript, own_id, keyless=False):
+    """_scan with `created` off, for the readers that never raise, because the guard's checks must not crash on any
+    input. A transcript it cannot read (no path, a missing file, a folder, bad text) is (None, False, None, None), the
+    same as "no record". The type check comes first because open() reads an int as a file descriptor and would open,
+    then close, a descriptor the caller owns."""
+    none = (None, False, None, None)
+    if not isinstance(transcript, (str, os.PathLike)):
+        return none
+    try:
+        return _scan(transcript, own_id, False, keyless=keyless)
+    except (OSError, TypeError, ValueError, RecursionError):
+        return none
 
 
 def created_sessions(transcript):
