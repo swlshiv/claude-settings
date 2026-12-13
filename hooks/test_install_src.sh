@@ -118,24 +118,6 @@ landed_dirs() {
   manifest_lines "$REPO_ROOT/landed-dirs.txt"
 }
 
-# The folders whose direct files need not land: NESTED_NEEDS_NO_LANDING in lint/check_landed_dirs.py, the one home of
-# that list, read here so no folder name is copied into this file. CR is stripped, so a Windows python's line ends do
-# not break the match. A failed read returns non-zero, and the caller refuses its case; it never reads as "exempt nothing".
-nested_no_landing() {
-  _nnl=$(python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from check_landed_dirs import NESTED_NEEDS_NO_LANDING as n; print("\n".join(sorted(n)))' "$REPO_ROOT/lint") || return 1
-  printf '%s\n' "$_nnl" | tr -d '\r'
-}
-# True when $1 is one whole line of the list $2 (one entry per line). The match is newline-wrapped, so an entry never matches inside another.
-in_list() {
-  [ -n "$1" ] || return 1
-  _il_nl='
-'
-  case "$_il_nl$2$_il_nl" in *"$_il_nl$1$_il_nl"*) return 0 ;; esac
-  return 1
-}
-# True when repo path $1 is a file directly in a folder that the list $2 names. A deeper file is not, so it still lands.
-nested_exempt_file() { in_list "${1%/*}" "$2"; }
-
 # The entries of manifest file $1, one per line, read as the installers read one: CR, `#` comments, outer blanks and
 # empty lines dropped. landed-dirs.txt and hooks/guard-set.txt are the two manifests.
 manifest_lines() {
@@ -435,8 +417,7 @@ case7() {
 # itself comes from landed-dirs.txt (see landed_dirs() above), not a hand-kept "hooks lint"
 # pair here, so this case cannot go blind to a directory the manifest adds.
 case8() {
-  name="case8: fallback mirror lands every tracked file under every landed directory, but not a direct file of a NESTED_NEEDS_NO_LANDING folder"
-  exempt=$(nested_no_landing) || { bad "$name" "lint/check_landed_dirs.py: NESTED_NEEDS_NO_LANDING could not be read"; return; }
+  name="case8: fallback mirror lands every tracked file under every landed directory, subfolders included"
   h=$(new_home); cfg="$h/.claude-cfg"; scratch="$work/case8-scratch"
   mkdir -p "$scratch"
 
@@ -453,7 +434,7 @@ case8() {
   # shellcheck disable=SC2046
   for path in $(git -C "$REPO_ROOT" ls-files $(landed_dirs)); do
     [ -f "$h/claude-settings/$path" ] || missing="$missing mirror:$path"
-    nested_exempt_file "$path" "$exempt" || [ -f "$cfg/$path" ] || missing="$missing landed:$path"
+    [ -f "$cfg/$path" ] || missing="$missing landed:$path"
   done
 
   if [ $rc -ne 0 ]; then
