@@ -3510,6 +3510,18 @@ def case_tail_reader_finds_a_boundary_that_straddles_a_chunk_edge():
           (cut, bad))
 
 
+def case_tail_reader_skips_a_line_that_only_names_the_marker():
+    before = read_records([read_of("docs/decoy-before.md")])
+    after = read_records([read_of("docs/decoy-after.md")])
+    decoy = {"type": "user", "message": {"role": "user", "content": "The compact_boundary marker is only text here."}}
+    path = write_jsonl(os.path.join(ROOT, "tail-decoy.jsonl"), before + [boundary_record()] + after + [decoy])
+    records, bad, cut = _transcript.read_transcript_tail_counted(path, MAIN_CAP_BYTES)
+    check("tail decoy: the records run from the real boundary, past the decoy line",
+          records == [boundary_record()] + after + [decoy], [r.get("type") for r in records])
+    check("tail decoy: a line that names the marker in its text is not a boundary, so no cut and no bad line",
+          cut is False and bad == 0, (cut, bad))
+
+
 CASES = (
     case_stop_hook_active_never_calls_model,
     case_reply_with_no_older_trigger_makes_one_call,
@@ -3675,6 +3687,7 @@ CASES = (
     case_tail_reader_with_a_boundary_reads_from_it_on,
     case_tail_reader_cut_by_the_cap_drops_the_partial_first_line,
     case_tail_reader_finds_a_boundary_that_straddles_a_chunk_edge,
+    case_tail_reader_skips_a_line_that_only_names_the_marker,
 )
 
 
