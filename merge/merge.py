@@ -336,6 +336,7 @@ except Exception as e:  # a missing or broken module: one line, no traceback whe
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))  # required_check, pin_note and git_reads, loaded below
 from shared_names import GH_DEFAULT_LOGIN, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO  # noqa: E402  the owner's login and the two merged lines (hooks/shared_names.py)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
 import stale_cites  # noqa: E402  the one home of the rule dirs (lint/stale_cites.py); the lint dir is on sys.path from the records import above
 from ui_suffixes import SCREEN_SUFFIXES  # noqa: E402  the one home of the screen suffixes (lint/ui_suffixes.py); the type labels read it
@@ -6963,9 +6964,9 @@ def ready_page_state(root, n, host):
 LOCK_TTL_SECONDS = 1200  # unmeasured. confirm waits on no CI run under the lock. extend_for lengthens it for a rate wait and before each undo check (UNDO_CHECK_LOCK_SECONDS), so a crashed run frees the lock in 20 minutes before the first check and about 65 minutes once the undo check began, at any merge.deadlineMinutes
 UNDO_CHECK_LOCK_SECONDS = 3600  # unmeasured: undo_check has no time bound of its own. The lock covers this long before each call of it
 
-ENQUEUE_LOCK_WAIT_SECONDS = 60  # an enqueue run meets a live lock and waits this long for it, then refuses as a PUT merge does at once. Measured in the phase lines of five enqueue runs (#4701, #4704, #4708, #4709, #4710): each held the lock 15 to 21 s, so a minute outlasts the enqueue ahead of it and one more. A PUT merge holds it for minutes, and no wait is meant to outlast that
-ENQUEUE_LOCK_POLL_SECONDS = 5  # the pause between two takes of the wait above (the lock's own pause)
-AFTER_MERGE_LOCK_WAIT_SECONDS = 300  # one after-merge run waits this long for another's turn at the local base and afterMerge on this clone. The install's own run (merge/install_from_main.sh start to end) took 13 s at the median, 44 s at the 90th percentile and 62 s at the 95th over 531 runs in ~/.claude/claude-settings-install.log (December runs), so five minutes outlasts a few installs ahead of it. Unmeasured past that
+ENQUEUE_LOCK_WAIT_SECONDS = limits.limit("enqueue-lock-wait-seconds")  # an enqueue run meets a live lock and waits this long for it, then refuses as a PUT merge does at once; the row holds the measure
+ENQUEUE_LOCK_POLL_SECONDS = limits.limit("enqueue-lock-poll-seconds")  # the pause between two takes of the wait above (the lock's own pause)
+AFTER_MERGE_LOCK_WAIT_SECONDS = limits.limit("after-merge-lock-wait")  # one after-merge run waits this long for another's turn at the local base and afterMerge on this clone; the row holds the measure
 
 def take_merge_lock(lock, base, patient=False):
     """The one place the merge lock is taken, for every path (confirm, the re-take after a wait), always for the fixed LOCK_TTL_SECONDS.
@@ -7637,7 +7638,7 @@ def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, l
         extend_lock(lock, wait)
     except NetStop as e:  # the merge has landed, so the run goes on: it waits for no other run on a merge lock that could expire (one try, no wait)
         say(f"merge: the merge landed. {e}\nmerge: this run tries the after-merge lock once and does not wait for it.")
-        wait = 0
+        wait = 0  # time-pinned-ok: zero is one try with no wait, not a limit
     with after_merge_lock(root, wait) as got:  # the local base and afterMerge (the install) are one clone's: a second run waits its turn, then finds the base already moved and the install current
         if got:
             try:
