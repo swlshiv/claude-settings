@@ -6,7 +6,10 @@
 
 The step is roadmap/data/steps/SLUG.json at REF in DIR (default: the current folder at origin/roadmap). The rulings
 are the store's entries (lint/ruled_store.py) whose step is SLUG, open or closed, plus each entry whose id or alias the
-step note names. Each ruling prints with its id, its time, its source and its plain statement (`ruling`), never the store's `quote`.
+step note names. Each ruling prints with its id, its time, its source and its plain statement (`ruling`), cut at a sentence
+end near 300 characters with the place of the whole text (`origin/roadmap:roadmap/rulings/ID.json`) and the words `[cut; ...]`.
+The store has no field that marks a grant: a ruling whose id or statement names a grant or permission prints `[grant]`
+and the store's `quote` (his exact words) when it has one, else its statement whole. The tool prints no other `quote`.
 
 A step file has no field for files or a topic, and an optional `done_check` (text) and `ci_only` (true). The tool prints
 a marker for each one missing, for the coordinator to fill, and invents nothing; `ci_only` adds `proved at batch CI`. Under Files it lists only the paths the step note names; it copies no other note text.
@@ -59,6 +62,11 @@ PROVED = "proved at batch CI"  # the Done-check form for a check only batch CI c
 LINE_TAG = re.compile(r"\[(ci_only|lane|agent|plan)\] ")
 # A file name in step-note text; the same shape the test reads as "a path".
 PATH = re.compile(r"[\w./~-]+\.(?:py|md|json|sh|mjs|js|yml|yaml|html|txt|tmpl)\b")
+# A ruling's id or plain statement that names a grant or permission; a false hit only keeps a quote, a miss drops the
+# words that set a grant's limit.
+GRANT = re.compile(r"\b(?:grant\w*|permit\w*|permission)\b", re.I)
+SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
+CUT_NEAR = 300  # a ruling's plain statement longer than this is cut at a sentence end near it
 FENCE = re.compile(r"```.*?(?:```|\Z)", re.S)
 PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 
@@ -97,10 +105,42 @@ def governing(entries, slug, note):
     return [e for e in entries if slug in ruled_store.steps_of(e) or any(named(n) for n in _names(e))]
 
 
+def is_grant(entry):
+    """The store has no field that marks a grant, so the entry's id or its plain statement names one."""
+    return GRANT.search("%s %s" % (entry.get("id", ""), entry.get("ruling", ""))) is not None
+
+
+def cut_at_sentence(text):
+    """`text` whole when it is at most CUT_NEAR long; else cut at the last sentence end before CUT_NEAR, or at the first
+    one after it when none ends in the first half, or at the last space before CUT_NEAR when no sentence ends at all.
+    The second value says whether it cut."""
+    if len(text) <= CUT_NEAR:
+        return text, False
+    ends = [m.end() for m in SENTENCE_END.finditer(text)]
+    before = [e for e in ends if CUT_NEAR // 2 <= e <= CUT_NEAR]
+    after = [e for e in ends if e > CUT_NEAR]
+    if before:
+        return text[:before[-1]], True
+    if after:
+        return text[:after[0]], True
+    return text[:CUT_NEAR].rsplit(" ", 1)[0], True
+
+
 def ruling_line(entry):
+    """A grant prints his exact words (`quote`) when it has them, since they set its limit, else its plain statement
+    whole. Any other ruling prints its plain statement cut near CUT_NEAR characters, and the place of the whole text."""
     when = "%s, %s" % (entry.get("at", "?"), entry.get("source", "?"))
     mark = " [closed]" if entry.get("status") == "closed" else ""
-    return "- %s%s: %s (%s)" % (entry.get("id", "?"), mark, " ".join(str(entry.get("ruling", "")).split()), when)
+    rid = entry.get("id", "?")
+    statement = " ".join(str(entry.get("ruling", "")).split())
+    quote = entry.get("quote")
+    if is_grant(entry):
+        if isinstance(quote, str) and quote.strip():
+            return '- %s%s [grant]: "%s" (%s)' % (rid, mark, " ".join(quote.split()), when)
+        return "- %s%s [grant]: %s (%s)" % (rid, mark, statement, when)
+    text, cut = cut_at_sentence(statement)
+    where = " [cut; whole text: %s:%s%s.json]" % (ruled_store.STORE_REF, ruled_store.STORE_DIR, rid) if cut else ""
+    return "- %s%s: %s%s (%s)" % (rid, mark, text, where, when)
 
 
 def unreadable_files(repo, ref, read):
