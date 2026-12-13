@@ -1546,7 +1546,7 @@ def _given_noun_alone(rest):
     if not first:
         return False
     phrase = _PHRASE_END_RE.split(rest[first.end():], 1)[0]
-    return not any(_ANSWER_NOUN_RE.match(word) for word in re.findall(r"[A-Za-z0-9]+", phrase)[:2])
+    return not any(_ANSWER_NOUN_RE.match(word) for word in re.findall(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*", phrase)[:2])
 
 
 def _owner_ref_given(tail, found, noun=False):
@@ -1633,9 +1633,9 @@ _ASKED_ON_LINE_RE = re.compile(
     r"|\b" + _ASK_WORD + r"\s+(?:\w+\s+){0,2}?(?:to|with|through|via)\s+(?:the\s+)?(?:triage|coordinator|orchestrator|parent|page)\b",
     re.I)
 _NO_ASK_RE = re.compile(r"[\s>*_(\-]*(?:none|nothing|nil|n/a|no\s+(?:input|questions?|asks?|decisions?|blockers?|picks?|rulings?)|not\s+needed)\b", re.I)
-# A lane's Input Needed may start "None" and still hold the ask: an open question, a question mark, a "Say ..." line, a
+# A lane's Input Needed may start "None" and still hold the ask: an open question, a question mark, a "Say ..." or "Send ..." line, a
 # need for a ruling or pick, or the ask sent up to its coordinator, triage or the page.
-_SAY_ASK = r"\bsay\s+[\"“]"
+_SAY_ASK = r"\b(?:say|send)\s+[\"“]"
 _SAY_ASK_RE = re.compile(_SAY_ASK, re.I)
 _ASK_PRESENT_RE = re.compile(
     r"\?|" + _SAY_ASK + r"|\bneeds?\s+(?:a|an|your|the owner['’]s)\s+(?:ruling|pick|answer|yes|decision)\b"
@@ -1655,7 +1655,7 @@ def _asks_in(report):
 def _owner_was_asked(unit, text, earlier=()):
     """True when the unit names where the owner was asked, or this report's Input Needed shows the ask, or the
     Input Needed of a reply this one corrects does (`earlier`: the replies of the same turn), or the reply says
-    `Say "..."` to him anywhere: that line is an ask wherever it stands."""
+    `Say "..."` or `Send "..."` to him anywhere: that line is an ask wherever it stands."""
     return bool(_ASKED_ON_LINE_RE.search(unit) or _asks_in(text) or _SAY_ASK_RE.search(text)
                 or any(_asks_in(r) for r in earlier))
 
