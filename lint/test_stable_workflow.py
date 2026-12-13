@@ -86,6 +86,16 @@ def if_clauses(expr):
     return [" ".join(c.split()) for c in text.split("&&") if c.strip()]
 
 
+def outside_parens(expr):
+    """The `if:` expression with every parenthesised group removed, innermost first, so a group that holds another group
+    goes whole. An `||` left in the result sits outside every group."""
+    flat = expr
+    while True:
+        flat, count = re.subn(r"\([^()]*\)", "", flat)
+        if not count:
+            return flat
+
+
 def workflow(*lines):
     return "\n".join(lines) + "\n"
 
@@ -125,8 +135,15 @@ class FileCases(unittest.TestCase):
         self.assertIn("||", expr, "the push and schedule terms must be one or-clause, not two that both must hold")
         self.assertEqual(set(re.findall(r"workflow_run\.event\s*(==|!=)\s*'([^']*)'", expr)), {("==", "push"), ("==", "schedule")},
                          "the move job's if: has a workflow_run.event term other than `== push` and `== schedule`, so the runs it passes are not exactly push and schedule")
-        self.assertNotIn("||", re.sub(r"\([^()]*\)", "", expr),
+        self.assertNotIn("||", outside_parens(expr),
                          "the push and schedule terms are not one parenthesised or-clause, so a green push run of any branch can move stable")
+        nested = ("(github.event.workflow_run.conclusion == 'success' && ((github.event.workflow_run.event == 'push')"
+                  " || (github.event.workflow_run.event == 'schedule')))")
+        self.assertNotIn("||", outside_parens(nested),
+                         "a correct or-clause that nests a group inside a group is read as an || outside parentheses")
+        self.assertIn("||", outside_parens("(github.event.workflow_run.conclusion == 'success') && "
+                                           "github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule'"),
+                      "an || outside every parenthesised group is not seen, so a green push run of any branch can move stable")
 
     def test_concurrency_is_not_at_workflow_level(self):
         text = self.workflow_text()
