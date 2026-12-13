@@ -244,6 +244,11 @@ add(LSP_TOKEN + ": a lane start that breaks no lane-start rule is allowed silent
 add(LSP_TOKEN + ": a standing start, its marker first, is not judged by the lane-start rules", "allow", silent=True,
     tool=LANE_TOOL, cwd=LANE_REPO, **_lsp_fields(tags=None, prompt=STANDING_START_PROMPT, effort="medium", source_url=None,
                                                  title=LSP_BAD_TITLE))
+# A standing marker does not stop a lane start: a start whose title is the lane form is judged by the lane-start rules. Its
+# prompt has no Grant line, so lane-effort-pin refuses it alone.
+add(LSP_TOKEN + ": a standing start with a lane-form title is still a lane start, and its missing Grant line is refused", "deny",
+    "lane-effort-pin", tool=LANE_TOOL, cwd=LANE_REPO, carries=("Grant",), lacks=(LSP_COUNT_WORDS,),
+    **_lsp_fields(tags=None, prompt=STANDING_START_PROMPT))
 # send_message briefs keep one rule each: a brief with a bare session id and no lane start is refused under that rule alone.
 add(LSP_TOKEN + ": a send_message brief that names a bare session id is refused under brief-ids-in-roster alone", "deny",
     "brief-ids-in-roster", tool="mcp__claude-code-remote__send_message",
