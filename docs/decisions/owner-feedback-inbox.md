@@ -113,8 +113,11 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   and a home. The work can wait. The jotting cannot.
 - **Spare items.** An item appended later sits under a later heading. A burst message with no items
   takes one spare item from below it: an item whose id minute (`fb-HHMM-`) is the message's heading
-  minute. Its heading is of another minute, and under 12 hours after the message, because the id holds no
-  date. A later heading of the same minute keeps all its items. One item covers one message. An item
+  minute. Its heading is of another minute, not before the message, and its date and local clock time are
+  before the message's clock minute on the next calendar day. The id holds no date, so from that minute on
+  "2341" could mean either message (owner, 12:58 CST Dec 13 2026, "approved": a late line for a 23:41
+  message counts until 23:41 the next day; no chosen number). A later heading of the same minute keeps all
+  its items. One item covers one message. An item
   above its message never counts. The guard judges a spare item as the covered message's own item, so its
   home, send and grant checks apply. A heading that loses its only item to an earlier message then has
   none. A message outside a burst takes no spare. Cost: in memory, it copies each block's item list once
