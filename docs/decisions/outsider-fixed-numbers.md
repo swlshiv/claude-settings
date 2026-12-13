@@ -1,16 +1,16 @@
-# Only an outsider's or the owner's number, or a self-set size cap, may stop or alter a run
+# Only an outsider's or the owner's number may stop or alter a run
 
 ## The ruling
 
-owner, 2026-12-12 14:10 CST: Counts that cut a run are banned. A self-set limit is allowed only when it is a size: bytes, characters or tokens.
+owner, 2026-12-12 14:10 CST: Static counts that cut a run are banned. A static size limit is file size or token based.
 
-A fixed number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it, the owner
-picked it, or it is a self-set size cap (see its section below). Each outsider or owner number is one row in
-`hooks/limits.json`, the one home. Step one lists the
+A fixed number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it or the
+owner picked it. Each such number is one row in `hooks/limits.json`, the one home. Step one lists the
 numbers there, with a reader, `hooks/limits.py`. Only the catalog generator reads the home today. Step two
 moves each reader to the home and deletes the copies. Copies stand until then. `hooks/swlshiv_precompaction.py`
 holds 0.2 (`DEFAULT_SUMMARY_FRACTION`). `hooks/ci_wait_cap.json` holds 3600 (`cache_lifetime_seconds`).
-`hooks/cc_compaction_baseline.json` holds 0.2, 13000 and 20000. A self-set time or count may not stop or cut a run.
+`hooks/cc_compaction_baseline.json` holds 0.2, 13000 and 20000. A number that no outsider imposes and the
+owner did not pick does not stop a run.
 
 The owner's own words, with their times:
 
@@ -44,25 +44,23 @@ Claude Code hooks, and its row names the hooks page as source. It is not owner-p
 
 ## Self-set size caps
 
-A self-set size cap is a limit the code sets for itself, in bytes, characters or tokens. No outsider imposes it and
-the owner did not pick it. Its source would name neither, so no `source_kind` fits it, and it has no row in
-`hooks/limits.json`. It stays in the code that uses it. Its line keeps the marker `time-pinned-ok: <reason>`, and the
-reason names the size and cites decision `outsider-fixed-numbers`. The lint passes a line that holds that marker.
-Review must confirm the unit is bytes, characters or tokens. The reply judge's four size caps (`hooks/reply_judge.py`)
-are examples.
+A self-set size limit is a size the code sets for itself. No `source_kind` fits it, so it has no row in
+`hooks/limits.json`. The 2026-12-12 ruling (above) gives the form of a static size limit: file size or token based.
+It does not say a self-set size limit may stop or cut a run. That is asked of the owner (see Not decided here).
+Until he rules, a marker that cites this decision by id claims only the form, not permission. The reply judge's
+four markers in `hooks/reply_judge.py` cite this decision.
 
 ## Scope test
 
 - IN: our code uses the number to stop, refuse, fail, cut, alter or affect a run.
 - OUT: the number only changes what a person reads, and nothing downstream reads it to stop, refuse or hold
   a run. Example: a page line that says a question is 5 days old.
-- An IN number is one of three kinds. An outsider imposes it: its row names the imposer, a source, a date and a `source_kind`.
-  Or the owner picked it: its row is marked `owner_picked: true`. Or it is a self-set size cap: no row, and its marker
-  names this decision (see the section above).
+- An IN number is one of two kinds. An outsider imposes it: its row names the imposer, a source, a date and a `source_kind`.
+  Or the owner picked it: its row is marked `owner_picked: true`. Whether a self-set size limit is a third kind is
+  asked of the owner (see Not decided here).
 - An OUT number stays where it is. It keeps the existing keep marker, `time-pinned-ok: <reason>`, in a comment
   on its line.
-- The reader cannot check a `time-pinned-ok:` reason. Review alone checks a marker on an IN number. On a self-set
-  size cap, review must also confirm the unit is bytes, characters or tokens.
+- The reader cannot check a `time-pinned-ok:` reason, so a marker on an IN number is caught only by review.
 
 This scope replaces the broader one in restart plan item R37, whose home is decision `plain-prose-lint` (the plain-prose lint).
 
@@ -177,6 +175,8 @@ accepted the same window for the guard's kill.
 Each of these waits for its own record or for the owner:
 
 - Pacing waits that never end a run. The scope test points at them, but step one does not sort them.
+- Whether a self-set size limit (file size or tokens) may stop or cut a run under the 2026-12-02 bar. The 2026-12-12
+  ruling gives only its form. Asked of the owner at 2026-12-13 04:02 CST; not decided here.
 - Whether the count ban reaches an owner-picked count, such as the `review-rounds` row (3 rounds, 2026-12-02 12:59 CST).
   This record reads the ban as reaching only a count we set. The owner has not confirmed that reading.
 - Safety margins under an outsider number, such as 540 s under the 600 s Bash call limit. The guard's ready budget is one. It derives from the `command-hook-timeout` row less the `ready-hook-cleanup` row (ruling 59a, "approved", owner, 2026-12-02 20:56 CST, relayed by the session that holds the gripe lists). The judges' margins are generous under the owner's grant of 2026-12-05 00:28 CST (question 109). The numbers are the Sim Manager's under that grant, and ruling 92 does not set them (section Judge limits). Other margins still wait.
@@ -187,12 +187,12 @@ Each of these waits for its own record or for the owner:
 
 ## Why and harm
 
-Mistake: we set time, size and count numbers ourselves, and spread them across files. Each self-set time or
-count stops or refuses a run that no outsider or owner asked us to stop. Restart plan item R37 (no fixed word cap) lists about 45 of them. Two contradict
+Mistake: we set time, size and count numbers ourselves, and spread them across files. Each one stops or
+refuses a run that no outsider asked us to stop. Restart plan item R37 (no fixed word cap) lists about 45 of them. Two contradict
 their own decisions: `merge/merge.py` warns at 70% of a job cap where decision `ci-job-caps` (the CI job caps) says 80%, and
 `bin/sim-lease` refuses on load average, which decision `machine-load-brake` (the machine load brake) forbids.
 
-Harm: a run stops or refuses on a time or count we chose, and the owner did not pick it. He said he does not want to
+Harm: a run stops or refuses on a number we chose, and the owner did not pick it. He said he does not want to
 be the one who imposes them: "i never wanna be the imposer of any of them" (owner, 2026-12-02 10:27 CST). A
 change to one number means finding every copy, and a copy that drifts makes two rules disagree. Unmeasured:
 how often a run stopped on one of these numbers.
