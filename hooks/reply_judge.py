@@ -371,23 +371,19 @@ def count_this_stop(session_id):
     return n
 
 
-def has_input_needed(reply):
-    """True when the reply has an Input Needed label line with an item that is not empty or none.
-    A reply with no such words returns False before report_guard loads. If LABEL_ORDER cannot be
-    read, return True (judge this Stop) and print one stderr line."""
-    if "input needed" not in reply.casefold():
-        return False
-    try:
-        lint = os.path.join(HERE, "..", "lint")
-        if lint not in sys.path:
-            sys.path.append(lint)
-        from report_guard import LABEL_ORDER
-        want = next(l for l in LABEL_ORDER if "input" in l.casefold()).casefold()
-        labels = {l.casefold() for l in LABEL_ORDER}
-    except Exception as exc:
-        print("reply judge: cannot read LABEL_ORDER (%s: %s); judging this Stop" % (type(exc).__name__, exc),
-              file=sys.stderr)
-        return True
+def _label_names():
+    """(the Input Needed label, every report label), lowercased, from report_guard's LABEL_ORDER. Raises when
+    LABEL_ORDER cannot be read."""
+    lint = os.path.join(HERE, "..", "lint")
+    if lint not in sys.path:
+        sys.path.append(lint)
+    from report_guard import LABEL_ORDER
+    return next(l for l in LABEL_ORDER if "input" in l.casefold()).casefold(), {l.casefold() for l in LABEL_ORDER}
+
+
+def _item_lines(reply, want, labels):
+    """The lines of the item under the label `want`, quoted or plain: the text after the label, then each line to the
+    next report label, each with its leading quote mark and white space taken off."""
     item, inside = [], False
     for line in reply.splitlines():
         head = LEAD.sub("", line, count=1)
@@ -399,7 +395,31 @@ def has_input_needed(reply):
                 item.append(rest)
         elif inside:
             item.append(line.lstrip("> \t"))
-    return not EMPTY_ITEM.match(" ".join(item))
+    return item
+
+
+def input_needed_item(reply):
+    """The lines of the reply's Input Needed item, quoted or plain, else None when the reply has no such label.
+    The one reader of that item in a reply that need not be a blockquote. Raises when LABEL_ORDER cannot be read."""
+    if "input needed" not in reply.casefold():
+        return None
+    want, labels = _label_names()
+    return _item_lines(reply, want, labels) or None
+
+
+def has_input_needed(reply):
+    """True when the reply has an Input Needed label line with an item that is not empty or none.
+    A reply with no such words returns False before report_guard loads. If LABEL_ORDER cannot be
+    read, return True (judge this Stop) and print one stderr line."""
+    if "input needed" not in reply.casefold():
+        return False
+    try:
+        want, labels = _label_names()
+    except Exception as exc:
+        print("reply judge: cannot read LABEL_ORDER (%s: %s); judging this Stop" % (type(exc).__name__, exc),
+              file=sys.stderr)
+        return True
+    return not EMPTY_ITEM.match(" ".join(_item_lines(reply, want, labels)))
 
 
 def log_finding(session_id, stop_n, rule, reason, verdict=None):

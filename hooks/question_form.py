@@ -3193,6 +3193,59 @@ def is_based_line(line) -> bool:
     return bool(BASED_LABEL.match(_LIST_MARK.sub("", line, count=1)))
 
 
+# A question written in a reply's Input Needed item (decision question-form). The reply lists its lines with bullets, so
+# each line's quote mark, bullet or number is taken off before the form's own patterns read it.
+def reply_lines(section) -> str:
+    """`section` with each line's leading quote mark, bullet or number taken off: the text the form patterns read."""
+    return "\n".join(_LIST_MARK.sub("", line, count=1) for line in str(section).splitlines())
+
+
+def offers_options(section) -> bool:
+    """True when a reply's Input Needed item holds two or more option lines with distinct keys (OPTION_KEY). A bullet
+    with a colon (`- a: 3 files`) is a list item, never a key."""
+    keys = set()
+    for line in reply_lines(section).splitlines():
+        match = OPTION_KEY.match(line)
+        if match and not (match.group("bullet") and match.group("close") == ":"):
+            keys.add(match.group("key").lower())
+    return len(keys) >= 2
+
+
+def reply_form_hit(section):
+    """(rule, matched) for the first Goal, Problem or Based on line of a reply's Input Needed item that breaks the
+    form (the lines the box and the page check), else ("", ""). The caller calls it for an item that offers a pick."""
+    return _lines_hit(reply_lines(section))
+
+
+# A `Based on (read)` or `Based on (measured)` line says the session read or measured the premise, so its source must
+# be one this session read since its last compaction (decision question-form).
+SOURCE_KINDS = ("read", "measured")
+
+
+def source_lines(section) -> list:
+    """[(kind, text)] of the `Based on (read)` and `Based on (measured)` lines of a reply's Input Needed item, in order."""
+    return [(m.group(1).strip().lower(), m.group(2).strip()) for m in BASED_LINE.finditer(reply_lines(section))
+            if m.group(1).strip().lower() in SOURCE_KINDS]
+
+
+def based_source_hit(section, read_texts) -> str:
+    """The miss when a `Based on (read)` or `(measured)` line of a reply's Input Needed item names no source, or names
+    one that no text of `read_texts` holds, else "". A source is a token of swlshiv_precompaction.source_tokens (a path,
+    a URL, a backticked command, a run id, a hash or a record slug). `read_texts` is that module's read_call_texts, or
+    None when the transcript could not be read: then a named source reads unknown and passes, since a refusal needs a
+    read that worked. A line that names no source is refused whatever the transcript says."""
+    import swlshiv_precompaction
+    for kind, rest in source_lines(section):
+        line = "Based on (%s): %s" % (kind, rest if len(rest) <= 100 else rest[:100].rstrip() + "...")
+        tokens = swlshiv_precompaction.source_tokens(rest)
+        if not tokens:
+            return "%r names no source: a path, a command in backticks, a run id or a URL" % line
+        if read_texts is not None and not any(t in text for text in read_texts for t in tokens):
+            return "%r names a source this session has not read since its last compaction (%s)" % (
+                line, ", ".join(tokens[:3]))
+    return ""
+
+
 def named_rulings(text, ids) -> list:
     """The ids of `ids`, in order and once, that a `Based on (ruling):` line of `text` names by id or slug. The one
     code reader of the allow in PAST_RULING_ITEM; a Based on line of another kind and a mention elsewhere name none.

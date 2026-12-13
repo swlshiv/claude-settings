@@ -57,6 +57,11 @@ A reply that holds Input Needed or a prose line ending in `?` also gets the past
 `past-ruling`, or the Unvetted remedy) and the option-key check (rule `question-keys`), both from hooks/question_form.py.
 The same pick must carry a valid "Departs from:" line in that Input Needed item (`question-departs`, judged by
 hooks/question_form.py departs_hit, on landed and unlanded turns alike). Cost: one regex read of that item and one module import, no file.
+A pick in an Input Needed item, blockquoted or plain, also carries the Goal, Problem and Based on lines (`question-form`, `owner-judge`: form_problem, question_form.reply_form_hit). A `Based on (read)` or
+`(measured)` line must name a source (a path, URL, backticked command or run id) that the transcript shows this session read since its last
+compaction (`question-form`: based_source_problem, question_form.based_source_hit, swlshiv_precompaction.read_call_texts, the reader the handoff's
+Checked stamp uses). Both run on landed and unlanded turns. A transcript that cannot be read reads unknown and does not refuse a named source.
+Cost: one regex read of the item; a scan of the records already held only when such a line exists; no file, process or model call.
 On landed turns it also refuses a reply sentence that says a decision was rewritten (rewritten, rewrote,
 rewrites, rewrite of) for a ruling when that decision's record was last committed before the ruling, on
 every local branch, every remote branch and HEAD (`rewrite-cite-predates-ruling`, named incident F119:
@@ -1641,7 +1646,10 @@ def input_needed_section(text):
 
 
 def offers_a_pick(text):
-    section = input_needed_section(text)
+    return section_offers_a_pick(input_needed_section(text))
+
+
+def section_offers_a_pick(section):
     if not section.strip():
         return False
     letters = set(OPTION_LINE_RE.findall(section)) | set(OPTION_INLINE_RE.findall(section))
@@ -1833,6 +1841,77 @@ def departs_problem(text):
     # DEPARTS_REASON (the steps) stays for the waiting page and the question box; a Stop refusal shows the miss.
     miss = miss.removesuffix(question_form.PLACEHOLDER_HINT)
     return owner_line("Departs-from guard (rule question-departs)", "the Input Needed pick has a problem (%s)" % miss)
+
+
+def reply_input_needed(text):
+    """The Input Needed item of a reply, whether the reply is a blockquoted report or plain text, else ''. The
+    blockquote reader (input_needed_section) comes first; a plain reply falls back to hooks/reply_judge.py
+    input_needed_item, the reader that judge and the past-ruling check already use. An error there reads ''."""
+    section = input_needed_section(text)
+    if section.strip():
+        return section
+    try:
+        _hooks_on_path()
+        from reply_judge import input_needed_item
+        return "\n".join(input_needed_item(text) or [])
+    except Exception:
+        return ""
+
+
+def reply_offers_a_pick(section):
+    """True when an Input Needed item offers a pick: a lettered or numbered option set (section_offers_a_pick) or two
+    distinct option keys, lower case included (question_form.offers_options). An import error reads False."""
+    if section_offers_a_pick(section):
+        return True
+    try:
+        _hooks_on_path()
+        import question_form
+        return question_form.offers_options(section)
+    except Exception:
+        return False
+
+
+def form_problem(text):
+    """The refusal text when the Input Needed item (quoted or plain) offers a pick and its Goal, Problem or Based on
+    lines break the question form (rules `question-form`, `owner-judge`), else ''. The predicate is
+    question_form.reply_form_hit, the lines the question box and the waiting page check. A pick is a lettered or
+    numbered option set (section_offers_a_pick) or two option keys (question_form.offers_options). Cost: one regex
+    read of that item; question_form loads for a pick only."""
+    section = reply_input_needed(text)
+    if not section.strip():
+        return ""
+    if not reply_offers_a_pick(section):
+        return ""
+    _hooks_on_path()
+    import question_form
+    rule, miss = question_form.reply_form_hit(section)
+    if not miss:
+        return ""
+    miss = miss.removesuffix(question_form.PLACEHOLDER_HINT)
+    return owner_line("Question-form guard (rule %s)" % rule, "the Input Needed pick has a problem (%s)" % miss)
+
+
+def based_source_problem(records, text):
+    """The refusal text when a `Based on (read)` or `(measured)` line of the Input Needed item names no source, or
+    names one this session has not read since its last compaction (rule `question-form`), else ''. `records` are the
+    transcript's records the hook already holds. The reader of what the session read is
+    swlshiv_precompaction.read_call_texts, the one the handoff's Checked stamp uses. A read that fails reads unknown:
+    a named source then passes. Cost: one regex read of the item; the records are scanned only when such a line
+    exists, and no file is read."""
+    section = reply_input_needed(text)
+    if not section.strip():
+        return ""
+    _hooks_on_path()
+    import question_form
+    if not question_form.source_lines(section):
+        return ""
+    import swlshiv_precompaction
+    try:
+        texts = swlshiv_precompaction.read_call_texts(records)
+    except Exception:
+        texts = None
+    miss = question_form.based_source_hit(section, texts)
+    return owner_line("Based-on guard (rule question-form)", "the Input Needed premise has a problem (%s)" % miss) if miss else ""
 
 
 # building-mistake-names-its-guard: a Deviations admission ("I broke ...") must name the guard that would
@@ -4445,6 +4524,11 @@ def _stop_hook():
             pick.append(departs_problem(text))
         except Exception:
             pass
+        for check in (form_problem, lambda t: based_source_problem(records, t)):
+            try:
+                pick.append(check(text))
+            except Exception:
+                pass
         pick += relay
         try:  # the turn the cannot-claim check reads, with a queued message counted: a peer's ack of this turn's send left out. A pure lane (no owner message) is judged too.
             pick.append(relay_reply_problem(records, last_incoming_index(records, _turn_acks(records, hook), queued=True), text))
@@ -4496,6 +4580,13 @@ def _stop_hook():
             reasons.append(departs)
     except Exception:
         pass
+    for check in (form_problem, lambda t: based_source_problem(records, t)):
+        try:
+            found = check(text)
+            if found:
+                reasons.append(found)
+        except Exception:
+            pass
     if shape_ok:
         try:
             mistake = mistake_problem(text)
