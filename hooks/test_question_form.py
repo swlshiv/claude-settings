@@ -1293,7 +1293,8 @@ def printed_reason(tool_input, cwd=PAGE_REPO):
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         try:
-            guard.judge({"tool_name": "ArtifactData", "tool_input": tool_input, "cwd": cwd})
+            guard.judge({"tool_name": "ArtifactData", "tool_input": tool_input, "cwd": cwd,
+                         "session_id": tcj.PAGE_WRITER})
         except SystemExit:
             pass
     text = out.getvalue().strip()
@@ -4317,11 +4318,17 @@ def writer_input(checked=None, **over):
     return dict(ma144_write(checked=checked, **over), url=PAGE_URL, action="set")
 
 
+def writer_holder(lane_env):
+    """The id the page writer's lease must name for a guard call with this lane env: the cloud session's record id when the env
+    is set (guard_merge._own_role_proved reads it there), else the payload's session id, LOCAL_UUID."""
+    return CLOUD_RECORD if lane_env else LOCAL_UUID
+
+
 def guard_refusal(tool_input, lane_env):
     """The reason guard.judge prints for one ArtifactData call at the page's checkout, with the payload's session_id
     LOCAL_UUID and CLAUDE_CODE_REMOTE_SESSION_ID set to lane_env (None unsets it: a local session). None when the
     call passes. guard.judge exits through refuse(), which prints the deny JSON, so the print is what is read."""
-    payload = {"tool_name": "ArtifactData", "hook_event_name": "PreToolUse", "cwd": tcj.origin_page_repo(),
+    payload = {"tool_name": "ArtifactData", "hook_event_name": "PreToolUse", "cwd": tcj.origin_page_repo(writer_holder(lane_env)),
                "session_id": LOCAL_UUID, "tool_input": tool_input}
     printed = io.StringIO()
     with mock.patch.dict(os.environ):  # the env is put back as it was on exit
@@ -4385,7 +4392,7 @@ def case_cross_repo_writer_page_item_hit():
 def model_calls_of_call_judge(checked):
     """How many model calls hooks/call_judge.py makes for one ArtifactData write of the page, the payload's session_id
     LOCAL_UUID and CLAUDE_CODE_REMOTE_SESSION_ID set to CLOUD_LANE. A write that a rule refuses makes none."""
-    payload = {"tool_name": "ArtifactData", "hook_event_name": "PreToolUse", "cwd": tcj.origin_page_repo(),
+    payload = {"tool_name": "ArtifactData", "hook_event_name": "PreToolUse", "cwd": tcj.origin_page_repo(writer_holder(CLOUD_LANE)),
                "session_id": LOCAL_UUID, "tool_input": writer_input(checked=checked, owner="coordinator")}
     with mock.patch.dict(os.environ, {LANE_ENV: CLOUD_LANE}):
         run = tcj.run_hook(json.dumps(payload))
@@ -4849,8 +4856,7 @@ def home_repo(steps=None):
     (tcj.PAGE_ORIGIN_URL, which names PAGE_REPO_NAME), so `_page_repo` reads it: without an origin the page's repo is unknown, and
     an item of this repo is not told from another."""
     repo = tcj.make_repo("home-steps" if steps else "home-no-roadmap", steps=steps)
-    if not tcj.git(repo, "remote").stdout.strip():
-        tcj.git(repo, "remote", "add", "origin", tcj.PAGE_ORIGIN_URL)
+    tcj.hold_page_lease(repo, tcj.PAGE_WRITER, origin=tcj.PAGE_ORIGIN_URL)
     return repo
 
 
