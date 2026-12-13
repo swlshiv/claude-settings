@@ -3145,6 +3145,30 @@ def case_step_ruling_undated_and_unquoted_sentences_stay_kept():
           _step_kept(lines, "rs-plain"), str(lines)[:200])
 
 
+def case_step_ruling_owner_words_that_are_no_slug_stay_kept():
+    # Pins main: owner-typed, owner-approved, owner-ruled and owner-picked are not slugs, and an own- ruling id of the
+    # live shape counts. A real ruling word beside a slug keeps its sentence. A fix that drops every sentence with
+    # `owner-` in it drops all of these.
+    steps = {"rs-typed": "The batch merge gate was owner-typed on each run.",
+             "rs-approved": "The batch merge gate was owner-approved on each run.",
+             "rs-ruled": "The batch merge gate was owner-ruled on each run.",
+             "rs-picked": "The batch merge gate was owner-picked on each run.",
+             "rs-own": "The batch merge gate follows own-818-c-owner-edit on each run.",
+             "rs-mixed": "Ruling (owner): the batch merge gate reads owner-decisions on each run."}
+    lines = _step_lines("step-owner-words", steps)
+    check("step owner words: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    for step_id, word in (("rs-typed", "owner-typed"), ("rs-approved", "owner-approved"),
+                          ("rs-ruled", "owner-ruled"), ("rs-picked", "owner-picked")):
+        check("step owner words: %s is no slug, so its sentence is a step line" % word,
+              _step_kept(lines, step_id), str(lines)[:200])
+    check("step owner words: an own- ruling id of the live shape (own-818-c-owner-edit) is not a slug, so its sentence is a step line",
+          _step_kept(lines, "rs-own"), str(lines)[:200])
+    check("step owner words: a real ruling word beside a slug (owner-decisions) keeps the sentence",
+          _step_kept(lines, "rs-mixed"), str(lines)[:200])
+
+
 # ------------------------------------------------------------------ records: rare words, no fixed count, the cut said
 #
 # A record's score counts its shared words, a rare word for more than a common one. Equal scores go to the newer ruling.
@@ -5674,6 +5698,7 @@ def main():
                  case_step_ruling_bookkeeping_phrases_are_no_citation,
                  case_step_ruling_false_citations_do_not_cut_a_real_ruling,
                  case_step_ruling_undated_and_unquoted_sentences_stay_kept,
+                 case_step_ruling_owner_words_that_are_no_slug_stay_kept,
                  case_named_rulings_full_id, case_named_rulings_bare_slug, case_named_rulings_ruled_store_id,
                  case_named_rulings_several_lines_name_two_ids, case_named_rulings_code_line_yields_none,
                  case_named_rulings_problem_line_yields_none, case_named_rulings_longer_word_is_no_name,
