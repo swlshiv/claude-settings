@@ -174,7 +174,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   - `dismissed` (an ISO time, or `null`) is the owner's read mark. Only the page writes it, at the owner's press, with `update`: Mark read, or opening the reply's row in "New replies", writes the time, and Mark unread writes `null`
     (the runtime has no field delete). No session writes `dismissed`. A session changes a closed item, or any item the owner may have marked, only with `update`, never `set`:
     `set` drops `closed` and `dismissed`, and the item then counts as read and leaves the page. A `replied` time later than `dismissed` brings the line back.
-    A line the owner marks read, a closed item's or a filed answer's, stays as "Marked read." until the next load. That load leaves it off the page, with no fold that lists read items.
+    A line the owner marks read, a closed item's or a filed answer's, stays as "Marked read." until the next load. That load moves it under "Show N read items".
     A "Sent" line says what he picked. A line with a `reply` has no Mark read: he marks it read in "New replies". A line with none keeps Mark read.
     A re-ask (an open item that is owed again) shows as a card, whatever `dismissed` says. A read mark on an open item changes its version, so a close pinned to the version you read
     can conflict. Read the item again and retry the close. Never drop it.
