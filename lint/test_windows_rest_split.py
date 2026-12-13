@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pins for the Windows rest split and the Windows full shards on a ready pull request (R62, step ci-linux-windows-once).
 
-checks-windows-rest runs in two or three parallel jobs, each capped at a provisional 60 minutes, and all-jobs-passed and
+checks-windows-rest runs in four parallel jobs, each capped at a provisional 60 minutes, and all-jobs-passed and
 ci-done need every one of them. Since the Nov 24 cut (owner, 21:19 CST Nov 24 2026) the held Windows shards start on a schedule
 and a dispatch only: a ready pull request starts none of them, and its base jobs run the Windows slice. No held shard is dropped,
 and each rest command runs in one job.
@@ -65,8 +65,9 @@ class WindowsRestSplit(unittest.TestCase):
         self.jobs = all_jobs(self.text)
         self.rest = sorted(name for name in self.jobs if name.startswith(REST_PREFIX))
 
-    def test_the_windows_rest_suites_run_in_two_or_three_parallel_jobs(self):
-        self.assertIn(len(self.rest), (2, 3), f"the Windows rest suites run in {self.rest}, want two or three parallel jobs")
+    def test_the_windows_rest_suites_run_in_four_parallel_jobs(self):
+        # Named failure: the rest suites run in three jobs, so the fourth job's steps (Feedback inbox, Lease, CI wake-up, Handoff wave-2) are not in checks.yml.
+        self.assertEqual(len(self.rest), 4, f"the Windows rest suites run in {self.rest}, want four parallel jobs")
 
     def test_each_windows_rest_job_has_a_provisional_sixty_minute_cap(self):
         for name in self.rest:
