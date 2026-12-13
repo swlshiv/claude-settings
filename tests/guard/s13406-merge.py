@@ -757,10 +757,18 @@ def role_result(tool_id, text, tool_use_result=None):
     return json.dumps(line)
 
 
-def role_record(tags, session=ROLE_OWN, title="a lane session"):
-    """The text get_session returns: a JSON object whose ccr block holds the record."""
-    return json.dumps({"ccr": {"id": session, "title": title, "tags": list(tags),
-                               "parent_session_id": "session_PARENT01"}})
+def role_record(tags, session=ROLE_OWN, title="a lane session", parent=True, sources=None):
+    """The text get_session returns: a JSON object whose ccr block holds the record. `tags` None leaves out the tags key,
+    as a record reads once tags are retired. `parent` False leaves out parent_session_id. `sources` is
+    session_context.sources, the repos the session works in, when given."""
+    ccr = {"id": session, "title": title}
+    if tags is not None:
+        ccr["tags"] = list(tags)
+    if parent:
+        ccr["parent_session_id"] = "session_PARENT01"
+    if sources is not None:
+        ccr["session_context"] = {"sources": sources}
+    return json.dumps({"ccr": ccr})
 
 
 def role_call(tool_id, tags, session=ROLE_OWN, title="a lane session"):
@@ -796,10 +804,11 @@ def role_wrapped(record, close_nonce=None, tail=None, close=True):
     return "\n".join(lines)
 
 
-def role_target_call(tool_id, tags, target=ROLE_OTHER, wrapped=False):
-    """One paired get_session call for another session, `target`, whose record carries `tags`. `wrapped` returns
-    the record the way a read of another session's text comes back: inside an untrusted, nonce-tagged wrapper."""
-    body = role_record(tags, target, "a lane session")
+def role_target_call(tool_id, tags, target=ROLE_OTHER, wrapped=False, title="a lane session", parent=True, sources=None):
+    """One paired get_session call for another session, `target`, whose record carries `tags` (None: no tags key).
+    `wrapped` returns the record the way a read of another session's text comes back: inside an untrusted, nonce-tagged
+    wrapper. `title`, `parent` and `sources` are the record's title, whether it names a parent session, and its sources."""
+    body = role_record(tags, target, title, parent, sources)
     if wrapped:
         body = role_wrapped(body)
     return [role_use(tool_id, GET_SESSION, {"session_id": target}), role_result(tool_id, body)]
@@ -825,19 +834,41 @@ CREATE_SESSION = "mcp__claude-code-remote__create_session"
 ROLE_NEW = "session_ROLENEW01"  # the id a create_session call starts, and a send_message names
 
 
-def role_create_call(tool_id, tags, session=ROLE_NEW, plain=False, key="id", body=None):
-    """One paired create_session call that starts `session` with `tags`. Its result names the new id: as
-    JSON {`key`: ...} when `plain` is False, else as plain text. Each shape has its own fixture. `body`, when given,
-    is the result text as it stands, for a shape the other options do not build."""
+def role_create_call(tool_id, tags, session=ROLE_NEW, plain=False, key="id", body=None, title="a lane session",
+                     source_url=None):
+    """One paired create_session call that starts `session` with `tags` (None: the call sends no tags key). Its result
+    names the new id: as JSON {`key`: ...} when `plain` is False, else as plain text. Each shape has its own fixture.
+    `body`, when given, is the result text as it stands, for a shape the other options do not build. `source_url`, when
+    given, is the call's repo, as a lane start names it."""
     if body is None:
         body = "Created session " + session + "." if plain else json.dumps({key: session})
-    return [role_use(tool_id, CREATE_SESSION, {"title": "a lane session", "tags": list(tags)}),
-            role_result(tool_id, body)]
+    args = {"title": title}
+    if tags is not None:
+        args["tags"] = list(tags)
+    if source_url is not None:
+        args["source_url"] = source_url
+    return [role_use(tool_id, CREATE_SESSION, args), role_result(tool_id, body)]
 
 
-def stepdup_row(sid, status, tags):
-    """One list_sessions row: the keys the tool returns for a session, with `tags` as a list."""
-    return {"id": sid, "title": "a lane session", "session_status": status, "tags": list(tags)}
+SENDER_REPO_URL = "https://github.com/o/r"  # the repo of the sender's own sessions, as a record's sources name it
+SENDER_SOURCES = [{"git_repository": {"url": SENDER_REPO_URL}}]
+
+
+def role_own_sources():
+    """The sender's own get_session record, with the repo its sources name. A tagless roster reads the sender's repo from
+    it, and a session counts only when its sources name that repo."""
+    return [role_use("own0", GET_SESSION), role_result("own0", role_record(None, ROLE_OWN, "the sender", True, SENDER_SOURCES))]
+
+
+def stepdup_row(sid, status, tags, title="a lane session", sources=None):
+    """One list_sessions row: the keys the tool returns for a session, with `tags` as a list (None: no tags key), its
+    title, and session_context.sources when given."""
+    row = {"id": sid, "title": title, "session_status": status}
+    if tags is not None:
+        row["tags"] = list(tags)
+    if sources is not None:
+        row["session_context"] = {"sources": sources}
+    return row
 
 
 def stepdup_list(tool_id, rows, more=False, args=None, cut=False):
@@ -855,6 +886,13 @@ STEP_COLORS_TAGS = ["cs-build:lane", "cs-step:colors-a", "cs-topic:colors", "cs-
 # A whole list_sessions read with one live lane on another step, icon-a. It carries no session on the steps the
 # lane-step-dup briefs below name (icon-b, colors-a, lane-start-settings), so the read finds no carrier.
 LIST_NO_CARRIER = stepdup_list("l1", [stepdup_row("session_ROLELIST01", "SESSION_STATUS_RUNNING", STEP_TOPIC_TAGS)])
+# The tagless shapes of section 15173: a lane's title is its lane form, `Lane <slug>: <topic>`, and a no-form lane has a
+# parent id and a title that is not that form.
+TITLE_TOPIC_LANE = "Lane icon-a: icons"
+TITLE_COLORS_LANE = "Lane icon-b: colors"
+TITLE_NO_FORM_LANE = "a lane session"
+TITLE_LIST_NO_CARRIER = stepdup_list("l1", [stepdup_row("session_ROLELIST02", "SESSION_STATUS_RUNNING", None,
+                                                       title=TITLE_TOPIC_LANE, sources=SENDER_SOURCES)])
 
 
 # lane-closes-after-records: the tags of the target's record. A lane names its step slug and its repo.
@@ -1002,7 +1040,47 @@ ROLE_LINES = {
     "step-colors-lane": role_target_call("t1", STEP_COLORS_TAGS),
     # A lane's record read as another session's untrusted text: wrapped, so the reader must find the JSON inside it.
     "step-topic-lane-wrapped": role_target_call("t1", STEP_TOPIC_TAGS, wrapped=True),
-    "archive-wrapped-triage": role_call("r0", RUNNER_TAGS) + role_target_call("t1", ARCH_TRIAGE_TAGS, wrapped=True),
+    # lane-one-topic, tagless shapes: tags are retired, so no record here has a tags key. A lane is a record whose
+    # title opens `Lane <slug>: <topic>`, or one that names a parent session (section 15173 reads them).
+    "title-topic-lane": role_own_sources() + role_target_call("t1", None, title=TITLE_TOPIC_LANE, sources=SENDER_SOURCES),
+    "title-colors-lane": role_own_sources() + role_target_call("t1", None, title=TITLE_COLORS_LANE, sources=SENDER_SOURCES),
+    "title-no-form-lane": role_own_sources()
+                          + role_target_call("t1", None, title=TITLE_NO_FORM_LANE, sources=SENDER_SOURCES),
+    "title-no-form-lane-retagged": role_own_sources()
+                                   + role_target_call("t1", None, title=TITLE_NO_FORM_LANE, sources=SENDER_SOURCES)
+                                   + role_tag_call("t2", session=ROLE_OTHER),
+    "title-topic-lane-retagged": role_own_sources()
+                                 + role_target_call("t1", None, title=TITLE_TOPIC_LANE, sources=SENDER_SOURCES)
+                                 + role_tag_call("t2", session=ROLE_OTHER),
+    "title-topic-lane-wrapped": role_own_sources()
+                                + role_target_call("t1", None, title=TITLE_TOPIC_LANE, wrapped=True, sources=SENDER_SOURCES),
+    "title-topic-no-parent": role_own_sources()
+                             + role_target_call("t1", None, title=TITLE_TOPIC_LANE, parent=False, sources=SENDER_SOURCES),
+    "title-plain-session-listed": role_own_sources()
+                                  + role_target_call("t1", None, title="a plain session", parent=False,
+                                                     sources=SENDER_SOURCES) + TITLE_LIST_NO_CARRIER,
+    "title-triage-listed": role_own_sources()
+                           + role_target_call("t1", None, title="a triage session", parent=False, sources=SENDER_SOURCES)
+                           + TITLE_LIST_NO_CARRIER,
+    "title-topic-lane-listed": role_own_sources()
+                               + role_target_call("t1", None, title=TITLE_TOPIC_LANE, sources=SENDER_SOURCES)
+                               + TITLE_LIST_NO_CARRIER,
+    "title-lane-then-triage-listed": role_own_sources()
+                                     + role_target_call("t1", None, title=TITLE_TOPIC_LANE, sources=SENDER_SOURCES)
+                                     + role_target_call("t2", None, title="a triage session", parent=False,
+                                                        sources=SENDER_SOURCES)
+                                     + TITLE_LIST_NO_CARRIER,
+    "title-create-json": role_create_call("c1", None, title=TITLE_TOPIC_LANE, source_url=SENDER_REPO_URL),
+    "title-create-text": role_create_call("c1", None, title=TITLE_TOPIC_LANE, plain=True, source_url=SENDER_REPO_URL),
+    "title-create-session-id": role_create_call("c1", None, title=TITLE_TOPIC_LANE, key="session_id",
+                                                source_url=SENDER_REPO_URL),
+    "title-create-json-listed": role_create_call("c1", None, title=TITLE_TOPIC_LANE, source_url=SENDER_REPO_URL)
+                                + TITLE_LIST_NO_CARRIER,
+    "title-create-text-listed": role_create_call("c1", None, title=TITLE_TOPIC_LANE, plain=True,
+                                                 source_url=SENDER_REPO_URL) + TITLE_LIST_NO_CARRIER,
+    "title-create-session-id-listed": role_create_call("c1", None, title=TITLE_TOPIC_LANE, key="session_id",
+                                                       source_url=SENDER_REPO_URL) + TITLE_LIST_NO_CARRIER,
+    "archive-wrapped-triage":role_call("r0", RUNNER_TAGS) + role_target_call("t1", ARCH_TRIAGE_TAGS, wrapped=True),
     # The real shape, the nonce on both tags. Each fail-closed shape below holds the lane's own record, so a reader
     # that wrongly accepts it refuses with the open pull request's reason, not the no-record one.
     "archive-wrapped-lane": role_call("r0", RUNNER_TAGS) + role_target_call("t1", ARCH_LANE_TAGS, wrapped=True),
