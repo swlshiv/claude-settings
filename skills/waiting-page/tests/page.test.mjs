@@ -7498,7 +7498,7 @@ test("replies strip: an unread item reply and an unread ask reply sit in one str
   assert.equal(n, 2, `the strip holds ${n} rows, not one per unread reply`);
   assert.equal(await stripRow(page, `No. ${STRIP_ITEM.n}`).count(), 1, `the strip has no row for No. ${STRIP_ITEM.n}`);
   assert.equal(await stripRow(page, "Your ask").count(), 1, "the strip has no row for the ask's reply");
-  const above = await page.evaluate(() => { const h = [...document.querySelectorAll("h2")].find((x) => x.textContent.includes("New replies")); const tier = document.querySelector("section.tier"); return !!h && !!tier && h.getBoundingClientRect().top < tier.getBoundingClientRect().top; });
+  const above = await page.evaluate(() => { const h = [...document.querySelectorAll("h2")].find((x) => x.textContent.includes("New replies")); const sessionRole = document.querySelector("section.tier"); return !!h && !!sessionRole && h.getBoundingClientRect().top < sessionRole.getBoundingClientRect().top; });
   assert.equal(above, true, "the strip is not above the first open tier");
 });
 
