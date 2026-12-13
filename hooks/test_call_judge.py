@@ -663,6 +663,11 @@ def case_page_item_order_passes_a_read_of_the_item():
     check("page order, a read: a builder brief that reads the waiting-page item is not refused", r.out == "" and r.calls == [], detail(r))
     r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_ORDER), answer=ALLOW)
     check("control, the write order: the same brief with write is refused", "waiting-page item" in page_order_reason(r), detail(r))
+    # "record" as a noun, and a records page that lists items, name the item without ordering a write. "Read" is the verb.
+    for sentence in ("Read the decision record for waiting-page items.", "The records page lists waiting-page items by owner."):
+        r = run_hook(spawn_input("builder", model="sonnet", brief=page_brief(sentence)), answer=ALLOW)
+        check("page order, a noun: a brief that says '%s' is not refused: empty stdout, no call" % sentence,
+              r.code == 0 and r.out == "" and r.calls == [], detail(r))
 
 
 def case_page_item_order_skips_claude_code_guide_resume_and_a_short_builder_brief():
@@ -3249,11 +3254,28 @@ def case_page_item_order_passes_a_lane_that_reports_its_question():
     r = run_hook(spawn_input("builder", model="sonnet", brief=control), answer=ALLOW)
     check("control: a brief that tells the lane to write the item after that clause is refused with no call",
           page_order_reason(r).startswith("spawn-judge: ") and r.calls == [], detail(r))
+    # The other writer is refused when it is the object or an indirect part of the clause, not the subject of the verb. Each
+    # sentence below orders the agent to write the item, with the other writer named ahead of the verb. The passing controls
+    # name the other writer as the subject, or as the one the agent asks.
+    for sentence in ("Report to the orchestrator and write a waiting-page item.",
+                     "Send your findings to the orchestrator and add a waiting-page item.",
+                     "Tell the owner what you found and write a waiting-page item.",
+                     "The owner asked you to write a waiting-page item.",
+                     "Triage needs you to add a waiting-page item."):
+        r = run_hook(spawn_input("builder", model="sonnet", brief=page_brief(sentence)), answer=ALLOW)
+        check("page order, another writer as object: a brief that says '%s' is refused with no call" % sentence,
+              page_order_reason(r).startswith("spawn-judge: ") and r.calls == [], detail(r))
+    for sentence in ("The orchestrator writes the waiting-page item.", "Ask the orchestrator to write a waiting-page item."):
+        r = run_hook(spawn_input("builder", model="sonnet", brief=page_brief(sentence)), answer=ALLOW)
+        check("page order, another writer as subject or as the one asked: a brief that says '%s' passes: empty stdout, no call"
+              % sentence,
+              r.code == 0 and r.out == "" and r.calls == [] and "\tdeny\t" not in r.log, detail(r))
 
 
 def case_page_item_order_refuses_record_and_put_of_the_item():
     # "Record" and "put" are write verbs for the item too: each sentence orders the lane to put the item on the page.
-    for sentence in ("Record the question as a waiting-page item.", "Put an item on the waiting page for the question."):
+    for sentence in ("Record the question as a waiting-page item.", "Put an item on the waiting page for the question.",
+                     "Please record a waiting-page item."):
         r = run_hook(spawn_input("builder", model="sonnet", brief=page_brief(sentence)), answer=ALLOW)
         check("page order: a brief that says '%s' is refused with no call" % sentence,
               page_order_reason(r).startswith("spawn-judge: ") and r.calls == [], detail(r))
