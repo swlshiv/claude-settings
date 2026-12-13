@@ -4897,15 +4897,17 @@ class SessionLine(unittest.TestCase):
                        json.dumps({"kinds": {}, "waiting-page": URL % "sspage"}))
         return root
 
-    def record_root(self, name="record"):
+    def record_root(self, name="record", origin_head=False):
         """A record-branch checkout: origin/main holds the extras file that names the page, and the checkout's own files do not,
-        so the turn reads the page from the default branch."""
+        so the turn reads the page from the default branch. `origin_head` also sets origin/HEAD to origin/main."""
         root = self.root(name, extras=False)
         extras = os.path.join(root, *layout.layout()["extras"].split("/"))
         write_text(extras, json.dumps({"kinds": {}, "waiting-page": URL % "sspage"}))
         git(root, "add", "-A")
         git(root, "commit", "-q", "-m", "main")
         git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        if origin_head:
+            git(root, "update-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
         os.remove(extras)
         git(root, "add", "-A")
         git(root, "commit", "-q", "-m", "record")
@@ -5072,6 +5074,8 @@ class SessionLine(unittest.TestCase):
     READ_VERBS = ("cat-file", "show", "rev-parse", "for-each-ref", "config", "log", "rev-list", "symbolic-ref")
     NETWORK_VERBS = ("fetch", "ls-remote", "pull", "clone", "push", "remote")
     TURN_GIT_BOUND = 2  # git starts one turn may make: the measured count (hooks/local_time.py docstring, decision page-stale-publish)
+    TURN_GIT_BOUND_NO_EXTRAS = 3  # a checkout with no extras file and origin/HEAD set (the same docstring)
+    TURN_GIT_BOUND_NO_EXTRAS_NO_HEAD = 4  # a checkout with no extras file and no origin/HEAD (the same docstring)
 
     def staged(self):
         """The hook's staged install, built once per case: a fake ~/.claude with this repo's hooks and lint folders linked
@@ -5260,20 +5264,25 @@ class SessionLine(unittest.TestCase):
         self.assertLessEqual(quiet_added, line_added, "the line turn lost a file that a quiet turn writes")
 
     def test_3_the_turn_reads_git_only_locally_and_within_the_bound(self):  # new: none covers the turn-start page-behind line
-        root = self.root()
-        self.roadmap(root, self.record(self.other_blob))
         log, path = self.git_shim()
-        proc = self.turn(root, "turn-a", path=path)
-        self.assert_one_behind_line(proc)
-        calls = self.git_calls(log)
-        self.assertTrue(calls, "the line came with no git read")
-        self.assertLessEqual(len(calls), self.TURN_GIT_BOUND, "a turn made %d git starts: %r" % (len(calls), calls))
-        for call in calls:
-            words = call.split()
-            if words[:1] == ["-C"]:
-                words = words[2:]
-            self.assertIn(words[0], self.READ_VERBS, "a git start that is not a local read: " + call)
-            self.assertEqual(set(words) & set(self.NETWORK_VERBS), set(), "a git start that reaches the network: " + call)
+        kinds = (("own-extras", self.root(), self.TURN_GIT_BOUND),
+                 ("no-extras-with-head", self.record_root("head", origin_head=True), self.TURN_GIT_BOUND_NO_EXTRAS),
+                 ("no-extras-no-head", self.record_root("record"), self.TURN_GIT_BOUND_NO_EXTRAS_NO_HEAD))
+        for turn, (kind, root, bound) in enumerate(kinds):
+            with self.subTest(kind=kind):
+                self.roadmap(root, self.record(self.other_blob))
+                write_text(log, "")
+                proc = self.turn(root, "turn-%d" % turn, path=path)  # a session's mark keeps the version it printed: one session per kind
+                self.assert_one_behind_line(proc)
+                calls = self.git_calls(log)
+                self.assertTrue(calls, "the line came with no git read")
+                self.assertLessEqual(len(calls), bound, "a %s turn made %d git starts, the bound is %d: %r" % (kind, len(calls), bound, calls))
+                for call in calls:
+                    words = call.split()
+                    if words[:1] == ["-C"]:
+                        words = words[2:]
+                    self.assertIn(words[0], self.READ_VERBS, "a git start that is not a local read: " + call)
+                    self.assertEqual(set(words) & set(self.NETWORK_VERBS), set(), "a git start that reaches the network: " + call)
 
     def test_3_control_a_behind_page_keeps_exit_zero_and_the_time_line(self):  # green control: passes on the old code
         root = self.root()
