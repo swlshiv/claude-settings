@@ -9646,6 +9646,22 @@ class ReadyChecksRun(unittest.TestCase):
         argv = [a for a in calls[0][2:] if a != "--pinned"]
         self.assertEqual(argv, ["checks", "--step", "check invariants", "--step", "records page", "--base", "origin/main", "--scoped"], calls[0])
 
+    def test_a_head_that_cannot_say_what_it_retires_drops_nothing(self):
+        """A head whose stamp has no readyChecks, a readyChecks of the wrong type, or a workflow it cannot read drops no name:
+        every name of main's list still runs (ready_list_at_head)."""
+        checks = ["check invariants", "records page"]
+        rows = (
+            ("no readyChecks", json.dumps({"merge": {}}), {"checks.yml": ready_workflow("checks", "check invariants")}),
+            ("a readyChecks of the wrong type", stamp("check invariants"), {"checks.yml": ready_workflow("checks", "check invariants")}),
+            ("an unreadable workflow", stamp(["check invariants"]),
+             {"checks.yml": ready_workflow("checks", "check invariants", "records page").encode() + b"\xff\xfe\n"}),
+        )
+        for where, head, workflows in rows:
+            with self.subTest(where=where):
+                calls = self.ci_job_calls(checks, head=head, workflows=workflows)
+                self.assertEqual(run_steps(calls), [("checks", "check invariants"), ("checks", "records page")],
+                                 "a name was dropped (%s): %s" % (where, calls))
+
 class ReadyRecordCites(Env):
     """`merge <pr> --ready` runs the records-and-rules check before the ready mark: the cites action's checks.yml step, named in the base's
     merge.readyChecks, run by ci-job on the head's tree with the PR's base and body. A PR that changes a record a rule sentence cites, leaves
