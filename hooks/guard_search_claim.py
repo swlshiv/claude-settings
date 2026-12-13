@@ -593,7 +593,7 @@ def refuter_line_hit(call):
         return
     if unbacked:
         refuse(call.tool, "deny", "refuter-line-unread",
-               REFUTER_REASON + "".join("\n- %s: %s: %s" % (path, line.strip(), cause) for path, line, cause in unbacked[:LISTED_MAX])
+               REFUTER_REASON + cut_list.bulleted(["%s: %s: %s" % (path, line.strip(), cause) for path, line, cause in unbacked], LISTED_MAX)
                + "\n" + refuter_remedy(runs) + "\n" + REFUTER_CITE, unbacked[0][1].strip()[:120])
 
 
@@ -612,14 +612,11 @@ def refuter_remedy(runs):
     rows = list(lines.items())
     text = ""
     if rows:
-        shown = "" if len(rows) <= LISTED_MAX else " (showing %d of %d)" % (LISTED_MAX, len(rows))
-        text = REFUTER_COPY.replace("newest first:", "newest first%s:" % shown)
-        text += "".join("\n- %s\n    brief: %s" % (line, brief or "none") for line, brief in rows[:LISTED_MAX])
+        text = REFUTER_COPY + cut_list.bulleted(["%s\n    brief: %s" % (line, brief or "none") for line, brief in rows], LISTED_MAX)
     if silent:
-        shown = "" if len(silent) <= LISTED_MAX else " (showing %d of %d)" % (LISTED_MAX, len(silent))
-        text += ("\n" if text else "To fix: ") + REFUTER_SILENT + shown + ":" + "".join(
-            "\n- run %s\n    brief: %s\n    finished: %s" % (agent, brief or "none", ", ".join(days))
-            for agent, (brief, days) in list(silent.items())[:LISTED_MAX])
+        text += ("\n" if text else "To fix: ") + REFUTER_SILENT + ":" + cut_list.bulleted(
+            ["run %s\n    brief: %s\n    finished: %s" % (agent, brief or "none", ", ".join(days))
+             for agent, (brief, days) in silent.items()], LISTED_MAX)
     return text
 
 
