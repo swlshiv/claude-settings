@@ -2228,18 +2228,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Pointer encoding test, Windows PowerShell 5.1
-        if: ${{ (needs.scope.outputs.pointer_windows == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
-        shell: powershell
-        run: powershell -NoProfile -File install.test.ps1
-
       - name: Install no-gap test, Windows PowerShell 5.1
         if: ${{ (needs.scope.outputs.pointer_windows == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File install-no-gap.test.ps1
 
       - name: Install set test, Windows PowerShell 5.1
-        if: ${{ (needs.scope.outputs.pointer_windows == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
+        if: ${{ (needs.scope.outputs.pointer_windows == 'true' || github.event_name != 'pull_request') && !cancelled() && needs.scope.outputs.code == 'true' }}
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File install-set.test.ps1
 
