@@ -5309,8 +5309,7 @@ class SessionLine(unittest.TestCase):
         mark = os.path.join(self.session_folder("turn-probe.pagecheck"), "turn-a.pageshown")
         os.mkdir(mark)  # a folder stands where the mark file goes, so the mark cannot be written
         failed = self.turn(root, "turn-a")
-        self.assertEqual(failed.returncode, 0, "the turn with a failed mark exited %d: %s" % (failed.returncode, failed.stderr))
-        self.assertTrue(failed.stdout.startswith("Local time: "), "the turn with a failed mark printed no time line first:\n" + failed.stdout)
+        self.assert_one_behind_line(failed)  # a failed mark still prints the line: only the mark and the check file go unwritten
         os.rmdir(mark)
         retry = self.turn(root, "turn-a")
         self.assert_one_behind_line(retry)
