@@ -1884,11 +1884,12 @@ def form_problem(text):
         return ""
     _hooks_on_path()
     import question_form
-    rule, miss = question_form.reply_form_hit(section)
+    _rule, miss = question_form.reply_form_hit(section)
     if not miss:
         return ""
     miss = miss.removesuffix(question_form.PLACEHOLDER_HINT)
-    return owner_line("Question-form guard (rule %s)" % rule, "the Input Needed pick has a problem (%s)" % miss)
+    return owner_line("Question-form guard (rules question-form and owner-judge)",
+                      "the Input Needed pick has a problem (%s)" % miss)
 
 
 def based_source_problem(records, text):
