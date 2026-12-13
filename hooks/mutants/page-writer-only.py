@@ -12,4 +12,8 @@ ROWS = [
      "not_writer = page_writer_hit(payload, cwd)",
      'not_writer = page_writer_hit(dict(payload, session_id=""), cwd)',
      "guard", "the holder's own session is allowed its item write"),
+    ("page-writer-only: the delete clause is off, so a session that does not hold lease/triage deletes a waiting-page item",
+     "if data_tool_writer_writes(tool_input, cwd):",
+     "if item_writes:",
+     "guard", "a session that does not hold lease/triage is refused a delete of a waiting item"),
 ]
