@@ -1,14 +1,14 @@
 {
- "id": "agent-model-rows-stale",
- "title": "Briefs tell each agent to sign commits with the model it runs, not a fixed name",
- "priority": "now",
- "status": "todo",
- "repo": "shivinate7/claude-settings",
- "phase": "now",
- "owner": "consultant",
- "blockedBy": [],
- "updatedAt": "2026-11-19T04:26:11Z",
- "why": "Owner's typed ask at 22:13 CST Nov 18, as the coordinator relayed it: \"the brief is stalely built message consultant to fix it\". Coordinator's reading (his pick, rewritten 22:25 CST on the consultant's read, labelled his): the owner may have meant the coordinator's briefs, which tell agents to sign commits \"Claude Sonnet 5.5\" while the agent runs its file's model (Haiku). The first version of this step said the agent files and model table were stale; that premise is dropped.",
- "source": "owner ask via coordinator 22:14 CST Nov 18; premise corrected by the consultant's read relayed by the coordinator 22:25 CST; triage 12 read the ruling in docs/decisions/agent-model-cap.md",
- "note": "Todo, owner of the fix: the consultant (session_013NEJKz5AWFJhGvmCUoi6wQ). The fix is a brief line that has each agent name the model it runs, not a fixed name. Triage read on main by REST at 22:26 CST: agent-model-cap.md has test-author, reviewer and record-writer on Haiku at xhigh, and round 1 reviewers on Haiku by owner ruling 2026-11-17 19:45 CST (line 30 and line 101), so the files and table are current. Not read by triage: the floor guard that refuses a spawn naming haiku. PR 3688 (A model the owner names passes the floor) is open, unmerged; the ruling date H32 19:03 CST is unread. Ask the owner on the page only if he must choose Sonnet for those roles. Related: docs/todo.md line 9 (step c201)."
+  "id": "agent-model-rows-stale",
+  "title": "Briefs tell each agent to sign commits with the model it runs, not a fixed name",
+  "priority": "now",
+  "status": "done",
+  "repo": "shivinate7/claude-settings",
+  "phase": "now",
+  "owner": "consultant",
+  "blockedBy": [],
+  "updatedAt": "2026-12-13T14:29:09-06:00",
+  "why": "Owner's typed ask at 22:13 CST Nov 18, as the coordinator relayed it: \"the brief is stalely built message consultant to fix it\". Coordinator's reading (his pick, rewritten 22:25 CST on the consultant's read, labelled his): the owner may have meant the coordinator's briefs, which tell agents to sign commits \"Claude Sonnet 5.5\" while the agent runs its file's model (Haiku). The first version of this step said the agent files and model table were stale; that premise is dropped.",
+  "source": "owner ask via coordinator 22:14 CST Nov 18; premise corrected by the consultant's read relayed by the coordinator 22:25 CST; triage 12 read the ruling in docs/decisions/agent-model-cap.md",
+  "note": "Todo, owner of the fix: the consultant (session_013NEJKz5AWFJhGvmCUoi6wQ). The fix is a brief line that has each agent name the model it runs, not a fixed name. Triage read on main by REST at 22:26 CST: agent-model-cap.md has test-author, reviewer and record-writer on Haiku at xhigh, and round 1 reviewers on Haiku by owner ruling 2026-11-17 19:45 CST (line 30 and line 101), so the files and table are current. Not read by triage: the floor guard that refuses a spawn naming haiku. PR 3688 (A model the owner names passes the floor) is open, unmerged; the ruling date H32 19:03 CST is unread. Ask the owner on the page only if he must choose Sonnet for those roles. Related: docs/todo.md line 9 (step c201). Dec 13: built on main (brief-templates lane's read at a48eac86ae; triage confirmed the commit or line): hooks/agent_brief.py line 71 prints no fixed model name (db8e3d958d)."
 }
