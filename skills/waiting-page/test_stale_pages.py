@@ -3287,7 +3287,8 @@ class UnreadStale(FolderCase):
         self.assertEqual((rc, output_lines(out)), (1, [needs_reply_line("colour-pick", 143, "ops", EARLY)]),
                          "a none answer with an empty reply was not listed as needing a reply: " + out)
 
-    def test_a_pick_answer_with_a_question_note_needs_no_reply(self):
+    # Control, saved before the followup mark: a record with no followup key keeps its old reading, so a pick with a note asks nothing back.
+    def test_a_pick_answer_with_a_question_note_saved_before_the_mark_needs_no_reply(self):
         answer = {"id": "colour-pick", "data": {"item": "colour-pick", "n": 27, "at": EARLY, "choice": "a", "note": "Why red?"}}
         self.store(items=[item_entry("colour-pick", "open", n=143, owner="ops")], answers=[answer], receipts=[receipt_entry("colour-pick", read=EARLY)])
         rc, out = self.run_unread(codes=(0,))
@@ -3305,12 +3306,28 @@ class UnreadStale(FolderCase):
                 self.assertEqual((rc, output_lines(out)), (1, [needs_reply_line("plug-in", 144, "ops", EARLY)]),
                                  "a task note with %r and no reply was not listed as needing a reply: %s" % (extra, out))
 
-    # Control: a task note marked done asks nothing back, so it is never listed as needing a reply.
-    def test_a_task_note_marked_done_is_not_listed_as_needing_reply(self):
+    # Control, saved before the followup mark: a task note marked done with no followup key asks nothing back, so it is never listed.
+    def test_a_task_note_marked_done_saved_before_the_mark_is_not_listed_as_needing_reply(self):
         answer = {"id": "plug-in", "data": {"item": "plug-in", "n": 144, "at": EARLY, "done": True, "note": "Plugged it in."}}
         self.store(items=[item_entry("plug-in", "open", n=144, owner="ops", kind="task")], answers=[answer], receipts=[receipt_entry("plug-in", read=EARLY)])
         rc, out = self.run_unread(codes=(0,))
         self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "a task note marked done was listed as needing a reply: " + out)
+
+    # Owner, Dec 13 CST: any text beside a pick is a follow-up. A pick or a task marked followup with a note asks back, so --unread lists it as
+    # needing a reply while no reply is newer than it.
+    def test_a_follow_up_pick_with_no_reply_is_listed_as_needing_reply(self):
+        pick = dict(pick_answer_entry("colour-pick", EARLY)["data"], note="Why red?", followup=True)
+        self.assert_follow_up_listed("pick", item_entry("colour-pick", "open", n=143, owner="ops"), pick)
+
+    def test_a_follow_up_task_with_no_reply_is_listed_as_needing_reply(self):
+        task = dict(item="plug-in", n=144, at=EARLY, done=True, note="Plugged it in.", followup=True)
+        self.assert_follow_up_listed("task", item_entry("plug-in", "open", n=144, owner="ops", kind="task"), task)
+
+    def assert_follow_up_listed(self, label, item, answer):
+        self.store(items=[item], answers=[{"id": answer["item"], "data": answer}], receipts=[receipt_entry(answer["item"], read=EARLY)])
+        rc, out = self.run_unread()
+        self.assertEqual((rc, output_lines(out)), (1, [needs_reply_line(answer["item"], item["data"]["n"], "ops", EARLY)]),
+                         "a follow-up %s with a note and no reply was not listed as needing a reply: %s" % (label, out))
 
     def test_a_full_store_lists_each_none_question_with_no_reply_and_no_other(self):
         count = 120  # a full page of answers: every third asks a question and has no reply, the others are picks
@@ -3769,6 +3786,13 @@ class CloseBatch(FolderCase):
         self.assertEqual(item.get("data", {}).get("lastAnswer"),
                          {"choice": "none", "note": "Which shade?", "at": CLOSE_AT, "commentOnly": True, "messages": [{"text": "Which shade?", "at": CLOSE_AT}]},
                          "lastAnswer of a comment answer does not copy its commentOnly mark and its message list: %r" % item)
+        # A pick with a note marked as a follow-up copies its followup mark into lastAnswer, as commentOnly is copied (owner, Dec 13 CST: any text
+        # beside a pick is a follow-up).
+        self.store(answer=answer_data(choice="a", note="Kept it.", followup=True))
+        item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+        self.assertIsNotNone(item, "the close batch has no single items write")
+        self.assertEqual(item.get("data", {}).get("lastAnswer"), {"choice": "a", "note": "Kept it.", "at": CLOSE_AT, "followup": True},
+                         "lastAnswer of a follow-up pick does not copy its followup mark: %r" % item)
 
     def test_the_close_batch_pins_the_item_update_to_the_version_read(self):
         self.store()
