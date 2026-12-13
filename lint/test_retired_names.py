@@ -157,7 +157,7 @@ def named_paths(repo, name):
 PLANTED = "HARNESS_" "SCOPE"  # a retired name, split so this file's own source holds none in matchable form
 OLD_WORD = "sub" "agent"  # a retired word, split the same way: a ruling's text or id carried it before the rename
 OLD_ASK = "ask" "_steps"  # a retired name with an underscore, split the same way: GLOSSARY.md's table holds it as a row
-OLD_GATE = "merge" "_gate"  # a retired name with an underscore, split the same way: GLOSSARY.md's table holds it as a row
+OLD_LOCK = "merge" "_gate"  # a retired name with an underscore, split the same way: GLOSSARY.md's table holds it as a row
 FIXTURE_ROWS = [("old-row-name", "new-row-name", "—"),  # the table every scratch repo reads unless a case gives its own
                 (PLANTED + " (inside words)", "CI_SCOPE", "—"), (OLD_WORD + " (inside words)", "agent", "—")]
 
@@ -719,11 +719,11 @@ class InsideWordsAndPaths(unittest.TestCase):
                  "a plain name with a space is not a path hit as a whole word"),
                 (OLD_ASK, "lib/%s.py" % OLD_ASK, [(OLD_ASK, "lib/%s.py" % OLD_ASK, None)],
                  "a plain name with an underscore is not a path hit as a whole word"),
-                (OLD_GATE, "lib/test_%s.py" % OLD_GATE, [(OLD_GATE, "lib/test_%s.py" % OLD_GATE, None)],
+                (OLD_LOCK, "lib/test_%s.py" % OLD_LOCK, [(OLD_LOCK, "lib/test_%s.py" % OLD_LOCK, None)],
                  "a name after an underscore in a path is not a path hit"),
-                (OLD_GATE, "lib/%s_x.py" % OLD_GATE, [(OLD_GATE, "lib/%s_x.py" % OLD_GATE, None)],
+                (OLD_LOCK, "lib/%s_x.py" % OLD_LOCK, [(OLD_LOCK, "lib/%s_x.py" % OLD_LOCK, None)],
                  "a name before an underscore in a path is not a path hit"),
-                (OLD_GATE, "a/%ss.py" % OLD_GATE, [],
+                (OLD_LOCK, "a/%ss.py" % OLD_LOCK, [],
                  "a name with a letter after it in a path is a path hit"),
                 (OLD_ASK, "lint/task_steps.py", [],
                  "a plain name that ends a longer path word is a path hit")]
