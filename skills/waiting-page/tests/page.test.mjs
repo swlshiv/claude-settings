@@ -163,6 +163,8 @@ async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, 
   return page;
 }
 const card = (page, it) => page.locator(`#item-${it.id}`);
+// The card's answer label as text. Once answered, it reads Sent, never Answered, filed or filing pending (owner, 13:09 CST Dec 13).
+const cardLabel = async (page, it) => ((await card(page, it).locator(".ans").textContent()) || "").replace(/\s+/g, " ").trim();
 const answers = (page) => page.evaluate(() => window.__answers());
 // A tap on an option's picture opens the viewer (d9 ruling), so a pick taps the option's label text.
 const choose = (page, it, key) => page.locator(`label[for="o-${it.id}-${key}"] .lab`).click();
@@ -1700,10 +1702,23 @@ const WRAP_DEST = mk("wrap-dest", 41, { home: "PR #2906; step " + UNBROKEN });
 const WRAP_TR = mk("wrap-tr", 42, { options: [{ ...opt("a", "Red"), gain: UNBROKEN }, opt("b", "Blue")] });
 // A closed item is one line in the Answered section, folded until Show answer opens its reply. open() waits for the first item's card,
 // so DECISION stays on the page.
+// The ruling leaves a closed item no line under Sent. A claim about a line's layout needs an open item that draws one: answered and filed,
+// with no waits. routedStore gives the stub store that answer and receipt; the receipt is an hour after the answer, so it counts (rcOf).
+const asRouted = (it) => ({ ...it, status: "open", closed: undefined, dismissed: undefined });
+// An item with a reply is answered an hour before that reply, so the reply reads as new (a reply later than the last Send).
+const routedStore = (items) => {
+  const answers = {}, receipts = {};
+  for (const it of items) {
+    const at = it.replied ? new Date(Date.parse(it.replied) - 3600e3).toISOString() : it.closed || ANSWERED_AT, later = new Date(Date.parse(at) + 3600e3).toISOString();
+    Object.assign(answers, answerOf(it, "a", { at }));
+    receipts[it.id] = { read: later, filed: later };
+  }
+  return { answers, receipts };
+};
 const WRAP_REPLY = mk("wrap-reply", 43, { status: "closed", closed: "2026-11-09T15:00:00Z", home: "step:ask-phase-out", reply: UNBROKEN });
 // box: the element that holds the word, found by its text, so a page that drops the word fails at the scope check, not as "no overflow".
 const WRAP_LINE = { what: "the Lands in line", items: [WRAP_DEST], box: ".dest" };
-const WRAP_REPLY_CASE = { what: "the thread reply in an answered line", items: [DECISION, WRAP_REPLY], open: WRAP_REPLY, box: "#tier-answered .thread .reply" };
+const WRAP_REPLY_CASE = { what: "the thread reply in an answered line", items: [DECISION, asRouted(WRAP_REPLY)], open: asRouted(WRAP_REPLY), routed: [WRAP_REPLY], box: "#tier-answered .thread .reply" };
 const WRAP_TRADE = { what: "the option's trade-off text", items: [WRAP_TR], box: ".opt .tr div > span:not(.s)" };
 // The filed line of an opened answer reads "The record stays in <home>.", so a 90-character home is the unbroken word in .askc .thread .filed.
 // Measured on the build with that home: the page is 717 px wide at 360, 390 and 430 px with .hometag shown, and the viewport width with it
@@ -1711,9 +1726,9 @@ const WRAP_TRADE = { what: "the option's trade-off text", items: [WRAP_TR], box:
 // overflow hidden does not stop this: the tag's box is still 684 px, and .ahead takes that width. The tag's width is another lane's
 // (page-home-tag-cut-off), so this measure hides it and reads only the filed line.
 const WRAP_FILED = mk("wrap-filed", 44, { status: "closed", closed: "2026-11-09T15:00:00Z", home: UNBROKEN });
-const WRAP_FILED_CASE = { what: "the filed line of an opened answer", items: [DECISION, WRAP_FILED], open: WRAP_FILED, box: "#tier-answered .thread .filed", hide: ".hometag" };
+const WRAP_FILED_CASE = { what: "the filed line of an opened answer", items: [DECISION, asRouted(WRAP_FILED)], open: asRouted(WRAP_FILED), routed: [WRAP_FILED], box: "#tier-answered .thread .filed", hide: ".hometag" };
 async function openWrap(t, c, { width = 1280, scheme = "light" } = {}) {
-  const page = await open(t, { items: c.items, viewport: { width, height: 900 }, scheme }); if (!page) return null;
+  const page = await open(t, { items: c.items, viewport: { width, height: 900 }, scheme, ...(c.routed ? routedStore(c.routed) : {}) }); if (!page) return null;
   if (c.open) {
     await mustHave(page, `#tier-answered #lrow-${c.open.id}`, `Show answer on the line of No. ${c.open.n}`);
     await page.click(`#tier-answered #lrow-${c.open.id}`);
@@ -3482,13 +3497,21 @@ test("repo sub-groups answered: the Answered section and its rail row draw one s
 // Answered by repo (the designer's questions-sorted-answered mockup): the Answered section draws one sub-group per repo, this repo first,
 // then each other repo at its first answer's place, newest first inside each. The rail's Answered row draws the same runs.
 // Names start "repo sub-groups answered:".
-const ansLine = (n, repo, sent) => mk("ans-" + n, n, { status: "closed", closed: sent, lastAnswer: { choice: "a", at: sent, note: "" }, repo, reply: "Filed.", home: "step " + n });
+// An answered card in the Answered section, saved at `sent` (ansSaved). The ruling leaves a closed item no line, so these are open items.
+const ansLine = (n, repo) => mk("ans-" + n, n, { repo, home: "step " + n });
 // The mockup's six answers. Flat newest first is 61 59 60 58 55 57; this repo's three come first, then ledger-app's two, then trail-notes' one.
-const ANS_REPOS = [
-  ansLine(61, "acme/sample-repo", "2026-11-15T16:40:00Z"), ansLine(59, "acme/sample-repo", "2026-11-15T14:05:00Z"),
-  ansLine(55, "acme/sample-repo", "2026-11-14T21:00:00Z"), ansLine(60, "acme/ledger-app", "2026-11-15T11:00:00Z"),
-  ansLine(57, "acme/ledger-app", "2026-11-14T15:00:00Z"), ansLine(58, "acme/trail-notes", "2026-11-15T09:00:00Z"),
+const ANS_ROWS = [
+  [61, "acme/sample-repo", "2026-11-15T16:40:00Z"], [59, "acme/sample-repo", "2026-11-15T14:05:00Z"],
+  [55, "acme/sample-repo", "2026-11-14T21:00:00Z"], [60, "acme/ledger-app", "2026-11-15T11:00:00Z"],
+  [57, "acme/ledger-app", "2026-11-14T15:00:00Z"], [58, "acme/trail-notes", "2026-11-15T09:00:00Z"],
 ];
+const ANS_REPOS = ANS_ROWS.map(([n, repo]) => ansLine(n, repo));
+const ANS_STORE = { answers: {}, receipts: {} };
+for (const [n, , sent] of ANS_ROWS) {
+  const id = "ans-" + n, later = new Date(Date.parse(sent) + 3600e3).toISOString();
+  ANS_STORE.answers[id] = { item: id, n, at: sent, choice: "a", note: "" };
+  ANS_STORE.receipts[id] = { read: later, filed: later };
+}
 // The sub-groups of the Answered section, in page order: each head's text with its whitespace removed (the tile, the name, the count) and
 // the lines in it, by number. null when the section is not on the page.
 const answeredGroups = (page) => page.evaluate(() => {
@@ -3501,7 +3524,7 @@ const answeredGroups = (page) => page.evaluate(() => {
 });
 
 test("repo sub-groups answered: the Answered section draws one sub-group per repo, this repo first, newest first inside each", async (t) => {
-  const page = await open(t, { items: [DECISION, ...ANS_REPOS], meta: SAMPLE }); if (!page) return;
+  const page = await open(t, { items: [DECISION, ...ANS_REPOS], meta: SAMPLE, ...ANS_STORE }); if (!page) return;
   const groups = await answeredGroups(page);
   assert.ok(groups, "the Answered section is not on the page");
   assert.equal(groups.length, 3, `the Answered section draws ${groups.length} repo sub-groups, not one per repo (3)`);
@@ -3509,14 +3532,14 @@ test("repo sub-groups answered: the Answered section draws one sub-group per rep
 });
 
 test("repo sub-groups answered: the Answered section line says This repo first.", async (t) => {
-  const page = await open(t, { items: [DECISION, ...ANS_REPOS], meta: SAMPLE }); if (!page) return;
+  const page = await open(t, { items: [DECISION, ...ANS_REPOS], meta: SAMPLE, ...ANS_STORE }); if (!page) return;
   const line = page.locator("#tier-answered .rsub");
   assert.equal(await line.count(), 1, "the Answered section has no section line");
   assert.match(await line.textContent(), /This repo first\./, "the Answered section line does not say This repo first.");
 });
 
 test("repo sub-groups answered: the rail's Answered row draws one run per repo, each with its tile and name", async (t) => {
-  const page = await open(t, { items: [DECISION, ...ANS_REPOS], meta: SAMPLE }); if (!page) return;
+  const page = await open(t, { items: [DECISION, ...ANS_REPOS], meta: SAMPLE, ...ANS_STORE }); if (!page) return;
   const runs = await railRuns(page, "answered");
   assert.ok(runs, "the rail has no Answered row");
   assert.equal(runs.length, 3, `the Answered row holds ${runs.length} repo runs, not 3`);
@@ -3955,6 +3978,8 @@ test("an open card answered on the page stays in its tier until reload, and a fr
   await send(page);
   await page.waitForFunction((id) => !!window.__answers()[id], it.id);
   await card(page, it).locator(".receipt").waitFor();
+  const label = await cardLabel(page, it);
+  assert.match(label, /^Sent\b/, `the answered card in its tier reads "${label}", not Sent`);
   assert.deepEqual(await cardsIn(page, "#tier-calm"), [other.id, it.id], "the card answered on the open page left its tier before reload");
   const again = await open(t, { items: [it, other], answers: await answers(page) }); if (!again) return;
   assert.equal(await sectionOf(again, it), "tier-answered", `No. ${it.n} is not in the Answered section after a reload`);
@@ -6058,15 +6083,18 @@ test("triage group: a filed question with no reply stays in Waiting on triage", 
   assert.equal(await groupOf(page, it), "tier-wait", `No. ${it.n} is not in Waiting on triage, though it is filed with no reply: triage still owes the reply`);
 });
 
-test("triage group: a routed answer with no reply stays in Answered, never in Waiting on triage", async (t) => {
+test("triage group: a routed answer with no reply stays in Answered, never in Waiting on triage; a closed one draws no line", async (t) => {
   // A busy lane holds the answer (SKILL.md "Route and close", the busy-lane path): the item keeps its lane and lastAnswer, the answer it routed, whose
-  // at is the answer's at. The closed item is the control; the open item with the same lane and lastAnswer (routed, awaiting the done report) is the claim.
+  // at is the answer's at. The open item with the same lane and lastAnswer (routed, awaiting the done report) is the claim. A closed item leaves no
+  // line under Sent (owner, 13:05 CST Dec 13), so the closed shape is in no group.
   const routed = { lane: "ci-done-comment", lastAnswer: { choice: "none", note: "Which shade?", at: ANSWERED_AT } };
   for (const [shape, extra] of [["closed", { status: "closed", closed: ANSWERED_AT }], ["open", {}]]) {
     const it = mk("tg-routed-" + shape, 1, { added: at(5), ...routed, ...extra }), other = mk("tg-routed-o-" + shape, 2, { added: NEW_ADDED });
     const page = await open(t, { items: [other, it], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
+    await mustHave(page, `#item-${other.id}`, `the open No. ${other.n} on the page`);
     const group = await groupOf(page, it);
-    assert.equal(group, "tier-answered", `No. ${it.n}, a routed answer with no reply on a ${shape} item, is not in Answered: it is in ${group}`);
+    if (shape === "closed") assert.equal(group, null, `No. ${it.n}, a closed item, is drawn in ${group}: a closed item leaves no line under Sent`);
+    else assert.equal(group, "tier-answered", `No. ${it.n}, a routed answer with no reply on an open item, is not in Answered: it is in ${group}`);
   }
 });
 
@@ -6108,27 +6136,26 @@ test("Answered section: a sunk card whose saved answer has a restored draft keep
 
 // A closed line is in the Answered section and in no card, so a rail count that reads only the answered items misses it. The
 // section's own count holds it, so the rail's Answered row must match that count.
-test("answered-rail: with only a closed line, the rail has an Answered row that counts it, as the section does", async (t) => {
+test("answered-rail: with only a closed item, the page draws no Answered section and no Answered row", async (t) => {
+  // A closed item leaves no line under Sent (owner, 13:05 CST Dec 13), so with only it on the page there is no section and no rail row.
   const open1 = mk("rail-closed-open", 1, { added: NEW_ADDED });
   const page = await open(t, { items: [open1], rawItems: { [AP_CLOSED.id]: AP_CLOSED } }); if (!page) return;
   await mustHave(page, `#rail #c-${open1.id}`, `the rail chip of the open No. ${open1.n}`);
-  await mustHave(page, `#tier-answered #line-${AP_CLOSED.n}`, `the line of the closed No. ${AP_CLOSED.n} in the Answered section`);
-  const railRow = page.locator('#rail a.ov-head[href="#tier-answered"]');
-  await need(railRow, `the rail has no Answered row, but the Answered section holds No. ${AP_CLOSED.n}`);
-  const section = (await page.locator("#tier-answered .rhead .ct").textContent()).trim();
-  assert.equal((await railRow.locator(".ct").textContent()).trim(), section, "the rail's Answered count is not the section's count, closed lines included");
+  assert.equal(await page.locator("#tier-answered").count(), 0, `the Answered section is drawn for the closed No. ${AP_CLOSED.n} alone`);
+  assert.equal(await page.locator('#rail a.ov-head[href="#tier-answered"]').count(), 0, `the rail has an Answered row for the closed No. ${AP_CLOSED.n} alone`);
 });
 
-test("answered-rail: a closed line and an answered item both count in the rail's Answered row, as in the section", async (t) => {
+test("answered-rail: a closed item adds nothing to the Answered section or its rail row, which count the answered item alone", async (t) => {
   const ans = mk("rail-closed-ans", 1, { added: at(5) }), open1 = mk("rail-closed-open2", 2, { added: NEW_ADDED });
   const page = await open(t, { items: [ans, open1], answers: answerOf(ans), rawItems: { [AP_CLOSED.id]: AP_CLOSED } }); if (!page) return;
   await mustHave(page, `#rail #c-${open1.id}`, `the rail chip of the open No. ${open1.n}`);
   await mustHave(page, `#tier-answered #item-${ans.id}`, `the card of the answered No. ${ans.n} in the Answered section`);
-  await mustHave(page, `#tier-answered #line-${AP_CLOSED.n}`, `the line of the closed No. ${AP_CLOSED.n} in the Answered section`);
+  assert.equal(await page.locator(`#tier-answered #line-${AP_CLOSED.n}`).count(), 0, `the Answered section draws a line for the closed No. ${AP_CLOSED.n}`);
   const railRow = page.locator('#rail a.ov-head[href="#tier-answered"]');
-  await need(railRow, `the rail has no Answered row, but the Answered section holds two items`);
+  await need(railRow, `the rail has no Answered row, but the Answered section holds No. ${ans.n}`);
   const section = (await page.locator("#tier-answered .rhead .ct").textContent()).trim();
-  assert.equal((await railRow.locator(".ct").textContent()).trim(), section, "the rail's Answered count is not the section's count, closed lines included");
+  assert.equal(section, "1", `the Answered section counts ${section}, not its one answered item`);
+  assert.equal((await railRow.locator(".ct").textContent()).trim(), section, "the rail's Answered count is not the section's count");
 });
 
 test("Answered section: with the section folded by its head, a rail chip of a sunk item opens the section and brings the card into view", async (t) => {
@@ -7931,45 +7958,17 @@ test("ask-phase-out: the Ask area draws no read-asks fold, and no Dismiss or Res
   assert.doesNotMatch(words, /Dismiss|Restore|Dismissed/, "the Ask area still says Dismiss, Dismissed or Restore");
 });
 
-test("ask-phase-out: a closed item with a closed time shows as one line in the Answered section, with its home, its short reply, and no Mark read on the line", async (t) => {
+test("ask-phase-out: a closed item with a closed time draws no line in the Answered section", async (t) => {
+  // A closed item leaves no line under Sent, read or not (owner, 13:05 CST Dec 13).
   const page = await open(t, { items: [AP_OPEN, AP_CLOSED] }); if (!page) return;
-  await mustHave(page, "#tier-answered", `an Answered section for No. ${AP_CLOSED.n}, a closed item with a closed time`);
-  await mustHave(page, `#tier-answered #line-${AP_CLOSED.n}`, `one line of No. ${AP_CLOSED.n} in the Answered section`);
-  const line = page.locator(`#tier-answered #line-${AP_CLOSED.n}`);
-  const said = ((await line.textContent()) || "").replace(/\s+/g, " ");
-  assert.ok(said.includes("step:ask-phase-out"), `the line of No. ${AP_CLOSED.n} does not show its home`);
-  assert.ok(said.includes("Filed as step ask-phase-out."), `the line of No. ${AP_CLOSED.n} does not show its short reply`);
-  assert.equal(await line.getByRole("button", { name: /^Mark read/ }).count(), 0, `the line of No. ${AP_CLOSED.n} draws a Mark read button`);
-  assert.equal(await line.locator(".opts").count(), 0, `the line of No. ${AP_CLOSED.n} draws options`);
+  await mustHave(page, `#item-${AP_OPEN.id}`, `the open No. ${AP_OPEN.n} on the page`);
+  assert.equal(await page.locator(`#tier-answered #line-${AP_CLOSED.n}`).count(), 0, `a line of No. ${AP_CLOSED.n}, a closed item, is in the Answered section`);
 });
 
-// Real shape (waiting/items/act-env-repo-list-mailbox.json): a closed item whose lastAnswer is a plain string, not an answer object.
-const PLAIN_LAST = "note: sessions can just add it; note to always add it";
-test("lost replies: a plain-text lastAnswer on a closed line is drawn as the owner's answer once the line opens, with no time shown as unknown", async (t) => {
-  const it = mk("lost-last-text", 80, { kind: "task", status: "closed", closed: "2026-12-10T15:00:00Z", home: "step mail-send-cloud-auth", lastAnswer: PLAIN_LAST, reply: "Filed as ruling own-763-add-repo-self." });
-  const page = await open(t, { items: [AP_OPEN, it] }); if (!page) return;
-  // Scope first: the line is drawn folded, with its Show answer control, so the answer below is absent until it opens.
-  await mustHave(page, `#tier-answered #line-${it.n}`, `one line of No. ${it.n} in the Answered section`);
-  await mustHave(page, `#tier-answered #lrow-${it.id}`, `Show answer on the line of No. ${it.n}`);
-  await page.click(`#tier-answered #lrow-${it.id}`);
-  const said = ((await page.locator(`#tier-answered #line-${it.n}`).textContent()) || "").replace(/\s+/g, " ");
-  assert.ok(said.includes(PLAIN_LAST), `the open line of No. ${it.n} does not draw its plain-text last answer: ${JSON.stringify(said)}`);
-  assert.doesNotMatch(said, /unknown/i, `the open line of No. ${it.n} shows a time as unknown`);
-});
-
-test("lost replies: control: an object lastAnswer on a closed line is drawn as the owner's answer once the line opens", async (t) => {
-  const it = mk("lost-last-obj", 81, { kind: "task", status: "closed", closed: "2026-12-10T15:00:00Z", home: "step mail-send-cloud-auth", lastAnswer: { done: true, at: "2026-12-10T14:00:00Z", note: "Kept it." }, reply: "Filed as ruling own-764." });
-  const page = await open(t, { items: [AP_OPEN, it] }); if (!page) return;
-  await mustHave(page, `#tier-answered #lrow-${it.id}`, `Show answer on the line of No. ${it.n}`);
-  await page.click(`#tier-answered #lrow-${it.id}`);
-  const said = ((await page.locator(`#tier-answered #line-${it.n}`).textContent()) || "").replace(/\s+/g, " ");
-  assert.ok(said.includes("Marked done."), `the open line of No. ${it.n} does not draw its object last answer: ${JSON.stringify(said)}`);
-});
-
-test("ask-phase-out: a closed item's line has no Mark read, and opening its row behind the closed-replies fold in the replies strip writes dismissed with update on items, sets and deletes nothing", async (t) => {
+test("ask-phase-out: a closed item draws no Answered line, and opening its row behind the closed-replies fold in the replies strip writes dismissed with update on items, sets and deletes nothing", async (t) => {
   const page = await open(t, { items: [AP_OPEN, AP_CLOSED] }); if (!page) return;
-  await mustHave(page, `#tier-answered #line-${AP_CLOSED.n}`, `one line of No. ${AP_CLOSED.n}`);
-  assert.equal(await page.locator(`#tier-answered #line-${AP_CLOSED.n}`).getByRole("button", { name: /^Mark read/ }).count(), 0, `the line of No. ${AP_CLOSED.n} draws a Mark read button`);
+  await mustHave(page, `#item-${AP_OPEN.id}`, `the open No. ${AP_OPEN.n} on the page`);
+  assert.equal(await page.locator(`#tier-answered #line-${AP_CLOSED.n}`).count(), 0, `a line of No. ${AP_CLOSED.n}, a closed item, is in the Answered section`);
   await stripMust(page);
   // A closed item's reply sits behind one fold row in the strip: the row is there before the press, and the reply's row only after it.
   await mustHave(page, "#rs-closed", "fold row for closed replies in the replies strip");
@@ -8170,23 +8169,21 @@ test("lost replies: a filed item read at load sits under Show read items, and is
 });
 
 test("ask-phase-out: the Sent sub-line says read items clear on their own at the next load", async (t) => {
-  const page = await open(t, { items: [AP_OPEN, AP_CLOSED] }); if (!page) return;
+  const page = await open(t, { items: [AP_OPEN, asRouted(AP_CLOSED)], ...routedStore([AP_CLOSED]) }); if (!page) return;
   // Scope first: the sub-line sits in the Answered section's header.
   await mustHave(page, "#tier-answered header .rsub", "the sub-line of the Answered section");
   const sub = ((await page.locator("#tier-answered header .rsub").textContent()) || "").replace(/\s+/g, " ").trim();
   assert.ok(sub.includes("Read items clear on their own at the next load."), `the Sent sub-line reads ${JSON.stringify(sub)}, not the clear-at-load sentence`);
 });
 
-test("lost replies: a read item at load sits under Show read items, not on the page, and the fold lists it with Mark unread", async (t) => {
+test("read items: a closed read item is nowhere on the page, and no Show read items fold lists it", async (t) => {
+  // A closed item leaves no line under Sent, read or not (owner, 13:05 CST Dec 13), so the read items fold does not list it either.
   const page = await open(t, { items: [AP_OPEN, AP_READ] }); if (!page) return;
   // Scope first: the open task is drawn, so the absences below are real.
   await mustHave(page, `#item-${TASK.id}`, `the open task ${TASK.id} on the page`);
   const fold = page.getByRole("button", { name: /Show \d+ read items?/ });
-  assert.equal(await fold.count(), 1, `no Show read items fold: No. ${AP_READ.n}, a read item, is not behind one button`);
-  assert.equal(await page.locator(`[id="line-${AP_READ.n}"], [id="item-${AP_READ.id}"]`).count(), 0, `No. ${AP_READ.n}, a read item, is on the page before the fold opens`);
-  await fold.click();
-  await mustHave(page, `#readItemList #line-${AP_READ.n}`, `the line of No. ${AP_READ.n} in the read items list`);
-  await mustHave(page, `#readItemList #ires-${AP_READ.id}`, `Mark unread on the line of No. ${AP_READ.n} in the read items list`);
+  assert.equal(await fold.count(), 0, `a Show read items fold lists No. ${AP_READ.n}, a closed read item`);
+  assert.equal(await page.locator(`[id="line-${AP_READ.n}"], [id="item-${AP_READ.id}"]`).count(), 0, `No. ${AP_READ.n}, a closed read item, is on the page`);
 });
 
 test("ask-phase-out: control: a closed item with no closed time counts as read, and it is nowhere on the page", async (t) => {
@@ -8301,8 +8298,8 @@ test("ask-phase-out: Mark unread on an opened ask in the Ask area is quiet, not 
 });
 
 for (const width of [768, 1280]) {
-  test(`ask-phase-out: a long closed title at ${width} px is cut with an ellipsis, on one row with its number and home`, async (t) => {
-    const page = await open(t, { items: [AP_OPEN, AP_LONG], viewport: { width, height: 900 } }); if (!page) return;
+  test(`ask-phase-out: a long title on its line at ${width} px is cut with an ellipsis, on one row with its number and home`, async (t) => {
+    const page = await open(t, { items: [AP_OPEN, asRouted(AP_LONG)], ...routedStore([AP_LONG]), viewport: { width, height: 900 } }); if (!page) return;
     await mustHave(page, "#line-77 .fhead", "the head of the long-title line");
     await mustHave(page, "#line-77 .fno", "the number of the long-title line");
     await mustHave(page, "#line-77 .ftext", "the title of the long-title line");
@@ -8333,9 +8330,11 @@ for (const width of [768, 1280]) {
 // a New reply and a home, so it is the pill that must stay whole beside a long title. Each row's cause is its own line in the message.
 test("ask-phase-out: the home pill of a line keeps its whole text at 768 and 1280 px, beside a long title", async (t) => {
   const causes = [];
+  // The reply must be later than the last Send on the page, which is the newest answer of the other rows, so the reply reads as new.
+  const HOME = { ...AP_LONG_HOME, replied: "2026-11-10T09:00:00Z" }, rows = [AP_LONG, AP_CLOSED, HOME];
   for (const width of [768, 1280]) {
     const at = `at ${width} px`;
-    const page = await open(t, { items: [AP_OPEN, AP_LONG, AP_CLOSED, AP_LONG_HOME], storage: RPL_NEW, viewport: { width, height: 900 } }); if (!page) return;
+    const page = await open(t, { items: [AP_OPEN, ...rows.map(asRouted)], ...routedStore(rows), storage: RPL_NEW, viewport: { width, height: 900 } }); if (!page) return;
     await mustHave(page, `#line-${AP_CLOSED.n} .hometag`, `the home pill of No. ${AP_CLOSED.n} ${at}`);
     await mustHave(page, `#line-${AP_LONG.n} .hometag`, `the home pill of No. ${AP_LONG.n} ${at}`);
     // The scope comes first: the New reply mark and the home pill of the long-title row with a home are drawn before they are measured.
@@ -8363,7 +8362,7 @@ test("ask-phase-out: at 521 to 701 px a long title beside the New reply mark kee
   const causes = [];
   for (const width of [521, 600, 640, 650, 700, 701]) {
     const at = `at ${width} px`;
-    const page = await open(t, { items: [AP_OPEN, row], storage: RPL_NEW, viewport: { width, height: 900 } }); if (!page) return;
+    const page = await open(t, { items: [AP_OPEN, asRouted(row)], ...routedStore([row]), storage: RPL_NEW, viewport: { width, height: 900 } }); if (!page) return;
     // The scope comes first: the mark, the head's parts and Show answer are drawn before any of them is measured.
     await mustHave(page, `#line-${row.n} .fhead .newmark`, `the New reply mark on No. ${row.n} ${at}`);
     assert.equal((await page.textContent(`#line-${row.n} .fhead .newmark`)).trim(), "New reply", `the mark on No. ${row.n} ${at} does not read New reply`);
@@ -8391,7 +8390,8 @@ test("ask-phase-out: at 521 to 701 px a long title beside the New reply mark kee
 
 test("ask-phase-out: the rail's Answered row follows the Answered section's order, newest answer first", async (t) => {
   const sent = { item: TASK.id, n: 28, at: "2026-10-26T01:00:00Z", done: true, note: "" };
-  const page = await open(t, { items: [DECISION, TASK, AP_CLOSED, AP_NEWER], answers: { [TASK.id]: sent } }); if (!page) return;
+  const routed = routedStore([AP_CLOSED, AP_NEWER]);
+  const page = await open(t, { items: [DECISION, TASK, asRouted(AP_CLOSED), asRouted(AP_NEWER)], ...routed, answers: { [TASK.id]: sent, ...routed.answers } }); if (!page) return;
   await mustHave(page, "#line-78", "the newer closed line");
   await mustHave(page, "#tier-answered", "the Answered section");
   await mustHave(page, '#rail a.ov-head[href="#tier-answered"]', "the Answered row of the rail");
@@ -13106,6 +13106,8 @@ test("Overturn then Send writes an overturn answer for the item and writes nothi
   assert.ok(await holds(page, (id) => !!window.__answers()[id], ARBITER.id), "Send wrote no answer for the arbiter item");
   const a = (await answers(page))[ARBITER.id];
   assert.deepEqual([a.item, a.choice], [ARBITER.id, "overturn"]);
+  const label = await cardLabel(page, ARBITER);
+  assert.match(label, /^Sent\b/, `the overturned card reads "${label}", not Sent`);
   assert.deepEqual(await page.evaluate(() => window.__log.filter((l) => l[1] === "items")), [], "an Overturn wrote or deleted an items doc");
 });
 
