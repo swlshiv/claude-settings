@@ -1552,8 +1552,10 @@ class RecordsStale(Tree):
     # A page is missing, and so passes, only when a tracked root .gitignore lists it by an exact line. Any other page on
     # disk is read: a tracked one is stale when it differs, listed or not, and an untracked one is read too.
     def test_b17_a_page_is_missing_only_when_a_tracked_gitignore_line_lists_it_and_a_tracked_one_is_stale(self):
-        for name, ignore, forced in (("tracked, and stale", None, False),
-                                     ("tracked though .gitignore lists it, and stale", "docs/records.md\n", True)):
+        # A tracked page that the tracked .gitignore lists is red whether it is stale or current: a forced add puts it back on main.
+        for name, ignore, forced, stale in (("tracked, and stale", None, False, True),
+                                            ("tracked though .gitignore lists it, and stale", "docs/records.md\n", True, True),
+                                            ("tracked though .gitignore lists it, and current", "docs/records.md\n", True, False)):
             with self.subTest(name):
                 root = self.published()
                 if ignore is not None:
@@ -1563,8 +1565,22 @@ class RecordsStale(Tree):
                     fixture_git(root, "add", "-f", "docs/records.md")
                 fixture_git(root, "add", "-A")
                 fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
-                put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))  # the page on disk is now stale
+                if stale:
+                    put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))  # the page on disk is now stale
                 self.check_exit(root, name, 1)
+        # On every kind of run, the pull request runs included: the waiver of a stale page there does not reach a tracked page
+        # that the tracked .gitignore lists, and the line names the remedy.
+        root = self.published()
+        put(root, ".gitignore", "docs/records.md\n")
+        fixture_git(root, "init", "-q")
+        fixture_git(root, "add", "-f", "docs/records.md")
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
+        for name, env in self.ANY_RUN:
+            with self.subTest("current, tracked, and listed, " + name):
+                code, out, err = generator(root, "--check", env=env)
+                self.assertEqual(code, 1, "a tracked page that .gitignore lists, and that is current, is not red on %s:\n%s%s" % (name, out, err))
+                self.assertIn("git rm docs/records.md", out + err, name)
         # Untracked and on disk, stale: only a tracked .gitignore line that names the page makes it missing.
         for name, kwargs, want in (
                 ("listed by a tracked .gitignore, and untracked", {"gitignore": "docs/records.md\n"}, 0),
