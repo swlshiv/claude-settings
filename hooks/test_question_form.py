@@ -3145,7 +3145,7 @@ def case_step_ruling_undated_and_unquoted_sentences_stay_kept():
           _step_kept(lines, "rs-plain"), str(lines)[:200])
 
 
-def case_step_ruling_owner_words_that_are_no_slug_stay_kept():
+def case_step_ruling_owner_compounds_that_are_no_slug_stay_kept():
     # Pins main: owner-typed, owner-approved, owner-ruled and owner-picked are not slugs, and an own- ruling id of the
     # live shape counts. A real ruling word beside a slug keeps its sentence. A fix that drops every sentence with
     # `owner-` in it drops all of these.
@@ -5698,7 +5698,7 @@ def main():
                  case_step_ruling_bookkeeping_phrases_are_no_citation,
                  case_step_ruling_false_citations_do_not_cut_a_real_ruling,
                  case_step_ruling_undated_and_unquoted_sentences_stay_kept,
-                 case_step_ruling_owner_words_that_are_no_slug_stay_kept,
+                 case_step_ruling_owner_compounds_that_are_no_slug_stay_kept,
                  case_named_rulings_full_id, case_named_rulings_bare_slug, case_named_rulings_ruled_store_id,
                  case_named_rulings_several_lines_name_two_ids, case_named_rulings_code_line_yields_none,
                  case_named_rulings_problem_line_yields_none, case_named_rulings_longer_word_is_no_name,
