@@ -1,1 +1,0 @@
-- concept-page-two-prs-block: Reported: two open PRs that each rebuild one concept page block each other. clash_verdict (merge/merge.py line 6333) runs a cross measure against every other open PR, so each PR may refuse. Unmeasured: no two-PR run was built. Decision: records-index-at-merge. Seen: 2026-12-13 x1
