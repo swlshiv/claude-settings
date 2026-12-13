@@ -539,7 +539,7 @@ GENERATED = "docs/catalog.md"  # a generated page that the range deleted off the
 class IgnoredPathTests(StaleCase):
     """A deleted path that the head .gitignore lists exactly is no stale cite: the page left the tree on purpose, and its
     ignore line is the record (decision records-index-at-merge; ruling 111c, Dec 4, 2026, and "exactly yes, please fix it",
-    15:13 CST Dec 12, 2026). A pattern in .gitignore excuses nothing, nor does a .gitignore that cannot be read."""
+    15:13 CST Dec 12, 2026). A pattern in .gitignore excuses nothing, nor does a missing .gitignore."""
 
     def ignored_range(self, ignore_text):
         """A range that deletes GENERATED and commits a note that cites it. The head .gitignore is `ignore_text`, or the
@@ -565,7 +565,7 @@ class IgnoredPathTests(StaleCase):
             with self.subTest(pattern=pattern):
                 self.assert_flags(self.ignored_range("%s\n" % pattern), [(NOTES, 3, "STALE001")])
 
-    def test_a_gitignore_that_cannot_be_read_excuses_nothing(self):
+    def test_a_missing_gitignore_excuses_nothing(self):
         self.assert_flags(self.ignored_range(None), [(NOTES, 3, "STALE001")])
 
     def test_tree_check_excuses_a_generated_page_only_when_the_revision_ignore_file_lists_it_exactly(self):
@@ -574,6 +574,7 @@ class IgnoredPathTests(StaleCase):
         # No row lists `docs/` or `*.md`: either would ignore the NOTES page, and `git add -A` would not track it.
         rows = (
             ("a generated page the ignore file lists exactly is no dead cite", ["docs/records.md"], "docs/records.md\n", ()),
+            ("a concept page the ignore file lists exactly is no dead cite", ["docs/concepts/x.md"], "docs/concepts/x.md\n", ()),
             ("a generated page the ignore file does not list is a dead cite", ["docs/records.md"], "node_modules/\n", (0,)),
             ("a misspelt page the ignore file lists exactly is a dead cite", ["docs/recrds.md"], "docs/recrds.md\n", (0,)),
             ("paths the ignore file lists that no generator writes are dead cites",
@@ -4384,6 +4385,21 @@ class AnchorSentenceTests(unittest.TestCase):
         self.assertEqual(len(prose.split()), self.BUDGET_WORDS, "scope: the fixture prose is not the budget long")
         self.assertEqual(found["short-rule"], prose,
                          "a pointer of %d words was cut: it resolves to %r" % (self.BUDGET_WORDS, found["short-rule"]))
+
+
+class RuleAuditAnchorHomeTests(unittest.TestCase):
+    """rule_audit is the one home of anchor_sentences, beside ANCHOR_RE, the anchor both the rule audit and the pointers
+    read. stale_cites uses that function, not a copy of it. Each case is in-memory text: no repo, no temp folder."""
+
+    def test_rule_audit_is_the_one_home_of_anchor_sentences(self):
+        import rule_audit  # the one home of the anchor reader (lint/rule_audit.py)
+        stale = load_module_under_test()
+        home = getattr(rule_audit, "anchor_sentences", None)
+        self.assertIsNotNone(home, "rule_audit has no anchor_sentences: the anchor reader has no home beside ANCHOR_RE")
+        self.assertIs(stale.anchor_sentences, home, "stale_cites keeps its own anchor reader: two readers of one anchor")
+        found = home("Read the home sentence first. <!-- rule:home-rule -->\n")
+        self.assertEqual(found.get("home-rule"), "Read the home sentence first.",
+                         "rule_audit's reader gives other prose for the anchor home-rule: %r" % (found,))
 
 
 if __name__ == "__main__":
