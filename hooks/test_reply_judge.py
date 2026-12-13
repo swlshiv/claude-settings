@@ -1504,11 +1504,22 @@ def case_label_forms_judged_and_non_labels_not():
         "none on next line": "Done: x.\n> **Input Needed**\n> None.\n> **Next**\n> Go on.",
         "empty": "Done: x.\n**Input Needed**\n\n**Next**\nGo on.",
         "item after the next label": "Done: x.\n**Input Needed**\n**Next** go on.\nA (my pick): fold the guard",
+        "quoted none inline": "Done: x.\n> **Input Needed** none\n> **Next** go on.",
     }
     for name, text in not_judged.items():
         run, _ = second_stop(text, label="c45-non-" + name.split()[0] + name[-2:])
         check("not a label hand-off (%s): the older rules are not judged; one call, new rules only" % name,
               new_rules_only(run), run.calls)
+    # The two readers agree on a quoted none item: input_needed_item reads the word, and has_input_needed says no item.
+    module = reference_module()
+    quoted = not_judged["quoted none inline"]
+    item = module.input_needed_item(quoted)
+    check("quoted none item: input_needed_item reads the one word none (scope)", item == ["none"], item)
+    check("quoted none item: has_input_needed agrees that the item is empty", module.has_input_needed(quoted) is False,
+          item)
+    real = "Done: x.\n> **Input Needed** Keep the caps?\n> a) about 2x\n> b) under 80%\n> **Next** wait"
+    check("quoted real item (control): has_input_needed reads an item", module.has_input_needed(real) is True,
+          module.input_needed_item(real))
 
 
 def case_prompt_asks_for_reason_and_check():
