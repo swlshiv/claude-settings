@@ -3096,7 +3096,7 @@ def long_reads(count=20):
 
 def write_transcript_with_bad_line(name, reads, sidechain=False):
     """A transcript file of `reads` with one line that does not parse after the first read: a partial transcript. Its
-    path is returned, for run_hook to send as it is. `name` may name a folder (an agent's file in a subagents folder);
+    path is returned, for run_hook to send as it is. `name` may name a folder (an agent's file in a subagents/ folder);
     `sidechain` marks the records as an agent's, as read_records does."""
     lines = [json.dumps(rec) for rec in read_records(reads, sidechain=sidechain)]
     lines.insert(2, "not a transcript record")
@@ -3363,7 +3363,7 @@ def case_agent_file_read_backs_a_claim_with_no_sidechain_record_in_the_main_file
     run = run_hook(BACKED_REPLY, answer=OK_ANSWER, transcript=path)
     check("agent file: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
     entries = reads_in_prompt(run, BACKED_REPLY)
-    check("agent file: the read an agent made, in its subagents file, rides the Reads list",
+    check("agent file: the read an agent made, in its subagents/ file, rides the Reads list",
           ".github/rulesets/main.json" in entries, entries)
     check("agent file, control: the session's own read in the main file rides beside it",
           "hooks/reply_judge.py" in entries, entries)
