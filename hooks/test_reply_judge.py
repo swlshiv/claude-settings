@@ -3255,6 +3255,14 @@ def case_reads_list_keeps_the_newest_entries_cut_to_the_item_cap():
     check("cap: the list holds at most the list cap", total <= READS_CAP_CHARS, total)
     check("cap: the next older entry would not fit the list cap", total + READ_ITEM_CHARS + 1 > READS_CAP_CHARS,
           total)
+    check("cap: a read the cap dropped makes the list partial", "partial, some reads left out" in run.prompt(),
+          run.prompt()[-300:])
+    check("cap: a partial list bars the judge from saying that no read backs the claim",
+          "never say that no read backs it" in prompt_head(run.prompt()), prompt_head(run.prompt())[-300:])
+    fits = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=read_records([short]))
+    check("cap, control: a list that drops no read is not partial",
+          "partial, some reads left out" not in fits.prompt() and "never say that no read backs it"
+          not in prompt_head(fits.prompt()), fits.prompt()[-300:])
 
 
 def case_readable_transcript_with_no_reads_still_carries_the_sentence():
