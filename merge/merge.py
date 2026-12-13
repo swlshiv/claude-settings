@@ -7638,7 +7638,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                     except Held as e:
                         if not kept:
                             raise
-                        raise Held(f"{e} The {'page commit' if kept == heal_sha else 'claim'} {kept[:9]} stays on {branch}, and the next run resumes it.") from e
+                        raise Held(f"{e} The {'page commit' if kept == heal_sha else 'claim'} {kept[:9]} stays on {branch}, and the next run resumes it. {LOCK_CITE}") from e
                 host.before_wait = getattr(lock, "extend_for", None)
                 code = enqueue_step(host, n, sha, info, lifts, fail, wt)
                 lock.release(base, token)
