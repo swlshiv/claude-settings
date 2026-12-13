@@ -1916,10 +1916,15 @@ class ModelNameControls(unittest.TestCase):
 
     def test_yaml_comment_naming_a_model_is_no_name(self):
         # A comment is text, not a value. Red on the built check: its config reader reads a comment's quoted name. The apostrophe
-        # of `don't` opens no string, so the `#` after it still opens a comment and the `"haiku"` behind it is text.
-        for row in ("# model: \"haiku\"\nname: probe\n", "note: don't # \"haiku\"\nname: probe\n"):
-            with self.subTest(row=row):
-                self.clean({".github/workflows/comment_probe.yml": row})
+        # of `don't` opens no string, so the `#` after it still opens a comment and the `"haiku"` behind it is text. A shell
+        # file's `#` comment is text too, and so is an unrelated word that holds a model's name inside it.
+        for path, row in ((".github/workflows/comment_probe.yml", "# model: \"haiku\"\nname: probe\n"),
+                          (".github/workflows/comment_probe.yml", "note: don't # \"haiku\"\nname: probe\n"),
+                          ("scripts/comment_probe.sh", "# claude -p --model haiku\necho probe\n"),
+                          ("scripts/comment_probe.sh", "echo \"don't\" # --model haiku\necho probe\n"),
+                          ("scripts/comment_probe.sh", "echo unrelated haiku word\n")):
+            with self.subTest(path=path, row=row):
+                self.clean({path: row})
 
 
 class NewJudgeOnTheRealTree(unittest.TestCase):
