@@ -274,7 +274,7 @@ def _hooks_on_path():
 _hooks_on_path()
 from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG, checkin_tool  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
-from shared_names import NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check reads the task notice and the side-sessions-event frame from them
+from shared_names import MACHINE_TAGS, NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check reads the task notice and the side-sessions-event frame from them, and the turn start reads a queued notice by them
 
 # guard.py owns the one shell parser this repo trusts: quote-aware segment splitting,
 # heredoc-body stripping, and `git_calls`, which resolves each `git` invocation past `sudo`
@@ -3699,6 +3699,7 @@ def _main_tool_calls(records):
 
 # One-line relay check (rule output-tracking-turn-one-line): a turn that began with a relay frame is a tracking turn, and
 # its reply is one line unless the turn landed something, the reply reports something broken, or it asks the owner.
+QUEUED_NOTICE_FRAMES = tuple(MACHINE_TAGS) + tuple(NOTICE_FRAMES)  # a queued message that opens with one is a machine's, never the owner's typed words
 ONE_LINE_FRAMES = (TASK_NOTIFICATION_TAG,) + tuple(f for f in NOTICE_FRAMES if f.startswith("<side-sessions-event"))
 RELAY_ONE_LINE_REASON = owner_line(
     "One-line relay guard (rule output-tracking-turn-one-line)",
@@ -4684,7 +4685,7 @@ def _stop_hook():
         human_start = max((i for i, rec in enumerate(records) if is_last_human(rec) and not is_stop_feedback(rec)), default=last_human_idx)
         turn_start = human_start
         try:
-            turn_start = max(turn_start, last_incoming_index(records, _turn_acks(records, hook), queued=True, after_reply=True) or 0)
+            turn_start = max(turn_start, last_incoming_index(records, _turn_acks(records, hook), queued=True, after_reply=True, notice_frames=QUEUED_NOTICE_FRAMES) or 0)
         except Exception as exc:
             print("queue-merge read: UNKNOWN, the turn's start could not be read (%s), so a merge shown in a tool result "
                   "is read from the owner's last prompt." % type(exc).__name__, file=sys.stderr)
@@ -4700,7 +4701,7 @@ def _stop_hook():
         pick += relay
         try:  # the turn the cannot-claim check reads, with a queued message counted: a peer's ack of this turn's send left out. A pure lane (no owner message) is judged too.
             pick.append(relay_reply_problem(
-                records, last_incoming_index(records, _turn_acks(records, hook), queued=True, after_reply=True), text))
+                records, last_incoming_index(records, _turn_acks(records, hook), queued=True, after_reply=True, notice_frames=QUEUED_NOTICE_FRAMES), text))
         except Exception as exc:
             print("one-line relay guard: UNKNOWN, the check did not run (%s), so the reply went unchecked."
                   % type(exc).__name__, file=sys.stderr)
