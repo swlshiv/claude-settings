@@ -3060,6 +3060,19 @@ class CrossMeasure(LaneFixture):
                 skipped = [line for line in printed.splitlines() if "skipped" in line and page in line]
                 self.assertEqual(skipped, [], "scope %s skipped the concept page %s, whose hand text is no generated index: %s" % (scope, page, printed))
 
+    def test_a_conflict_naming_no_file_still_refuses_in_the_wide_scopes(self):  # no path read is no skip: the clash stays, named "(no file name read)"
+        head = self.own_writes({"shared-a.txt": "lane 7\n"})
+        sib = self.pr_writes(8, {"shared-a.txt": "lane 8\n"}, lane_body(OTHER))  # another session's open PR: the same file, edited
+        self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
+        self.assertEqual(self.clash(sib, "origin/main"), "clean", "precondition: PR 8 does not merge clean with main")
+        self.fault_merge_tree(head, sib, (1, "%s\0" % ("0" * 40)))  # git exits 1 and its output names no conflicted path
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertTrue(names_pr(fails, 8), "a conflict that names no file did not refuse in scope %s: %s" % (scope, fails))
+                self.assertIn("(no file name read)", fails, "the refusal in scope %s does not say that no file name was read: %s" % (scope, fails))
+                self.assertEqual(stop, "", "a conflict that names no file stopped in scope %s: %s" % (scope, stop))
+
     # The batch integration PRs (the integration rule). PR 7 is a batch integration PR when its body holds a freeze block and its branch is
     # merge.integration_branch of that block's name. A clash of its head with a same-lane PR is a report line, not a FAIL; a base conflict stays a FAIL.
 
