@@ -3797,24 +3797,41 @@ def _archive_tags(ccrs):
     return records[0] if records else None
 
 
-# A desktop record holds its pull request's state at the time it was read, and no repo, so nothing is read with gh.
+# A desktop record holds its pull request's state at the time it was read, and no repo name, so nothing is read with gh.
+# A lane on no pull request has its branch read locally, in the record's own folder.
 ARCHIVE_DESKTOP_DONE_STATES = ("MERGED", "CLOSED")
 ARCHIVE_DESKTOP_OPEN_REASON = (
     ARCHIVE_OPEN_REASON + " The desktop record is a snapshot: run get_session on the target again before you retry."
 )
 ARCHIVE_DESKTOP_NO_PR_REASON = (
-    "a branch of the lane has no pull request on its desktop record, so closing the lane now can strand that work. "
-    "Open a pull request for that branch and hand it to the batch runner. Once it has merged or closed, run "
-    "get_session on the target again and retry. An archive copy, under another name or under the stranded branch's "
-    "own name, does not clear this refusal: the guard reads no repo from a desktop record. " + ARCHIVE_CITE
+    "a branch of the lane has no pull request on its desktop record and is not shown to be in origin/main, so closing "
+    "the lane now can strand that work. Open a pull request for that branch and hand it to the batch runner. Once it has "
+    "merged or closed, run get_session on the target again and retry. If the branch's work is already on main, or it has "
+    "no commit of its own, run git fetch origin in the lane's worktree, then retry. An archive copy, under another name "
+    "or under the stranded branch's own name, does not clear this refusal: the guard compares only the local branch with "
+    "the local origin/main, in the record's worktreePath or cwd, and also refuses when that compare could not run. "
+    + ARCHIVE_CITE
 )
+
+
+def _desktop_branch_landed(record) -> bool:
+    """True only when the local branch of the desktop `record` is behind or equal to the local origin/main, read in the
+    record's worktreePath, else its cwd. Ahead, diverged, no folder, and a read that cannot run are all False. Cost: one
+    git process (two on a shallow-clone check), no fetch, no gh."""
+    import git_reads  # branch_is_ancestor is the one home of the ancestry read and its shallow-clone unknown
+    branch = record.get("branch")
+    where = next((p for p in (record.get("worktreePath"), record.get("cwd")) if isinstance(p, str) and os.path.isdir(p)), None)
+    if not isinstance(branch, str) or where is None:
+        return False
+    return git_reads.branch_is_ancestor(where, "refs/remotes/origin/main", "refs/heads/" + branch) is True
 
 
 def _desktop_archive_hit(records):
     """(matched, reason) when a desktop record of the target must stop its archive, else None. A record with a
     parentSessionId is a lane; any other passes. A lane passes when its prState is MERGED or CLOSED. Any other
     prState, or a prNumber with no state, is refused as open. With no pull request, a lane with a branch is
-    refused, and one with no branch passes. Each record is judged, so any refusal wins."""
+    refused unless that branch is in the local origin/main (_desktop_branch_landed), and one with no branch passes. Each
+    record is judged, so any refusal wins."""
     for record in records:
         if record.get("parentSessionId") in (None, ""):
             continue
@@ -3823,7 +3840,7 @@ def _desktop_archive_hit(records):
             continue
         if state is not None or record.get("prNumber") is not None:
             return "archive of a desktop lane with an open pull request", ARCHIVE_DESKTOP_OPEN_REASON
-        if record.get("branch"):
+        if record.get("branch") and not _desktop_branch_landed(record):
             return ARCHIVE_STRANDED_MATCH, ARCHIVE_DESKTOP_NO_PR_REASON
     return None
 

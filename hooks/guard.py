@@ -225,7 +225,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        tag, and a read that fails (gh missing too) are refusals. A target with no lane tag passes.
                        On the desktop tool, a target with no tagged record is judged by its bare desktop record, with no
                        gh read (guard_merge._desktop_archive_hit): a parentSessionId makes it a lane; a lane with an
-                       OPEN pull request, or a branch and no pull request, is refused; MERGED or CLOSED passes.
+                       OPEN pull request is refused; MERGED or CLOSED passes. With no pull request, a branch is
+                       refused unless it is in the local origin/main, read in the record's worktreePath or cwd.
                        On the desktop tool, session_id self is the calling session, read by override.remote_session_id;
                        a self it cannot resolve is a refusal. An override lifts it.
   lane-one-topic      deny. A send_message whose first non-blank line, or the first after a leading `Grant:` line
