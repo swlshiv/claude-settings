@@ -437,6 +437,40 @@ def _ah_stop_with_report_runs_rewrite_check():
     return True, "after the report, Stop runs the rewrite check and blocks on the MISSING token"
 
 
+# A background worker that ended before the audit: the audit lists its id as MISSING. The agent is gone, so Stop requires
+# nothing of it; the reply's `#40001` token in the same list still blocks.
+AH_ENDED_AGENT = "b3d7e91f0c4a2e86"                 # a background worker's id; its completed notice is in the transcript
+AH_WORKER_INPUT = {"description": "worker", "prompt": "Write the report for the lane.", "run_in_background": True}
+AH_ENDED_REPLY = ("MISSING\n- `#40001` open PR with no line in the handoff\n- `%s` worker report not in the handoff\n"
+                  "DONE\n- `#40002` merged\n" % AH_ENDED_AGENT)
+
+
+@ah_timed
+def _ah_stop_skips_ended_agent_token():
+    """RED: a MISSING token that names a background agent which has ended is not required at Stop: the agent is gone, so its
+    token blocks nothing. The reply's `#40001` token still blocks (the control)."""
+    # scan_jobs counts a background agent only with status async_launched, so the worker's launch carries it.
+    launch = ah_line("user", [{"type": "tool_result", "tool_use_id": "w1", "content": "Async agent launched. agentId: " + AH_ENDED_AGENT}],
+                     AH_RUNNING, toolUseResult={"isAsync": True, "status": "async_launched", "agentId": AH_ENDED_AGENT})
+    lines = [ah_spawn("w1", AH_RUNNING, tool_input=AH_WORKER_INPUT), launch,
+             ah_notice(AH_ENDED_AGENT, AH_RUNNING), ah_spawn("t1", AH_RUNNING)]
+    folder, cfg, where, flag, why = ah_setup("stop-ended", lines)
+    if why:
+        return False, why
+    with hu_config(cfg):
+        write(ph.state_path(CA_SID), json.dumps({"ok": True, "tokens": []}))
+    why = ah_spawn_held(folder, cfg, where, flag)
+    if why:
+        return False, why
+    ah_write_transcript(where, lines + [ah_result("t1", AH_ENDED_REPLY, AH_RUNNING)])
+    blocked, reason = ah_stop_block(ah_stop(folder, cfg, where))
+    if not blocked or "#40001" not in reason:
+        return False, "the control: Stop did not block on the reply's MISSING #40001 token: %r" % reason[:160]
+    if AH_ENDED_AGENT in reason:
+        return False, "Stop requires the MISSING token of a background agent that has ended: %r" % reason[:160]
+    return True, "Stop blocks on the MISSING #40001 token and not on the ended agent's MISSING token"
+
+
 @ah_timed
 def _ah_gone_no_report_opens():
     """A control: a background agent's own `completed` notice with no reply opens the hold on the next call. The ended
@@ -1268,6 +1302,8 @@ AH_CHECKS = (
      _ah_stop_passes_while_held),
     ("compaction-audit hold: after the report, Stop runs the rewrite check and blocks on a MISSING token",
      _ah_stop_with_report_runs_rewrite_check),
+    ("compaction-audit hold: Stop blocks on the reply's MISSING #40001 token and not on an ended agent's MISSING token",
+     _ah_stop_skips_ended_agent_token),
     ("compaction-audit hold: a background agent's completed notice with no reply opens the hold on the next call",
      _ah_gone_no_report_opens),
     ("compaction-audit hold: a completed audit followed by a later reported spawn opens the hold on the next call",
