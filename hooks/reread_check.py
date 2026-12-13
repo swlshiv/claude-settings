@@ -1055,9 +1055,9 @@ def rewrite_check(payload):
     "" to pass. Required in the handoff: the `#N`, `fb-`, `step:`, `lane:` and `plan:` ids it held at PreCompact (the
     state file's baseline), the tokens the audit's MISSING list names, the jobs and agents that still run
     (stall_watch.scan_jobs), and each quote of the owner's words the old handoff held (stored_quotes; quote_freed says
-    when one may go). A quote is met only inside a double-quoted span. A MISSING token that is not an id (ph.kept_tokens, or a running job) is met only inside a new
-    double-quoted span (newly_quoted); an id the old handoff held is met only when the rewrite holds it more times than
-    that. A baseline token may go when the audit's DONE or STALE list names it, when the guard's proof
+    when one may go). A quote is met only inside a double-quoted span. A MISSING token that holds white space (the owner's words) is met only inside a new
+    double-quoted span (newly_quoted). Any other MISSING token is met only when the rewrite holds it, and more times than
+    the old handoff did. A baseline token may go when the audit's DONE or STALE list names it, when the guard's proof
     at the write frees it (the .gone file; judge_items is the one judge), or, for a `plan:` id, when the record branch no
     longer gives the plan. An audit reply the transcript cannot give leaves the baseline and the
     live jobs, and no token may go on the audit's word. It stays quiet while the audit agent itself runs. A state file with no usable
@@ -1116,7 +1116,7 @@ def rewrite_check(payload):
                 if not any(_held(span, fold(t)) for span in new_spans):
                     lacking[(t, why)] = None
                 continue
-            if kind == "missing" and t not in live and ph.kept_tokens(t) != [t]:
+            if kind == "missing" and " " in fold(t):   # a run of words; an id or a name has no space
                 if not newly_quoted(t, old_text, text):
                     why += "; put it inside double quotes that the handoff at compaction did not hold"
                     lacking[(t, why)] = None

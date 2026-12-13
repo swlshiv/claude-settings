@@ -1121,7 +1121,7 @@ def audit_brief(session_id, transcript):
         "- MISSING: rulings, open PRs, running jobs and agents, questions owed, and work in the transcript that the "
         "handoff lacks. Also each ask or ruling of the owner, from any time in the session, that is not done, not "
         "answered and not withdrawn and that the handoff does not state.",
-        "  For an ask of the owner, the token is a verbatim run of his words that names that ask alone and that the "
+        "  For an ask of the owner, the token is a verbatim run of his words, more than one word, that names that ask alone and that the "
         "handoff does not already hold. After it, on the same line, give his words in full, the Central time and "
         "`L<transcript line>`.",
         "  An id alone, such as a PR, lane or step name, does not hold an ask: the handoff must say what he asked.",

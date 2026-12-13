@@ -58,9 +58,10 @@ per compaction, never per Stop checkpoint.
 
 After that rewrite, the next Stop checks it. Keep each `#N`, `fb-`, `step:` and `lane:` id the old
 handoff held, each token the audit lists MISSING, and each job or agent that still runs. A MISSING
-token that is not an id (`#N`, `fb-`, `step:`, `lane:`, `plan:` or a running job) is met only inside a
-double-quoted span that the old handoff did not already hold. A MISSING id that the old handoff
-already held is met only when the new one holds it more times than the old one did. A token may go for three reasons only: the audit lists it DONE or STALE; GitHub shows its pull request merged or
+token that holds a space, such as a run of the owner's words, is met only inside a double-quoted span
+that the old handoff did not already hold. Any other MISSING token (an id, or a name such as a job,
+slug, step or file) that the old handoff already held is met only when the new one holds it more times
+than the old one did. A token may go for three reasons only: the audit lists it DONE or STALE; GitHub shows its pull request merged or
 closed (the guard reads that when you write the handoff); or the owner-feedback inbox marks its `fb-`
 id closed. A token that none of these frees stays, even when the size limit is tight: summarize text
 around it. Name each step as `step:<slug>` and each lane as `lane:<slug>`, each with a description of
