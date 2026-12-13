@@ -35754,6 +35754,9 @@ APP_CLOCK = [1900000000]  # the synthetic clock's base. Each AppFixture takes a 
 APP_REPO = "o/r"  # the repo the App cases name; app.json lists it
 BAD_CREDENTIALS = '{"message":"Bad credentials","documentation_url":"https://docs.github.com/rest","status":"401"}gh: Bad credentials (HTTP 401)'
 
+RATE_LIMITED = ('{"message":"API rate limit exceeded for installation ID 77.","documentation_url":"https://docs.github.com/rest/overview/resources-in-the-rest-api#rate-limiting"}'
+                "\ngh: API rate limit exceeded for installation ID 77. (HTTP 429)")  # what the App's 429 reply says, gh's last line included
+
 def is_app_token(token):
     return bool(token) and token.startswith(APP_TOKEN_PREFIX)
 
@@ -35808,8 +35811,8 @@ class AppFixture:
         rel = route_rel(argv)
         code = self.status.get(rel, 200)
         if code >= 400:
-            text = {401: BAD_CREDENTIALS, 403: PLAIN_403_API, 404: NOT_FOUND}[code]
-            return 1, gh_i(code, text)
+            text = {401: BAD_CREDENTIALS, 403: PLAIN_403_API, 404: NOT_FOUND, 429: RATE_LIMITED}[code]
+            return 1, gh_i(code, text, **({"retry_after": 60} if code == 429 else {}))
         headers = dict(self.headers)
         pages = self.pages.get(rel)
         page = next((int(a.split("=", 1)[1]) for a in argv if a.startswith("page=")), 1)
@@ -36011,16 +36014,22 @@ class AppTokenReads(Env):
         lines = printed_lines(buf)
         self.assertEqual(len(lines), 1, f"the failed mint printed {len(lines)} lines, want one: {lines}")
 
-    def test_an_app_401_or_403_is_sent_again_with_no_token_and_one_line_names_the_route(self):
+    def test_an_app_401_403_or_429_is_sent_again_with_no_token_and_a_401_drops_the_token(self):
         app = self.app()
         sent = self.gh_api_argv(app=app)
         h = self.new_host()
-        for code, state in ((403, "open"), (401, "closed")):
+        for code, state in ((403, "open"), (401, "closed"), (429, "all")):
             with self.subTest(status=code):
                 app.status = {"pulls": code}
-                before, buf = len(sent), io.StringIO()
-                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-                    c, out = h.api("pulls", fields={"state": state})
+                before, buf, waits = len(sent), io.StringIO(), len(self.paused)
+                try:
+                    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                        c, out = h.api("pulls", fields={"state": state})
+                except Exception as e:  # a read the App's refusal stops is a failed case, with its cause
+                    self.fail(f"the App's {code} stopped the read instead of sending it to the owner, after {len(self.paused) - waits} waits: "
+                              f"{type(e).__name__}: {' '.join(str(e).split())[:160]}")
+                if code == 429:
+                    self.assertEqual(self.paused[waits:], [], f"an App 429 waited before the owner's read went out: {self.paused[waits:]}")
                 again = sent[before:]
                 self.assertEqual([is_app_token(a.token) for a in again], [True, False],
                                  f"an App {code} was not sent again with no token: {[a.token for a in again]}")
@@ -36028,6 +36037,17 @@ class AppTokenReads(Env):
                 lines = printed_lines(buf)
                 self.assertEqual(len(lines), 1, f"an App {code} printed {len(lines)} lines, want one naming the route: {lines}")
                 self.assertIn("pulls", lines[0], f"the line does not name the route: {lines[0]}")
+                # the token after the refusal: a 403 keeps the cached token, a 401 drops it, so the next App read mints again
+                app.status = {}
+                minted = len(app.minted)
+                h.api("issues/comments", memo=False)
+                if code == 403:
+                    self.assertEqual(len(app.minted), minted, "an App 403 dropped the cached token: the next App read minted again")
+                    self.assertEqual(sent[-1].token, app.tokens[-1], "the App read after an App 403 was not sent with the kept token")
+                if code == 401:
+                    self.assertEqual(len(app.minted), minted + 1,
+                                     f"after an App 401 the next App read minted {len(app.minted) - minted} times, want one: the revoked token was reused")
+                    self.assertEqual(sent[-1].token, app.tokens[-1], "the App read after an App 401 was not sent with the token minted in its place")
 
     def test_an_app_404_is_not_sent_again(self):
         app = self.app()
@@ -36070,9 +36090,10 @@ class AppTokenReads(Env):
         owner_refusal = refusal_of(lambda: h.api("", bulk=True))  # control: an owner bulk read is judged by the write's budget, so it is refused
         self.assertIsNotNone(owner_refusal, "control: an owner bulk read at 5 of 5000 was not refused, so the write's budget never reached the owner's reads")
 
-    def test_the_real_mint_posts_a_signed_jwt_and_a_refused_post_raises(self):
-        # The one case that runs the real mint: a throwaway key from openssl in this case's folder, urlopen faked, no network. The key's body
-        # and the token may not reach an argv or the output; a POST the App refuses raises.
+    def test_the_real_mint_has_timeouts_posts_a_signed_jwt_and_a_refused_post_raises(self):
+        # The one case that runs the real mint: a throwaway key from openssl in this case's folder, urlopen faked, no network. The openssl call
+        # and the POST each carry a finite timeout. The key's body and the token may not reach an argv or the output; a POST the App refuses,
+        # or one that times out, raises.
         import urllib.error
         key, pub = os.path.join(self.t, "throwaway-key.pem"), os.path.join(self.t, "throwaway-pub.pem")
         subprocess.run(["openssl", "genrsa", "-out", key, "2048"], check=True, capture_output=True)
@@ -36080,20 +36101,31 @@ class AppTokenReads(Env):
         with open(key, encoding="utf-8") as f:
             key_body = f.read().splitlines()[1]  # one base64 line of the PEM
         fixed = 1900000000
-        posted = []
+        posted, url_timeouts = [], []
 
         def fake_urlopen(request, *a, **k):
             posted.append(request)
+            url_timeouts.append(k.get("timeout", a[1] if len(a) > 1 else None))  # urlopen(request, data, timeout): the timeout by keyword or position
             return io.BytesIO(json.dumps({"token": "ghs_throwaway_mint", "expires_at": "2026-12-13T14:46:00Z"}).encode())
-        real_sh, argvs = merge.sh, []
+        real_sh, calls = merge.sh, []
 
         def spy_sh(args, *a, **k):
-            argvs.append(list(args))
+            calls.append((list(args), k))
             return real_sh(args, *a, **k)
         out = io.StringIO()
         with unittest.mock.patch("urllib.request.urlopen", fake_urlopen), unittest.mock.patch.object(merge, "sh", spy_sh), \
                 unittest.mock.patch("time.time", lambda: fixed), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             token, _expires = merge.mint_app_token(4242, 77, key)
+
+        def finite(t):
+            return isinstance(t, (int, float)) and not isinstance(t, bool) and 0 < t < float("inf")
+        openssl = [k for a, k in calls if a[:1] == ["openssl"]]
+        self.assertTrue(openssl, "the mint ran no openssl call through sh")
+        with self.subTest(call="openssl sign"):
+            self.assertTrue(all(finite(k.get("timeout")) for k in openssl),
+                            "the openssl sign call has no finite timeout: " + repr([k.get("timeout") for k in openssl]))
+        with self.subTest(call="token POST"):
+            self.assertTrue(url_timeouts and finite(url_timeouts[0]), "the POST has no finite timeout: " + repr(url_timeouts))
         self.assertEqual(token, "ghs_throwaway_mint", "the mint did not return the token the POST got back: " + repr(token))
         self.assertEqual(len(posted), 1, f"the mint made {len(posted)} POSTs, want one")
         self.assertEqual(posted[0].get_method(), "POST", "the mint did not POST: " + posted[0].get_method())
@@ -36116,7 +36148,7 @@ class AppTokenReads(Env):
             f.write(unb64(parts[2]))
         verify = subprocess.run(["openssl", "dgst", "-sha256", "-verify", pub, "-signature", sig_file, signed_file], capture_output=True, text=True)
         self.assertEqual(verify.returncode, 0, "the JWT's signature does not verify with the App key's public half: " + " ".join((verify.stdout + verify.stderr).split())[:160])
-        seen = " ".join(" ".join(a) for a in argvs)
+        seen = " ".join(" ".join(a) for a, _k in calls)
         self.assertNotIn(key_body, seen, "the PEM key's body went into an argv")
         self.assertNotIn("ghs_throwaway_mint", seen, "the token went into an argv")
         self.assertIn(key, seen, "the openssl sign call did not name the key's path")
@@ -36125,8 +36157,15 @@ class AppTokenReads(Env):
 
         def refused(request, *a, **k):
             raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", {}, io.BytesIO(b"{}"))
+
+        def timed_out(request, *a, **k):
+            raise urllib.error.URLError(TimeoutError("timed out"))
         with unittest.mock.patch("urllib.request.urlopen", refused), unittest.mock.patch("time.time", lambda: fixed):
-            with self.assertRaises(urllib.error.HTTPError, msg="a POST the App refused did not raise: the mint returned as if it had a token"):
+            with self.assertRaises(urllib.error.HTTPError, msg="a POST the App refused did not raise: the mint returned as if it had a token") as got:
+                merge.mint_app_token(4242, 77, key)
+            got.exception.close()  # the refused reply is a file-like object: close it, so no ResourceWarning
+        with unittest.mock.patch("urllib.request.urlopen", timed_out), unittest.mock.patch("time.time", lambda: fixed):
+            with self.assertRaises(urllib.error.URLError, msg="a POST that timed out did not raise: the mint returned as if it had a token"):
                 merge.mint_app_token(4242, 77, key)
 
 
